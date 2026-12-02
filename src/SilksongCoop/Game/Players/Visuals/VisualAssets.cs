@@ -25,6 +25,8 @@ internal static class VisualAssets {
     private static float _spritesBuilt = -100f;
     private static float _collectionsBuilt = -100f;
     private static float _prefabsBuilt = -100f;
+    private static float _materialsBuilt = -100f;
+    private static readonly Dictionary<uint, Material> MaterialsByHash = new();
 
     private static readonly StringBuilder PathBuilder = new();
     private static readonly List<string> PathParts = new();
@@ -108,6 +110,30 @@ internal static class VisualAssets {
         }
 
         return CollectionsByHash.TryGetValue(hash, out collection) ? collection : null;
+    }
+
+    /// <summary>Material cargado (un recurso, no una copia) por la huella de su nombre.</summary>
+    public static Material FindMaterial(uint hash) {
+        if (hash == 0) {
+            return null;
+        }
+
+        if (MaterialsByHash.TryGetValue(hash, out var material) && material != null) {
+            return material;
+        }
+
+        if (Time.unscaledTime - _materialsBuilt < RebuildInterval) {
+            return null;
+        }
+
+        _materialsBuilt = Time.unscaledTime;
+        foreach (var m in Resources.FindObjectsOfTypeAll<Material>()) {
+            if (m != null && m.GetInstanceID() > 0) {
+                MaterialsByHash[VisualHash.Of(LocalVisuals.BaseName(m.name))] = m;
+            }
+        }
+
+        return MaterialsByHash.TryGetValue(hash, out material) ? material : null;
     }
 
     /// <summary>Prefabs cargados (no de una escena) con ese nombre.</summary>
@@ -253,7 +279,8 @@ internal static class VisualAssets {
         SpritesByHash.Clear();
         CollectionsByHash.Clear();
         PrefabsByName.Clear();
-        _spritesBuilt = _collectionsBuilt = _prefabsBuilt = -100f;
+        MaterialsByHash.Clear();
+        _spritesBuilt = _collectionsBuilt = _prefabsBuilt = _materialsBuilt = -100f;
     }
 
     /// <summary>Registra una vez por clave (no llena el registro con el mismo aviso).</summary>

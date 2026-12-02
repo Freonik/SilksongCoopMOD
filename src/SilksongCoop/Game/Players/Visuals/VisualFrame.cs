@@ -57,13 +57,33 @@ internal struct NodeRecord {
     /// <summary>RGBA de 8 bits.</summary>
     public uint Color;
 
-    public bool HasFlash;
+    /// <summary>
+    /// Lleva estado de material (si no, el material es el original del nodo, sin bloque de propiedades): material por
+    /// nombre, sus palabras clave y valores distintos de los del shader (tintes de veneno, maldiciones...) y el bloque de
+    /// propiedades del renderer (destellos).
+    /// </summary>
+    public bool HasMaterial;
 
-    /// <summary>Destello del material (<c>_FlashAmount</c>, 0-255).</summary>
-    public byte FlashAmount;
+    /// <summary>Huella del nombre del material (sin «(Instance)»).</summary>
+    public uint MaterialName;
 
-    /// <summary>RGB de 8 bits de <c>_FlashColor</c>.</summary>
-    public uint FlashColor;
+    /// <summary>Palabras clave activas: huellas en <see cref="VisualFrame.Keywords"/>.</summary>
+    public int KeywordStart;
+
+    public int KeywordCount;
+
+    /// <summary>Valores del material distintos de los del shader, en <see cref="VisualFrame.Props"/>.</summary>
+    public int PropStart;
+
+    public int PropCount;
+
+    /// <summary>Valores del bloque de propiedades del renderer, en <see cref="VisualFrame.Props"/>.</summary>
+    public int BlockStart;
+
+    public int BlockCount;
+
+    /// <summary>Huella de todo el estado de material (solo para ver si cambió; no viaja).</summary>
+    public uint MaterialSignature;
 
     /// <summary>Partículas y estelas (siempre va): bit 0 emite, bits 1-7 contador de reinicios.</summary>
     public byte EmitState;
@@ -72,6 +92,18 @@ internal struct NodeRecord {
     public int PointStart;
 
     public int PointCount;
+}
+
+/// <summary>Un valor de material: número (<see cref="IsVector"/> falso) o color/vector.</summary>
+internal struct MaterialProp {
+    /// <summary>Huella del nombre de la propiedad del shader.</summary>
+    public uint Name;
+
+    public bool IsVector;
+    public float X;
+    public float Y;
+    public float Z;
+    public float W;
 }
 
 /// <summary>Una raíz del espejo: Hornet (id 0) o algo que ella creó, con su sitio en el mundo.</summary>
@@ -88,15 +120,6 @@ internal struct RootRecord {
     public float ScaleX;
     public float ScaleY;
 
-    /// <summary>Solo Hornet: color de su sprite principal (parpadeos, tintes).</summary>
-    public bool HasMainColor;
-
-    public uint MainColor;
-
-    public bool HasMainFlash;
-    public byte MainFlashAmount;
-    public uint MainFlashColor;
-
     public int NodeStart;
     public int NodeCount;
 }
@@ -110,17 +133,20 @@ internal sealed class VisualFrame {
     public const int MaxRoots = 64;
     public const int MaxNodes = 512;
     public const int MaxPointsPerLine = 32;
+    public const int MaxKeywords = 16;
+    public const int MaxProps = 16;
+
+    /// <summary>Huella de la ruta vacía: el sprite principal de Hornet (lo dibuja la marioneta, no una copia).</summary>
+    public static readonly uint MainPath = VisualHash.Of(string.Empty);
 
     private const byte LastPartFlag = 0x80;
 
-    private const byte RootMainColor = 1;
-    private const byte RootMainFlash = 2;
     private const byte RootPlaced = 4;
 
     private const byte NodeKindMask = 0x07;
     private const byte NodeDetail = 0x08;
     private const byte NodeColor = 0x10;
-    private const byte NodeFlash = 0x20;
+    private const byte NodeMaterial = 0x20;
     private const byte NodeFlipX = 0x40;
     private const byte NodeFlipY = 0x80;
 
@@ -141,6 +167,8 @@ internal sealed class VisualFrame {
     public readonly List<RootRecord> Roots = new();
     public readonly List<NodeRecord> Nodes = new();
     public readonly List<(float X, float Y)> Points = new();
+    public readonly List<uint> Keywords = new();
+    public readonly List<MaterialProp> Props = new();
 
     public bool Complete => PartCount > 0 && PartsMask == (1 << PartCount) - 1;
 
@@ -152,6 +180,8 @@ internal sealed class VisualFrame {
         Roots.Clear();
         Nodes.Clear();
         Points.Clear();
+        Keywords.Clear();
+        Props.Clear();
     }
 
     /// <summary>Añade una raíz; sus nodos son los que se añadan hasta la siguiente.</summary>
@@ -168,6 +198,31 @@ internal sealed class VisualFrame {
         var root = Roots[last];
         root.NodeCount++;
         Roots[last] = root;
+    }
+
+    /// <summary>Huella del estado de material de un nodo (igual en los dos lados: sirve para no reaplicarlo).</summary>
+    public uint SignatureOf(in NodeRecord node) {
+        var hash = 2166136261u;
+        void Mix(uint value) => hash = (hash ^ value) * 16777619u;
+        Mix(node.MaterialName);
+        for (var i = 0; i < node.KeywordCount; i++) {
+            Mix(Keywords[node.KeywordStart + i]);
+        }
+
+        Mix(0xFFFFFFFFu);
+        for (var i = 0; i < node.PropCount + node.BlockCount; i++) {
+            var prop = i < node.PropCount ? Props[node.PropStart + i] : Props[node.BlockStart + i - node.PropCount];
+            Mix(prop.Name);
+            Mix(new PacketWriter.FloatBits { Float = prop.X }.Bits);
+            Mix(new PacketWriter.FloatBits { Float = prop.Y }.Bits);
+            Mix(new PacketWriter.FloatBits { Float = prop.Z }.Bits);
+            Mix(new PacketWriter.FloatBits { Float = prop.W }.Bits);
+            if (i + 1 == node.PropCount) {
+                Mix(0xFFFFFFFEu);
+            }
+        }
+
+        return hash;
     }
 
     // =====================================================================================================
@@ -249,14 +304,6 @@ internal sealed class VisualFrame {
 
     private static int RootHeaderSize(in RootRecord root) {
         var size = 3;
-        if (root.HasMainColor) {
-            size += 4;
-        }
-
-        if (root.HasMainFlash) {
-            size += 4;
-        }
-
         if (root.Id != 0) {
             size += 4 + 12 + 6;
         }
@@ -292,27 +339,25 @@ internal sealed class VisualFrame {
             size += 4;
         }
 
-        if (node.HasFlash) {
-            size += 4;
+        if (node.HasMaterial) {
+            size += 4 + 3 + Math.Min(node.KeywordCount, MaxKeywords) * 4;
+            for (var i = 0; i < Math.Min(node.PropCount, MaxProps); i++) {
+                size += PropSize(Props[node.PropStart + i]);
+            }
+
+            for (var i = 0; i < Math.Min(node.BlockCount, MaxProps); i++) {
+                size += PropSize(Props[node.BlockStart + i]);
+            }
         }
 
         return size;
     }
 
+    private static int PropSize(in MaterialProp prop) => prop.IsVector ? 21 : 9;
+
     private static void WriteRootHeader(PacketWriter writer, in RootRecord root) {
         writer.WriteUShort(root.Id);
-        var flags = (byte) ((root.HasMainColor ? RootMainColor : 0) | (root.HasMainFlash ? RootMainFlash : 0) |
-                            (root.Id != 0 ? RootPlaced : 0));
-        writer.WriteByte(flags);
-        if (root.HasMainColor) {
-            writer.WriteUInt(root.MainColor);
-        }
-
-        if (root.HasMainFlash) {
-            writer.WriteByte(root.MainFlashAmount);
-            WriteRgb(writer, root.MainFlashColor);
-        }
-
+        writer.WriteByte(root.Id != 0 ? RootPlaced : (byte) 0);
         if (root.Id != 0) {
             writer.WriteUInt(root.Prefab);
             writer.WriteFloat(root.X);
@@ -333,8 +378,8 @@ internal sealed class VisualFrame {
                 flags |= NodeColor;
             }
 
-            if (node.HasFlash) {
-                flags |= NodeFlash;
+            if (node.HasMaterial) {
+                flags |= NodeMaterial;
             }
 
             if (node.FlipX) {
@@ -388,16 +433,33 @@ internal sealed class VisualFrame {
             writer.WriteUInt(node.Color);
         }
 
-        if (node.HasFlash) {
-            writer.WriteByte(node.FlashAmount);
-            WriteRgb(writer, node.FlashColor);
+        if (node.HasMaterial) {
+            writer.WriteUInt(node.MaterialName);
+            var keywords = Math.Min(node.KeywordCount, MaxKeywords);
+            writer.WriteByte((byte) keywords);
+            for (var i = 0; i < keywords; i++) {
+                writer.WriteUInt(Keywords[node.KeywordStart + i]);
+            }
+
+            WriteProps(writer, node.PropStart, node.PropCount);
+            WriteProps(writer, node.BlockStart, node.BlockCount);
         }
     }
 
-    private static void WriteRgb(PacketWriter writer, uint rgb) {
-        writer.WriteByte((byte) (rgb >> 16));
-        writer.WriteByte((byte) (rgb >> 8));
-        writer.WriteByte((byte) rgb);
+    private void WriteProps(PacketWriter writer, int start, int count) {
+        count = Math.Min(count, MaxProps);
+        writer.WriteByte((byte) count);
+        for (var i = 0; i < count; i++) {
+            var prop = Props[start + i];
+            writer.WriteUInt(prop.Name);
+            writer.WriteByte(prop.IsVector ? (byte) 1 : (byte) 0);
+            writer.WriteFloat(prop.X);
+            if (prop.IsVector) {
+                writer.WriteFloat(prop.Y);
+                writer.WriteFloat(prop.Z);
+                writer.WriteFloat(prop.W);
+            }
+        }
     }
 
     private static short Quantize(float value, float step) {
@@ -454,17 +516,6 @@ internal sealed class VisualFrame {
 
             var root = new RootRecord { Id = reader.ReadUShort() };
             var flags = reader.ReadByte();
-            if ((flags & RootMainColor) != 0) {
-                root.HasMainColor = true;
-                root.MainColor = reader.ReadUInt();
-            }
-
-            if ((flags & RootMainFlash) != 0) {
-                root.HasMainFlash = true;
-                root.MainFlashAmount = reader.ReadByte();
-                root.MainFlashColor = ReadRgb(reader);
-            }
-
             if ((flags & RootPlaced) != 0) {
                 root.Prefab = reader.ReadUInt();
                 root.X = Finite(reader.ReadFloat());
@@ -549,17 +600,46 @@ internal sealed class VisualFrame {
             node.Color = reader.ReadUInt();
         }
 
-        if ((flags & NodeFlash) != 0) {
-            node.HasFlash = true;
-            node.FlashAmount = reader.ReadByte();
-            node.FlashColor = ReadRgb(reader);
+        if ((flags & NodeMaterial) != 0) {
+            node.HasMaterial = true;
+            node.MaterialName = reader.ReadUInt();
+            var keywords = reader.ReadByte();
+            if (keywords > MaxKeywords) {
+                throw new PacketException($"Demasiadas palabras clave de material ({keywords})");
+            }
+
+            node.KeywordStart = Keywords.Count;
+            node.KeywordCount = keywords;
+            for (var i = 0; i < keywords; i++) {
+                Keywords.Add(reader.ReadUInt());
+            }
+
+            ReadProps(reader, out node.PropStart, out node.PropCount);
+            ReadProps(reader, out node.BlockStart, out node.BlockCount);
         }
 
         return node;
     }
 
-    private static uint ReadRgb(PacketReader reader) =>
-        ((uint) reader.ReadByte() << 16) | ((uint) reader.ReadByte() << 8) | reader.ReadByte();
+    private void ReadProps(PacketReader reader, out int start, out int count) {
+        count = reader.ReadByte();
+        if (count > MaxProps) {
+            throw new PacketException($"Demasiados valores de material ({count})");
+        }
+
+        start = Props.Count;
+        for (var i = 0; i < count; i++) {
+            var prop = new MaterialProp { Name = reader.ReadUInt(), IsVector = reader.ReadByte() != 0 };
+            prop.X = Finite(reader.ReadFloat());
+            if (prop.IsVector) {
+                prop.Y = Finite(reader.ReadFloat());
+                prop.Z = Finite(reader.ReadFloat());
+                prop.W = Finite(reader.ReadFloat());
+            }
+
+            Props.Add(prop);
+        }
+    }
 
     private static float Finite(float value) =>
         float.IsNaN(value) || float.IsInfinity(value) ? 0f : Math.Max(-100000f, Math.Min(100000f, value));

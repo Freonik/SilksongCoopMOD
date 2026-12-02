@@ -23,8 +23,8 @@ internal sealed class LocalVisuals {
     /// <summary>Lo que solo tiene sentido en la pantalla del jugador local (la viñeta oscura alrededor de Hornet).</summary>
     private static readonly string[] ExcludedSegments = { "Vignette" };
 
-    private static readonly int FlashAmountId = Shader.PropertyToID("_FlashAmount");
-    private static readonly int FlashColorId = Shader.PropertyToID("_FlashColor");
+    /// <summary>Cada cuántos ticks se releen las palabras clave de un material (leerlas crea memoria).</summary>
+    private const int KeywordRefreshTicks = 30;
 
     private sealed class NodeInfo {
         public Renderer Renderer;
@@ -42,6 +42,9 @@ internal sealed class LocalVisuals {
         public LineRenderer Line;
         public TrailRenderer Trail;
         public MeshFilter Filter;
+
+        /// <summary>Material al verlo por primera vez (si cambia a otro, se manda cuál).</summary>
+        public Material BaseMaterial;
 
         /// <summary>Antepasados bajo Hornet al verlo por primera vez (para saber qué se soltó si se suelta).</summary>
         public Transform[] Chain;
@@ -64,10 +67,9 @@ internal sealed class LocalVisuals {
     private readonly List<(uint Hash, string Text)> _pendingNames = new();
     private readonly MaterialPropertyBlock _block = new();
     private readonly Vector3[] _points = new Vector3[VisualFrame.MaxPointsPerLine];
+    private readonly Dictionary<Material, (uint Tick, string[] Keywords)> _keywords = new();
 
     private Transform _hero;
-    private tk2dSprite _heroSprite;
-    private Renderer _heroRenderer;
     private bool _changed;
     private uint _signature;
     private uint _lastSignature;
@@ -137,8 +139,6 @@ internal sealed class LocalVisuals {
         var heroTransform = hero.transform;
         if (heroTransform != _hero) {
             _hero = heroTransform;
-            _heroSprite = hero.GetComponent<tk2dSprite>();
-            _heroRenderer = hero.GetComponent<MeshRenderer>();
             _infos.Clear();
         }
 
@@ -148,25 +148,8 @@ internal sealed class LocalVisuals {
         _changed = false;
         _signature = 2166136261u;
 
-        // Hornet
-        var heroRoot = new RootRecord { Id = 0 };
-        if (_heroSprite != null) {
-            var color = (Color32) _heroSprite.color;
-            if (color.r != 255 || color.g != 255 || color.b != 255 || color.a != 255) {
-                heroRoot.HasMainColor = true;
-                heroRoot.MainColor = Pack(color);
-            }
-        }
-
-        if (_heroRenderer != null && ReadFlash(_heroRenderer, out var amount, out var flashColor)) {
-            heroRoot.HasMainFlash = true;
-            heroRoot.MainFlashAmount = amount;
-            heroRoot.MainFlashColor = flashColor;
-        }
-
-        Mix(heroRoot.MainColor);
-        Mix(heroRoot.MainFlashAmount);
-        _frame.BeginRoot(heroRoot);
+        // Hornet (su sprite principal es el nodo de ruta vacía: su color, tintes y destellos)
+        _frame.BeginRoot(new RootRecord { Id = 0 });
         CollectRoot(heroTransform, tick);
 
         // Lo que se soltó de Hornet desde el tick anterior: va aparte desde ahora
@@ -237,7 +220,7 @@ internal sealed class LocalVisuals {
         var inverse = root.worldToLocalMatrix;
         root.GetComponentsInChildren(false, _renderers);
         foreach (var renderer in _renderers) {
-            if (renderer == null || renderer.transform == _hero) {
+            if (renderer == null) {
                 continue;
             }
 
@@ -250,7 +233,7 @@ internal sealed class LocalVisuals {
                 continue;
             }
 
-            var record = Build(info, inverse);
+            var record = Build(info, inverse, tick);
             var due = !info.HasLast || (tick + info.Path) % RefreshEvery == 0;
             var changed = !info.HasLast || !SameDetail(record, info.Last);
             record.HasDetail = due || changed;
@@ -289,6 +272,7 @@ internal sealed class LocalVisuals {
             PathText = VisualAssets.PathOf(renderer.transform, root)
         };
         info.Path = VisualHash.Of(info.PathText);
+        info.BaseMaterial = renderer.sharedMaterial;
         _infos[renderer] = info;
         if (root == _hero) {
             var chain = new List<Transform>();
@@ -404,7 +388,7 @@ internal sealed class LocalVisuals {
         }
     }
 
-    private NodeRecord Build(NodeInfo info, Matrix4x4 rootInverse) {
+    private NodeRecord Build(NodeInfo info, Matrix4x4 rootInverse, uint tick) {
         var record = new NodeRecord { Path = info.Path, Kind = info.Kind };
         Decompose(rootInverse * info.Transform.localToWorldMatrix, out var position, out var angle, out var scaleX,
             out var scaleY);
@@ -442,6 +426,12 @@ internal sealed class LocalVisuals {
                 info.WasPlaying = playing;
                 info.LastParticleTime = system.time;
                 record.EmitState = (byte) ((system.isEmitting ? 1 : 0) | (info.Restarts << 1));
+                // El tinte de las partículas (veneno, por ejemplo) va en su color inicial
+                var startColor = system.main.startColor;
+                if (startColor.mode == ParticleSystemGradientMode.Color) {
+                    SetColor(ref record, startColor.color);
+                }
+
                 break;
             case VisualKind.Trail:
                 record.EmitState = (byte) (info.Trail.emitting ? 1 : 0);
@@ -460,12 +450,7 @@ internal sealed class LocalVisuals {
                 break;
         }
 
-        if (ReadFlash(info.Renderer, out var amount, out var flashColor)) {
-            record.HasFlash = true;
-            record.FlashAmount = amount;
-            record.FlashColor = flashColor;
-        }
-
+        CaptureMaterial(info, ref record, tick);
         return record;
     }
 
@@ -479,23 +464,131 @@ internal sealed class LocalVisuals {
         record.Color = Pack(c);
     }
 
-    private bool ReadFlash(Renderer renderer, out byte amount, out uint color) {
-        amount = 0;
-        color = 0;
-        if (!renderer.HasPropertyBlock()) {
-            return false;
+    /// <summary>
+    /// Estado de material del nodo, sin lista de efectos: si el material es una instancia (alguien le cambió palabras
+    /// clave o valores, como el tinte de veneno), otro distinto del de origen, o el renderer tiene bloque de propiedades
+    /// (destellos), se mandan su nombre, sus palabras clave, los valores distintos de los del shader y los del bloque.
+    /// </summary>
+    private void CaptureMaterial(NodeInfo info, ref NodeRecord record, uint tick) {
+        var renderer = info.Renderer;
+        var material = renderer.sharedMaterial;
+        if (material == null) {
+            return;
         }
 
-        renderer.GetPropertyBlock(_block);
-        var value = _block.GetFloat(FlashAmountId);
-        if (value <= 0.004f) {
-            return false;
+        var instance = material.GetInstanceID() < 0;
+        var swapped = material != info.BaseMaterial &&
+                      (info.BaseMaterial == null || BaseName(material.name) != BaseName(info.BaseMaterial.name));
+        var hasBlock = renderer.HasPropertyBlock();
+        if (!instance && !swapped && !hasBlock) {
+            return;
         }
 
-        amount = (byte) Mathf.Clamp(Mathf.RoundToInt(value * 255f), 0, 255);
-        var c = (Color32) _block.GetColor(FlashColorId);
-        color = ((uint) c.r << 16) | ((uint) c.g << 8) | c.b;
-        return true;
+        var name = BaseName(material.name);
+        record.MaterialName = VisualHash.Of(name);
+        Announce(record.MaterialName, name);
+        var shader = material.shader;
+        var count = shader != null ? shader.GetPropertyCount() : 0;
+
+        record.KeywordStart = _frame.Keywords.Count;
+        record.PropStart = _frame.Props.Count;
+        if (instance) {
+            if (!_keywords.TryGetValue(material, out var cached) || tick - cached.Tick >= KeywordRefreshTicks) {
+                cached = (tick, material.shaderKeywords);
+                _keywords[material] = cached;
+            }
+
+            foreach (var keyword in cached.Keywords) {
+                if (record.KeywordCount >= VisualFrame.MaxKeywords) {
+                    break;
+                }
+
+                var hash = VisualHash.Of(keyword);
+                Announce(hash, keyword);
+                _frame.Keywords.Add(hash);
+                record.KeywordCount++;
+            }
+
+            for (var i = 0; i < count && record.PropCount < VisualFrame.MaxProps; i++) {
+                var id = shader.GetPropertyNameId(i);
+                switch (shader.GetPropertyType(i)) {
+                    case UnityEngine.Rendering.ShaderPropertyType.Float:
+                    case UnityEngine.Rendering.ShaderPropertyType.Range:
+                        var value = material.GetFloat(id);
+                        if (Mathf.Abs(value - shader.GetPropertyDefaultFloatValue(i)) > 1e-4f) {
+                            AddProp(shader.GetPropertyName(i), false, new Vector4(value, 0f, 0f, 0f));
+                            record.PropCount++;
+                        }
+
+                        break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Color:
+                    case UnityEngine.Rendering.ShaderPropertyType.Vector:
+                        var vector = material.GetVector(id);
+                        if ((vector - shader.GetPropertyDefaultVectorValue(i)).sqrMagnitude > 1e-8f) {
+                            AddProp(shader.GetPropertyName(i), true, vector);
+                            record.PropCount++;
+                        }
+
+                        break;
+                }
+            }
+        }
+
+        record.BlockStart = _frame.Props.Count;
+        if (hasBlock) {
+            renderer.GetPropertyBlock(_block);
+            for (var i = 0; i < count && record.BlockCount < VisualFrame.MaxProps; i++) {
+                var id = shader.GetPropertyNameId(i);
+                switch (shader.GetPropertyType(i)) {
+                    case UnityEngine.Rendering.ShaderPropertyType.Float:
+                    case UnityEngine.Rendering.ShaderPropertyType.Range:
+                        if (_block.HasFloat(id)) {
+                            AddProp(shader.GetPropertyName(i), false, new Vector4(_block.GetFloat(id), 0f, 0f, 0f));
+                            record.BlockCount++;
+                        }
+
+                        break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Color:
+                        if (_block.HasColor(id)) {
+                            AddProp(shader.GetPropertyName(i), true, _block.GetColor(id));
+                            record.BlockCount++;
+                        }
+
+                        break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Vector:
+                        if (_block.HasVector(id)) {
+                            AddProp(shader.GetPropertyName(i), true, _block.GetVector(id));
+                            record.BlockCount++;
+                        }
+
+                        break;
+                }
+            }
+        }
+
+        record.HasMaterial = instance || swapped || record.BlockCount > 0;
+        record.MaterialSignature = record.HasMaterial ? _frame.SignatureOf(record) : 0;
+    }
+
+    private void AddProp(string name, bool isVector, Vector4 value) {
+        var hash = VisualHash.Of(name);
+        Announce(hash, name);
+        _frame.Props.Add(new MaterialProp { Name = hash, IsVector = isVector, X = value.x, Y = value.y, Z = value.z, W = value.w });
+    }
+
+    /// <summary>Nombre del material sin lo que añaden Unity y tk2d a sus copias.</summary>
+    public static string BaseName(string name) {
+        if (string.IsNullOrEmpty(name)) {
+            return string.Empty;
+        }
+
+        foreach (var suffix in new[] { " (Instance)", " (using keywords)" }) {
+            while (name.EndsWith(suffix, System.StringComparison.Ordinal)) {
+                name = name.Substring(0, name.Length - suffix.Length);
+            }
+        }
+
+        return name;
     }
 
     private static uint Pack(Color32 c) => ((uint) c.r << 24) | ((uint) c.g << 16) | ((uint) c.b << 8) | c.a;
@@ -507,8 +600,7 @@ internal sealed class LocalVisuals {
                Mathf.Abs(a.ScaleY - b.ScaleY) < 0.001f && a.Asset == b.Asset && a.SpriteId == b.SpriteId &&
                Mathf.Abs(a.SpriteScaleX - b.SpriteScaleX) < 0.001f && Mathf.Abs(a.SpriteScaleY - b.SpriteScaleY) < 0.001f &&
                a.FlipX == b.FlipX && a.FlipY == b.FlipY && a.HasColor == b.HasColor && a.Color == b.Color &&
-               a.HasFlash == b.HasFlash && a.FlashAmount == b.FlashAmount && a.FlashColor == b.FlashColor &&
-               a.Kind != VisualKind.Line;
+               a.HasMaterial == b.HasMaterial && a.MaterialSignature == b.MaterialSignature && a.Kind != VisualKind.Line;
     }
 
     /// <summary>Matriz 2D → posición, giro y escala con signo (el reflejo va en Y).</summary>

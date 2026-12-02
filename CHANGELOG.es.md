@@ -9,6 +9,8 @@
   proyectiles y efectos de herramientas) y los efectos de blasones o herramientas que tú no tienes. En vez de rehacer cada
   animación una a una, el mod copia lo que se está dibujando, así que no falta ninguna, y las copias son solo visuales: no
   pueden golpear, chocar ni activar nada.
+- **También los tintes y destellos**: los cambios de color del compañero (el veneno en las herramientas, los destellos,
+  cualquier efecto que cambie el color de Hornet o de lo que crea) se ven igual en tu pantalla.
 
 ## Sin publicar (0.2.0)
 

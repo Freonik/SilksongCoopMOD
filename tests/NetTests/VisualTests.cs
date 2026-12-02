@@ -14,14 +14,22 @@ public static partial class Program {
 
     private static VisualFrame SampleFrame(int extraRoots) {
         var frame = new VisualFrame { Tick = 1234, SceneHash = 77 };
-        frame.BeginRoot(new RootRecord { Id = 0, HasMainColor = true, MainColor = 0xFF80FF40u, HasMainFlash = true, MainFlashAmount = 200, MainFlashColor = 0xFFFFFF });
+        frame.BeginRoot(new RootRecord { Id = 0 });
         frame.AddNode(new NodeRecord {
             Path = 11, Kind = VisualKind.Tk2d, HasDetail = true, X = 1.5f, Y = -0.25f, Z = 0.01f, Angle = 90f, ScaleX = -1f,
             ScaleY = 1f, Asset = 0xABCDEF01u, SpriteId = 37, SpriteScaleX = -1f, SpriteScaleY = 1f, HasColor = true, Color = 0x11223344u
         });
         frame.AddNode(new NodeRecord { Path = 12, Kind = VisualKind.Sprite, HasDetail = true, Asset = 5, FlipX = true, ScaleX = 1, ScaleY = 1 });
         frame.AddNode(new NodeRecord { Path = 13, Kind = VisualKind.Particles, EmitState = 0x05 });
-        frame.AddNode(new NodeRecord { Path = 14, Kind = VisualKind.Trail, EmitState = 1, HasDetail = true, ScaleX = 1, ScaleY = 1, HasFlash = true, FlashAmount = 9, FlashColor = 0x102030 });
+        frame.Keywords.Add(77);
+        frame.Keywords.Add(78);
+        frame.Props.Add(new MaterialProp { Name = 5, X = 0.25f });
+        frame.Props.Add(new MaterialProp { Name = 6, IsVector = true, X = 1, Y = 0.5f, Z = 0, W = 1 });
+        frame.Props.Add(new MaterialProp { Name = 7, X = 0.9f });
+        frame.AddNode(new NodeRecord {
+            Path = 14, Kind = VisualKind.Trail, EmitState = 1, HasDetail = true, ScaleX = 1, ScaleY = 1, HasMaterial = true,
+            MaterialName = 1234, KeywordStart = 0, KeywordCount = 2, PropStart = 0, PropCount = 2, BlockStart = 2, BlockCount = 1
+        });
         frame.Points.Add((0.5f, 1f));
         frame.Points.Add((-2f, 3.25f));
         frame.AddNode(new NodeRecord { Path = 15, Kind = VisualKind.Line, HasDetail = true, ScaleX = 1, ScaleY = 1, PointStart = 0, PointCount = 2 });
@@ -73,16 +81,20 @@ public static partial class Program {
         Assert(read.Complete, "el cuadro no quedó completo");
         Assert(read.Tick == 1234 && read.SceneHash == 77, "tick o sala distintos");
         Assert(read.Roots.Count == 2 && read.Nodes.Count == frame.Nodes.Count, $"raíces {read.Roots.Count}, nodos {read.Nodes.Count}");
-        var hero = read.Roots[0];
-        Assert(hero.HasMainColor && hero.MainColor == 0xFF80FF40u && hero.MainFlashAmount == 200 && hero.MainFlashColor == 0xFFFFFF,
-            "el color o el destello del sprite principal no volvieron igual");
+        Assert(read.Roots[0].Id == 0, "la primera raíz no es Hornet");
         var tk = read.Nodes[0];
         Assert(tk.Kind == VisualKind.Tk2d && tk.Path == 11 && tk.Asset == 0xABCDEF01u && tk.SpriteId == 37, "nodo tk2d distinto");
         Assert(Math.Abs(tk.X - 1.5f) < 0.01f && Math.Abs(tk.Y + 0.25f) < 0.01f && Math.Abs(tk.Angle - 90f) < 0.02f, "transformación tk2d distinta");
         Assert(Math.Abs(tk.ScaleX + 1f) < 0.002f && Math.Abs(tk.SpriteScaleX + 1f) < 0.002f && tk.Color == 0x11223344u, "escala o color tk2d distintos");
         Assert(read.Nodes[1].FlipX && !read.Nodes[1].FlipY && read.Nodes[1].Asset == 5, "nodo sprite distinto");
         Assert(!read.Nodes[2].HasDetail && read.Nodes[2].EmitState == 0x05, "estado de partículas sin detalle distinto");
-        Assert(read.Nodes[3].EmitState == 1 && read.Nodes[3].HasFlash && read.Nodes[3].FlashColor == 0x102030, "estela distinta");
+        var trail = read.Nodes[3];
+        Assert(trail.EmitState == 1 && trail.HasMaterial && trail.MaterialName == 1234 && trail.KeywordCount == 2 &&
+               read.Keywords[trail.KeywordStart + 1] == 78, "estela o sus palabras clave distintas");
+        Assert(trail.PropCount == 2 && read.Props[trail.PropStart + 1].IsVector && Math.Abs(read.Props[trail.PropStart + 1].Y - 0.5f) < 1e-6f,
+            "valores del material distintos");
+        Assert(trail.BlockCount == 1 && Math.Abs(read.Props[trail.BlockStart].X - 0.9f) < 1e-6f, "bloque de propiedades distinto");
+        Assert(read.SignatureOf(trail) == frame.SignatureOf(frame.Nodes[3]), "la huella del material no coincide en los dos lados");
         var line = read.Nodes[4];
         Assert(line.PointCount == 2 && Math.Abs(read.Points[line.PointStart + 1].Y - 3.25f) < 0.01f, "puntos de la línea distintos");
         var spawned = read.Roots[1];

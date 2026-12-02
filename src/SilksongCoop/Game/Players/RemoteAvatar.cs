@@ -87,28 +87,29 @@ internal sealed class RemoteAvatar {
     /// <summary>El transform volteado del sprite: equivale a la raíz de Hornet (de él cuelgan las copias del espejo).</summary>
     public Transform Body => _spriteTransform;
 
-    private static readonly int FlashAmountId = Shader.PropertyToID("_FlashAmount");
-    private static readonly int FlashColorId = Shader.PropertyToID("_FlashColor");
-    private MaterialPropertyBlock _flashBlock;
-    private bool _flashing;
+    /// <summary>Sprite principal (el espejo le pone el color, el material y los destellos de su jugador).</summary>
+    public tk2dSprite MainSprite => _sprite;
 
-    /// <summary>El color lo manda el espejo (parpadeos y tintes exactos): el parpadeo propio se apaga.</summary>
-    private bool _externalLook;
+    public MeshRenderer MainRenderer => _renderer;
 
-    /// <summary>Color y destello del sprite principal tal como se ven en el PC de su jugador.</summary>
-    public void SetMainLook(Color32 color, float flash, Color flashColor) {
-        _externalLook = true;
-        _pulsing = false;
-        _sprite.color = color;
-        if (flash > 0f || _flashing) {
-            _flashBlock ??= new MaterialPropertyBlock();
-            _renderer.GetPropertyBlock(_flashBlock);
-            _flashBlock.SetFloat(FlashAmountId, flash);
-            _flashBlock.SetColor(FlashColorId, flashColor);
-            _renderer.SetPropertyBlock(_flashBlock);
-            _flashing = flash > 0f;
+    /// <summary>
+    /// El aspecto lo manda el espejo (parpadeos, tintes y destellos exactos): el parpadeo propio se apaga. Al soltarlo
+    /// vuelve el color normal.
+    /// </summary>
+    public bool ExternalLook {
+        get => _externalLook;
+        set {
+            if (value == _externalLook) {
+                return;
+            }
+
+            _externalLook = value;
+            _pulsing = false;
+            _sprite.color = _normalColor;
         }
     }
+
+    private bool _externalLook;
 
     /// <summary>Dibuja el estado (ya interpolado). <paramref name="z"/> es la profundidad de Hornet local.</summary>
     public void Apply(in PlayerSnapshot state, HeroSprites sprites, float z) {

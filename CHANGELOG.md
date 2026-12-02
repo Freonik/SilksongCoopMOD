@@ -9,6 +9,8 @@
   and tool effects) and the effects of crests or tools you don't have yourself. Instead of rebuilding each animation one
   by one, the mod copies whatever is being drawn, so nothing is left out, and the copies are purely visual: they can't
   hit, collide or trigger anything.
+- **Tints and flashes too**: the partner's colour changes (poison on tools, flashes, any effect that recolours Hornet
+  or what she creates) look the same on your screen.
 
 ## Unreleased (0.2.0)
 

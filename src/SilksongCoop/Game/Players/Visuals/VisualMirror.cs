@@ -35,8 +35,20 @@ internal sealed class VisualMirror {
         public int Seen;
         public byte EmitState;
         public bool HasEmitState;
-        public bool Flashing;
         public uint Asset;
+
+        /// <summary>El sprite principal de la marioneta (no es una copia: no se mueve, ni se oculta, ni se borra).</summary>
+        public bool IsMain;
+
+        // Estado de material aplicado
+        public Material OriginalMaterial;
+        public Material Instance;
+        public bool HasMaterialState;
+        public uint MaterialSignature;
+        public bool HasBlock;
+        public readonly List<string> EnabledKeywords = new();
+        public readonly List<int> SetFloats = new();
+        public Color? OriginalStartColor;
         public int SpriteId = -1;
     }
 
@@ -59,8 +71,7 @@ internal sealed class VisualMirror {
     private readonly Vector3[] _points = new Vector3[VisualFrame.MaxPointsPerLine];
     private readonly string _owner;
 
-    private static readonly int FlashAmountId = Shader.PropertyToID("_FlashAmount");
-    private static readonly int FlashColorId = Shader.PropertyToID("_FlashColor");
+    private readonly List<string> _keywordScratch = new();
 
     private Transform _body;
     private Transform _localHero;
@@ -70,11 +81,7 @@ internal sealed class VisualMirror {
     private bool _hasApplied;
     private int _stamp;
 
-    /// <summary>Color y destello del sprite principal en el último cuadro (null si no hay cuadros).</summary>
-    public Color32? MainColor { get; private set; }
-
-    public float MainFlash { get; private set; }
-    public Color MainFlashColor { get; private set; }
+    private RemoteAvatar _avatar;
 
     /// <summary>Hay cuadros: el color del sprite principal lo manda el espejo.</summary>
     public bool Active => _hasApplied;
@@ -148,8 +155,9 @@ internal sealed class VisualMirror {
     /// Aplica los cuadros hasta <paramref name="renderTick"/> (el tick al que se dibuja la marioneta).
     /// <paramref name="body"/> es el transform volteado de la marioneta (equivale a la raíz de Hornet).
     /// </summary>
-    public void Apply(double renderTick, Transform body, Transform localHero) {
-        _body = body;
+    public void Apply(double renderTick, RemoteAvatar avatar, Transform localHero) {
+        _avatar = avatar;
+        _body = avatar.Body;
         _localHero = localHero;
         VisualFrame latest = null;
         var consumed = 0;
@@ -186,12 +194,6 @@ internal sealed class VisualMirror {
     private void ApplyDetails(VisualFrame frame) {
         foreach (var root in frame.Roots) {
             var parent = root.Id == 0 ? _body : PlaceRoot(root);
-            if (root.Id == 0) {
-                MainColor = root.HasMainColor ? Unpack(root.MainColor) : new Color32(255, 255, 255, 255);
-                MainFlash = root.HasMainFlash ? root.MainFlashAmount / 255f : 0f;
-                MainFlashColor = root.HasMainFlash ? UnpackRgb(root.MainFlashColor) : Color.white;
-            }
-
             if (parent == null) {
                 continue;
             }
@@ -247,6 +249,17 @@ internal sealed class VisualMirror {
         }
 
         node.Kind = record.Kind;
+        if (rootId == 0 && record.Path == VisualFrame.MainPath) {
+            // El sprite principal lo dibuja la marioneta: el espejo solo le pone color, material y bloque
+            node.IsMain = true;
+            node.Copy = _avatar.MainSprite.gameObject;
+            node.Renderer = _avatar.MainRenderer;
+            node.Tk2d = _avatar.MainSprite;
+            node.OriginalMaterial = node.Renderer.sharedMaterial;
+            _avatar.ExternalLook = true;
+            return node;
+        }
+
         node.Copy = CreateCopy(rootId, record, parent);
         if (node.Copy == null) {
             node.Failed = true;
@@ -269,6 +282,10 @@ internal sealed class VisualMirror {
         }
 
         node.HasEmitState = false;
+        node.OriginalMaterial = node.Renderer != null ? node.Renderer.sharedMaterial : null;
+        node.OriginalStartColor = node.Particles != null && node.Particles.main.startColor.mode == ParticleSystemGradientMode.Color
+            ? node.Particles.main.startColor.color
+            : null;
         node.Asset = 0;
         node.SpriteId = -1;
         if (node.Line != null) {
@@ -363,11 +380,20 @@ internal sealed class VisualMirror {
     }
 
     private void ApplyDetail(MirrorNode node, in NodeRecord record, VisualFrame frame) {
+        var color = record.HasColor ? (Color) Unpack(record.Color) : Color.white;
+        if (node.IsMain) {
+            if (node.Tk2d != null) {
+                node.Tk2d.color = color;
+            }
+
+            ApplyMaterial(node, record, frame);
+            return;
+        }
+
         var t = node.Copy.transform;
         t.localPosition = new Vector3(record.X, record.Y, record.Z);
         t.localRotation = Quaternion.Euler(0f, 0f, record.Angle);
         t.localScale = new Vector3(record.ScaleX, record.ScaleY, 1f);
-        var color = record.HasColor ? (Color) Unpack(record.Color) : Color.white;
 
         switch (record.Kind) {
             case VisualKind.Tk2d when node.Tk2d != null:
@@ -420,23 +446,188 @@ internal sealed class VisualMirror {
                 node.Line.positionCount = count;
                 node.Line.SetPositions(_points);
                 break;
+            case VisualKind.Particles when node.Particles != null:
+                if (record.HasColor || node.OriginalStartColor.HasValue) {
+                    var main = node.Particles.main;
+                    main.startColor = record.HasColor ? color : node.OriginalStartColor ?? Color.white;
+                }
+
+                break;
         }
 
-        if (node.Renderer != null) {
-            if (record.HasFlash) {
-                node.Renderer.GetPropertyBlock(_block);
-                _block.SetFloat(FlashAmountId, record.FlashAmount / 255f);
-                _block.SetColor(FlashColorId, UnpackRgb(record.FlashColor));
-                node.Renderer.SetPropertyBlock(_block);
-                node.Flashing = true;
-            } else if (node.Flashing) {
-                node.Renderer.GetPropertyBlock(_block);
-                _block.SetFloat(FlashAmountId, 0f);
-                node.Renderer.SetPropertyBlock(_block);
-                node.Flashing = false;
+        ApplyMaterial(node, record, frame);
+    }
+
+    /// <summary>
+    /// Estado de material: palabras clave y valores (en una instancia propia del material, o con la API de tk2d en sus
+    /// sprites, que rehacen el material al cambiar de sprite) y bloque de propiedades. Sin estado, vuelve al original.
+    /// </summary>
+    private void ApplyMaterial(MirrorNode node, in NodeRecord record, VisualFrame frame) {
+        var renderer = node.Renderer;
+        if (renderer == null) {
+            return;
+        }
+
+        if (!record.HasMaterial) {
+            if (node.HasMaterialState || node.HasBlock) {
+                ResetMaterial(node);
+            }
+
+            return;
+        }
+
+        var signature = frame.SignatureOf(record);
+        if (node.HasMaterialState && signature == node.MaterialSignature) {
+            return;
+        }
+
+        var complete = true;
+        var tk2d = node.Tk2d as tk2dSprite;
+        if (tk2d != null) {
+            // Palabras clave: se apagan las que sobran y se encienden las nuevas
+            _keywordScratch.Clear();
+            for (var i = 0; i < record.KeywordCount; i++) {
+                if (_names.TryGetValue(frame.Keywords[record.KeywordStart + i], out var keyword)) {
+                    _keywordScratch.Add(keyword);
+                } else {
+                    complete = false;
+                }
+            }
+
+            foreach (var keyword in node.EnabledKeywords) {
+                if (!_keywordScratch.Contains(keyword)) {
+                    tk2d.DisableKeyword(keyword);
+                }
+            }
+
+            foreach (var keyword in _keywordScratch) {
+                if (!node.EnabledKeywords.Contains(keyword)) {
+                    tk2d.EnableKeyword(keyword);
+                }
+            }
+
+            node.EnabledKeywords.Clear();
+            node.EnabledKeywords.AddRange(_keywordScratch);
+            for (var i = 0; i < record.PropCount; i++) {
+                var prop = frame.Props[record.PropStart + i];
+                if (!_names.TryGetValue(prop.Name, out var name)) {
+                    complete = false;
+                    continue;
+                }
+
+                var id = Shader.PropertyToID(name);
+                if (!prop.IsVector) {
+                    tk2d.SetFloat(id, prop.X);
+                    if (!node.SetFloats.Contains(id)) {
+                        node.SetFloats.Add(id);
+                    }
+                }
+
+                // Los colores y vectores de un sprite tk2d no se tocan: su material puede ser el mismo objeto que el de
+                // la Hornet local (la copia se instanció de ella) y se cambiaría también en ella
+            }
+        } else if (record.KeywordCount > 0 || record.PropCount > 0 || record.MaterialName != NameHash(node.OriginalMaterial)) {
+            var source = node.OriginalMaterial;
+            if (record.MaterialName != NameHash(node.OriginalMaterial)) {
+                source = VisualAssets.FindMaterial(record.MaterialName) ?? source;
+            }
+
+            if (source != null) {
+                if (node.Instance == null || node.Instance.shader != source.shader) {
+                    if (node.Instance != null) {
+                        Object.Destroy(node.Instance);
+                    }
+
+                    node.Instance = new Material(source);
+                }
+
+                _keywordScratch.Clear();
+                for (var i = 0; i < record.KeywordCount; i++) {
+                    if (_names.TryGetValue(frame.Keywords[record.KeywordStart + i], out var keyword)) {
+                        _keywordScratch.Add(keyword);
+                    } else {
+                        complete = false;
+                    }
+                }
+
+                node.Instance.shaderKeywords = _keywordScratch.ToArray();
+                for (var i = 0; i < record.PropCount; i++) {
+                    var prop = frame.Props[record.PropStart + i];
+                    if (!_names.TryGetValue(prop.Name, out var name)) {
+                        complete = false;
+                        continue;
+                    }
+
+                    if (prop.IsVector) {
+                        node.Instance.SetVector(name, new Vector4(prop.X, prop.Y, prop.Z, prop.W));
+                    } else {
+                        node.Instance.SetFloat(name, prop.X);
+                    }
+                }
+
+                renderer.sharedMaterial = node.Instance;
             }
         }
+
+        // Bloque de propiedades (destellos)
+        _block.Clear();
+        for (var i = 0; i < record.BlockCount; i++) {
+            var prop = frame.Props[record.BlockStart + i];
+            if (!_names.TryGetValue(prop.Name, out var name)) {
+                complete = false;
+                continue;
+            }
+
+            if (prop.IsVector) {
+                _block.SetVector(name, new Vector4(prop.X, prop.Y, prop.Z, prop.W));
+            } else {
+                _block.SetFloat(name, prop.X);
+            }
+        }
+
+        if (record.BlockCount > 0 || node.HasBlock) {
+            renderer.SetPropertyBlock(record.BlockCount > 0 ? _block : null);
+            node.HasBlock = record.BlockCount > 0;
+        }
+
+        // Si faltaba algún nombre, se vuelve a aplicar cuando llegue el siguiente detalle
+        node.HasMaterialState = complete;
+        node.MaterialSignature = signature;
     }
+
+    private static void ResetMaterial(MirrorNode node) {
+        var renderer = node.Renderer;
+        if (node.Tk2d is tk2dSprite tk2d) {
+            foreach (var keyword in node.EnabledKeywords) {
+                tk2d.DisableKeyword(keyword);
+            }
+
+            // Los valores puestos vuelven a los del material original
+            foreach (var id in node.SetFloats) {
+                if (node.OriginalMaterial != null && node.OriginalMaterial.HasProperty(id)) {
+                    tk2d.SetFloat(id, node.OriginalMaterial.GetFloat(id));
+                }
+            }
+
+            node.EnabledKeywords.Clear();
+            node.SetFloats.Clear();
+        } else if (node.Instance != null) {
+            renderer.sharedMaterial = node.OriginalMaterial;
+            Object.Destroy(node.Instance);
+            node.Instance = null;
+        }
+
+        if (node.HasBlock) {
+            renderer.SetPropertyBlock(null);
+            node.HasBlock = false;
+        }
+
+        node.HasMaterialState = false;
+        node.MaterialSignature = 0;
+    }
+
+    private static uint NameHash(Material material) =>
+        material == null ? 0 : VisualHash.Of(LocalVisuals.BaseName(material.name));
 
     private static void ApplyEmit(MirrorNode node, byte state) {
         var emitting = (state & 1) != 0;
@@ -486,7 +677,7 @@ internal sealed class VisualMirror {
                 visible++;
             }
 
-            if (node.Copy == null || show == node.Visible) {
+            if (node.IsMain || node.Copy == null || show == node.Visible) {
                 continue;
             }
 
@@ -542,9 +733,26 @@ internal sealed class VisualMirror {
     /// <summary>Lo borra todo (cambio de sala, la marioneta se va).</summary>
     public void Clear() {
         foreach (var node in _nodes.Values) {
+            if (node.IsMain) {
+                // Es la marioneta: vuelve a su aspecto propio
+                if (node.Copy != null) {
+                    ResetMaterial(node);
+                }
+
+                continue;
+            }
+
             if (node.Copy != null) {
                 Object.Destroy(node.Copy);
             }
+
+            if (node.Instance != null) {
+                Object.Destroy(node.Instance);
+            }
+        }
+
+        if (_avatar != null) {
+            _avatar.ExternalLook = false;
         }
 
         foreach (var root in _roots.Values) {
@@ -562,13 +770,8 @@ internal sealed class VisualMirror {
         _frames.Clear();
         _hasApplied = false;
         _appliedTick = 0;
-        MainColor = null;
-        MainFlash = 0f;
     }
 
     private static Color32 Unpack(uint rgba) =>
         new((byte) (rgba >> 24), (byte) (rgba >> 16), (byte) (rgba >> 8), (byte) rgba);
-
-    private static Color UnpackRgb(uint rgb) =>
-        new Color32((byte) (rgb >> 16), (byte) (rgb >> 8), (byte) rgb, 255);
 }

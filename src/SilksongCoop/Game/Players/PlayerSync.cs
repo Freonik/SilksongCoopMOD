@@ -293,10 +293,7 @@ internal sealed partial class PlayerSync {
             remote.Avatar.SetNameVisible(state.Visible);
             remote.Avatar.Apply(state, _sprites, z);
             if (remote.Mirror != null) {
-                remote.Mirror.Apply(remote.Buffer.RenderTick, remote.Avatar.Body, _hero.transform);
-                if (remote.Mirror.Active && remote.Mirror.MainColor is { } color) {
-                    remote.Avatar.SetMainLook(color, remote.Mirror.MainFlash, remote.Mirror.MainFlashColor);
-                }
+                remote.Mirror.Apply(remote.Buffer.RenderTick, remote.Avatar, _hero.transform);
             }
 
             visible++;
