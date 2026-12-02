@@ -231,6 +231,10 @@ public static class Coop {
     }
 
     /// <summary>Resumen del espejo: lo que se envía y lo que se dibuja de los compañeros.</summary>
+    /// <summary>Lo que se capturó de los sonidos de Hornet local (para el diagnóstico).</summary>
+    public static string DescribeSounds() =>
+        CoopRunner.Instance != null ? CoopRunner.Instance.Players.DescribeSounds() : "sin coop";
+
     public static string DescribeMirror() =>
         CoopRunner.Instance != null ? CoopRunner.Instance.Players.DescribeMirror() : "sin coop";
 }

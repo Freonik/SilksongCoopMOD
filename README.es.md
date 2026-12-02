@@ -26,6 +26,7 @@ Un jugador **hostea** un mundo cooperativo y sus amigos **se unen**. Todos juega
 mismo a la vez:
 
 - **De 2 a 4 jugadores**, cada uno con su Hornet y sus herramientas, blasones, habilidades de seda, rosarios y progreso.
+- **Ves y oyes a tu compañero** tal como en su pantalla: cada animación, efecto y sonido de su Hornet.
 - **El mundo del anfitrión es el de todos:** jefes, arenas, palancas, puertas, pulgas rescatadas, Bellhart y los cambios
   de acto pasan una vez, para todos.
 - **Enemigos y jefes sincronizados**, con sus ataques, proyectiles y botín.

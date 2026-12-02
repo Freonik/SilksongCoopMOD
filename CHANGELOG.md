@@ -18,6 +18,9 @@
 - **Right from the first time**: the copies of all of Hornet's parts are prepared, a few per frame, when your partner
   enters the room, and those of what they throw are reused; so even the first slash, tool or skill of the session is
   seen complete, without stutters.
+- **You hear your partner**: their slashes, jumps, dashes, landings, footsteps, voice, binds, skills, tools and taunts
+  play on your PC with the same sound, volume and pitch, at the same moment you see them. Further away they sound
+  quieter, and past a long half-screen you no longer hear them.
 - **"Multiplayer" in the pause menu**, between Options and Quit to Menu, styled like the game:
   - **The game:** the world, the room code (hidden until you ask, and copyable) and who is connected, with their ping.
   - **Partners:** each partner's health, silk, rosaries and area, and whether they are paused, at a bench or dead.

@@ -76,6 +76,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         // Lo que crea Hornet fuera de su cuerpo, para el espejo
         try {
             global::SilksongCoop.Game.Players.Visuals.HeroOwnership.Install(harmony);
+            global::SilksongCoop.Game.Players.Sounds.SoundCapture.Install(harmony);
         } catch (Exception e) {
             Log.Error("La vigilancia de lo que crea Hornet (el espejo no mostrará proyectiles ni efectos sueltos)", e);
         }

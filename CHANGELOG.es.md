@@ -18,6 +18,9 @@
 - **Bien desde la primera vez**: las copias de todas las partes de Hornet se preparan, unas pocas por frame, cuando tu
   compañero entra en la sala, y las de lo que lanza se reutilizan; así hasta el primer tajo, herramienta o habilidad de
   la sesión se ve completo y sin tirones.
+- **Oyes a tu compañero**: sus tajos, saltos, dash, aterrizajes, pasos, voces, curaciones, habilidades, herramientas y
+  burlas suenan en tu PC con el mismo sonido, volumen y tono, a la vez que lo ves hacerlo. Si está lejos se oye menos, y
+  a más de media pantalla larga deja de oírse.
 - **«Multijugador» en el menú de pausa**, entre Opciones y Salir al menú, con el mismo estilo que el juego:
   - **La partida:** el mundo, el código (oculto hasta que lo pides, y se puede copiar) y quién está conectado con su ping.
   - **Compañeros:** la vida, la seda, los rosarios y la zona de cada uno, y si está en pausa, en un banco o muerta.

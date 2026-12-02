@@ -26,6 +26,7 @@ One player **hosts** a co-op world and their friends **join** it. Everyone plays
 same thing at the same time:
 
 - **2 to 4 players**, each one as Hornet, with their own tools, crests, silk skills, rosaries and progress.
+- **You see and hear your partner** just as on their screen: every animation, effect and sound of their Hornet.
 - **The host's world is the shared world:** bosses, arenas, levers, doors, rescued fleas, Bellhart and the act changes
   happen once, for everyone.
 - **Enemies and bosses are synchronized**, including their attacks, projectiles and drops.

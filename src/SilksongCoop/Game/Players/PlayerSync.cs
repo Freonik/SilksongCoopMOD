@@ -28,6 +28,8 @@ internal sealed partial class PlayerSync {
         public readonly Dictionary<uint, string> Names = new();
 
         public VisualMirror Mirror;
+
+        public Sounds.RemoteSounds Sounds;
     }
 
     /// <summary>Nombres guardados por jugador remoto, como mucho (se ignoran los demás).</summary>
@@ -37,6 +39,7 @@ internal sealed partial class PlayerSync {
     private readonly MessageHandler _onState;
     private readonly MessageHandler _onVisuals;
     private readonly MessageHandler _onVisualNames;
+    private readonly MessageHandler _onSounds;
     private GameSession _session;
 
     // Jugador local
@@ -59,10 +62,14 @@ internal sealed partial class PlayerSync {
         _onState = OnState;
         _onVisuals = OnVisuals;
         _onVisualNames = OnVisualNames;
+        _onSounds = OnSounds;
     }
 
     /// <summary>Espejo de lo que dibuja Hornet local (lado del que envía).</summary>
     public LocalVisuals Visuals { get; } = new();
+
+    /// <summary>Lo que suena de Hornet local.</summary>
+    public Sounds.LocalSounds Sounds { get; } = new();
 
     /// <summary>Número de jugadores remotos dibujados en la sala.</summary>
     public int VisibleCount { get; private set; }
@@ -78,6 +85,8 @@ internal sealed partial class PlayerSync {
         LocalVisuals.RegisterRoutes();
         session.On(LocalVisuals.VisualsMessage, _onVisuals);
         session.On(LocalVisuals.NamesMessage, _onVisualNames);
+        global::SilksongCoop.Game.Players.Sounds.LocalSounds.RegisterRoutes();
+        session.On(global::SilksongCoop.Game.Players.Sounds.LocalSounds.SoundsMessage, _onSounds);
         Visuals.Reset();
         session.PlayerJoined += OnPlayerJoined;
         session.PlayerLeft += OnPlayerLeft;
@@ -94,6 +103,7 @@ internal sealed partial class PlayerSync {
             _session.On(MessageType.PlayerState, null);
             _session.On(LocalVisuals.VisualsMessage, null);
             _session.On(LocalVisuals.NamesMessage, null);
+            _session.On(global::SilksongCoop.Game.Players.Sounds.LocalSounds.SoundsMessage, null);
             _session.PlayerJoined -= OnPlayerJoined;
             _session.PlayerLeft -= OnPlayerLeft;
             _session.PlayerSceneChanged -= OnPlayerSceneChanged;
@@ -130,6 +140,7 @@ internal sealed partial class PlayerSync {
         _localSceneHash = PlayerSnapshot.HashScene(scene);
         _hasLastSent = false;
         HeroOwnership.Clear();
+        Sounds.Reset();
         foreach (var remote in _remotes.Values) {
             remote.Buffer.Clear();
             DestroyAvatar(remote);
@@ -177,6 +188,7 @@ internal sealed partial class PlayerSync {
         }
 
         Visuals.Send(_session, _hero, _tick, _localSceneHash);
+        Sounds.Collect(_session, _hero.transform, _tick, _localSceneHash);
     }
 
     /// <summary>Cada frame con partida: qué es de Hornet (lo que crea) y los parches pendientes.</summary>
@@ -231,6 +243,15 @@ internal sealed partial class PlayerSync {
         remote.Mirror.Receive(reader, _localSceneHash);
     }
 
+    private void OnSounds(SessionPlayer from, PacketReader reader) {
+        if (!_remotes.TryGetValue(from.Id, out var remote) || _localSceneHash == 0) {
+            return;
+        }
+
+        remote.Sounds ??= new Sounds.RemoteSounds(remote.Player.Name);
+        remote.Sounds.Receive(reader, _localSceneHash);
+    }
+
     private void OnVisualNames(SessionPlayer from, PacketReader reader) {
         if (!_remotes.TryGetValue(from.Id, out var remote)) {
             return;
@@ -247,6 +268,16 @@ internal sealed partial class PlayerSync {
     }
 
     /// <summary>Resumen del espejo (para el registro).</summary>
+    /// <summary>Lo que suena de Hornet local y lo que se oye de cada compañero (para el diagnóstico).</summary>
+    public string DescribeSounds() {
+        var text = Sounds.Describe();
+        foreach (var remote in _remotes.Values) {
+            text += $"\noídos de {remote.Player.Name}: {(remote.Sounds != null ? remote.Sounds.Describe() : "nada")}";
+        }
+
+        return text;
+    }
+
     public string DescribeMirror() {
         var text = $"envío: {Visuals.LastNodeCount} nodos, {Visuals.LastBytes} B, [{Visuals.DescribeStats()}] {HeroOwnership.Owned.Count} raíces creadas, " +
                    $"{HeroOwnership.PatchedCount} métodos vigilados";
@@ -293,6 +324,8 @@ internal sealed partial class PlayerSync {
                 remote.Mirror.Apply(remote.Buffer.RenderTick, remote.Avatar, _hero.transform);
             }
 
+            remote.Sounds?.Update(remote.Buffer.RenderTick, remote.Avatar.Body.position, _hero.transform);
+
             visible++;
         }
 
@@ -315,6 +348,7 @@ internal sealed partial class PlayerSync {
 
     private static void DestroyAvatar(Remote remote) {
         remote.Mirror?.Clear();
+        remote.Sounds?.Clear();
         remote.Avatar?.Destroy();
         remote.Avatar = null;
     }
@@ -329,6 +363,7 @@ internal sealed partial class PlayerSync {
     private void OnPlayerLeft(SessionPlayer player) {
         if (_remotes.TryGetValue(player.Id, out var remote)) {
             DestroyAvatar(remote);
+            remote.Sounds?.Destroy();
             _remotes.Remove(player.Id);
         }
     }
