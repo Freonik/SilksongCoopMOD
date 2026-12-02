@@ -60,6 +60,13 @@ internal sealed class CoopRunner : MonoBehaviour {
     }
 
     private void Install(Harmony harmony) {
+        // Lo que crea Hornet fuera de su cuerpo, para el espejo
+        try {
+            global::SilksongCoop.Game.Players.Visuals.HeroOwnership.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("La vigilancia de lo que crea Hornet (el espejo no mostrará proyectiles ni efectos sueltos)", e);
+        }
+
         // El host vuelve al menú: antes recoge el personaje de cada invitado
         var returnToMenu = AccessTools.Method(typeof(GameManager), "ReturnToMainMenu");
         if (returnToMenu != null) {
@@ -289,6 +296,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Players.SetLocalScene(scene);
         } catch (Exception e) {
             Log.Error("La sala local", e);
+        }
+
+        try {
+            Players.UpdateOwnership();
+        } catch (Exception e) {
+            Log.Error("Lo que crea Hornet", e);
         }
 
         try {

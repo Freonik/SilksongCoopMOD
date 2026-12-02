@@ -154,4 +154,27 @@ public static class Coop {
         position = default;
         return CoopRunner.Instance != null && CoopRunner.Instance.Players.TryGetAvatarPosition(id, out position);
     }
+
+    /// <summary>Si un renderer de este PC está en el espejo que ven los demás (Hornet o algo que ella creó).</summary>
+    public static bool MirrorCovers(UnityEngine.Renderer renderer) =>
+        CoopRunner.Instance != null && CoopRunner.Instance.Players.Visuals.Covers(renderer);
+
+    /// <summary>Si un renderer de Hornet queda fuera del espejo a propósito (lo de la pantalla del jugador local).</summary>
+    public static bool MirrorExcludes(UnityEngine.Renderer renderer) =>
+        CoopRunner.Instance != null && CoopRunner.Instance.Players.Visuals.Excluded(renderer);
+
+    /// <summary>Si un objeto es una copia del espejo de un compañero (para no confundirlo con lo propio).</summary>
+    public static bool IsMirrorCopy(UnityEngine.Transform t) {
+        for (var x = t; x != null; x = x.parent) {
+            if (x.name.StartsWith("SilksongCoop", StringComparison.Ordinal)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Resumen del espejo: lo que se envía y lo que se dibuja de los compañeros.</summary>
+    public static string DescribeMirror() =>
+        CoopRunner.Instance != null ? CoopRunner.Instance.Players.DescribeMirror() : "sin coop";
 }

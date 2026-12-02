@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using SilksongCoop.Game.Players.Visuals;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
 using UnityEngine;
@@ -22,10 +23,20 @@ internal sealed partial class PlayerSync {
         public float? BenchX;
 
         public float BenchVelocity;
+
+        /// <summary>Nombres de rutas y prefabs que anunció (para copiar lo que esta Hornet no tiene).</summary>
+        public readonly Dictionary<uint, string> Names = new();
+
+        public VisualMirror Mirror;
     }
+
+    /// <summary>Nombres guardados por jugador remoto, como mucho (se ignoran los demás).</summary>
+    private const int MaxNamesPerPlayer = 8192;
 
     private readonly Dictionary<ushort, Remote> _remotes = new();
     private readonly MessageHandler _onState;
+    private readonly MessageHandler _onVisuals;
+    private readonly MessageHandler _onVisualNames;
     private GameSession _session;
 
     // Jugador local
@@ -47,7 +58,12 @@ internal sealed partial class PlayerSync {
 
     public PlayerSync() {
         _onState = OnState;
+        _onVisuals = OnVisuals;
+        _onVisualNames = OnVisualNames;
     }
+
+    /// <summary>Espejo de lo que dibuja Hornet local (lado del que envía).</summary>
+    public LocalVisuals Visuals { get; } = new();
 
     /// <summary>Número de jugadores remotos dibujados en la sala.</summary>
     public int VisibleCount { get; private set; }
@@ -60,6 +76,10 @@ internal sealed partial class PlayerSync {
     public void Attach(GameSession session) {
         _session = session;
         session.On(MessageType.PlayerState, _onState);
+        LocalVisuals.RegisterRoutes();
+        session.On(LocalVisuals.VisualsMessage, _onVisuals);
+        session.On(LocalVisuals.NamesMessage, _onVisualNames);
+        Visuals.Reset();
         session.PlayerJoined += OnPlayerJoined;
         session.PlayerLeft += OnPlayerLeft;
         session.PlayerSceneChanged += OnPlayerSceneChanged;
@@ -73,6 +93,8 @@ internal sealed partial class PlayerSync {
     public void Detach() {
         if (_session != null) {
             _session.On(MessageType.PlayerState, null);
+            _session.On(LocalVisuals.VisualsMessage, null);
+            _session.On(LocalVisuals.NamesMessage, null);
             _session.PlayerJoined -= OnPlayerJoined;
             _session.PlayerLeft -= OnPlayerLeft;
             _session.PlayerSceneChanged -= OnPlayerSceneChanged;
@@ -80,11 +102,12 @@ internal sealed partial class PlayerSync {
         }
 
         foreach (var remote in _remotes.Values) {
-            remote.Avatar?.Destroy();
+            DestroyAvatar(remote);
         }
 
         _remotes.Clear();
         _hasLastSent = false;
+        HeroOwnership.SetHero(null);
     }
 
     /// <summary>Posición de la marioneta de un jugador remoto dibujada en la sala.</summary>
@@ -107,6 +130,7 @@ internal sealed partial class PlayerSync {
         _localScene = scene;
         _localSceneHash = PlayerSnapshot.HashScene(scene);
         _hasLastSent = false;
+        HeroOwnership.Clear();
         foreach (var remote in _remotes.Values) {
             remote.Buffer.Clear();
             DestroyAvatar(remote);
@@ -143,17 +167,24 @@ internal sealed partial class PlayerSync {
             SpriteId = (ushort) _heroSprite.spriteId
         };
 
-        if (_hasLastSent && state.SameLook(_lastSent) && _tick - _lastSentTick < IdleResendTicks) {
-            return;
+        if (!_hasLastSent || !state.SameLook(_lastSent) || _tick - _lastSentTick >= IdleResendTicks) {
+            var writer = _session.Begin(MessageType.PlayerState);
+            state.Write(writer);
+            _session.End();
+            _lastSent = state;
+            _lastSentTick = _tick;
+            _hasLastSent = true;
+            Sent++;
         }
 
-        var writer = _session.Begin(MessageType.PlayerState);
-        state.Write(writer);
-        _session.End();
-        _lastSent = state;
-        _lastSentTick = _tick;
-        _hasLastSent = true;
-        Sent++;
+        Visuals.Send(_session, _hero, _tick, _localSceneHash);
+    }
+
+    /// <summary>Cada frame con partida: qué es de Hornet (lo que crea) y los parches pendientes.</summary>
+    public void UpdateOwnership() {
+        var hero = _session != null && _localScene.Length > 0 ? HeroController.instance : null;
+        HeroOwnership.SetHero(hero != null ? hero.transform : null);
+        HeroOwnership.Tick();
     }
 
     private bool RefreshHero() {
@@ -197,6 +228,42 @@ internal sealed partial class PlayerSync {
         remote.Buffer.Add(_incoming, Time.unscaledTimeAsDouble, Time.unscaledDeltaTime < 0.1f);
     }
 
+    private void OnVisuals(SessionPlayer from, PacketReader reader) {
+        if (!_remotes.TryGetValue(from.Id, out var remote) || _localSceneHash == 0) {
+            return;
+        }
+
+        remote.Mirror ??= new VisualMirror(remote.Player.Name, remote.Names);
+        remote.Mirror.Receive(reader, _localSceneHash);
+    }
+
+    private void OnVisualNames(SessionPlayer from, PacketReader reader) {
+        if (!_remotes.TryGetValue(from.Id, out var remote)) {
+            return;
+        }
+
+        var count = reader.ReadByte();
+        for (var i = 0; i < count; i++) {
+            var hash = reader.ReadUInt();
+            var text = reader.ReadString(600);
+            if (remote.Names.Count < MaxNamesPerPlayer || remote.Names.ContainsKey(hash)) {
+                remote.Names[hash] = text;
+            }
+        }
+    }
+
+    /// <summary>Resumen del espejo (para el registro).</summary>
+    public string DescribeMirror() {
+        var text = $"envío: {Visuals.LastNodeCount} nodos, {Visuals.LastBytes} B, {HeroOwnership.Owned.Count} raíces creadas, " +
+                   $"{HeroOwnership.PatchedCount} métodos vigilados";
+        foreach (var remote in _remotes.Values) {
+            text += $"; {remote.Player.Name}: {(remote.Mirror != null ? remote.Mirror.VisibleNodes : 0)} nodos dibujados, " +
+                    $"{remote.Names.Count} nombres";
+        }
+
+        return text;
+    }
+
     /// <summary>Dibuja a los remotos de la sala. Llamar en LateUpdate, después de actualizar la red.</summary>
     public void UpdateAvatars() {
         var time = Time.unscaledTimeAsDouble;
@@ -225,6 +292,13 @@ internal sealed partial class PlayerSync {
             remote.Avatar ??= new RemoteAvatar(remote.Player.Name, _hero, Font);
             remote.Avatar.SetNameVisible(state.Visible);
             remote.Avatar.Apply(state, _sprites, z);
+            if (remote.Mirror != null) {
+                remote.Mirror.Apply(remote.Buffer.RenderTick, remote.Avatar.Body, _hero.transform);
+                if (remote.Mirror.Active && remote.Mirror.MainColor is { } color) {
+                    remote.Avatar.SetMainLook(color, remote.Mirror.MainFlash, remote.Mirror.MainFlashColor);
+                }
+            }
+
             visible++;
         }
 
@@ -246,6 +320,7 @@ internal sealed partial class PlayerSync {
     }
 
     private static void DestroyAvatar(Remote remote) {
+        remote.Mirror?.Clear();
         remote.Avatar?.Destroy();
         remote.Avatar = null;
     }
@@ -253,6 +328,7 @@ internal sealed partial class PlayerSync {
     private void OnPlayerJoined(SessionPlayer player) {
         if (!player.IsLocal && !_remotes.ContainsKey(player.Id)) {
             _remotes[player.Id] = new Remote { Player = player };
+            Visuals.ResetAnnouncements();
         }
     }
 
@@ -267,6 +343,10 @@ internal sealed partial class PlayerSync {
         if (!player.IsLocal && _remotes.TryGetValue(player.Id, out var remote)) {
             remote.Buffer.Clear();
             DestroyAvatar(remote);
+            // Entra en la sala de esta Hornet: puede no conocer los nombres ya anunciados
+            if (player.Scene == _localScene) {
+                Visuals.ResetAnnouncements();
+            }
         }
     }
 }

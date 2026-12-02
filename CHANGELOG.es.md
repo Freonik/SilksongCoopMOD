@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.3.0)
+
+- **Ves todo lo que hace la Hornet de tu compañero, tal como se ve en su pantalla**: cada tajo, dash, salto y aterrizaje,
+  los efectos de la aguja, luces, partículas y destellos, también lo que deja en el mundo (polvo, chispas en la pared,
+  proyectiles y efectos de herramientas) y los efectos de blasones o herramientas que tú no tienes. En vez de rehacer cada
+  animación una a una, el mod copia lo que se está dibujando, así que no falta ninguna, y las copias son solo visuales: no
+  pueden golpear, chocar ni activar nada.
+
 ## Sin publicar (0.2.0)
 
 - **Mundos coop aparte**, como en HKMultiplayer: el multijugador nunca toca tus cuatro partidas normales. El host elige

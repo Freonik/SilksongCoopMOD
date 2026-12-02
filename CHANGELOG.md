@@ -2,6 +2,14 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.3.0)
+
+- **You see everything your partner's Hornet does, exactly as on their screen**: every slash, dash, jump and landing,
+  needle effect, light, particle and flash, including what she leaves in the world (dust, sparks on walls, projectiles
+  and tool effects) and the effects of crests or tools you don't have yourself. Instead of rebuilding each animation one
+  by one, the mod copies whatever is being drawn, so nothing is left out, and the copies are purely visual: they can't
+  hit, collide or trigger anything.
+
 ## Unreleased (0.2.0)
 
 - **Separate coop worlds**, like in HKMultiplayer: multiplayer never touches your four normal saves. The host picks or

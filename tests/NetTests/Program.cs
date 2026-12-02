@@ -53,6 +53,7 @@ public static partial class Program {
         RunCongestionTests();
         RunSafeFileTests();
         RunWorldTests();
+        RunVisualTests();
         RunLogSummaryTests();
         RunGameBuildTests();
         RunOutageTests();

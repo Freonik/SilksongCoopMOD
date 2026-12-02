@@ -1,0 +1,267 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using SilksongCoop.Util;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace SilksongCoop.Game.Players.Visuals;
+
+/// <summary>
+/// Lo que el espejo necesita encontrar por nombre en este PC: rutas de nodos (iguales en todos los PC), sprites,
+/// colecciones de tk2d y prefabs cargados. Las tablas se rehacen al fallar una búsqueda, como mucho cada pocos segundos.
+/// </summary>
+internal static class VisualAssets {
+    /// <summary>Mínimo entre dos recorridos de todos los recursos cargados (cuestan unos milisegundos).</summary>
+    private const float RebuildInterval = 3f;
+
+    private static readonly Dictionary<Sprite, uint> SpriteHashes = new();
+    private static readonly Dictionary<tk2dSpriteCollectionData, uint> CollectionHashes = new();
+
+    private static readonly Dictionary<uint, Sprite> SpritesByHash = new();
+    private static readonly Dictionary<uint, tk2dSpriteCollectionData> CollectionsByHash = new();
+    private static readonly Dictionary<string, List<GameObject>> PrefabsByName = new();
+
+    private static float _spritesBuilt = -100f;
+    private static float _collectionsBuilt = -100f;
+    private static float _prefabsBuilt = -100f;
+
+    private static readonly StringBuilder PathBuilder = new();
+    private static readonly List<string> PathParts = new();
+
+    // =====================================================================================================
+    // Huellas (lado del que envía, con caché por objeto)
+    // =====================================================================================================
+
+    public static uint HashOf(Sprite sprite) {
+        if (sprite == null) {
+            return 0;
+        }
+
+        if (!SpriteHashes.TryGetValue(sprite, out var hash)) {
+            hash = VisualHash.Sprite(sprite.name, sprite.texture != null ? sprite.texture.name : null);
+            SpriteHashes[sprite] = hash;
+            SpritesByHash[hash] = sprite;
+        }
+
+        return hash;
+    }
+
+    public static uint HashOf(tk2dSpriteCollectionData collection) {
+        if (collection == null) {
+            return 0;
+        }
+
+        if (!CollectionHashes.TryGetValue(collection, out var hash)) {
+            hash = VisualHash.Of(CollectionName(collection));
+            CollectionHashes[collection] = hash;
+            CollectionsByHash[hash] = collection;
+        }
+
+        return hash;
+    }
+
+    private static string CollectionName(tk2dSpriteCollectionData collection) =>
+        string.IsNullOrEmpty(collection.spriteCollectionName) ? collection.name : collection.spriteCollectionName;
+
+    // =====================================================================================================
+    // Búsquedas (lado del que dibuja)
+    // =====================================================================================================
+
+    public static Sprite FindSprite(uint hash) {
+        if (hash == 0) {
+            return null;
+        }
+
+        if (SpritesByHash.TryGetValue(hash, out var sprite) && sprite != null) {
+            return sprite;
+        }
+
+        if (Time.unscaledTime - _spritesBuilt < RebuildInterval) {
+            return null;
+        }
+
+        _spritesBuilt = Time.unscaledTime;
+        foreach (var s in Resources.FindObjectsOfTypeAll<Sprite>()) {
+            HashOf(s);
+        }
+
+        return SpritesByHash.TryGetValue(hash, out sprite) ? sprite : null;
+    }
+
+    public static tk2dSpriteCollectionData FindCollection(uint hash) {
+        if (hash == 0) {
+            return null;
+        }
+
+        if (CollectionsByHash.TryGetValue(hash, out var collection) && collection != null) {
+            return collection;
+        }
+
+        if (Time.unscaledTime - _collectionsBuilt < RebuildInterval) {
+            return null;
+        }
+
+        _collectionsBuilt = Time.unscaledTime;
+        foreach (var c in Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>()) {
+            HashOf(c);
+        }
+
+        return CollectionsByHash.TryGetValue(hash, out collection) ? collection : null;
+    }
+
+    /// <summary>Prefabs cargados (no de una escena) con ese nombre.</summary>
+    public static List<GameObject> FindPrefabs(string name) {
+        if (string.IsNullOrEmpty(name)) {
+            return null;
+        }
+
+        if (PrefabsByName.TryGetValue(name, out var list) && list.Count > 0 && list[0] != null) {
+            return list;
+        }
+
+        if (Time.unscaledTime - _prefabsBuilt < RebuildInterval) {
+            return null;
+        }
+
+        _prefabsBuilt = Time.unscaledTime;
+        PrefabsByName.Clear();
+        foreach (var go in Resources.FindObjectsOfTypeAll<GameObject>()) {
+            if (go == null || go.scene.IsValid() || go.transform.parent != null) {
+                continue;
+            }
+
+            var key = HeroOwnership.StripClone(go.name);
+            if (!PrefabsByName.TryGetValue(key, out var entries)) {
+                entries = new List<GameObject>(1);
+                PrefabsByName[key] = entries;
+            }
+
+            entries.Add(go);
+        }
+
+        return PrefabsByName.TryGetValue(name, out list) ? list : null;
+    }
+
+    // =====================================================================================================
+    // Rutas
+    // =====================================================================================================
+
+    /// <summary>
+    /// Ruta de <paramref name="node"/> desde <paramref name="root"/> (sin incluirla), con «#k» si tiene k hermanos
+    /// anteriores con el mismo nombre. Vacía si es la raíz.
+    /// </summary>
+    public static string PathOf(Transform node, Transform root) {
+        PathParts.Clear();
+        for (var x = node; x != null && x != root; x = x.parent) {
+            PathParts.Add(Segment(x));
+        }
+
+        PathBuilder.Clear();
+        for (var i = PathParts.Count - 1; i >= 0; i--) {
+            if (PathBuilder.Length > 0) {
+                PathBuilder.Append('/');
+            }
+
+            PathBuilder.Append(PathParts[i]);
+        }
+
+        return PathBuilder.ToString();
+    }
+
+    private static string Segment(Transform t) {
+        var parent = t.parent;
+        if (parent == null) {
+            return t.name;
+        }
+
+        var same = 0;
+        var index = t.GetSiblingIndex();
+        for (var i = 0; i < index; i++) {
+            if (parent.GetChild(i).name == t.name) {
+                same++;
+            }
+        }
+
+        return same == 0 ? t.name : t.name + "#" + same;
+    }
+
+    /// <summary>Todos los descendientes de <paramref name="root"/> por la huella de su ruta.</summary>
+    public static void MapDescendants(Transform root, Dictionary<uint, Transform> map) {
+        map.Clear();
+        Walk(root, string.Empty, map);
+    }
+
+    private static void Walk(Transform t, string path, Dictionary<uint, Transform> map) {
+        var counts = new Dictionary<string, int>();
+        for (var i = 0; i < t.childCount; i++) {
+            var child = t.GetChild(i);
+            counts.TryGetValue(child.name, out var same);
+            counts[child.name] = same + 1;
+            var segment = same == 0 ? child.name : child.name + "#" + same;
+            var childPath = path.Length == 0 ? segment : path + "/" + segment;
+            map[VisualHash.Of(childPath)] = child;
+            Walk(child, childPath, map);
+        }
+    }
+
+    /// <summary>Busca un nodo por su ruta con «#k» (la de <see cref="PathOf"/>).</summary>
+    public static Transform FindPath(Transform root, string path) {
+        if (root == null || path == null) {
+            return null;
+        }
+
+        var current = root;
+        foreach (var segment in path.Split('/')) {
+            var name = segment;
+            var wanted = 0;
+            var hash = segment.LastIndexOf('#');
+            if (hash > 0 && int.TryParse(segment.Substring(hash + 1), out var k)) {
+                name = segment.Substring(0, hash);
+                wanted = k;
+            }
+
+            Transform found = null;
+            var seen = 0;
+            for (var i = 0; i < current.childCount; i++) {
+                var child = current.GetChild(i);
+                if (child.name != name) {
+                    continue;
+                }
+
+                if (seen == wanted) {
+                    found = child;
+                    break;
+                }
+
+                seen++;
+            }
+
+            if (found == null) {
+                return null;
+            }
+
+            current = found;
+        }
+
+        return current;
+    }
+
+    public static void ClearCaches() {
+        SpriteHashes.Clear();
+        CollectionHashes.Clear();
+        SpritesByHash.Clear();
+        CollectionsByHash.Clear();
+        PrefabsByName.Clear();
+        _spritesBuilt = _collectionsBuilt = _prefabsBuilt = -100f;
+    }
+
+    /// <summary>Registra una vez por clave (no llena el registro con el mismo aviso).</summary>
+    private static readonly HashSet<string> Warned = new();
+
+    public static void WarnOnce(string key, string message) {
+        if (Warned.Count < 500 && Warned.Add(key)) {
+            Log.Warn(message);
+        }
+    }
+}
