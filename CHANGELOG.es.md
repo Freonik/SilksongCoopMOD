@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.4.0)
+
+- **Ves a tus compañeros en el HUD**, arriba a la derecha y con los sprites del juego: su nombre, sus máscaras, su
+  seda y si está caída, en pausa, en un banco o en otra zona. Cuando le cambia la vida, sus máscaras salen un momento
+  sobre su cabeza, y una flecha en el borde de la pantalla señala a los compañeros de la sala que no se ven.
+- **El nombre sobre cada compañero** se escribe con la letra de los títulos del juego.
+
 ## Sin publicar (0.3.0)
 
 - **Ves todo lo que hace la Hornet de tu compañero, tal como se ve en su pantalla**: cada tajo, dash, salto y aterrizaje,

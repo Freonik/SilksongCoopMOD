@@ -2,6 +2,13 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.4.0)
+
+- **Your partners on the HUD**, top right and with the game's own sprites: their name, masks, silk and whether they
+  are down, paused, at a bench or in another area. When their health changes, their masks briefly show above their
+  head, and an arrow at the screen edge points to partners in the room who are off-screen.
+- **The name above each partner** uses the game's title font.
+
 ## Unreleased (0.3.0)
 
 - **You see everything your partner's Hornet does, exactly as on their screen**: every slash, dash, jump and landing,

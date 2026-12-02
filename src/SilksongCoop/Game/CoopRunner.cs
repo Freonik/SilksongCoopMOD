@@ -40,6 +40,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Cómo está cada jugador (vida, seda, rosarios, zona) para el panel y los regalos.</summary>
     public PartnerVitals Vitals { get; } = new();
 
+    /// <summary>HUD de los compañeros (vida, seda, estado y flechas), con la interfaz uGUI del mod.</summary>
+    public PartnerHud Hud { get; } = new();
+
     /// <summary>Regalar rosarios (lo valida el anfitrión).</summary>
     public RosaryGifts Gifts { get; } = new();
 
@@ -253,6 +256,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Players.Detach();
         World.Detach();
         Vitals.Detach();
+        Hud.Detach();
         Gifts.Detach();
         Travel.Detach();
         HostSettings.Detach();
@@ -265,6 +269,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         World.Attach(session);
         HostSettings.Attach(session);
         Vitals.Attach(session);
+        Hud.Attach(session, Vitals, Players);
         Gifts.Attach(session, Vitals);
         Travel.Attach(session);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}");
@@ -407,6 +412,13 @@ internal sealed class CoopRunner : MonoBehaviour {
             Travel.Update();
         } catch (Exception e) {
             Log.Error("El estado de los compañeros o los viajes", e);
+        }
+
+        // Después de dibujar a los remotos: el HUD de los compañeros usa la posición de sus marionetas
+        try {
+            Hud.Update(scene);
+        } catch (Exception e) {
+            Log.Error("El HUD de los compañeros", e);
         }
 
         if (_closing != null && _closing == Session) {

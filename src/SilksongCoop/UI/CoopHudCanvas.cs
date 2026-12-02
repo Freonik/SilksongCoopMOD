@@ -1,0 +1,205 @@
+using System;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace SilksongCoop.UI;
+
+/// <summary>
+/// Lienzo de pantalla (uGUI) de las funciones del coop durante la partida: HUD del compañero y flechas. Se crea una vez y
+/// se reutiliza; cada pieza se crea al principio y luego solo se mueve, se muestra o se oculta (sin memoria nueva por
+/// frame). Coordenadas de referencia 1920×1080, origen abajo a la izquierda. Se llama «CoopHudCanvas» para no chocar con
+/// la clase <c>HudCanvas</c> del propio juego.
+/// <para>Como el HUD del juego, ocupa la zona de la cámara del juego (16:9; con otra proporción el juego deja franjas
+/// negras) y escala con su alto: <see cref="Sync"/> lo ajusta al cambiar la ventana.</para>
+/// </summary>
+internal static class CoopHudCanvas {
+    private static Canvas _canvas;
+    private static CanvasScaler _scaler;
+    private static RectTransform _root;
+
+    /// <summary>Zona de la cámara del juego en píxeles de pantalla (la última aplicada).</summary>
+    private static Rect _viewport;
+
+    private static Font _bodyFont;
+    private static Font _titleFont;
+    private static Sprite _arrow;
+
+    /// <summary>Raíz de las piezas (se crea al pedirla).</summary>
+    public static RectTransform Root {
+        get {
+            if (_root == null) {
+                Create();
+            }
+
+            return _root;
+        }
+    }
+
+    /// <summary>Escala del lienzo: píxeles de pantalla por unidad de referencia.</summary>
+    public static float ScaleFactor => _scaler != null ? _scaler.scaleFactor : 1f;
+
+    /// <summary>Letra del texto del juego (Perpetua).</summary>
+    public static Font BodyFont {
+        get {
+            if (_bodyFont == null) {
+                _bodyFont = Resources.FindObjectsOfTypeAll<Font>().FirstOrDefault(f => f.name.Contains("Perpetua")) ??
+                            Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            }
+
+            return _bodyFont;
+        }
+    }
+
+    /// <summary>Letra de los títulos del juego (la del botón de inicio del menú, o Trajan).</summary>
+    public static Font TitleFont {
+        get {
+            if (_titleFont == null) {
+                try {
+                    var ui = UIManager.instance;
+                    var text = ui != null && ui.mainMenuButtons != null && ui.mainMenuButtons.startButton != null
+                        ? ui.mainMenuButtons.startButton.GetComponentInChildren<Text>(true)
+                        : null;
+                    _titleFont = text != null ? text.font : null;
+                } catch (Exception) {
+                    // Sin menú: se busca por nombre
+                }
+
+                _titleFont ??= Resources.FindObjectsOfTypeAll<Font>().FirstOrDefault(f => f.name.Contains("Trajan")) ?? BodyFont;
+            }
+
+            return _titleFont;
+        }
+    }
+
+    private static void Create() {
+        var root = new GameObject("SilksongCoop HUD", typeof(Canvas), typeof(CanvasScaler));
+        Object.DontDestroyOnLoad(root);
+        _canvas = root.GetComponent<Canvas>();
+        _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        // Debajo de los avisos y de los menús del mod
+        _canvas.sortingOrder = 400;
+        _scaler = root.GetComponent<CanvasScaler>();
+        _scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+        var viewport = new GameObject("Zona de juego", typeof(RectTransform));
+        _root = (RectTransform) viewport.transform;
+        _root.SetParent(root.transform, false);
+        _root.anchorMin = _root.anchorMax = Vector2.zero;
+        _root.pivot = Vector2.zero;
+        _viewport = default;
+        Sync();
+    }
+
+    /// <summary>
+    /// Si el juego tiene su HUD escondido (inventario, mapa, diálogos, cinemáticas: su FSM de deslizamiento lo saca de la
+    /// pantalla, y <see cref="HudGlobalHide"/> lo esconde en algunas escenas). El HUD del mod se esconde igual: el lienzo se
+    /// dibuja encima de todo y salía sobre esas pantallas.
+    /// </summary>
+    public static bool GameHudHidden() {
+        var cameras = GameCameras.instance;
+        if (cameras == null || cameras.hudCanvasSlideOut == null) {
+            // Sin HUD del juego (cargando): no hay nada que acompañar
+            return true;
+        }
+
+        return !cameras.IsHudVisible || HudGlobalHide.IsHidden;
+    }
+
+    /// <summary>Ajusta el lienzo a la zona de la cámara del juego (barato: solo cambia algo si cambió la ventana).</summary>
+    public static void Sync() {
+        if (_root == null) {
+            return;
+        }
+
+        var camera = GameCameras.instance != null ? GameCameras.instance.mainCamera : null;
+        var rect = camera != null ? camera.pixelRect : new Rect(0f, 0f, Screen.width, Screen.height);
+        if (rect == _viewport || rect.height < 1f) {
+            return;
+        }
+
+        _viewport = rect;
+        var scale = rect.height / 1080f;
+        _scaler.scaleFactor = scale;
+        _root.anchoredPosition = rect.position / scale;
+        _root.sizeDelta = rect.size / scale;
+    }
+
+    /// <summary>Contenedor vacío anclado abajo a la izquierda (para moverlo por posición).</summary>
+    public static RectTransform NewGroup(string name, Transform parent = null) {
+        var group = new GameObject(name, typeof(RectTransform));
+        var rect = (RectTransform) group.transform;
+        rect.SetParent(parent != null ? parent : Root, false);
+        rect.anchorMin = rect.anchorMax = Vector2.zero;
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.sizeDelta = Vector2.zero;
+        return rect;
+    }
+
+    /// <summary>Texto con sombra.</summary>
+    public static Text NewText(string name, Transform parent, int size, TextAnchor alignment, bool title = false) {
+        var textObject = new GameObject(name, typeof(RectTransform), typeof(Text), typeof(Shadow));
+        var rect = (RectTransform) textObject.transform;
+        rect.SetParent(parent, false);
+        rect.anchorMin = rect.anchorMax = Vector2.zero;
+        rect.sizeDelta = new Vector2(900f, size * 1.5f);
+        var text = textObject.GetComponent<Text>();
+        text.font = title ? TitleFont : BodyFont;
+        text.fontSize = size;
+        text.alignment = alignment;
+        text.color = Color.white;
+        text.raycastTarget = false;
+        text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        text.verticalOverflow = VerticalWrapMode.Overflow;
+        textObject.GetComponent<Shadow>().effectDistance = new Vector2(2f, -2f);
+        return text;
+    }
+
+    /// <summary>Imagen del sprite dado (o un rectángulo del color dado si no hay sprite).</summary>
+    public static Image NewImage(string name, Transform parent, Sprite sprite, Vector2 size, Color color) {
+        var imageObject = new GameObject(name, typeof(RectTransform), typeof(Image));
+        var rect = (RectTransform) imageObject.transform;
+        rect.SetParent(parent, false);
+        rect.anchorMin = rect.anchorMax = Vector2.zero;
+        rect.sizeDelta = size;
+        var image = imageObject.GetComponent<Image>();
+        image.sprite = sprite;
+        image.color = color;
+        image.raycastTarget = false;
+        image.preserveAspect = sprite != null;
+        return image;
+    }
+
+    /// <summary>Posición en el lienzo de un punto del mundo (false si queda detrás de la cámara).</summary>
+    public static bool WorldToCanvas(Camera camera, Vector3 world, out Vector2 position) {
+        var screen = camera.WorldToScreenPoint(world);
+        var scale = ScaleFactor;
+        position = new Vector2((screen.x - _viewport.x) / scale, (screen.y - _viewport.y) / scale);
+        return screen.z > 0f;
+    }
+
+    /// <summary>Tamaño de la zona de juego en unidades de referencia.</summary>
+    public static Vector2 Size => Root.sizeDelta;
+
+    /// <summary>Triángulo blanco que apunta a la derecha (flechas del borde), creado una vez.</summary>
+    public static Sprite Arrow {
+        get {
+            if (_arrow == null) {
+                const int size = 32;
+                var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+                for (var x = 0; x < size; x++) {
+                    for (var y = 0; y < size; y++) {
+                        // Estrecha y larga: con la base tan ancha como el alto, girada, una esquina de la base parecía la punta
+                        var inside = x >= 2 && x <= 30 && Mathf.Abs(y - 15.5f) <= (30 - x) * 0.3f;
+                        texture.SetPixel(x, y, inside ? Color.white : Color.clear);
+                    }
+                }
+
+                texture.Apply();
+                _arrow = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+            }
+
+            return _arrow;
+        }
+    }
+}

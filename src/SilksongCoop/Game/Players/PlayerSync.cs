@@ -335,6 +335,11 @@ internal sealed partial class PlayerSync {
     private Font Font {
         get {
             if (_font == null) {
+                // La letra de los títulos del juego, como en el HUD de compañeros
+                _font = UI.CoopHudCanvas.TitleFont;
+            }
+
+            if (_font == null) {
                 // Unity 6 renombró la fuente integrada; se prueban los dos nombres
                 _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
                 if (_font == null) {
