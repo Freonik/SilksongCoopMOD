@@ -19,6 +19,7 @@
         <Compile Include="..\..\src\SilksongCoop\Util\LogSummary.cs" Link="Util\LogSummary.cs" />
         <Compile Include="..\..\src\SilksongCoop\Util\Log.cs" Link="Util\Log.cs" />
         <Compile Include="..\..\src\SilksongCoop\Plugin\GameBuild.cs" Link="Plugin\GameBuild.cs" />
+        <Compile Include="..\..\src\SilksongCoop\Game\Features\HostOptionCodec.cs" Link="Game\HostOptionCodec.cs" />
         <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.1" />
     </ItemGroup>
 </Project>

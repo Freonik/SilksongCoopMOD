@@ -1,0 +1,888 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using GlobalEnums;
+using SilksongCoop.Game;
+using SilksongCoop.Game.Features;
+using SilksongCoop.Game.World;
+using SilksongCoop.Session;
+using SilksongCoop.Util;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace SilksongCoop.UI;
+
+/// <summary>
+/// «Multijugador» en el menú de pausa (solo durante una partida coop). Páginas: Partida (mundo, código oculto hasta pedirlo,
+/// jugadores con su ping, reportar un problema y cerrar o salir), Compañeros (vida, seda, rosarios y dónde está cada uno;
+/// regalar rosarios, ir con él, expulsar, desatascarse y recargar la sala) y Ajustes de la partida (los decide el
+/// anfitrión; los invitados los ven sin poder cambiarlos). El botón es una copia del de «Opciones» de la pausa y la pantalla
+/// tiene el mismo estilo que el resto de menús.
+/// </summary>
+internal sealed class SessionMenu : GameStyledMenu {
+    public static SessionMenu Instance { get; private set; }
+
+    private const int MainPage = 0;
+    private const int LeavePage = 1;
+    private const int PartnersPage = 2;
+    private const int SettingsPage = 3;
+    private const int ReportPage = 4;
+
+    private const int MaxPartnerRows = 3;
+
+    /// <summary>Separación entre botones de una fila: los cursores del juego asoman a los lados del texto.</summary>
+    private const float RowSpacing = 110f;
+    private const string ButtonName = "MultiplayerButton";
+
+    /// <summary>Tiempo para pulsar «Expulsar» por segunda vez.</summary>
+    private const float KickConfirmSeconds = 5f;
+
+    /// <summary>Cantidades de rosarios que se pueden dar (0 = todos).</summary>
+    private static readonly int[] RosaryAmounts = { 10, 50, 100, 200, 500, 0 };
+
+    private static Selectable _pauseButton;
+    private static RectTransform _controls;
+    private static Vector2 _controlsSize;
+    private static bool _usesLayout;
+    private static Vector2 _optionsPosition;
+    private static float _buttonHeight;
+    private static MenuButtonList _list;
+    private static Array _originalEntries;
+    private static readonly List<(RectTransform Rect, Vector2 Position)> OriginalLayout = new();
+    private static readonly List<(Selectable Item, Navigation Navigation)> OriginalNavigation = new();
+    private static bool _buttonShown;
+    private static bool _buildFailed;
+    private static float _nextBuildTry;
+
+    private Text _header;
+    private Text _code;
+    private GameObject _codeButtons;
+    private MenuButton _showCode;
+    private Text _playersTitle;
+    private Text _players;
+    private GameObject _pagesRow;
+    private MenuButton _leave;
+    private Text _leaveQuestion;
+    private Text _leaveDetail;
+    private MenuButton _leaveConfirm;
+    private bool _codeVisible;
+    private float _nextRefresh;
+
+    private Text _ownRosaries;
+    private MenuButton _amountButton;
+    private int _amountIndex = 2;
+    private readonly Text[] _partnerTexts = new Text[MaxPartnerRows];
+    private readonly GameObject[] _partnerRows = new GameObject[MaxPartnerRows];
+    private readonly MenuButton[] _giveButtons = new MenuButton[MaxPartnerRows];
+    private readonly MenuButton[] _goToButtons = new MenuButton[MaxPartnerRows];
+    private readonly MenuButton[] _kickButtons = new MenuButton[MaxPartnerRows];
+    private readonly ushort[] _partnerIds = new ushort[MaxPartnerRows];
+    private int _kickArmed = -1;
+    private float _kickArmedUntil;
+    private Text _partnersMessage;
+    private int _lastGiftCount;
+
+    private readonly MenuButton[] _settingButtons = new MenuButton[HostSettings.Options.Length];
+    private Text _settingsNote;
+
+    // =====================================================================================================
+    // Botón de la pausa
+    // =====================================================================================================
+
+    /// <summary>
+    /// Crea el botón de la pausa y la pantalla si faltan, y muestra el botón solo durante una partida coop. Barato: llamar
+    /// cada frame.
+    /// </summary>
+    public static void UpdateInstalled(bool inSession) {
+        var ui = UIManager.instance;
+        if (ui == null || ui.pauseMenuScreen == null || ui.extrasMenuScreen == null) {
+            return;
+        }
+
+        if (_pauseButton == null) {
+            if (_buildFailed) {
+                // Se intentó y falló: no se reintenta cada frame (la pausa sigue como la del juego)
+                return;
+            }
+
+            // Los botones de la pausa no siempre existen en el título: se busca cada segundo hasta que estén
+            if (Time.unscaledTime < _nextBuildTry) {
+                return;
+            }
+
+            _nextBuildTry = Time.unscaledTime + 1f;
+            var options = FindPauseOptions(ui);
+            if (options == null) {
+                return;
+            }
+
+            try {
+                Build(ui, options);
+            } catch (Exception e) {
+                Log.Error("No se pudo añadir Multijugador al menú de pausa", e);
+                _buildFailed = true;
+                return;
+            }
+        }
+
+        if (_buttonShown != inSession) {
+            SetButtonVisible(inSession);
+        }
+    }
+
+    /// <summary>El botón «Opciones» de la pausa (un <c>PauseMenuButton</c> en Silksong; un <c>MenuButton</c> si cambia).</summary>
+    private static Selectable FindPauseOptions(UIManager ui) {
+        var screen = ui.pauseMenuScreen;
+        var pauseButton = screen.GetComponentsInChildren<PauseMenuButton>(true)
+            .FirstOrDefault(b => b.pauseButtonType == PauseMenuButton.PauseButtonType.Options);
+        if (pauseButton != null) {
+            return pauseButton;
+        }
+
+        return screen.GetComponentsInChildren<MenuButton>(true).FirstOrDefault(b => b.name.Contains("Options"));
+    }
+
+    /// <summary>
+    /// El botón de la pausa del juego hace lo suyo según su tipo (Opciones abre las opciones): el nuestro, copia del de
+    /// Opciones, abre el panel.
+    /// </summary>
+    public static void Install(HarmonyLib.Harmony harmony) {
+        var submit = HarmonyLib.AccessTools.Method(typeof(PauseMenuButton), nameof(PauseMenuButton.OnSubmit));
+        if (submit == null) {
+            Log.Warn("No se encontró PauseMenuButton.OnSubmit: el botón Multijugador de la pausa no abrirá el panel");
+            return;
+        }
+
+        harmony.Patch(submit, prefix: new HarmonyLib.HarmonyMethod(typeof(SessionMenu), nameof(PauseSubmitPrefix)));
+    }
+
+    private static bool PauseSubmitPrefix(PauseMenuButton __instance) {
+        if (__instance == null || __instance.name != ButtonName) {
+            return true;
+        }
+
+        try {
+            if (__instance.interactable) {
+                if (__instance.flashEffect != null) {
+                    __instance.flashEffect.ResetTrigger("Flash");
+                    __instance.flashEffect.SetTrigger("Flash");
+                }
+
+                __instance.ForceDeselect();
+                Instance?.OpenFromPause();
+            }
+        } catch (Exception e) {
+            Log.Error("El botón Multijugador de la pausa", e);
+        }
+
+        return false;
+    }
+
+    private static void Build(UIManager ui, Selectable options) {
+        _controls = (RectTransform) options.transform.parent;
+        _controlsSize = _controls.sizeDelta;
+        _usesLayout = _controls.GetComponent<LayoutGroup>() != null;
+        var optionsRect = (RectTransform) options.transform;
+        _optionsPosition = optionsRect.anchoredPosition;
+        // Paso entre botones: la distancia al botón de encima (con su diseño), o su alto
+        _buttonHeight = optionsRect.rect.height;
+        var index = options.transform.GetSiblingIndex();
+        if (!_usesLayout && index > 0 && _controls.GetChild(index - 1) is RectTransform above) {
+            var gap = Mathf.Abs(above.anchoredPosition.y - _optionsPosition.y);
+            if (gap > 1f) {
+                _buttonHeight = gap;
+            }
+        }
+
+        if (_buttonHeight <= 1f) {
+            _buttonHeight = 80f;
+        }
+
+        var buttonObject = Instantiate(options.gameObject, _controls);
+        buttonObject.name = ButtonName;
+        buttonObject.transform.SetSiblingIndex(index + 1);
+        RemoveLocalization(buttonObject);
+        var button = buttonObject.GetComponent<Selectable>();
+        if (button is MenuButton menuButton) {
+            // Como MakeCustom, pero sin quitar lo que hace Cancelar en la pausa (quitarla, como en los demás botones)
+            menuButton.OnSubmitPressed = new UnityEngine.Events.UnityEvent();
+            menuButton.OnSubmitPressed.AddListener(() => Instance?.OpenFromPause());
+            menuButton.buttonType = MenuButton.MenuButtonType.Activate;
+            foreach (var trigger in menuButton.GetComponents<UnityEngine.EventSystems.EventTrigger>()) {
+                trigger.triggers.RemoveAll(t => t.eventID is UnityEngine.EventSystems.EventTriggerType.Submit
+                    or UnityEngine.EventSystems.EventTriggerType.PointerClick);
+            }
+        }
+
+        var label = buttonObject.GetComponentInChildren<Text>(true);
+        if (label != null) {
+            label.text = Lang.T("Multijugador", "Multiplayer");
+        }
+
+        _pauseButton = button;
+        buttonObject.SetActive(false);
+        _buttonShown = false;
+
+        // Lo que se mueve para hacerle sitio: los botones (sin diseño automático) y los adornos de arriba y abajo
+        OriginalLayout.Clear();
+        foreach (Transform child in _controls) {
+            if (child != buttonObject.transform && child is RectTransform rect) {
+                OriginalLayout.Add((rect, rect.anchoredPosition));
+            }
+        }
+
+        foreach (Transform child in _controls.parent) {
+            if (child != _controls && child.name.Contains("Fleur") && child is RectTransform rect) {
+                OriginalLayout.Add((rect, rect.anchoredPosition));
+            }
+        }
+
+        _list = ui.pauseMenuScreen.GetComponentInChildren<MenuButtonList>(true);
+        _originalEntries = _list != null ? EntriesField?.GetValue(_list) as Array : null;
+        OriginalNavigation.Clear();
+        foreach (Transform child in _controls) {
+            var selectable = child.GetComponent<Selectable>();
+            if (selectable != null && selectable != button) {
+                OriginalNavigation.Add((selectable, selectable.navigation));
+            }
+        }
+
+        Instance = CreateScreen<SessionMenu>(ui, "MultiplayerSessionScreen", Lang.T("Multijugador", "Multiplayer"));
+        Instance.BuildPages();
+        Log.Info($"Multijugador añadido al menú de pausa ({options.GetType().Name}, paso {_buttonHeight:0}, " +
+                 $"{(_usesLayout ? "con" : "sin")} diseño automático, lista {(_originalEntries != null ? "sí" : "no")})");
+    }
+
+    private static readonly System.Reflection.FieldInfo EntriesField = HarmonyLib.AccessTools.Field(typeof(MenuButtonList), "entries");
+
+    private static readonly Type EntryType = typeof(MenuButtonList).GetNestedType("Entry",
+        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+
+    private static readonly System.Reflection.FieldInfo EntrySelectable =
+        EntryType != null ? HarmonyLib.AccessTools.Field(EntryType, "selectable") : null;
+
+    /// <summary>Muestra u oculta el botón: con él, los botones y adornos se separan un paso para hacerle sitio.</summary>
+    private static void SetButtonVisible(bool visible) {
+        _buttonShown = visible;
+        foreach (var (rect, position) in OriginalLayout) {
+            if (rect != null) {
+                rect.anchoredPosition = position;
+            }
+        }
+
+        _controls.sizeDelta = _controlsSize;
+        _pauseButton.gameObject.SetActive(visible);
+        var half = _buttonHeight / 2f;
+        if (visible) {
+            if (_usesLayout) {
+                _controls.sizeDelta = _controlsSize + new Vector2(0f, _buttonHeight);
+            }
+
+            foreach (var (rect, position) in OriginalLayout) {
+                if (rect == null) {
+                    continue;
+                }
+
+                var inList = rect.parent == _controls;
+                if (inList && _usesLayout) {
+                    continue;
+                }
+
+                // Lo que está a la altura de Opciones o encima sube medio paso; lo de debajo baja medio paso
+                var up = inList ? position.y >= _optionsPosition.y - 0.5f : rect.name.Contains("Top");
+                rect.anchoredPosition = position + new Vector2(0f, up ? half : -half);
+            }
+
+            if (!_usesLayout) {
+                ((RectTransform) _pauseButton.transform).anchoredPosition = _optionsPosition - new Vector2(0f, half);
+            }
+        }
+
+        UpdateNavigation(visible);
+    }
+
+    /// <summary>
+    /// El botón en la navegación de la pausa: la lista de botones del juego (<c>MenuButtonList</c>) la rehace cada vez que
+    /// se abre con sus entradas, así que se añade una entrada para él después de la de Opciones; sin lista, a mano.
+    /// </summary>
+    private static void UpdateNavigation(bool visible) {
+        foreach (var (item, navigation) in OriginalNavigation) {
+            if (item != null) {
+                item.navigation = navigation;
+            }
+        }
+
+        if (_list != null && _originalEntries != null && EntryType != null && EntrySelectable != null) {
+            try {
+                if (!visible) {
+                    EntriesField.SetValue(_list, _originalEntries);
+                } else {
+                    var entries = Array.CreateInstance(EntryType, _originalEntries.Length + 1);
+                    var target = 0;
+                    var options = OriginalNavigation.Count > 0 ? FindPauseOptions(UIManager.instance) : null;
+                    for (var i = 0; i < _originalEntries.Length; i++) {
+                        var entry = _originalEntries.GetValue(i);
+                        entries.SetValue(entry, target++);
+                        if (options != null && ReferenceEquals(EntrySelectable.GetValue(entry), options)) {
+                            var ours = Activator.CreateInstance(EntryType, true);
+                            EntrySelectable.SetValue(ours, _pauseButton);
+                            entries.SetValue(ours, target++);
+                        }
+                    }
+
+                    if (target == entries.Length) {
+                        EntriesField.SetValue(_list, entries);
+                    }
+                }
+
+                // La navegación de la lista solo se rehace en los botones con navegación explícita
+                var nav = _pauseButton.navigation;
+                nav.mode = Navigation.Mode.Explicit;
+                _pauseButton.navigation = nav;
+                _list.SetupActive();
+                return;
+            } catch (Exception e) {
+                Log.Warn($"La lista de botones de la pausa: {e.Message}");
+            }
+        }
+
+        if (!visible) {
+            return;
+        }
+
+        var items = _controls.Cast<Transform>().Where(t => t.gameObject.activeSelf)
+            .Select(t => t.GetComponent<Selectable>()).Where(s => s != null).ToList();
+        for (var i = 0; i < items.Count; i++) {
+            items[i].navigation = new Navigation {
+                mode = Navigation.Mode.Explicit,
+                selectOnUp = items[(i + items.Count - 1) % items.Count],
+                selectOnDown = items[(i + 1) % items.Count]
+            };
+        }
+    }
+
+    /// <summary>El juego quitó la pausa (con el botón de pausa o al morir): si el panel estaba abierto, se cierra.</summary>
+    public static void OnUnpaused() {
+        if (Instance == null || Instance.Screen == null || !Instance.Screen.gameObject.activeSelf) {
+            return;
+        }
+
+        var group = Instance.Screen.ScreenCanvasGroup;
+        if (group != null) {
+            group.alpha = 0f;
+        }
+
+        Instance.Screen.gameObject.SetActive(false);
+        Instance.Busy = false;
+    }
+
+    // =====================================================================================================
+    // Páginas
+    // =====================================================================================================
+
+    private void BuildPages() {
+        var main = NewPage(MainPage);
+        _header = AddText(main, string.Empty, 44, title: true);
+        AddSpace(main, 6);
+        _code = AddText(main, string.Empty, 38);
+        _codeButtons = AddRow(main, "Code", 84, RowSpacing);
+        _showCode = AddButton(_codeButtons, Lang.T("Mostrar código", "Show code"), ToggleCode, 34, 420);
+        AddButton(_codeButtons, Lang.T("Copiar código", "Copy code"), CopyCode, 34, 420);
+        AddSpace(main, 6);
+        _playersTitle = AddText(main, Lang.T("Jugadores", "Players"), 40, title: true);
+        _players = AddParagraph(main, 34);
+        AddSpace(main, 10);
+        var pages = AddRow(main, "Pages", 84, RowSpacing);
+        _pagesRow = pages;
+        AddButton(pages, Lang.T("Compañeros", "Partners"), () => ShowPage(PartnersPage), 36, 460);
+        AddButton(pages, Lang.T("Ajustes de la partida", "Game settings"), () => ShowPage(SettingsPage), 36, 600);
+        AddButton(main, Lang.T("Reportar un problema", "Report a problem"), () => ShowReportPage(ReportPage), 34);
+        _leave = AddButton(main, Lang.T("Cerrar partida", "Close game"), OnLeaveButton);
+
+        var leave = NewPage(LeavePage);
+        _leaveQuestion = AddText(leave, string.Empty, 44, title: true);
+        _leaveDetail = AddParagraph(leave, 34);
+        AddSpace(leave, 30);
+        AddButton(leave, Lang.T("Cancelar", "Cancel"), () => ShowPage(MainPage));
+        _leaveConfirm = AddButton(leave, Lang.T("Cerrar partida", "Close game"), Leave);
+
+        BuildPartnersPage();
+        BuildSettingsPage();
+        BuildReportPage(ReportPage);
+        ShowPage(MainPage, instant: true);
+    }
+
+    private void BuildPartnersPage() {
+        var page = NewPage(PartnersPage);
+        var top = AddRow(page, "Rosaries", 84, RowSpacing);
+        _ownRosaries = AddText(top, string.Empty, 34);
+        _ownRosaries.GetComponent<LayoutElement>().preferredWidth = 520;
+        _amountButton = AddButton(top, string.Empty, NextAmount, 34, 520);
+        for (var i = 0; i < MaxPartnerRows; i++) {
+            var row = i;
+            _partnerTexts[i] = AddText(page, string.Empty, 32);
+            _partnerRows[i] = AddRow(page, $"Partner{i + 1}", 84, RowSpacing);
+            // Sin el nombre: va en la línea de encima, y con él los botones no cabían en la fila
+            _giveButtons[i] = AddButton(_partnerRows[i], Lang.T("Dar rosarios", "Give rosaries"), () => Give(row), 32, 400);
+            _goToButtons[i] = AddButton(_partnerRows[i], Lang.T("Ir a su lado", "Go to them"), () => GoTo(row), 32, 400);
+            _kickButtons[i] = AddButton(_partnerRows[i], Lang.T("Expulsar", "Kick"), () => Kick(row), 32, 300);
+        }
+
+        AddSpace(page, 8);
+        var help = AddRow(page, "Help", 84, RowSpacing);
+        AddButton(help, Lang.T("Desatascar", "Unstuck"), () => Resume(CoopRunner.Instance?.Travel.RequestUnstuck()), 34, 420);
+        AddButton(help, Lang.T("Recargar la sala", "Reload room"), () => Resume(CoopRunner.Instance?.Travel.RequestReload()), 34, 460);
+        _partnersMessage = AddParagraph(page, 30);
+    }
+
+    private void BuildSettingsPage() {
+        var page = NewPage(SettingsPage);
+        _settingsNote = AddParagraph(page, 32);
+        AddSpace(page, 10);
+        var options = HostSettings.Options;
+        for (var i = 0; i < options.Length; i++) {
+            var option = options[i];
+            _settingButtons[i] = AddButton(page, string.Empty, () => {
+                HostSettings.Set(option, (HostSettings.Get(option) + 1) % option.Choices);
+                Refresh();
+            }, 36, 1000);
+        }
+    }
+
+    // =====================================================================================================
+    // Navegación
+    // =====================================================================================================
+
+    private void OpenFromPause() {
+        if (Busy || CoopRunner.Instance?.Session == null && !Coop.IsWorldHost) {
+            return;
+        }
+
+        _codeVisible = false;
+        _reopenError = null;
+        _kickArmed = -1;
+        _partnersMessage.text = string.Empty;
+        Refresh();
+        ShowPage(MainPage, instant: true);
+        UIManager.instance.StartCoroutine(OpenRoutine());
+    }
+
+    private IEnumerator OpenRoutine() {
+        Busy = true;
+        var ui = UIManager.instance;
+        yield return ui.StartCoroutine(ui.HideMenu(ui.pauseMenuScreen));
+        // Si en el camino se quitó la pausa, no se abre
+        if (GameManager.instance == null || !GameManager.instance.isPaused) {
+            Busy = false;
+            yield break;
+        }
+
+        yield return ui.StartCoroutine(ui.ShowMenu(Screen));
+        Busy = false;
+        SelectFirst();
+    }
+
+    protected override void OnBack() {
+        if (Busy) {
+            return;
+        }
+
+        if (CurrentPage != MainPage) {
+            ShowPage(MainPage);
+            return;
+        }
+
+        UIManager.instance.StartCoroutine(BackToPauseRoutine());
+    }
+
+    private IEnumerator BackToPauseRoutine() {
+        Busy = true;
+        var ui = UIManager.instance;
+        yield return ui.StartCoroutine(ui.HideMenu(Screen));
+        Busy = false;
+        // Con la pausa ya quitada (botón de pausa a la vez que Volver), no se vuelve a abrir
+        if (GameManager.instance != null && GameManager.instance.isPaused) {
+            ui.UIGoToPauseMenu();
+        }
+    }
+
+    /// <summary>Si la acción se aceptó, vuelve al juego (se hace al quitar la pausa); si no, dice por qué.</summary>
+    private void Resume(string error) {
+        if (error != null) {
+            _partnersMessage.text = error;
+            return;
+        }
+
+        UIManager.instance.StartCoroutine(ResumeRoutine());
+    }
+
+    private IEnumerator ResumeRoutine() {
+        Busy = true;
+        var ui = UIManager.instance;
+        yield return ui.StartCoroutine(ui.HideMenu(Screen));
+        ui.UIGoToPauseMenu();
+        Busy = false;
+        // Quitar la pausa como con el botón de pausa. Mientras el menú de pausa termina de aparecer, el juego ignora quitarla
+        // (ignoreUnpause): se espera a que acabe
+        yield return new WaitForSecondsRealtime(0.3f);
+        var until = Time.unscaledTime + 3f;
+        while (Time.unscaledTime < until && IgnoreUnpauseField?.GetValue(ui) is true) {
+            yield return null;
+        }
+
+        if (GameManager.instance != null && GameManager.instance.isPaused) {
+            ui.TogglePauseGame();
+        }
+    }
+
+    private static readonly System.Reflection.FieldInfo IgnoreUnpauseField = typeof(UIManager).GetField("ignoreUnpause",
+        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+    protected override void OnPageShowing(int page) {
+        _showingPage = true;
+        try {
+            Refresh();
+        } finally {
+            _showingPage = false;
+        }
+    }
+
+    /// <summary>Si el refresco viene de cambiar de página (ver <see cref="RefreshClosed"/>).</summary>
+    private bool _showingPage;
+
+    // =====================================================================================================
+    // Contenido
+    // =====================================================================================================
+
+    private void Update() {
+        if (Time.unscaledTime >= _nextRefresh) {
+            _nextRefresh = Time.unscaledTime + 0.5f;
+            Refresh();
+        }
+    }
+
+    private void Refresh() {
+        var runner = CoopRunner.Instance;
+        var session = runner?.Session;
+        if (session == null) {
+            RefreshClosed();
+            return;
+        }
+
+        _playersTitle.gameObject.SetActive(true);
+        _pagesRow.SetActive(true);
+        var world = CoopSaves.ActiveWorld;
+        _header.text = session.IsHost
+            ? world != null ? Lang.F("Mundo «{0}»", "World \"{0}\"", world.Name) : Lang.T("Partida abierta", "Game open")
+            : session.IsActive ? Lang.T("Conectada a la partida del host", "Connected to the host's game")
+            : Lang.T("Conectando...", "Connecting...");
+        _code.gameObject.SetActive(session.IsHost);
+        _codeButtons.SetActive(session.IsHost);
+        if (session.IsHost) {
+            _code.text = _codeVisible
+                ? Lang.F("Código de la partida: {0}", "Game code: {0}", session.RoomCode)
+                : Lang.T("Código de la partida: ****-****", "Game code: ****-****");
+            SetButtonText(_showCode, _codeVisible ? Lang.T("Ocultar código", "Hide code") : Lang.T("Mostrar código", "Show code"));
+        }
+
+        var text = new StringBuilder();
+        foreach (var player in session.Players.OrderBy(p => p.Id)) {
+            text.Append(player.Name);
+            if (player.IsLocal) {
+                text.Append(Lang.T(" (tú)", " (you)"));
+            }
+
+            text.Append(player.Id == GameSession.HostPlayerId ? "  ·  host" : $"  ·  {player.Ping} ms");
+            text.Append('\n');
+        }
+
+        _players.text = text.ToString().TrimEnd('\n');
+
+        var leaveText = session.IsHost ? Lang.T("Cerrar partida", "Close game") : Lang.T("Salir de la partida", "Leave game");
+        SetButtonText(_leave, leaveText);
+        SetButtonText(_leaveConfirm, leaveText);
+        _leaveQuestion.text = session.IsHost ? Lang.T("¿Cerrar la partida?", "Close the game?") : Lang.T("¿Salir de la partida?", "Leave the game?");
+        _leaveDetail.text = session.IsHost
+            ? Lang.T("Los demás jugadores se desconectan y su progreso se guarda en tu mundo. Tú sigues jugando.",
+                "The other players are disconnected and their progress is saved in your world. You keep playing.")
+            : Lang.T("Tu personaje se guarda en el mundo del host y vuelves al menú principal.",
+                "Your character is saved in the host's world and you go back to the main menu.");
+        RefreshPartners(session);
+        RefreshSettings(session.IsHost);
+    }
+
+    /// <summary>En el mundo propio con la partida cerrada: se dice así y el botón de abajo la vuelve a abrir.</summary>
+    private void RefreshClosed() {
+        if (!Coop.IsWorldHost) {
+            return;
+        }
+
+        // Las páginas de compañeros, ajustes y salir solo tienen sentido con partida. Solo desde el refresco de cada medio
+        // segundo: al cambiar de página, ShowPage refresca antes de cambiar CurrentPage y se volvería a llamar sin fin
+        if (!_showingPage && CurrentPage is PartnersPage or SettingsPage or LeavePage) {
+            ShowPage(MainPage);
+            return;
+        }
+
+        _header.text = Lang.F("Mundo «{0}»", "World \"{0}\"", CoopSaves.ActiveWorld.Name);
+        _code.gameObject.SetActive(false);
+        _codeButtons.SetActive(false);
+        _playersTitle.gameObject.SetActive(false);
+        _pagesRow.SetActive(false);
+        if (_reopenError == null) {
+            _players.text = Lang.T("La partida está cerrada: nadie más puede unirse a este mundo.",
+                "The game is closed: nobody else can join this world.");
+        } else {
+            _players.text = _reopenError;
+        }
+
+        SetButtonText(_leave, Lang.T("Abrir la partida", "Open the game"));
+    }
+
+    /// <summary>Por qué no se pudo volver a abrir la partida (hasta cerrar el panel).</summary>
+    private string _reopenError;
+
+    private void OnLeaveButton() {
+        if (CoopRunner.Instance?.Session != null) {
+            ShowPage(LeavePage);
+            return;
+        }
+
+        if (Coop.ReopenWorld() == null) {
+            _reopenError = Lang.F("No se pudo abrir la partida: {0}", "Couldn't open the game: {0}",
+                CoopRunner.Instance?.Status ?? "?");
+        } else {
+            _reopenError = null;
+            Notice.Show(Lang.T("Partida abierta: ya pueden unirse", "Game open: players can join"), 3f);
+        }
+
+        Refresh();
+    }
+
+    private void RefreshPartners(GameSession session) {
+        var runner = CoopRunner.Instance;
+        var pd = PlayerData.instance;
+        _ownRosaries.text = pd != null ? Lang.F("Tus rosarios: {0}", "Your rosaries: {0}", pd.geo) : string.Empty;
+        var amount = RosaryAmounts[_amountIndex];
+        SetButtonText(_amountButton, amount == 0 ? Lang.T("Cantidad: todos", "Amount: all")
+            : Lang.F("Cantidad: {0}", "Amount: {0}", amount));
+        // Cada resultado nuevo se muestra, aunque su texto sea igual al anterior (dos regalos iguales seguidos)
+        if (runner.Gifts.MessageCount != _lastGiftCount) {
+            _lastGiftCount = runner.Gifts.MessageCount;
+            _partnersMessage.text = runner.Gifts.LastMessage;
+        }
+
+        if (_kickArmed >= 0 && Time.unscaledTime > _kickArmedUntil) {
+            _kickArmed = -1;
+        }
+
+        var row = 0;
+        foreach (var player in session.Players.OrderBy(p => p.Id)) {
+            if (player.IsLocal || row >= MaxPartnerRows) {
+                continue;
+            }
+
+            var entry = runner.Vitals.Get(player.Id);
+            var line = new StringBuilder(player.Name);
+            if (entry == null) {
+                line.Append(Lang.T("  ·  esperando datos", "  ·  waiting for data"));
+            } else if (entry.Dead) {
+                line.Append(Lang.T("  ·  muerta", "  ·  dead"));
+            } else {
+                line.Append(Lang.F("  ·  {0}/{1} de vida", "  ·  {0}/{1} health", entry.Health, entry.MaxHealth));
+                if (entry.Blue > 0) {
+                    line.Append(Lang.F(" (+{0})", " (+{0})", entry.Blue));
+                }
+
+                line.Append(Lang.F("  ·  {0}/{1} de seda", "  ·  {0}/{1} silk", entry.Silk, entry.SilkMax));
+                line.Append(Lang.F("  ·  {0} rosarios", "  ·  {0} rosaries", entry.Rosaries));
+                line.Append("  ·  ");
+                line.Append(entry.Busy ? Lang.T("cambiando de sala o en una escena", "changing rooms or in a cutscene")
+                    : Zones.Name(entry.Zone));
+                if (entry.Paused) {
+                    line.Append(Lang.T("  ·  en pausa", "  ·  paused"));
+                } else if (entry.AtBench) {
+                    line.Append(Lang.T("  ·  en un banco", "  ·  at a bench"));
+                }
+            }
+
+            _partnerIds[row] = player.Id;
+            _partnerTexts[row].text = line.ToString();
+            _partnerTexts[row].gameObject.SetActive(true);
+            _partnerRows[row].SetActive(true);
+            SetButtonText(_giveButtons[row], Lang.T("Dar rosarios", "Give rosaries"));
+            SetEnabled(_giveButtons[row], HostSettings.RosaryGifts);
+            SetButtonText(_goToButtons[row], Lang.T("Ir a su lado", "Go to them"));
+            SetEnabled(_goToButtons[row], HostSettings.PartnerTravel);
+            _kickButtons[row].gameObject.SetActive(session.IsHost);
+            SetButtonText(_kickButtons[row], _kickArmed == row ? Lang.T("¿Seguro?", "Sure?") : Lang.T("Expulsar", "Kick"));
+            row++;
+        }
+
+        for (var i = row; i < MaxPartnerRows; i++) {
+            _partnerTexts[i].gameObject.SetActive(i == 0);
+            _partnerTexts[i].text = i == 0 ? Lang.T("No hay compañeros conectados", "No partners connected") : string.Empty;
+            _partnerRows[i].SetActive(false);
+        }
+    }
+
+    private void RefreshSettings(bool editable) {
+        var options = HostSettings.Options;
+        for (var i = 0; i < options.Length; i++) {
+            var option = options[i];
+            SetButtonText(_settingButtons[i], $"{option.Label}: {option.ValueLabel(HostSettings.Get(option))}");
+            SetEnabled(_settingButtons[i], editable);
+        }
+
+        _settingsNote.text = editable
+            ? Lang.T("Se aplican a todos al momento y se guardan en este mundo.", "They apply to everyone right away and are saved in this world.")
+            : Lang.T("Los decide el host: aquí solo se ven.", "The host decides them: here you can only see them.");
+    }
+
+    private static void SetEnabled(MenuButton button, bool enabled) {
+        if (button.interactable != enabled) {
+            button.interactable = enabled;
+        }
+
+        var label = button.GetComponentInChildren<Text>(true);
+        if (label != null) {
+            var color = label.color;
+            color.a = enabled ? 1f : 0.4f;
+            label.color = color;
+        }
+    }
+
+    // =====================================================================================================
+    // Acciones
+    // =====================================================================================================
+
+    private void NextAmount() {
+        _amountIndex = (_amountIndex + 1) % RosaryAmounts.Length;
+        Refresh();
+    }
+
+    private void Give(int row) {
+        var runner = CoopRunner.Instance;
+        var pd = PlayerData.instance;
+        var amount = RosaryAmounts[_amountIndex];
+        if (amount == 0 && pd != null) {
+            amount = pd.geo;
+        }
+
+        var error = runner?.Gifts.Give(_partnerIds[row], amount);
+        _partnersMessage.text = error ?? Lang.T("Enviando...", "Sending...");
+    }
+
+    private void GoTo(int row) => Resume(CoopRunner.Instance?.Travel.Request(_partnerIds[row]));
+
+    /// <summary>El anfitrión expulsa a ese compañero: la primera pulsación pide confirmar y la segunda lo expulsa.</summary>
+    private void Kick(int row) {
+        var session = CoopRunner.Instance?.Session;
+        if (session == null || !session.IsHost) {
+            return;
+        }
+
+        var id = _partnerIds[row];
+        var name = session.TryGetPlayer(id, out var player) ? player.Name : "?";
+        if (_kickArmed != row || Time.unscaledTime > _kickArmedUntil) {
+            _kickArmed = row;
+            _kickArmedUntil = Time.unscaledTime + KickConfirmSeconds;
+            _partnersMessage.text = Lang.F("Pulsa «¿Seguro?» para expulsar a {0}", "Press \"Sure?\" to kick {0}", name);
+            Refresh();
+            return;
+        }
+
+        _kickArmed = -1;
+        _partnersMessage.text = session.Kick(id)
+            ? Lang.F("Expulsaste a {0}: no podrá volver a esta partida", "You kicked {0}: they can't rejoin this game", name)
+            : Lang.F("No se pudo expulsar a {0}", "Couldn't kick {0}", name);
+        Refresh();
+    }
+
+    private void CopyCode() {
+        var session = CoopRunner.Instance?.Session;
+        if (session != null && session.IsHost) {
+            GUIUtility.systemCopyBuffer = session.RoomCode;
+            Notice.Show(Lang.T("Código copiado", "Code copied"), 2f);
+        }
+    }
+
+    private void ToggleCode() {
+        _codeVisible = !_codeVisible;
+        Refresh();
+    }
+
+    private void Leave() {
+        var runner = CoopRunner.Instance;
+        if (runner?.Session == null) {
+            return;
+        }
+
+        if (!runner.Session.IsHost) {
+            // Mundo del host: se sale al menú como con «Salir al menú» (el personaje se envía al host al guardar)
+            UIManager.instance.StartCoroutine(LeaveToMenuRoutine());
+            return;
+        }
+
+        runner.CloseGame();
+        UIManager.instance.StartCoroutine(BackToPauseRoutine());
+    }
+
+    private IEnumerator LeaveToMenuRoutine() {
+        Busy = true;
+        var ui = UIManager.instance;
+        yield return ui.StartCoroutine(ui.HideMenu(Screen));
+        Busy = false;
+        if (Coop.InWorld) {
+            ui.UIReturnToMainMenu();
+        } else {
+            Coop.Leave();
+            ui.UIGoToPauseMenu();
+        }
+    }
+
+    // =====================================================================================================
+    // Diagnóstico
+    // =====================================================================================================
+
+    /// <summary>Abre el panel como el botón de la pausa (con la pausa ya abierta).</summary>
+    internal bool TestOpen() {
+        if (GameManager.instance == null || !GameManager.instance.isPaused || !_buttonShown) {
+            return false;
+        }
+
+        OpenFromPause();
+        return true;
+    }
+
+    internal void TestBack() => OnBack();
+
+    /// <summary>Muestra una página: partida, compañeros, ajustes, salir, reportar.</summary>
+    internal bool TestPage(string name) {
+        var page = name switch {
+            "partida" => MainPage,
+            "compañeros" or "companeros" => PartnersPage,
+            "ajustes" => SettingsPage,
+            "salir" => LeavePage,
+            "reportar" => ReportPage,
+            _ => -1
+        };
+        if (page < 0) {
+            return false;
+        }
+
+        if (page == ReportPage) {
+            ShowReportPage(page);
+        } else {
+            ShowPage(page, instant: true);
+        }
+
+        return true;
+    }
+
+    internal string TestState() =>
+        $"botón={_buttonShown} arriba={_pauseButton?.navigation.selectOnUp?.name} abajo={_pauseButton?.navigation.selectOnDown?.name} abierto={Screen != null && Screen.gameObject.activeInHierarchy} página={CurrentPage} ocupado={Busy} " +
+        $"textos=[{TestDescribe()}]";
+}

@@ -44,6 +44,12 @@ public sealed class CoopWorldInfo {
     /// </summary>
     public bool Lost { get; set; }
 
+    /// <summary>
+    /// Ajustes del anfitrión para este mundo (pausa, regalar rosarios, ir con un compañero...), por su clave: así un
+    /// ajuste nuevo de otra versión no mueve los demás. Ver <c>HostSettings</c>.
+    /// </summary>
+    public Dictionary<string, int> HostOptions { get; set; } = new();
+
     /// <summary>Si aún no se ha guardado nunca (mundo recién creado: se empieza partida nueva).</summary>
     [JsonIgnore]
     public bool IsNew { get; set; }

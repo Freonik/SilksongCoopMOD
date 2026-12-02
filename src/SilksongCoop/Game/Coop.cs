@@ -41,6 +41,33 @@ public static class Coop {
     /// <summary>Si el mundo activo es de este PC. Con false, se juega el de otro y aquí no se guarda nada.</summary>
     public static bool IsWorldHost => CoopSaves.ActiveWorld != null && CoopSaves.IsHostWorld;
 
+    /// <summary>
+    /// Vuelve a abrir la partida del mundo propio en el que se juega, después de cerrarla desde la pausa: con el puerto y el
+    /// código de siempre, sin salir al título. Devuelve el código, o null si no se pudo (el motivo queda en el estado).
+    /// </summary>
+    public static string ReopenWorld() {
+        var runner = CoopRunner.Instance;
+        var active = CoopSaves.ActiveWorld;
+        if (runner == null || runner.Session != null || active == null || !CoopSaves.IsHostWorld) {
+            return null;
+        }
+
+        var world = WorldStore.ReadInfo(active.Id) ?? active;
+        if (!runner.Host(Settings.Current.PlayerName, Settings.Current.Port,
+                string.IsNullOrEmpty(world.RoomCode) ? null : world.RoomCode)) {
+            return null;
+        }
+
+        var session = runner.Session;
+        if (world.RoomCode != session.RoomCode) {
+            world.RoomCode = session.RoomCode;
+            WorldStore.UpdateInfo(world);
+        }
+
+        Log.Info($"Partida abierta de nuevo en el mundo {world.Name}");
+        return session.RoomCode;
+    }
+
     /// <summary>Crea un mundo vacío (se empezará con partida nueva). Null si ya hay 4.</summary>
     public static CoopWorldInfo CreateWorld(string name, bool steelSoul) =>
         WorldStore.Create(name, steelSoul ? CoopWorldMode.SteelSoul : CoopWorldMode.Classic);
@@ -172,6 +199,31 @@ public static class Coop {
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Ajustes de la partida, cómo está cada jugador (vida, seda, rosarios, zona, pausa) y el estado de «Ir con», para el
+    /// registro de pruebas.
+    /// </summary>
+    public static string DescribeParty() {
+        var runner = CoopRunner.Instance;
+        var session = runner?.Session;
+        if (session == null) {
+            return "sin coop";
+        }
+
+        var text = new System.Text.StringBuilder($"ajustes[{Features.HostSettings.Describe()}]");
+        foreach (var player in session.Players) {
+            var entry = runner.Vitals.Get(player.Id);
+            text.Append(entry == null
+                ? $" [{player.Id} sin datos]"
+                : $" [{player.Id} vida={entry.Health}/{entry.MaxHealth} seda={entry.Silk}/{entry.SilkMax} rosarios={entry.Rosaries} " +
+                  $"zona={(GlobalEnums.MapZone) entry.Zone} pausa={entry.Paused} muerta={entry.Dead} ocupada={entry.Busy}]");
+        }
+
+        var gm = GameManager.instance;
+        text.Append($" pausado={gm != null && gm.isPaused} escala={TimeManager.TimeScale:0.##} viaje[{runner.Travel.Describe()}]");
+        return text.ToString();
     }
 
     /// <summary>Resumen del espejo: lo que se envía y lo que se dibuja de los compañeros.</summary>

@@ -18,6 +18,30 @@
 - **Right from the first time**: the copies of all of Hornet's parts are prepared, a few per frame, when your partner
   enters the room, and those of what they throw are reused; so even the first slash, tool or skill of the session is
   seen complete, without stutters.
+- **"Multiplayer" in the pause menu**, between Options and Quit to Menu, styled like the game:
+  - **The game:** the world, the room code (hidden until you ask, and copyable) and who is connected, with their ping.
+  - **Partners:** each partner's health, silk, rosaries and area, and whether they are paused, at a bench or dead.
+  - **Give rosaries** to a partner (10, 50, 100, 200, 500 or all). The host checks that you have them and that they
+    fit in your partner's purse, so none are ever lost.
+  - **Go to them:** you appear next to your partner, in their room or yours, without landing on top of them or on
+    spikes. If it can't be done right now (you're at a bench, or either of you is in a cutscene or a memory), you're told
+    why.
+  - **Unstuck** (back to the last safe ground) and **Reload room**.
+  - **Kick** (host only, press twice) and **Close game**: guests are disconnected and their character is saved in your
+    world, and you keep playing. From the same panel you can **open it again** without going back to the title.
+  - **Leave game** (guest): your character is saved in the host's world and you go back to the title.
+  - **Game settings**, chosen by the host and shown to everyone: whether pausing stops the game, whether rosaries can
+    be given and whether players can go to a partner.
+- **Pausing doesn't stop the game in co-op** (like any multiplayer game): your Hornet stays still, but the world and
+  your partners keep going. The host can change this in the settings.
+- **If the game drops** (the host closes it, kicks you or the connection is lost), the guest sees the reason at the top
+  of the screen and goes back to the title on their own, instead of staying in a world they can't save.
+- **Joining while the host is paused:** a joining player gets the world even if the host has the pause menu open (for
+  example, while copying the code).
+- **Report a problem**, from the title and from the pause menu: it opens a GitHub issue and leaves a copy of the log,
+  without personal data, ready to attach.
+- Notices at the top of the screen (rosaries received, kicks, game closed), area names as the game shows them, larger
+  menu text and partners' names hidden while paused.
 - The network protocol changes (version 2): 0.3.0 doesn't connect to earlier versions.
 
 ## Unreleased (0.2.0)

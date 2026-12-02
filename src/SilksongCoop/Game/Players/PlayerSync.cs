@@ -282,9 +282,12 @@ internal sealed partial class PlayerSync {
         }
 
         ShareBench(_sampled, Time.unscaledDeltaTime);
+        // Con la pausa abierta, los nombres (que se dibujan por encima de todo) se ocultan para no tapar el menú
+        var gm = GameManager.instance;
+        var paused = gm != null && gm.isPaused;
         foreach (var (remote, state) in _sampled) {
             remote.Avatar ??= new RemoteAvatar(remote.Player.Name, _hero, Font);
-            remote.Avatar.SetNameVisible(state.Visible);
+            remote.Avatar.SetNameVisible(state.Visible && !paused);
             remote.Avatar.Apply(state, z);
             if (remote.Mirror != null) {
                 remote.Mirror.Apply(remote.Buffer.RenderTick, remote.Avatar, _hero.transform);

@@ -30,6 +30,7 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private const int NewWorldPage = 3;
     private const int FromSavePage = 4;
     private const int ConfirmPage = 5;
+    private const int ReportPage = 6;
 
     private static MenuButton _mainMenuButton;
 
@@ -130,6 +131,8 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         AddButton(start, Lang.T("Hostear una partida", "Host a game"), () => ShowPage(HostPage));
         AddButton(start, Lang.T("Unirse a una partida", "Join a game"), () => ShowPage(JoinPage));
         _leaveButton = AddButton(start, Lang.T("Salir de la partida", "Leave the game"), LeaveGame);
+        // Los pasos para abrir un issue en GitHub con el registro ya preparado (ver BugReport)
+        AddButton(start, Lang.T("Reportar un problema", "Report a problem"), () => ShowReportPage(ReportPage), 32);
         AddSpace(start, 10);
         _startStatus = AddText(start, string.Empty, 36);
         // El código del host: oculto por defecto, con su botón para mostrarlo y otro para copiarlo
@@ -194,6 +197,7 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         AddButton(join, Lang.T("Unirse", "Join"), JoinGame);
         _joinStatus = AddText(join, string.Empty, 34);
 
+        BuildReportPage(ReportPage);
         ShowPage(StartPage, instant: true);
     }
 
@@ -337,10 +341,8 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
                world.LastSaved.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
-    /// <summary>«MOSS_GROTTO» como «Moss Grotto».</summary>
-    private static string PrettyZone(string zone) => string.IsNullOrEmpty(zone)
-        ? "-"
-        : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(zone.Replace('_', ' ').ToLowerInvariant());
+    /// <summary>La zona con el nombre que le da el juego en su idioma.</summary>
+    private static string PrettyZone(string zone) => Zones.Name(zone);
 
     /// <summary>Quita lo que hay dentro de un contenedor (y lo apaga ya, para que el diseño no lo cuente).</summary>
     private static void Clear(GameObject box) {

@@ -1,0 +1,51 @@
+using System;
+using SilksongCoop.Net;
+
+namespace SilksongCoop.Game.Features;
+
+/// <summary>
+/// Formato de los ajustes del anfitrión en la red: versión, cuántos hay y un byte por ajuste, en el orden de
+/// <see cref="HostSettings.Options"/>. Lo que llega se valida: un valor fuera de su rango o un ajuste que falta se queda
+/// con su valor por defecto, y los de más (de una versión más nueva) se ignoran. Sin nada de Unity, para probarlo fuera del
+/// juego (NetTests).
+/// </summary>
+internal static class HostOptionCodec {
+    public const byte FormatVersion = 1;
+
+    /// <summary>Más ajustes de los que se leen como mucho (lo demás se salta).</summary>
+    public const int MaxOptions = 64;
+
+    public static void Write(PacketWriter writer, int[] values) {
+        writer.WriteByte(FormatVersion);
+        var count = Math.Min(values.Length, MaxOptions);
+        writer.WriteByte((byte) count);
+        for (var i = 0; i < count; i++) {
+            writer.WriteByte((byte) Math.Max(0, Math.Min(255, values[i])));
+        }
+    }
+
+    /// <summary>
+    /// Lee los ajustes en <paramref name="values"/>: cada uno debe ser menor que su número de opciones
+    /// (<paramref name="choices"/>); si no, o si falta, se pone su valor por defecto. False si el formato no se entiende.
+    /// </summary>
+    public static bool Read(PacketReader reader, int[] values, int[] choices, int[] defaults) {
+        var version = reader.ReadByte();
+        if (version == 0) {
+            return false;
+        }
+
+        var count = Math.Min((int) reader.ReadByte(), MaxOptions);
+        for (var i = 0; i < values.Length; i++) {
+            values[i] = defaults[i];
+        }
+
+        for (var i = 0; i < count; i++) {
+            var value = reader.ReadByte();
+            if (i < values.Length && value < choices[i]) {
+                values[i] = value;
+            }
+        }
+
+        return true;
+    }
+}

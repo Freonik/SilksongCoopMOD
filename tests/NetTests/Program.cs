@@ -56,6 +56,7 @@ public static partial class Program {
         RunVisualTests();
         RunLogSummaryTests();
         RunGameBuildTests();
+        RunHostOptionTests();
         RunOutageTests();
         RunChannelAndThreadTests();
 

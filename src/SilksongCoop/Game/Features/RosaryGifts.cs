@@ -1,0 +1,245 @@
+using System;
+using SilksongCoop.Net;
+using SilksongCoop.Session;
+using SilksongCoop.UI;
+using SilksongCoop.Util;
+
+namespace SilksongCoop.Game.Features;
+
+/// <summary>
+/// Regalar rosarios a un compañero desde el panel «Multijugador». Lo valida el anfitrión: que el ajuste lo permita, que
+/// quien da tenga esos rosarios y que al otro le quepan (el juego tiene un máximo y lo que pase de él se perdería). Si
+/// vale, al que recibe le llegan sumados como al recogerlos y al que da se le quitan; si no, se le dice por qué.
+/// </summary>
+internal sealed class RosaryGifts {
+    /// <summary>Dar rosarios a un jugador (jugador → anfitrión).</summary>
+    public const MessageType GiftRequest = (MessageType) 46;
+
+    /// <summary>Resultado de un regalo para uno de los dos (anfitrión → jugador).</summary>
+    public const MessageType GiftResult = (MessageType) 47;
+
+    private const byte Received = 0;
+    private const byte Sent = 1;
+    private const byte Refused = 2;
+
+    private const byte ReasonNotAllowed = 1;
+    private const byte ReasonNoPartner = 2;
+    private const byte ReasonNotEnough = 3;
+    private const byte ReasonNoRoom = 4;
+    private const byte ReasonBadAmount = 5;
+
+    private GameSession _session;
+    private PartnerVitals _vitals;
+
+    /// <summary>Último resultado para el panel (dar, recibir o el motivo del rechazo).</summary>
+    public string LastMessage {
+        get => _lastMessage;
+        private set {
+            _lastMessage = value;
+            MessageCount++;
+        }
+    }
+
+    private string _lastMessage = string.Empty;
+
+    /// <summary>Cuántos resultados hubo (para que el panel muestre cada uno aunque repita el texto).</summary>
+    public int MessageCount { get; private set; }
+
+    static RosaryGifts() {
+        MessageRoutes.Register(GiftRequest, Route.Server, reliable: true);
+        MessageRoutes.Register(GiftResult, Route.Server, reliable: true);
+    }
+
+    public void Attach(GameSession session, PartnerVitals vitals) {
+        _session = session;
+        _vitals = vitals;
+        LastMessage = string.Empty;
+        session.On(GiftRequest, OnRequest);
+        session.On(GiftResult, OnResult);
+    }
+
+    public void Detach() {
+        if (_session != null) {
+            _session.On(GiftRequest, null);
+            _session.On(GiftResult, null);
+        }
+
+        _session = null;
+        _vitals = null;
+    }
+
+    /// <summary>Máximo de rosarios que puede llevar Hornet (el mismo en todos los PC).</summary>
+    public static int Cap {
+        get {
+            try {
+                return GlobalSettings.Gameplay.GetCurrencyCap(CurrencyType.Money);
+            } catch (Exception) {
+                return 9999;
+            }
+        }
+    }
+
+    /// <summary>Pide dar <paramref name="amount"/> rosarios. Devuelve el error para el panel, o null si se envió.</summary>
+    public string Give(ushort targetId, int amount) {
+        if (_session == null || !_session.CanSend) {
+            return Lang.T("No hay partida", "No game");
+        }
+
+        if (!HostSettings.RosaryGifts) {
+            return Lang.T("El host no permite regalar rosarios", "The host doesn't allow rosary gifts");
+        }
+
+        var pd = PlayerData.instance;
+        if (pd == null || amount <= 0) {
+            return Lang.T("No tienes rosarios para dar", "You have no rosaries to give");
+        }
+
+        if (amount > pd.geo) {
+            return Lang.F("Solo tienes {0} rosarios", "You only have {0} rosaries", pd.geo);
+        }
+
+        var writer = _session.Begin(GiftRequest);
+        writer.WriteUShort(targetId);
+        writer.WriteInt(amount);
+        _session.End();
+        return null;
+    }
+
+    // =====================================================================================================
+    // Anfitrión
+    // =====================================================================================================
+
+    private void OnRequest(SessionPlayer from, PacketReader reader) {
+        if (_session == null || !_session.IsHost || from == null) {
+            return;
+        }
+
+        var targetId = reader.ReadUShort();
+        var amount = reader.ReadInt();
+        var reason = Check(from.Id, targetId, amount);
+        if (reason != 0) {
+            Log.Info($"Regalo de rosarios de {from.Id} a {targetId} rechazado (motivo {reason})");
+            Deliver(from.Id, Refused, targetId, amount, reason);
+            return;
+        }
+
+        Log.Info($"Regalo de {amount} rosarios de {from.Id} a {targetId}");
+        Deliver(targetId, Received, from.Id, amount, 0);
+        Deliver(from.Id, Sent, targetId, amount, 0);
+    }
+
+    private byte Check(ushort giverId, ushort targetId, int amount) {
+        if (!HostSettings.RosaryGifts) {
+            return ReasonNotAllowed;
+        }
+
+        if (targetId == giverId || !_session.TryGetPlayer(targetId, out _)) {
+            return ReasonNoPartner;
+        }
+
+        if (amount <= 0 || amount > Cap) {
+            return ReasonBadAmount;
+        }
+
+        var giver = _vitals?.Get(giverId);
+        if (giver == null || giver.Rosaries < amount) {
+            return ReasonNotEnough;
+        }
+
+        var target = _vitals?.Get(targetId);
+        if (target == null || target.Rosaries + amount > Cap) {
+            return ReasonNoRoom;
+        }
+
+        return 0;
+    }
+
+    /// <summary>Resultado para ese jugador (si es el propio anfitrión, se aplica aquí).</summary>
+    private void Deliver(ushort playerId, byte kind, ushort otherId, int amount, byte reason) {
+        if (playerId == _session.LocalId) {
+            Apply(kind, otherId, amount, reason);
+            return;
+        }
+
+        if (!_session.TryGetPlayer(playerId, out var player)) {
+            return;
+        }
+
+        var writer = _session.BeginTo(player, GiftResult);
+        writer.WriteByte(kind);
+        writer.WriteUShort(otherId);
+        writer.WriteInt(amount);
+        writer.WriteByte(reason);
+        _session.EndTo();
+    }
+
+    // =====================================================================================================
+    // Cada jugador
+    // =====================================================================================================
+
+    private void OnResult(SessionPlayer from, PacketReader reader) {
+        if (_session == null || from == null || from.Id != GameSession.HostPlayerId || _session.IsHost) {
+            return;
+        }
+
+        var kind = reader.ReadByte();
+        var otherId = reader.ReadUShort();
+        var amount = reader.ReadInt();
+        var reason = reader.ReadByte();
+        Apply(kind, otherId, amount, reason);
+    }
+
+    private void Apply(byte kind, ushort otherId, int amount, byte reason) {
+        var name = _session != null && _session.TryGetPlayer(otherId, out var other) ? other.Name : "?";
+        var pd = PlayerData.instance;
+        var hero = HeroController.instance;
+        if (amount <= 0 || amount > Cap) {
+            return;
+        }
+
+        switch (kind) {
+            case Received: {
+                if (pd == null) {
+                    return;
+                }
+
+                var add = Math.Min(amount, Math.Max(0, Cap - pd.geo));
+                if (hero != null) {
+                    hero.AddGeo(add);
+                } else {
+                    pd.AddGeo(add);
+                }
+
+                LastMessage = Lang.F("{0} te dio {1} rosarios", "{0} gave you {1} rosaries", name, add);
+                Notice.Show(LastMessage);
+                Log.Info($"Recibidos {add} rosarios del jugador {otherId}");
+                break;
+            }
+            case Sent: {
+                if (pd == null) {
+                    return;
+                }
+
+                var take = Math.Min(amount, pd.geo);
+                if (hero != null) {
+                    hero.TakeGeo(take);
+                } else {
+                    pd.TakeGeo(take);
+                }
+
+                LastMessage = Lang.F("Le diste {0} rosarios a {1}", "You gave {0} rosaries to {1}", take, name);
+                Log.Info($"Dados {take} rosarios al jugador {otherId}");
+                break;
+            }
+            default:
+                LastMessage = reason switch {
+                    ReasonNotAllowed => Lang.T("El host no permite regalar rosarios", "The host doesn't allow rosary gifts"),
+                    ReasonNotEnough => Lang.T("No tienes tantos rosarios", "You don't have that many rosaries"),
+                    ReasonNoRoom => Lang.F("A {0} no le caben tantos rosarios", "{0} can't carry that many rosaries", name),
+                    ReasonNoPartner => Lang.T("Ese compañero ya no está", "That partner is gone"),
+                    _ => Lang.T("No se pudo dar los rosarios", "Couldn't give the rosaries")
+                };
+                break;
+        }
+    }
+}

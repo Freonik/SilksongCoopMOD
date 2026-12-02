@@ -45,8 +45,9 @@ public enum MessageType : byte {
 
     /// <summary>
     /// Primer tipo libre para las capas de juego. En uso fuera de este enum: 40 y 41 (<c>WorldSync</c>: clave de personaje y
-    /// «guarda ya»), 42 y 43 (<c>LocalVisuals</c>: el espejo de lo que dibuja Hornet y los nombres de sus rutas); la capa
-    /// siguiente empieza en 44.
+    /// «guarda ya»), 42 y 43 (<c>LocalVisuals</c>: el espejo de lo que dibuja Hornet y los nombres de sus rutas), 44
+    /// (<c>HostSettings</c>), 45 (<c>PartnerVitals</c>), 46 y 47 (<c>RosaryGifts</c>) y 48 a 51 (<c>PartnerTravel</c>); la
+    /// capa siguiente empieza en 52.
     /// </summary>
     FirstGameType = 40
 }

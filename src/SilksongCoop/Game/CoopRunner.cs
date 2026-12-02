@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using HarmonyLib;
+using SilksongCoop.Game.Features;
 using SilksongCoop.Game.Players;
 using SilksongCoop.Game.World;
 using SilksongCoop.Net;
@@ -36,6 +37,15 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Mundos coop: envío del mundo y los personajes entre el host y los demás, y guardado automático.</summary>
     public WorldSync World { get; } = new();
 
+    /// <summary>Cómo está cada jugador (vida, seda, rosarios, zona) para el panel y los regalos.</summary>
+    public PartnerVitals Vitals { get; } = new();
+
+    /// <summary>Regalar rosarios (lo valida el anfitrión).</summary>
+    public RosaryGifts Gifts { get; } = new();
+
+    /// <summary>Ir con un compañero, desatascarse y recargar la sala.</summary>
+    public PartnerTravel Travel { get; } = new();
+
     /// <summary>Tiempo máximo que el host espera el personaje de cada invitado antes de cerrar.</summary>
     private const float CollectTimeout = 4f;
 
@@ -47,6 +57,9 @@ internal sealed class CoopRunner : MonoBehaviour {
 
     /// <summary>Sesión que se cerró desde dentro de su propio Update: se libera al terminar el frame.</summary>
     private GameSession _closing;
+
+    /// <summary>Si la sesión que se cierra era la del anfitrión (el invitado, en cambio, vuelve al título).</summary>
+    private bool _closingWasHost;
 
     public static void Create(Harmony harmony) {
         if (Instance != null) {
@@ -67,6 +80,15 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Error("La vigilancia de lo que crea Hornet (el espejo no mostrará proyectiles ni efectos sueltos)", e);
         }
 
+        // La pausa no para el juego en coop, y los viajes a un punto de otra sala
+        try {
+            PauseKeepsRunning.Install(harmony);
+            SceneTravel.Install(harmony);
+            UI.SessionMenu.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("La pausa en coop o los viajes entre salas", e);
+        }
+
         // El host vuelve al menú: antes recoge el personaje de cada invitado
         var returnToMenu = AccessTools.Method(typeof(GameManager), "ReturnToMainMenu");
         if (returnToMenu != null) {
@@ -85,6 +107,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Warn($"No se pudo entrar en el mundo del host: {reason}");
             SetStatus(reason);
             _closing = Session;
+            _closingWasHost = true;
         };
 
         // Cerrar el juego siendo host con invitados: se recogen sus personajes, se guarda el mundo y entonces se cierra
@@ -195,6 +218,29 @@ internal sealed class CoopRunner : MonoBehaviour {
         return true;
     }
 
+    /// <summary>
+    /// El anfitrión cierra la partida y sigue jugando en su mundo: antes recoge el personaje de cada invitado (como al salir
+    /// al menú), para que nadie pierda lo hecho desde su último guardado.
+    /// </summary>
+    public void CloseGame() {
+        if (Session == null || !Session.IsHost) {
+            return;
+        }
+
+        StartCoroutine(CloseGameRoutine(Session));
+    }
+
+    private IEnumerator CloseGameRoutine(GameSession session) {
+        if (World.HasGuestsToSave) {
+            yield return World.CollectGuests(CollectTimeout);
+        }
+
+        if (Session == session) {
+            Log.Info("El host cerró la partida");
+            Leave();
+        }
+    }
+
     /// <summary>Sale de la partida (si hay una).</summary>
     public void Leave() {
         var session = Session;
@@ -205,6 +251,10 @@ internal sealed class CoopRunner : MonoBehaviour {
         Session = null;
         Players.Detach();
         World.Detach();
+        Vitals.Detach();
+        Gifts.Detach();
+        Travel.Detach();
+        HostSettings.Detach();
         session.Dispose();
         SetStatus("Sin partida");
     }
@@ -212,6 +262,10 @@ internal sealed class CoopRunner : MonoBehaviour {
     private void Wire(GameSession session) {
         Players.Attach(session);
         World.Attach(session);
+        HostSettings.Attach(session);
+        Vitals.Attach(session);
+        Gifts.Attach(session, Vitals);
+        Travel.Attach(session);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {
@@ -220,6 +274,7 @@ internal sealed class CoopRunner : MonoBehaviour {
 
             // Llega desde dentro de session.Update(): se cierra al terminar el frame de red
             _closing = session;
+            _closingWasHost = session.IsHost;
             SetStatus(DescribeDisconnect(reason));
         };
         session.PlayerJoined += player => {
@@ -277,6 +332,21 @@ internal sealed class CoopRunner : MonoBehaviour {
         } catch (Exception e) {
             Log.Error("Los mundos coop", e);
         }
+
+        // Un viaje a otra sala termina aunque la partida se haya cerrado por el camino
+        try {
+            SceneTravel.Update();
+        } catch (Exception e) {
+            Log.Error("El viaje entre salas", e);
+        }
+
+        // «Multijugador» en la pausa, solo con partida coop
+        try {
+            // También en el mundo propio con la partida cerrada: desde ahí se vuelve a abrir
+            UI.SessionMenu.UpdateInstalled(Session != null || Coop.IsWorldHost);
+        } catch (Exception e) {
+            Log.Error("El menú Multijugador de la pausa", e);
+        }
     }
 
     private void LateUpdate() {
@@ -328,13 +398,50 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Error("El guardado del mundo", e);
         }
 
+        try {
+            HostSettings.Update();
+            Vitals.Update();
+            Travel.Update();
+        } catch (Exception e) {
+            Log.Error("El estado de los compañeros o los viajes", e);
+        }
+
         if (_closing != null && _closing == Session) {
             _closing = null;
             // Se conserva el motivo (desconexión, mundo rechazado) para que el menú lo muestre
             var reason = Status;
+            var guestInHostWorld = !_closingWasHost && CoopSaves.ActiveWorld != null && !CoopSaves.IsHostWorld;
             Leave();
             SetStatus(reason);
+            if (guestInHostWorld) {
+                StartCoroutine(GuestBackToMenu(reason));
+            }
         }
+    }
+
+    /// <summary>
+    /// El invitado se quedó sin partida (el host la cerró, lo sacó o se cortó la conexión): el mundo es del host y no se
+    /// puede seguir jugando en él, así que se avisa y se vuelve al título. Se usa la salida de emergencia del juego, que
+    /// funciona desde cualquier estado (con la pausa abierta, en un banco, cayendo) y guarda si puede.
+    /// </summary>
+    private IEnumerator GuestBackToMenu(string reason) {
+        UI.Notice.Show(UI.Lang.F("{0}. Volviendo al menú…", "{0}. Returning to the menu…", reason), 5f);
+        Log.Info("Sin partida en el mundo del host: vuelta al título");
+        var until = Time.unscaledTime + 3f;
+        while (Time.unscaledTime < until) {
+            yield return null;
+        }
+
+        while (GameManager.instance != null && GameManager.instance.IsInSceneTransition) {
+            yield return null;
+        }
+
+        var ui = UIManager.instance;
+        if (Session != null || CoopSaves.ActiveWorld == null || CoopSaves.IsHostWorld || ui == null) {
+            yield break;
+        }
+
+        yield return ui.StartCoroutine(ui.EmergencyReturnToMainMenu());
     }
 
     private void OnApplicationQuit() => Leave();

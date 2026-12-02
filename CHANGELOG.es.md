@@ -18,6 +18,29 @@
 - **Bien desde la primera vez**: las copias de todas las partes de Hornet se preparan, unas pocas por frame, cuando tu
   compañero entra en la sala, y las de lo que lanza se reutilizan; así hasta el primer tajo, herramienta o habilidad de
   la sesión se ve completo y sin tirones.
+- **«Multijugador» en el menú de pausa**, entre Opciones y Salir al menú, con el mismo estilo que el juego:
+  - **La partida:** el mundo, el código (oculto hasta que lo pides, y se puede copiar) y quién está conectado con su ping.
+  - **Compañeros:** la vida, la seda, los rosarios y la zona de cada uno, y si está en pausa, en un banco o muerta.
+  - **Dar rosarios** a un compañero (10, 50, 100, 200, 500 o todos). Lo comprueba el host: que los tengas y que al
+    otro le quepan, así que nunca se pierden.
+  - **Ir a su lado:** apareces junto a tu compañero, en su sala o en la tuya, sin caer encima de él ni en pinchos. Si
+    ahora no se puede (estás en un banco, o alguno está en una escena o en una memoria), se dice por qué.
+  - **Desatascar** (vuelves al último suelo seguro) y **Recargar la sala**.
+  - **Expulsar** (solo el host, pulsando dos veces) y **Cerrar partida**: los invitados se desconectan y su personaje se
+    guarda en tu mundo, y tú sigues jugando. Desde el mismo panel la **vuelves a abrir** sin salir al título.
+  - **Salir de la partida** (invitado): tu personaje se guarda en el mundo del host y vuelves al título.
+  - **Ajustes de la partida**, que decide el host y ven todos: si la pausa para el juego, si se pueden regalar
+    rosarios y si se puede ir con un compañero.
+- **La pausa no para el juego en coop** (como en cualquier multijugador): tu Hornet se queda quieta, pero el mundo y tus
+  compañeros siguen. El host puede cambiarlo en los ajustes.
+- **Si la partida se corta** (el host la cierra, te expulsa o se pierde la conexión), el invitado ve el motivo arriba
+  de la pantalla y vuelve solo al título, en vez de quedarse jugando un mundo que no puede guardar.
+- **Entrar con el host en pausa:** quien se une recibe el mundo aunque el host tenga la pausa abierta (por ejemplo,
+  mientras copia el código).
+- **Reportar un problema**, desde el título y desde la pausa: abre un *issue* en GitHub y deja a mano una copia del
+  registro sin datos personales para adjuntarla.
+- Avisos arriba de la pantalla (rosarios recibidos, expulsiones, partida cerrada), nombres de zona como los del juego,
+  textos del menú más grandes y los nombres de los compañeros ocultos mientras está la pausa.
 - Cambia el protocolo de red (versión 2): la 0.3.0 no se conecta con versiones anteriores.
 
 ## Sin publicar (0.2.0)

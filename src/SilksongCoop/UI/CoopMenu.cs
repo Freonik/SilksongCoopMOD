@@ -27,4 +27,21 @@ public static class CoopMenu {
 
     /// <summary>Estado del menú: si está abierto, la página y sus textos.</summary>
     public static string Describe() => MultiplayerMenu.Instance != null ? MultiplayerMenu.Instance.TestState() : "menú no instalado";
+
+    // ---- «Multijugador» de la pausa ----
+
+    /// <summary>Abre el panel de la pausa (con la pausa ya abierta y una partida coop).</summary>
+    public static bool PauseOpen() => SessionMenu.Instance != null && SessionMenu.Instance.TestOpen();
+
+    /// <summary>Muestra una página del panel: partida, compañeros, ajustes, salir, reportar.</summary>
+    public static bool PausePage(string name) => SessionMenu.Instance != null && SessionMenu.Instance.TestPage(name);
+
+    public static bool PauseClick(string text) => SessionMenu.Instance != null && SessionMenu.Instance.TestClick(text);
+
+    public static void PauseBack() => SessionMenu.Instance?.TestBack();
+
+    public static string PauseDescribe() => SessionMenu.Instance != null ? SessionMenu.Instance.TestState() : "panel no instalado";
+
+    /// <summary>Último aviso en pantalla.</summary>
+    public static string LastNotice => Notice.Last;
 }

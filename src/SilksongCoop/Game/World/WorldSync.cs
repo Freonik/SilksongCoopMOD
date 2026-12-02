@@ -372,11 +372,13 @@ internal sealed class WorldSync {
 
     /// <summary>
     /// Si el mundo del host se puede copiar ahora: jugando en una sala ya cargada y fuera de una memoria (dentro, la
-    /// partida lleva el estado de la memoria y no el del personaje).
+    /// partida lleva el estado de la memoria y no el del personaje). También con la pausa abierta, desde la que el juego
+    /// también guarda: así quien entra no espera a que el host la cierre (por ejemplo, tras copiar el código desde ella).
     /// </summary>
     private static bool CanSendWorld() {
         var gm = GameManager.instance;
-        return gm != null && HeroController.instance != null && gm.GameState == GlobalEnums.GameState.PLAYING &&
+        return gm != null && HeroController.instance != null &&
+               gm.GameState is GlobalEnums.GameState.PLAYING or GlobalEnums.GameState.PAUSED &&
                !gm.IsInSceneTransition && !gm.IsMemoryScene();
     }
 
