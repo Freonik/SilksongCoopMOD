@@ -19,12 +19,6 @@ internal struct PlayerSnapshot {
     public bool FacingRight;
     public bool Visible;
 
-    /// <summary>
-    /// Lleva el aura de Defender's Crest encendida (su humo al lado del caballero). Va en el byte de banderas, sin
-    /// ocupar más; se repite con el estado, así que quien entra después también la ve.
-    /// </summary>
-    public bool DungAura;
-
     /// <summary>Invulnerable tras un golpe o al revivir: su sprite parpadea (como <see cref="InvulnerablePulse"/>).</summary>
     public bool Invulnerable;
 
@@ -51,7 +45,7 @@ internal struct PlayerSnapshot {
 
     private const byte FacingRightFlag = 1;
     private const byte VisibleFlag = 2;
-    private const byte DungAuraFlag = 4;
+    // El bit 4 queda libre (lo usaba un efecto que Hornet no tiene).
     private const byte InvulnerableFlag = 8;
     private const byte AtBenchFlag = 16;
 
@@ -64,7 +58,7 @@ internal struct PlayerSnapshot {
         writer.WriteFloat(X);
         writer.WriteFloat(Y);
         writer.WriteByte((byte) ((FacingRight ? FacingRightFlag : 0) | (Visible ? VisibleFlag : 0) |
-                                 (DungAura ? DungAuraFlag : 0) | (Invulnerable ? InvulnerableFlag : 0) |
+                                 (Invulnerable ? InvulnerableFlag : 0) |
                                  (AtBench ? AtBenchFlag : 0)));
         writer.WriteUInt(Collection);
         writer.WriteUShort(SpriteId);
@@ -78,7 +72,6 @@ internal struct PlayerSnapshot {
         var flags = reader.ReadByte();
         FacingRight = (flags & FacingRightFlag) != 0;
         Visible = (flags & VisibleFlag) != 0;
-        DungAura = (flags & DungAuraFlag) != 0;
         Invulnerable = (flags & InvulnerableFlag) != 0;
         AtBench = (flags & AtBenchFlag) != 0;
         Collection = reader.ReadUInt();
@@ -88,7 +81,7 @@ internal struct PlayerSnapshot {
     /// <summary>Si dibujarían lo mismo (para no repetir estados de un jugador quieto).</summary>
     public bool SameLook(in PlayerSnapshot other) =>
         X == other.X && Y == other.Y && FacingRight == other.FacingRight && Visible == other.Visible &&
-        DungAura == other.DungAura && Invulnerable == other.Invulnerable && AtBench == other.AtBench &&
+        Invulnerable == other.Invulnerable && AtBench == other.AtBench &&
         Collection == other.Collection && SpriteId == other.SpriteId && SceneHash == other.SceneHash;
 
     /// <summary>Huella de 16 bits del nombre de una sala (FNV-1a).</summary>

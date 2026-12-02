@@ -60,4 +60,56 @@ internal static class ReviveFrame {
         scene = reader.ReadString(MaxSceneBytes);
         return !string.IsNullOrEmpty(scene);
     }
+
+    // ---- Wipe: 0 = cada uno a su banco; 1 = banco del anfitrión (anfitrión → todos) ----
+
+    /// <summary>
+    /// El banco del anfitrión, como lo guarda el juego al descansar: sala, marcador, tipo (0 normal, 1 sentado) y las
+    /// dos zonas del mapa. Las zonas viajan como número; quien lo usa comprueba que existen en su enum.
+    /// </summary>
+    public sealed class HostRespawn {
+        public string Scene;
+        public string Marker;
+        public int Type;
+        public int MapZone;
+        public int ExtraRestZone;
+    }
+
+    /// <summary>Largo máximo, en bytes, del nombre de un marcador de reaparición.</summary>
+    public const int MaxMarkerBytes = 128;
+
+    /// <summary>Tipos de reaparición que se aceptan: 0 de pie, 1 sentada en el banco.</summary>
+    public const int MaxRespawnType = 1;
+
+    public static void WriteWipe(PacketWriter writer, HostRespawn respawn) {
+        writer.WriteByte((byte) (respawn != null ? 1 : 0));
+        if (respawn == null) {
+            return;
+        }
+
+        writer.WriteString(respawn.Scene ?? string.Empty);
+        writer.WriteString(respawn.Marker ?? string.Empty);
+        writer.WriteByte((byte) Math.Max(0, Math.Min(255, respawn.Type)));
+        writer.WriteInt(respawn.MapZone);
+        writer.WriteInt(respawn.ExtraRestZone);
+    }
+
+    /// <summary>
+    /// Lee un «caen todos». Devuelve el banco del anfitrión, o null si cada uno vuelve al suyo o si el banco no es válido
+    /// (sin sala o marcador, demasiado largos o con un tipo desconocido).
+    /// </summary>
+    public static HostRespawn ReadWipe(PacketReader reader) {
+        if (reader.Remaining < 1 || reader.ReadByte() != 1) {
+            return null;
+        }
+
+        var respawn = new HostRespawn {
+            Scene = reader.ReadString(MaxSceneBytes), Marker = reader.ReadString(MaxMarkerBytes),
+            Type = reader.ReadByte(), MapZone = reader.ReadInt(), ExtraRestZone = reader.ReadInt()
+        };
+        return string.IsNullOrEmpty(respawn.Scene) || string.IsNullOrEmpty(respawn.Marker) ||
+               respawn.Type > MaxRespawnType || respawn.MapZone < 0 || respawn.ExtraRestZone < 0
+            ? null
+            : respawn;
+    }
 }

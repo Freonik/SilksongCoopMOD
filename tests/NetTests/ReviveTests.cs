@@ -9,6 +9,38 @@ public static partial class Program {
     private static void RunReviveTests() {
         Run("Caer y revivir: «cayó» y «levantado» de ida y vuelta", ReviveRoundTrip);
         Run("Caer y revivir: salas vacías, números imposibles y banderas rotas", ReviveRejectsBadData);
+        Run("Caen todos: banco del host de ida y vuelta, y bancos rotos rechazados", WipeHostRespawn);
+    }
+
+    private static void WipeHostRespawn() {
+        var buffer = new byte[512];
+        var writer = NewReviveWriter(buffer);
+        ReviveFrame.WriteWipe(writer, new ReviveFrame.HostRespawn {
+            Scene = "Bone_04", Marker = "RestBench", Type = 1, MapZone = 3, ExtraRestZone = 0
+        });
+        var respawn = ReviveFrame.ReadWipe(NewReviveReader(buffer, writer.Length));
+        Assert(respawn != null && respawn.Scene == "Bone_04" && respawn.Marker == "RestBench" && respawn.Type == 1 &&
+               respawn.MapZone == 3 && respawn.ExtraRestZone == 0, "no llegó el banco del host");
+
+        // Cada uno a su banco: sin datos detrás, y el mensaje viejo de un solo byte 0
+        writer = NewReviveWriter(buffer);
+        ReviveFrame.WriteWipe(writer, null);
+        Assert(writer.Length == 1 && ReviveFrame.ReadWipe(NewReviveReader(buffer, writer.Length)) == null,
+            "«cada uno a su banco» trajo un banco");
+        Assert(ReviveFrame.ReadWipe(NewReviveReader(buffer, 0)) == null, "un mensaje vacío trajo un banco");
+
+        // Sin marcador, tipo desconocido o zona negativa: no se usa
+        foreach (var bad in new[] {
+                     new ReviveFrame.HostRespawn { Scene = "Bone_04", Marker = "", Type = 1 },
+                     new ReviveFrame.HostRespawn { Scene = "", Marker = "RestBench", Type = 1 },
+                     new ReviveFrame.HostRespawn { Scene = "Bone_04", Marker = "RestBench", Type = 7 },
+                     new ReviveFrame.HostRespawn { Scene = "Bone_04", Marker = "RestBench", MapZone = -2 }
+                 }) {
+            writer = NewReviveWriter(buffer);
+            ReviveFrame.WriteWipe(writer, bad);
+            Assert(ReviveFrame.ReadWipe(NewReviveReader(buffer, writer.Length)) == null,
+                $"aceptó un banco roto ({bad.Scene}, {bad.Marker}, {bad.Type}, {bad.MapZone})");
+        }
     }
 
     private static PacketWriter NewReviveWriter(byte[] buffer) {

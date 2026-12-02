@@ -41,6 +41,12 @@ internal static class SoundCapture {
     /// <summary>Mientras suenan los sonidos de un compañero en este PC: no son de Hornet local.</summary>
     public static bool Suppressed;
 
+    /// <summary>
+    /// Mientras se repite aquí lo que hizo la marioneta de un compañero (el pasto que empuja): los sonidos sueltos no
+    /// suenan, porque ya llegan por la red con los suyos.
+    /// </summary>
+    public static bool MuteLocal;
+
     public static void Install(Harmony harmony) {
         if (_installed) {
             return;
@@ -54,12 +60,15 @@ internal static class SoundCapture {
             return;
         }
 
-        harmony.Patch(oneShot, postfix: new HarmonyMethod(typeof(SoundCapture), nameof(OneShotPostfix)));
+        harmony.Patch(oneShot, prefix: new HarmonyMethod(typeof(SoundCapture), nameof(OneShotPrefix)),
+            postfix: new HarmonyMethod(typeof(SoundCapture), nameof(OneShotPostfix)));
     }
+
+    private static bool OneShotPrefix() => !MuteLocal;
 
     private static void OneShotPostfix(AudioSource __instance, AudioClip clip, float volumeScale) {
         try {
-            if (Suppressed || clip == null || __instance == null || HeroOwnership.Hero == null ||
+            if (Suppressed || MuteLocal || clip == null || __instance == null || HeroOwnership.Hero == null ||
                 Pending.Count >= MaxPendingShots) {
                 return;
             }

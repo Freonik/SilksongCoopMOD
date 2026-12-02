@@ -607,10 +607,10 @@ internal sealed partial class Revive {
             // Su PC tenía el ajuste viejo: que muera de verdad
             Log.Info($"Cayó {from.Id} con revivir apagado: muere de verdad");
             if (from.IsLocal) {
-                HandleWipe();
+                HandleWipe(null);
             } else {
                 var writer = _session.BeginTo(from, Wipe);
-                writer.WriteByte(0);
+                ReviveFrame.WriteWipe(writer, null);
                 _session.EndTo();
             }
 
@@ -759,11 +759,11 @@ internal sealed partial class Revive {
         _downed.Clear();
         if (_session.CanSend) {
             var writer = _session.Begin(Wipe);
-            writer.WriteByte(0);
+            ReviveFrame.WriteWipe(writer, HostSettings.RespawnWithHost ? OwnRespawn() : null);
             _session.End();
         }
 
-        HandleWipe();
+        HandleWipe(null);
     }
 
     // =====================================================================================================
@@ -804,16 +804,61 @@ internal sealed partial class Revive {
             return;
         }
 
-        HandleWipe();
+        HandleWipe(ReviveFrame.ReadWipe(reader));
     }
 
-    private void HandleWipe() {
+    /// <summary>
+    /// Caen todos: muerte de verdad. Con <paramref name="hostRespawn"/> (ajuste «Reaparecer con el host»), antes se toma
+    /// el banco del host como propio, igual que al descansar en él: así el grupo vuelve junto.
+    /// </summary>
+    private void HandleWipe(ReviveFrame.HostRespawn hostRespawn) {
         _pendingTarget = 0;
         _pendingAmount = 0;
         _revivers.Clear();
         if (LocalDowned) {
+            UseHostRespawn(hostRespawn);
             RealDeath("no queda nadie en pie");
         }
+    }
+
+    /// <summary>El banco de este jugador, como lo guardó el juego al descansar (null sin partida).</summary>
+    private static ReviveFrame.HostRespawn OwnRespawn() {
+        var pd = PlayerData.instance;
+        if (pd == null || string.IsNullOrEmpty(pd.respawnScene) || string.IsNullOrEmpty(pd.respawnMarkerName)) {
+            return null;
+        }
+
+        return new ReviveFrame.HostRespawn {
+            Scene = pd.respawnScene, Marker = pd.respawnMarkerName, Type = pd.respawnType, MapZone = (int) pd.mapZone,
+            ExtraRestZone = (int) pd.extraRestZone
+        };
+    }
+
+    /// <summary>
+    /// Pone el banco del host como el de este jugador: los mismos cinco campos que escribe el juego al descansar, y sin
+    /// reaparición temporal (que ganaría al banco). Si algo no es válido, cada uno vuelve a su banco.
+    /// </summary>
+    private static void UseHostRespawn(ReviveFrame.HostRespawn respawn) {
+        var pd = PlayerData.instance;
+        if (respawn == null || pd == null) {
+            return;
+        }
+
+        if (!Enum.IsDefined(typeof(GlobalEnums.MapZone), respawn.MapZone) ||
+            !Enum.IsDefined(typeof(GlobalEnums.ExtraRestZones), respawn.ExtraRestZone)) {
+            Log.Warn($"Banco del host con zonas desconocidas ({respawn.MapZone}, {respawn.ExtraRestZone}): se reaparece en el propio");
+            return;
+        }
+
+        pd.respawnScene = respawn.Scene;
+        pd.respawnMarkerName = respawn.Marker;
+        pd.respawnType = respawn.Type;
+        pd.mapZone = (GlobalEnums.MapZone) respawn.MapZone;
+        pd.extraRestZone = (GlobalEnums.ExtraRestZones) respawn.ExtraRestZone;
+        pd.tempRespawnScene = string.Empty;
+        pd.tempRespawnMarker = string.Empty;
+        pd.tempRespawnType = -1;
+        Log.Info($"Caen todos: se reaparece en el banco del host ({respawn.Scene}, {respawn.Marker}, tipo {respawn.Type})");
     }
 
     private void OnReviving(SessionPlayer from, PacketReader reader) {

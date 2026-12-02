@@ -8,6 +8,12 @@
   tuyo lo ven ellos. Si rompes el de un compañero, él recupera sus rosarios y su seda aunque esté en otra sala, y se
   le avisa de quién fue. Quien lo rompe no se queda con nada. Cuando alguien recupera su capullo, en las demás
   pantallas también se rompe. El capullo de quien no está conectado no se ve.
+- **Reaparecer con el host** (ajuste nuevo del host, activado por defecto): si caen todos, los invitados vuelven al
+  banco del host en vez de cada uno al suyo, y ese banco queda como el suyo. Así el grupo no queda repartido por el
+  mapa.
+- **El pasto se mueve al paso de tus compañeros**, igual que con tu Hornet.
+- **En las salas oscuras cada compañero lleva su propio círculo de luz**: antes, lejos de tu Hornet, se perdía en la
+  oscuridad.
 - Cambia el protocolo de red (versión 4): la 0.5.0 no se conecta con versiones anteriores.
 
 ## Sin publicar (0.4.0)

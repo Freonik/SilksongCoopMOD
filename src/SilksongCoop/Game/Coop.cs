@@ -170,7 +170,8 @@ public static class Coop {
         }
 
         return $"{runner.Status}; {(session.IsHost ? "host" : "invitado")}; mundo={WorldRole()}; jugadores:{players}; " +
-               $"dibujados={runner.Players.VisibleCount} enviados={runner.Players.Sent} recibidos={runner.Players.Received}";
+               $"dibujados={runner.Players.VisibleCount} enviados={runner.Players.Sent} recibidos={runner.Players.Received} " +
+               runner.Players.DescribeSurroundings();
     }
 
     /// <summary>El mundo activo y el papel de este PC en él, para el registro de pruebas (sin código ni rutas).</summary>

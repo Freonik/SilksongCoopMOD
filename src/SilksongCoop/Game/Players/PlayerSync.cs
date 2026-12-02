@@ -56,6 +56,12 @@ internal sealed partial class PlayerSync {
 
     private PlayerSnapshot _incoming;
     private readonly List<(Remote Remote, PlayerSnapshot State)> _sampled = new();
+
+    /// <summary>Lo que reacciona al paso de las marionetas en este PC, sin red: pasto y oscuridad.</summary>
+    private readonly PartnerGrass _grass = new();
+
+    private readonly PartnerDarkness _darkness = new();
+    private readonly List<Vector3> _darknessPartners = new();
     private Font _font;
 
     public PlayerSync() {
@@ -117,6 +123,8 @@ internal sealed partial class PlayerSync {
         _remotes.Clear();
         _hasLastSent = false;
         HeroOwnership.SetHero(null);
+        _grass.Destroy();
+        _darkness.Destroy();
     }
 
     /// <summary>Posición de la marioneta de un jugador remoto dibujada en la sala.</summary>
@@ -138,6 +146,7 @@ internal sealed partial class PlayerSync {
 
         _localScene = scene;
         _localSceneHash = PlayerSnapshot.HashScene(scene);
+        _grass.SetScene(scene);
         _hasLastSent = false;
         HeroOwnership.Clear();
         Sounds.Reset();
@@ -269,6 +278,10 @@ internal sealed partial class PlayerSync {
 
     /// <summary>Resumen del espejo (para el registro).</summary>
     /// <summary>Lo que suena de Hornet local y lo que se oye de cada compañero (para el diagnóstico).</summary>
+    /// <summary>Lo que reacciona al paso de las marionetas (diagnóstico).</summary>
+    public string DescribeSurroundings() =>
+        $"pasto={_grass.GrassCount} empujes={_grass.Pushes} oscuridad con agujeros={(_darkness.Active ? 1 : 0)}";
+
     public string DescribeSounds() {
         var text = Sounds.Describe();
         foreach (var remote in _remotes.Values) {
@@ -316,6 +329,7 @@ internal sealed partial class PlayerSync {
         // Con la pausa abierta, los nombres (que se dibujan por encima de todo) se ocultan para no tapar el menú
         var gm = GameManager.instance;
         var paused = gm != null && gm.isPaused;
+        _darknessPartners.Clear();
         foreach (var (remote, state) in _sampled) {
             remote.Avatar ??= new RemoteAvatar(remote.Player.Name, _hero, Font);
             remote.Avatar.SetNameVisible(state.Visible && !paused);
@@ -325,11 +339,16 @@ internal sealed partial class PlayerSync {
             }
 
             remote.Sounds?.Update(remote.Buffer.RenderTick, remote.Avatar.Body.position, _hero.transform);
+            if (state.Visible) {
+                _grass.Touch(remote.Player.Id, remote.Avatar.Position);
+                _darknessPartners.Add(remote.Avatar.Position);
+            }
 
             visible++;
         }
 
         VisibleCount = visible;
+        _darkness.Update(heroReady ? _hero : null, _darknessPartners);
     }
 
     private Font Font {
@@ -366,6 +385,7 @@ internal sealed partial class PlayerSync {
     }
 
     private void OnPlayerLeft(SessionPlayer player) {
+        _grass.Forget(player.Id);
         if (_remotes.TryGetValue(player.Id, out var remote)) {
             DestroyAvatar(remote);
             remote.Sounds?.Destroy();
@@ -375,6 +395,7 @@ internal sealed partial class PlayerSync {
 
     private void OnPlayerSceneChanged(SessionPlayer player) {
         if (!player.IsLocal && _remotes.TryGetValue(player.Id, out var remote)) {
+            _grass.Forget(player.Id);
             remote.Buffer.Clear();
             DestroyAvatar(remote);
             // Entra en la sala de esta Hornet: puede no conocer los nombres ya anunciados

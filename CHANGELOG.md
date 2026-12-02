@@ -8,6 +8,11 @@
   yours. If you break a partner's cocoon, they get their rosaries and silk back even if they're in another room, and
   they're told who did it. Whoever breaks it keeps nothing. When someone gets their cocoon back, it breaks on the other
   screens too. The cocoon of someone who isn't connected isn't shown.
+- **Respawn with the host** (new host setting, on by default): if everyone falls, guests go back to the host's bench
+  instead of each to their own, and that bench becomes theirs. That way the group isn't scattered across the map.
+- **Grass moves as your partners walk through it**, just like with your own Hornet.
+- **In dark rooms each partner carries their own circle of light**: before, away from your Hornet, they were lost in
+  the dark.
 - The network protocol changes (version 4): 0.5.0 doesn't connect to earlier versions.
 
 ## Unreleased (0.4.0)

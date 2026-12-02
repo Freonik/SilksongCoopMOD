@@ -74,8 +74,16 @@ internal static class HostSettings {
     public static readonly HostOption ReviveBench = new("reviveAtBench", "El banco levanta a los caídos",
         "Benches revive fallen players", YesNoEs, YesNoEn, 0);
 
+    /// <summary>
+    /// Si al caer todos los invitados reaparecen en el banco del host en vez de cada uno en el suyo, para que el grupo no
+    /// quede repartido por el mapa (ver <see cref="Revive"/>).
+    /// </summary>
+    public static readonly HostOption RespawnWithHostOption = new("respawnWithHost", "Reaparecer con el host",
+        "Respawn with the host", YesNoEs, YesNoEn, 0);
+
     public static readonly HostOption[] Options = {
-        PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench
+        PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench,
+        RespawnWithHostOption
     };
 
     private static readonly int[] ReviveSeconds = { 1, 2, 3, 5 };
@@ -118,6 +126,9 @@ internal static class HostSettings {
 
     /// <summary>Si el banco levanta a los caídos de su sala.</summary>
     public static bool ReviveAtBench => Values[IndexOf(ReviveBench)] == 0;
+
+    /// <summary>Si al caer todos los invitados vuelven al banco del host.</summary>
+    public static bool RespawnWithHost => Values[IndexOf(RespawnWithHostOption)] == 0;
 
     public static int Get(HostOption option)=> Values[IndexOf(option)];
 
