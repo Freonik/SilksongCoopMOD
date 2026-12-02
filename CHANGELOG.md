@@ -11,6 +11,14 @@
   hit, collide or trigger anything.
 - **Tints and flashes too**: the partner's colour changes (poison on tools, flashes, any effect that recolours Hornet
   or what she creates) look the same on your screen.
+- **What the world does because of your partner**: splashes and trails when they swim, dust from what they step on and
+  any other effect the world creates when their Hornet touches it are seen on your screen too.
+- **Every crest's own animations**: the partner's Hornet uses the exact sprites of their crest (and of wind or any other
+  set the game uses), even if you don't have that crest.
+- **Right from the first time**: the copies of all of Hornet's parts are prepared, a few per frame, when your partner
+  enters the room, and those of what they throw are reused; so even the first slash, tool or skill of the session is
+  seen complete, without stutters.
+- The network protocol changes (version 2): 0.3.0 doesn't connect to earlier versions.
 
 ## Unreleased (0.2.0)
 

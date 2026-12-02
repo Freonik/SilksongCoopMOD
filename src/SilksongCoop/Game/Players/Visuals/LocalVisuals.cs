@@ -283,13 +283,7 @@ internal sealed class LocalVisuals {
             info.Chain = chain.ToArray();
         }
 
-        foreach (var segment in info.PathText.Split('/')) {
-            foreach (var excluded in ExcludedSegments) {
-                if (segment.StartsWith(excluded, System.StringComparison.Ordinal)) {
-                    info.Skip = true;
-                }
-            }
-        }
+        info.Skip = SkipsPath(info.PathText);
 
         switch (renderer) {
             case ParticleSystemRenderer:
@@ -343,6 +337,40 @@ internal sealed class LocalVisuals {
         }
 
         HeroOwnership.RegisterDetached(top ?? t);
+    }
+
+    /// <summary>Si una ruta queda fuera del espejo a propósito (<see cref="ExcludedSegments"/>).</summary>
+    public static bool SkipsPath(string pathText) {
+        foreach (var segment in pathText.Split('/')) {
+            foreach (var excluded in ExcludedSegments) {
+                if (segment.StartsWith(excluded, System.StringComparison.Ordinal)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Tipo de nodo de un renderer, como lo envía el espejo; null si no se envía (partículas sin sistema o sub-emisoras).
+    /// </summary>
+    public static VisualKind? KindOf(Renderer renderer) {
+        switch (renderer) {
+            case ParticleSystemRenderer:
+                var system = renderer.GetComponent<ParticleSystem>();
+                return system == null || IsSubEmitter(system) ? null : VisualKind.Particles;
+            case TrailRenderer:
+                return VisualKind.Trail;
+            case LineRenderer:
+                return VisualKind.Line;
+            case SpriteMask:
+                return VisualKind.Mask;
+            case SpriteRenderer:
+                return VisualKind.Sprite;
+            default:
+                return renderer.GetComponent<tk2dBaseSprite>() != null ? VisualKind.Tk2d : VisualKind.Mesh;
+        }
     }
 
     /// <summary>Una sub-emisora la dispara su sistema padre (la copia del padre lleva la suya).</summary>

@@ -31,8 +31,12 @@ internal struct PlayerSnapshot {
     /// <summary>Sentado en un banco (para sentarlo al lado si el que mira está en el mismo banco).</summary>
     public bool AtBench;
 
-    /// <summary>Sprite que se ve: colección (<see cref="HeroSprites"/>) e id dentro de ella.</summary>
-    public byte Collection;
+    /// <summary>
+    /// Sprite que se ve: huella del nombre de su colección (<see cref="Visuals.VisualHash"/>, 0 si no tiene) e id dentro
+    /// de ella. Por nombre y no por un número de una lista, porque cada blasón, el viento y algunas escenas dibujan a
+    /// Hornet con colecciones de otras bibliotecas: así llega cualquiera.
+    /// </summary>
+    public uint Collection;
 
     public ushort SpriteId;
 
@@ -52,7 +56,7 @@ internal struct PlayerSnapshot {
     private const byte AtBenchFlag = 16;
 
     /// <summary>Tamaño en bytes.</summary>
-    public const int Size = 4 + 2 + 4 + 4 + 1 + 1 + 2;
+    public const int Size = 4 + 2 + 4 + 4 + 1 + 4 + 2;
 
     public void Write(PacketWriter writer) {
         writer.WriteUInt(Tick);
@@ -62,7 +66,7 @@ internal struct PlayerSnapshot {
         writer.WriteByte((byte) ((FacingRight ? FacingRightFlag : 0) | (Visible ? VisibleFlag : 0) |
                                  (DungAura ? DungAuraFlag : 0) | (Invulnerable ? InvulnerableFlag : 0) |
                                  (AtBench ? AtBenchFlag : 0)));
-        writer.WriteByte(Collection);
+        writer.WriteUInt(Collection);
         writer.WriteUShort(SpriteId);
     }
 
@@ -77,7 +81,7 @@ internal struct PlayerSnapshot {
         DungAura = (flags & DungAuraFlag) != 0;
         Invulnerable = (flags & InvulnerableFlag) != 0;
         AtBench = (flags & AtBenchFlag) != 0;
-        Collection = reader.ReadByte();
+        Collection = reader.ReadUInt();
         SpriteId = reader.ReadUShort();
     }
 

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics;
 using SilksongCoop.Net;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -9,12 +10,26 @@ namespace SilksongCoop.Game.Players.Visuals;
 /// Lado del que dibuja del espejo, uno por jugador remoto: guarda los cuadros que llegan y, al tick de dibujo de su
 /// marioneta, enciende las copias de lo que se ve con su sitio, sprite, color y destello, y apaga las demás. Los cuadros
 /// intermedios se recorren en orden para no perder un cambio de detalle.
+/// <para>
+/// Para que todo se vea bien desde la primera vez: las copias de todas las partes de Hornet se preparan al entrar la
+/// marioneta, unas pocas por frame; las de lo que lanza se guardan en una reserva por prefab al desaparecer y se reutilizan
+/// (como el <c>ObjectPool</c> del juego); y prefabs, propiedades y palabras clave se buscan por su huella en este PC, sin
+/// esperar a que llegue su nombre.
+/// </para>
 /// </summary>
 internal sealed class VisualMirror {
     private const int MaxFrames = 48;
 
     /// <summary>Si en tanto tiempo no se pudo crear un nodo, se vuelve a intentar (pudo llegar su nombre o cargarse).</summary>
     private const float RetryInterval = 2f;
+
+    /// <summary>Tiempo máximo por frame preparando copias de antemano.</summary>
+    private const double PrewarmBudgetMs = 1.0;
+
+    /// <summary>Raíces guardadas para reutilizar: en total y por prefab.</summary>
+    private const int MaxPooledRoots = 64;
+
+    private const int MaxPooledPerPrefab = 8;
 
     private sealed class MirrorNode {
         public ulong Key;
@@ -57,6 +72,9 @@ internal sealed class VisualMirror {
         public uint Prefab;
         public GameObject GameObject;
         public int Seen;
+
+        /// <summary>Sus nodos por ruta (viajan con ella a la reserva).</summary>
+        public readonly Dictionary<uint, MirrorNode> Nodes = new();
     }
 
     private readonly List<VisualFrame> _frames = new();
@@ -65,13 +83,16 @@ internal sealed class VisualMirror {
     private readonly Dictionary<ushort, MirrorRoot> _roots = new();
     private readonly Dictionary<uint, string> _names;
     private readonly Dictionary<uint, Transform> _heroMap = new();
-    private readonly List<ulong> _removeNodes = new();
     private readonly List<ushort> _removeRoots = new();
     private readonly MaterialPropertyBlock _block = new();
     private readonly Vector3[] _points = new Vector3[VisualFrame.MaxPointsPerLine];
     private readonly string _owner;
 
     private readonly List<string> _keywordScratch = new();
+    private readonly Dictionary<uint, Stack<MirrorRoot>> _rootPool = new();
+    private int _pooledRoots;
+    private readonly Queue<Renderer> _prewarm = new();
+    private Transform _prewarmedFor;
 
     private Transform _body;
     private Transform _localHero;
@@ -159,6 +180,7 @@ internal sealed class VisualMirror {
         _avatar = avatar;
         _body = avatar.Body;
         _localHero = localHero;
+        Prewarm();
         VisualFrame latest = null;
         var consumed = 0;
         for (var i = 0; i < _frames.Count; i++) {
@@ -193,14 +215,15 @@ internal sealed class VisualMirror {
 
     private void ApplyDetails(VisualFrame frame) {
         foreach (var root in frame.Roots) {
-            var parent = root.Id == 0 ? _body : PlaceRoot(root);
+            var mirrorRoot = root.Id == 0 ? null : PlaceRoot(root);
+            var parent = root.Id == 0 ? _body : mirrorRoot?.GameObject.transform;
             if (parent == null) {
                 continue;
             }
 
             for (var i = 0; i < root.NodeCount; i++) {
                 var record = frame.Nodes[root.NodeStart + i];
-                var node = NodeFor(root.Id, record, parent);
+                var node = NodeFor(root.Id, record, parent, mirrorRoot);
                 if (node?.Copy == null) {
                     continue;
                 }
@@ -216,16 +239,16 @@ internal sealed class VisualMirror {
         }
     }
 
-    private Transform PlaceRoot(in RootRecord record) {
+    private MirrorRoot PlaceRoot(in RootRecord record) {
         if (!_roots.TryGetValue(record.Id, out var root) || root.GameObject == null || root.Prefab != record.Prefab) {
-            if (root?.GameObject != null) {
-                DestroyRoot(root);
+            if (root != null) {
+                ReleaseRoot(root);
             }
 
-            root = new MirrorRoot {
+            root = TakePooledRoot(record.Id, record.Prefab) ?? new MirrorRoot {
                 Id = record.Id,
                 Prefab = record.Prefab,
-                GameObject = new GameObject($"SilksongCoop espejo {_owner} #{record.Id}")
+                GameObject = new GameObject($"SilksongCoop espejo {_owner}")
             };
             _roots[record.Id] = root;
         }
@@ -234,10 +257,127 @@ internal sealed class VisualMirror {
         t.position = new Vector3(record.X, record.Y, record.Z);
         t.rotation = Quaternion.Euler(0f, 0f, record.Angle);
         t.localScale = new Vector3(record.ScaleX, record.ScaleY, 1f);
-        return t;
+        return root;
     }
 
-    private MirrorNode NodeFor(ushort rootId, in NodeRecord record, Transform parent) {
+    /// <summary>Una raíz guardada del mismo prefab, con sus copias ya hechas, para el nuevo id.</summary>
+    private MirrorRoot TakePooledRoot(ushort id, uint prefab) {
+        if (!_rootPool.TryGetValue(prefab, out var stack)) {
+            return null;
+        }
+
+        while (stack.Count > 0) {
+            var root = stack.Pop();
+            _pooledRoots--;
+            if (root.GameObject == null) {
+                continue;
+            }
+
+            root.Id = id;
+            foreach (var node in root.Nodes.Values) {
+                node.RootId = id;
+                node.Key = ((ulong) id << 32) | node.Path;
+                _nodes[node.Key] = node;
+            }
+
+            root.GameObject.SetActive(true);
+            return root;
+        }
+
+        return null;
+    }
+
+    /// <summary>La raíz desapareció en el otro PC: sus copias se ocultan y se guardan para la siguiente igual.</summary>
+    private void ReleaseRoot(MirrorRoot root) {
+        _roots.Remove(root.Id);
+        foreach (var node in root.Nodes.Values) {
+            if (_nodes.TryGetValue(node.Key, out var current) && current == node) {
+                _nodes.Remove(node.Key);
+            }
+
+            Hide(node);
+        }
+
+        if (root.GameObject == null) {
+            return;
+        }
+
+        if (!_rootPool.TryGetValue(root.Prefab, out var stack)) {
+            stack = new Stack<MirrorRoot>();
+            _rootPool[root.Prefab] = stack;
+        }
+
+        if (_pooledRoots >= MaxPooledRoots || stack.Count >= MaxPooledPerPrefab) {
+            DestroyRoot(root);
+            return;
+        }
+
+        root.GameObject.SetActive(false);
+        stack.Push(root);
+        _pooledRoots++;
+    }
+
+    private static void Hide(MirrorNode node) {
+        node.Visible = false;
+        node.HasEmitState = false;
+        if (node.Copy == null) {
+            return;
+        }
+
+        if (node.Renderer != null) {
+            node.Renderer.enabled = false;
+        }
+
+        if (node.Particles != null) {
+            node.Particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+
+        if (node.Trail != null) {
+            node.Trail.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Prepara, unas pocas por frame, las copias de todas las partes de Hornet (cada blasón, herramienta y efecto que
+    /// lleva encima), para que la primera vez que el compañero haga algo ya esté lista.
+    /// </summary>
+    private void Prewarm() {
+        if (_localHero == null || _body == null || _avatar == null) {
+            return;
+        }
+
+        if (_prewarmedFor != _localHero) {
+            _prewarmedFor = _localHero;
+            _prewarm.Clear();
+            foreach (var renderer in _localHero.GetComponentsInChildren<Renderer>(true)) {
+                if (renderer.transform != _localHero) {
+                    _prewarm.Enqueue(renderer);
+                }
+            }
+        }
+
+        if (_prewarm.Count == 0) {
+            return;
+        }
+
+        var watch = Stopwatch.StartNew();
+        while (_prewarm.Count > 0 && watch.Elapsed.TotalMilliseconds < PrewarmBudgetMs) {
+            var renderer = _prewarm.Dequeue();
+            if (renderer == null) {
+                continue;
+            }
+
+            var text = VisualAssets.PathOf(renderer.transform, _localHero);
+            var kind = LocalVisuals.KindOf(renderer);
+            if (kind == null || LocalVisuals.SkipsPath(text)) {
+                continue;
+            }
+
+            NodeFor(0, new NodeRecord { Path = VisualHash.Of(text), Kind = kind.Value }, _body, null);
+        }
+    }
+
+    private MirrorNode NodeFor(ushort rootId, in NodeRecord record, Transform parent, MirrorRoot root) {
         var key = ((ulong) rootId << 32) | record.Path;
         if (_nodes.TryGetValue(key, out var node)) {
             if (node.Copy != null || node.Failed && Time.unscaledTime - node.FailedAt < RetryInterval) {
@@ -246,6 +386,9 @@ internal sealed class VisualMirror {
         } else {
             node = new MirrorNode { Key = key, RootId = rootId, Path = record.Path, Kind = record.Kind };
             _nodes[key] = node;
+            if (root != null) {
+                root.Nodes[record.Path] = node;
+            }
         }
 
         node.Kind = record.Kind;
@@ -314,9 +457,21 @@ internal sealed class VisualMirror {
                     source = FindInPrefabs(name, slash < 0 ? null : path.Substring(slash + 1));
                 }
             }
-        } else if (_roots.TryGetValue(rootId, out var root) && _names.TryGetValue(root.Prefab, out var prefabName) &&
-                   path != null) {
-            source = FindInPrefabs(prefabName, path);
+        } else if (_roots.TryGetValue(rootId, out var root)) {
+            // Por huella, sin esperar nombres; si el prefab no está cargado con ese nombre, por el nombre que llegó
+            var prefabs = VisualAssets.FindPrefabs(root.Prefab);
+            if (prefabs != null) {
+                foreach (var prefab in prefabs) {
+                    source = VisualAssets.FindInPrefab(prefab, record.Path);
+                    if (source != null) {
+                        break;
+                    }
+                }
+            }
+
+            if (source == null && path != null && _names.TryGetValue(root.Prefab, out var prefabName)) {
+                source = FindInPrefabs(prefabName, path);
+            }
         }
 
         if (source != null) {
@@ -483,11 +638,12 @@ internal sealed class VisualMirror {
 
         var complete = true;
         var tk2d = node.Tk2d as tk2dSprite;
+        var shader = renderer.sharedMaterial != null ? renderer.sharedMaterial.shader : null;
         if (tk2d != null) {
             // Palabras clave: se apagan las que sobran y se encienden las nuevas
             _keywordScratch.Clear();
             for (var i = 0; i < record.KeywordCount; i++) {
-                if (_names.TryGetValue(frame.Keywords[record.KeywordStart + i], out var keyword)) {
+                if (TryName(frame.Keywords[record.KeywordStart + i], shader, out var keyword)) {
                     _keywordScratch.Add(keyword);
                 } else {
                     complete = false;
@@ -510,7 +666,7 @@ internal sealed class VisualMirror {
             node.EnabledKeywords.AddRange(_keywordScratch);
             for (var i = 0; i < record.PropCount; i++) {
                 var prop = frame.Props[record.PropStart + i];
-                if (!_names.TryGetValue(prop.Name, out var name)) {
+                if (!TryName(prop.Name, shader, out var name)) {
                     complete = false;
                     continue;
                 }
@@ -543,7 +699,7 @@ internal sealed class VisualMirror {
 
                 _keywordScratch.Clear();
                 for (var i = 0; i < record.KeywordCount; i++) {
-                    if (_names.TryGetValue(frame.Keywords[record.KeywordStart + i], out var keyword)) {
+                    if (TryName(frame.Keywords[record.KeywordStart + i], source.shader, out var keyword)) {
                         _keywordScratch.Add(keyword);
                     } else {
                         complete = false;
@@ -553,7 +709,7 @@ internal sealed class VisualMirror {
                 node.Instance.shaderKeywords = _keywordScratch.ToArray();
                 for (var i = 0; i < record.PropCount; i++) {
                     var prop = frame.Props[record.PropStart + i];
-                    if (!_names.TryGetValue(prop.Name, out var name)) {
+                    if (!TryName(prop.Name, source.shader, out var name)) {
                         complete = false;
                         continue;
                     }
@@ -573,7 +729,7 @@ internal sealed class VisualMirror {
         _block.Clear();
         for (var i = 0; i < record.BlockCount; i++) {
             var prop = frame.Props[record.BlockStart + i];
-            if (!_names.TryGetValue(prop.Name, out var name)) {
+            if (!TryName(prop.Name, renderer.sharedMaterial != null ? renderer.sharedMaterial.shader : null, out var name)) {
                 complete = false;
                 continue;
             }
@@ -624,6 +780,16 @@ internal sealed class VisualMirror {
 
         node.HasMaterialState = false;
         node.MaterialSignature = 0;
+    }
+
+    /// <summary>Nombre por su huella: el que llegó del otro PC o, si aún no llegó, el del shader de este PC.</summary>
+    private bool TryName(uint hash, Shader shader, out string name) {
+        if (_names.TryGetValue(hash, out name)) {
+            return true;
+        }
+
+        name = VisualAssets.ShaderName(shader, hash);
+        return name != null;
     }
 
     private static uint NameHash(Material material) =>
@@ -707,27 +873,22 @@ internal sealed class VisualMirror {
         }
 
         foreach (var id in _removeRoots) {
-            DestroyRoot(_roots[id]);
+            ReleaseRoot(_roots[id]);
         }
     }
 
-    private void DestroyRoot(MirrorRoot root) {
-        _removeNodes.Clear();
-        foreach (var pair in _nodes) {
-            if (pair.Value.RootId == root.Id) {
-                _removeNodes.Add(pair.Key);
+    /// <summary>Destruye una raíz (ya fuera de la lista de raíces) con sus copias y materiales propios.</summary>
+    private static void DestroyRoot(MirrorRoot root) {
+        foreach (var node in root.Nodes.Values) {
+            if (node.Instance != null) {
+                Object.Destroy(node.Instance);
             }
         }
 
-        foreach (var key in _removeNodes) {
-            _nodes.Remove(key);
-        }
-
+        root.Nodes.Clear();
         if (root.GameObject != null) {
             Object.Destroy(root.GameObject);
         }
-
-        _roots.Remove(root.Id);
     }
 
     /// <summary>Lo borra todo (cambio de sala, la marioneta se va).</summary>
@@ -761,6 +922,16 @@ internal sealed class VisualMirror {
             }
         }
 
+        foreach (var stack in _rootPool.Values) {
+            foreach (var root in stack) {
+                DestroyRoot(root);
+            }
+        }
+
+        _rootPool.Clear();
+        _pooledRoots = 0;
+        _prewarm.Clear();
+        _prewarmedFor = null;
         _nodes.Clear();
         _roots.Clear();
         foreach (var frame in _frames) {

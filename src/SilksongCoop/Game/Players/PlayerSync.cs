@@ -43,7 +43,6 @@ internal sealed partial class PlayerSync {
     private HeroController _hero;
     private tk2dSprite _heroSprite;
     private MeshRenderer _heroRenderer;
-    private HeroSprites _sprites;
     private uint _tick;
     private PlayerSnapshot _lastSent;
     private uint _lastSentTick;
@@ -163,7 +162,7 @@ internal sealed partial class PlayerSync {
             Visible = _heroRenderer == null || _heroRenderer.enabled && !_heroRenderer.forceRenderingOff,
             Invulnerable = _hero.cState.invulnerable,
             AtBench = PlayerData.instance is { atBench: true } && _hero.controlReqlinquished,
-            Collection = _sprites.IndexOf(_heroSprite.Collection),
+            Collection = VisualAssets.HashOf(_heroSprite.Collection),
             SpriteId = (ushort) _heroSprite.spriteId
         };
 
@@ -198,14 +197,9 @@ internal sealed partial class PlayerSync {
             _hero = hero;
             _heroSprite = hero.GetComponent<tk2dSprite>();
             _heroRenderer = hero.GetComponent<MeshRenderer>();
-            var animator = hero.GetComponent<tk2dSpriteAnimator>();
-            if (_sprites == null && animator != null && animator.Library != null) {
-                _sprites = new HeroSprites(animator.Library);
-                Util.Log.Info($"Sprites de Hornet: {_sprites.Count} colecciones");
-            }
         }
 
-        return _heroSprite != null && _sprites != null;
+        return _heroSprite != null;
     }
 
     // =====================================================================================================
@@ -291,7 +285,7 @@ internal sealed partial class PlayerSync {
         foreach (var (remote, state) in _sampled) {
             remote.Avatar ??= new RemoteAvatar(remote.Player.Name, _hero, Font);
             remote.Avatar.SetNameVisible(state.Visible);
-            remote.Avatar.Apply(state, _sprites, z);
+            remote.Avatar.Apply(state, z);
             if (remote.Mirror != null) {
                 remote.Mirror.Apply(remote.Buffer.RenderTick, remote.Avatar, _hero.transform);
             }

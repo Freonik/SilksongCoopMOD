@@ -7,8 +7,11 @@ public static class NetConstants {
     /// <summary>Firma al principio de cada datagrama ("SSCO"): descarta tráfico que no es del mod (tampoco el de HKMultiplayer).</summary>
     public const uint Magic = 0x4F435353;
 
-    /// <summary>Versión del protocolo: si no coincide, no se puede conectar.</summary>
-    public const ushort ProtocolVersion = 1;
+    /// <summary>
+    /// Versión del protocolo: si no coincide, no se puede conectar. 2 desde la 0.3.0 (espejo del compañero y sprite por
+    /// colección con nombre).
+    /// </summary>
+    public const ushort ProtocolVersion = 2;
 
     /// <summary>
     /// Tamaño máximo de un datagrama. 1200 bytes caben sin fragmentarse en casi cualquier red (también por VPN).

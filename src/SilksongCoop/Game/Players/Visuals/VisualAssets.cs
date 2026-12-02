@@ -21,6 +21,9 @@ internal static class VisualAssets {
     private static readonly Dictionary<uint, Sprite> SpritesByHash = new();
     private static readonly Dictionary<uint, tk2dSpriteCollectionData> CollectionsByHash = new();
     private static readonly Dictionary<string, List<GameObject>> PrefabsByName = new();
+    private static readonly Dictionary<uint, List<GameObject>> PrefabsByHash = new();
+    private static readonly Dictionary<GameObject, Dictionary<uint, Transform>> PrefabMaps = new();
+    private static readonly Dictionary<Shader, Dictionary<uint, string>> ShaderNames = new();
 
     private static float _spritesBuilt = -100f;
     private static float _collectionsBuilt = -100f;
@@ -88,7 +91,7 @@ internal static class VisualAssets {
             HashOf(s);
         }
 
-        return SpritesByHash.TryGetValue(hash, out sprite) ? sprite : null;
+        return SpritesByHash.TryGetValue(hash, out sprite) ? sprite : Missing<Sprite>("sprite", hash);
     }
 
     public static tk2dSpriteCollectionData FindCollection(uint hash) {
@@ -109,7 +112,7 @@ internal static class VisualAssets {
             HashOf(c);
         }
 
-        return CollectionsByHash.TryGetValue(hash, out collection) ? collection : null;
+        return CollectionsByHash.TryGetValue(hash, out collection) ? collection : Missing<tk2dSpriteCollectionData>("colección", hash);
     }
 
     /// <summary>Material cargado (un recurso, no una copia) por la huella de su nombre.</summary>
@@ -133,7 +136,16 @@ internal static class VisualAssets {
             }
         }
 
-        return MaterialsByHash.TryGetValue(hash, out material) ? material : null;
+        return MaterialsByHash.TryGetValue(hash, out material) ? material : Missing<Material>("material", hash);
+    }
+
+    /// <summary>
+    /// Aviso (una vez) de un recurso que no aparece ni recorriendo todo lo cargado: el otro PC dibuja algo que aquí no
+    /// existe (otra versión del juego o del mod).
+    /// </summary>
+    private static T Missing<T>(string kind, uint hash) where T : class {
+        WarnOnce(kind + hash, $"Espejo: {kind} {hash:X8} no está cargado en este PC");
+        return null;
     }
 
     /// <summary>Prefabs cargados (no de una escena) con ese nombre.</summary>
@@ -146,12 +158,39 @@ internal static class VisualAssets {
             return list;
         }
 
-        if (Time.unscaledTime - _prefabsBuilt < RebuildInterval) {
+        if (!RebuildPrefabs()) {
             return null;
+        }
+
+        return PrefabsByName.TryGetValue(name, out list) ? list : null;
+    }
+
+    /// <summary>Prefabs cargados por la huella de su nombre (sin esperar a que llegue el nombre).</summary>
+    public static List<GameObject> FindPrefabs(uint hash) {
+        if (hash == 0) {
+            return null;
+        }
+
+        if (PrefabsByHash.TryGetValue(hash, out var list) && list.Count > 0 && list[0] != null) {
+            return list;
+        }
+
+        if (!RebuildPrefabs()) {
+            return null;
+        }
+
+        return PrefabsByHash.TryGetValue(hash, out list) ? list : null;
+    }
+
+    private static bool RebuildPrefabs() {
+        if (Time.unscaledTime - _prefabsBuilt < RebuildInterval) {
+            return false;
         }
 
         _prefabsBuilt = Time.unscaledTime;
         PrefabsByName.Clear();
+        PrefabsByHash.Clear();
+        PrefabMaps.Clear();
         foreach (var go in Resources.FindObjectsOfTypeAll<GameObject>()) {
             if (go == null || go.scene.IsValid() || go.transform.parent != null) {
                 continue;
@@ -161,12 +200,58 @@ internal static class VisualAssets {
             if (!PrefabsByName.TryGetValue(key, out var entries)) {
                 entries = new List<GameObject>(1);
                 PrefabsByName[key] = entries;
+                PrefabsByHash[VisualHash.Of(key)] = entries;
             }
 
             entries.Add(go);
         }
 
-        return PrefabsByName.TryGetValue(name, out list) ? list : null;
+        return true;
+    }
+
+    /// <summary>Nodo de un prefab por la huella de su ruta (la raíz misma si es la ruta vacía).</summary>
+    public static Transform FindInPrefab(GameObject prefab, uint path) {
+        if (prefab == null) {
+            return null;
+        }
+
+        if (path == VisualFrame.MainPath) {
+            return prefab.transform;
+        }
+
+        if (!PrefabMaps.TryGetValue(prefab, out var map)) {
+            map = new Dictionary<uint, Transform>();
+            MapDescendants(prefab.transform, map);
+            PrefabMaps[prefab] = map;
+        }
+
+        return map.TryGetValue(path, out var found) ? found : null;
+    }
+
+    /// <summary>
+    /// Nombre de una propiedad o palabra clave de un shader por su huella: se sacan del propio shader, así que no hace
+    /// falta esperar a que llegue el nombre desde el otro PC.
+    /// </summary>
+    public static string ShaderName(Shader shader, uint hash) {
+        if (shader == null) {
+            return null;
+        }
+
+        if (!ShaderNames.TryGetValue(shader, out var names)) {
+            names = new Dictionary<uint, string>();
+            for (var i = 0; i < shader.GetPropertyCount(); i++) {
+                var name = shader.GetPropertyName(i);
+                names[VisualHash.Of(name)] = name;
+            }
+
+            foreach (var keyword in shader.keywordSpace.keywordNames) {
+                names[VisualHash.Of(keyword)] = keyword;
+            }
+
+            ShaderNames[shader] = names;
+        }
+
+        return names.TryGetValue(hash, out var found) ? found : null;
     }
 
     // =====================================================================================================
@@ -279,6 +364,9 @@ internal static class VisualAssets {
         SpritesByHash.Clear();
         CollectionsByHash.Clear();
         PrefabsByName.Clear();
+        PrefabsByHash.Clear();
+        PrefabMaps.Clear();
+        ShaderNames.Clear();
         MaterialsByHash.Clear();
         _spritesBuilt = _collectionsBuilt = _prefabsBuilt = _materialsBuilt = -100f;
     }

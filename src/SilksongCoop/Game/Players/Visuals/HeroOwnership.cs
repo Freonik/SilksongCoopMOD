@@ -22,6 +22,12 @@ namespace SilksongCoop.Game.Players.Visuals;
 /// entran también los que se llaman desde fuera (un golpe recibido) o desde eventos de animación. Al golpear a otro
 /// (<c>IHitResponder.Hit</c>) manda el golpeado: los efectos del enemigo son suyos y van con su propia sincronía.
 /// </para>
+/// <para>
+/// Lo que el mundo crea porque Hornet lo toca (salpicaduras y estelas en el agua, polvo de una plataforma, hierba que se
+/// mueve al pasar) también es suyo: en el otro PC nadie toca ese objeto, así que sin esto no se vería. Se vigilan todos los
+/// avisos de contacto 2D del juego (<c>OnTriggerEnter2D</c>…, también los de las FSM) y, si lo que toca es Hornet y el
+/// objeto no es un enemigo, mientras dura el aviso el contexto es de ella, incluidas las FSM de ese objeto.
+/// </para>
 /// </summary>
 internal static class HeroOwnership {
     private const BindingFlags AllDeclared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
@@ -62,6 +68,16 @@ internal static class HeroOwnership {
     private static bool _announcedDrain = true;
 
     private static readonly HashSet<MethodBase> SpawnPrimitives = new();
+
+    // Avisos de contacto: pendientes de vigilar y objetos que Hornet está tocando ahora (para sus FSM)
+    private static readonly string[] TouchMethods =
+        { "OnTriggerEnter2D", "OnTriggerStay2D", "OnTriggerExit2D", "OnCollisionEnter2D", "OnCollisionStay2D", "OnCollisionExit2D" };
+
+    private static readonly Queue<MethodBase> PendingTouch = new();
+    private static readonly GameObject[] TouchStack = new GameObject[64];
+    private static int _touchDepth;
+    private static int _touchPatched;
+    private static bool _announcedTouch = true;
 
     internal sealed class OwnedRoot {
         public ushort Id;
@@ -165,7 +181,39 @@ internal static class HeroOwnership {
             }
         }
 
-        Log.Info($"Propiedad de Hornet: FSM, Spawn, {instantiated} Instantiate y {hitResponders} receptores de golpes vigilados");
+        QueueTouchMethods();
+        Log.Info($"Propiedad de Hornet: FSM, Spawn, {instantiated} Instantiate y {hitResponders} receptores de golpes vigilados; " +
+                 $"{PendingTouch.Count} avisos de contacto por vigilar");
+    }
+
+    /// <summary>Todos los avisos de contacto 2D del juego, para vigilarlos poco a poco (ver <see cref="ProcessPending"/>).</summary>
+    private static void QueueTouchMethods() {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()) {
+            if (!IsGameAssembly(assembly)) {
+                continue;
+            }
+
+            foreach (var type in AccessTools.GetTypesFromAssembly(assembly)) {
+                if (type == null || type.ContainsGenericParameters || type != typeof(Fsm) && !typeof(MonoBehaviour).IsAssignableFrom(type)) {
+                    continue;
+                }
+
+                foreach (var method in type.GetMethods(AllDeclared)) {
+                    if (method.IsStatic || method.IsAbstract || Array.IndexOf(TouchMethods, method.Name) < 0) {
+                        continue;
+                    }
+
+                    var parameters = method.GetParameters();
+                    if (parameters.Length == 1 &&
+                        (parameters[0].ParameterType == typeof(Collider2D) || parameters[0].ParameterType == typeof(Collision2D)) &&
+                        method.GetMethodBody() != null) {
+                        PendingTouch.Enqueue(method);
+                    }
+                }
+            }
+        }
+
+        _announcedTouch = PendingTouch.Count == 0;
     }
 
     // =====================================================================================================
@@ -214,6 +262,7 @@ internal static class HeroOwnership {
         if (_hero == null) {
             // Vuelta al menú con un salto raro: la pila no puede quedarse a medias
             _depth = 0;
+            _touchDepth = 0;
         }
 
         ProcessPending();
@@ -350,7 +399,63 @@ internal static class HeroOwnership {
 
     private static void FsmPrefix(Fsm __instance) {
         var go = __instance?.GameObject;
-        Push(go != null && IsOwned(go.transform));
+        Push(go != null && (IsOwned(go.transform) || IsTouched(go)));
+    }
+
+    /// <summary>Si Hornet está tocando ese objeto en este momento (dentro de su aviso de contacto).</summary>
+    private static bool IsTouched(GameObject go) {
+        for (var i = Mathf.Min(_touchDepth, TouchStack.Length) - 1; i >= 0; i--) {
+            if (TouchStack[i] == go) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void TouchColliderPrefix(object __instance, Collider2D __0) =>
+        PushTouch(__instance, __0 != null ? __0.transform : null);
+
+    private static void TouchCollisionPrefix(object __instance, Collision2D __0) =>
+        PushTouch(__instance, __0 != null && __0.collider != null ? __0.collider.transform : null);
+
+    /// <summary>
+    /// Contexto de un aviso de contacto: de Hornet si el objeto es suyo, o si lo que lo toca es Hornet y no es un enemigo
+    /// (lo de los enemigos va con su propia sincronía).
+    /// </summary>
+    private static void PushTouch(object instance, Transform other) {
+        var self = instance switch {
+            Component component => component != null ? component.gameObject : null,
+            Fsm fsm => fsm.GameObject,
+            _ => null
+        };
+
+        GameObject touched = null;
+        var owned = false;
+        if (_hero != null && self != null) {
+            owned = IsOwned(self.transform);
+            if (!owned && other != null && IsUnderHero(other) && self.GetComponentInParent<HealthManager>() == null) {
+                touched = self;
+            }
+        }
+
+        Push(owned || touched != null);
+        if (_touchDepth < TouchStack.Length) {
+            TouchStack[_touchDepth] = touched;
+        }
+
+        _touchDepth++;
+    }
+
+    private static void TouchFinalizer() {
+        if (_touchDepth > 0) {
+            _touchDepth--;
+            if (_touchDepth < TouchStack.Length) {
+                TouchStack[_touchDepth] = null;
+            }
+        }
+
+        PopFinalizer();
     }
 
     private static void InstancePrefix(object __instance) => Push(OwnerOf(__instance, 0));
@@ -437,6 +542,29 @@ internal static class HeroOwnership {
     }
 
     private static void ProcessPending() {
+        var watch = Stopwatch.StartNew();
+        while (PendingTouch.Count > 0 && watch.Elapsed.TotalMilliseconds < PatchBudgetMs) {
+            var method = PendingTouch.Dequeue();
+            if (!PatchedMethods.Add(method)) {
+                continue;
+            }
+
+            try {
+                var collider = method.GetParameters()[0].ParameterType == typeof(Collider2D);
+                _harmony.Patch(method,
+                    prefix: new HarmonyMethod(typeof(HeroOwnership), collider ? nameof(TouchColliderPrefix) : nameof(TouchCollisionPrefix)),
+                    finalizer: new HarmonyMethod(typeof(HeroOwnership), nameof(TouchFinalizer)));
+                _touchPatched++;
+            } catch (Exception e) {
+                Log.Warn($"Propiedad de Hornet: no se pudo vigilar {method.DeclaringType?.Name}.{method.Name}: {e.Message}");
+            }
+        }
+
+        if (PendingTouch.Count == 0 && !_announcedTouch) {
+            _announcedTouch = true;
+            Log.Info($"Propiedad de Hornet: {_touchPatched} avisos de contacto vigilados");
+        }
+
         if (PendingTypes.Count == 0) {
             if (!_announcedDrain) {
                 _announcedDrain = true;
@@ -446,7 +574,6 @@ internal static class HeroOwnership {
             return;
         }
 
-        var watch = Stopwatch.StartNew();
         while (PendingTypes.Count > 0 && watch.Elapsed.TotalMilliseconds < PatchBudgetMs) {
             var type = PendingTypes.Dequeue();
             try {

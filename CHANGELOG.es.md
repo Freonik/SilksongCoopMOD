@@ -11,6 +11,14 @@
   pueden golpear, chocar ni activar nada.
 - **También los tintes y destellos**: los cambios de color del compañero (el veneno en las herramientas, los destellos,
   cualquier efecto que cambie el color de Hornet o de lo que crea) se ven igual en tu pantalla.
+- **Lo que hace el mundo por tu compañero**: las salpicaduras y estelas cuando nada, el polvo de lo que pisa y cualquier
+  otro efecto que crea el mundo cuando su Hornet lo toca se ven también en tu pantalla.
+- **Las animaciones propias de cada blasón**: la Hornet del compañero usa los sprites exactos de su blasón (y los del
+  viento o cualquier otro juego de sprites del juego), aunque tú no tengas ese blasón.
+- **Bien desde la primera vez**: las copias de todas las partes de Hornet se preparan, unas pocas por frame, cuando tu
+  compañero entra en la sala, y las de lo que lanza se reutilizan; así hasta el primer tajo, herramienta o habilidad de
+  la sesión se ve completo y sin tirones.
+- Cambia el protocolo de red (versión 2): la 0.3.0 no se conecta con versiones anteriores.
 
 ## Sin publicar (0.2.0)
 

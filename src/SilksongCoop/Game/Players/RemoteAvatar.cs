@@ -112,7 +112,7 @@ internal sealed class RemoteAvatar {
     private bool _externalLook;
 
     /// <summary>Dibuja el estado (ya interpolado). <paramref name="z"/> es la profundidad de Hornet local.</summary>
-    public void Apply(in PlayerSnapshot state, HeroSprites sprites, float z) {
+    public void Apply(in PlayerSnapshot state, float z) {
         _root.transform.position = new Vector3(state.X, state.Y, z + BehindLocal);
 
         if (state.FacingRight != _facingRight) {
@@ -128,7 +128,7 @@ internal sealed class RemoteAvatar {
             _renderer.enabled = _visible;
         }
 
-        var collection = sprites.Get(state.Collection);
+        var collection = Visuals.VisualAssets.FindCollection(state.Collection);
         if (collection != null && (collection != _collection || state.SpriteId != _spriteId) &&
             state.SpriteId < collection.spriteDefinitions.Length) {
             _collection = collection;
