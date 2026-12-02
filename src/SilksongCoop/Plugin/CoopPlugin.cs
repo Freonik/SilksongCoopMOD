@@ -1,0 +1,81 @@
+using System;
+using System.Linq;
+using BepInEx;
+using BepInEx.Bootstrap;
+using HarmonyLib;
+using SilksongCoop.Util;
+using UnityEngine;
+
+namespace SilksongCoop.Plugin;
+
+/// <summary>
+/// Punto de entrada del mod como plugin de BepInEx 5. Abre el registro propio (<c>BepInEx/SilksongCoop.log</c>), escribe
+/// la cabecera y comprueba la versión del juego. Si no es una comprobada, el mod no parchea nada y el juego sigue normal.
+/// </summary>
+[BepInPlugin(Guid, ModName, ModVersion)]
+public sealed class CoopPlugin : BaseUnityPlugin {
+    public const string Guid = "silksong.coop";
+    public const string ModName = "SilksongCoop";
+
+    /// <summary>Versión del mod; va a la par con <c>Version</c> del .csproj.</summary>
+    public const string ModVersion = "0.1.0";
+
+    /// <summary>Si el mod está activo (versión del juego comprobada y sin errores al arrancar).</summary>
+    public static bool Active { get; private set; }
+
+    private Harmony harmony;
+
+    private void Awake() {
+        Log.Init(Paths.BepInExRootPath, Mirror);
+        try {
+            Boot();
+        } catch (Exception e) {
+            Active = false;
+            Log.Error("Arranque del mod; queda apagado y el juego sigue normal", e);
+        }
+    }
+
+    private void Boot() {
+        Log.Info($"{ModName} {ModVersion}");
+        Log.Info($"Juego {Constants.GAME_VERSION}, Unity {Application.unityVersion}, {Application.platform}");
+        Log.Info($"BepInEx {typeof(Chainloader).Assembly.GetName().Version}, HarmonyX {typeof(Harmony).Assembly.GetName().Version}");
+
+        // Nunca se registra la ruta: lleva la carpeta del usuario
+        var hash = GameBuild.HashFile(typeof(GameManager).Assembly.Location);
+        Log.Info($"Assembly-CSharp.dll SHA-256 {hash ?? "(no se pudo leer)"}");
+        var build = GameBuild.Match(hash);
+        if (build == null) {
+            Log.Warn("Esta versión del juego no está comprobada: el mod se apaga y el juego sigue normal. " +
+                     "Busca una versión del mod para ella.");
+            return;
+        }
+
+        Log.Info($"Versión comprobada: {build}");
+        harmony = new Harmony(Guid);
+        Active = true;
+    }
+
+    private void Start() {
+        // En Start ya cargaron todos los plugins; se registran los demás por si un fallo viene de una mezcla
+        var others = Chainloader.PluginInfos.Values
+            .Where(p => p.Metadata.GUID != Guid)
+            .Select(p => $"{p.Metadata.Name} {p.Metadata.Version}")
+            .ToArray();
+        Log.Info(others.Length == 0 ? "Sin otros plugins de BepInEx" : $"Otros plugins: {string.Join(", ", others)}");
+    }
+
+    private void OnDestroy() {
+        harmony?.UnpatchSelf();
+        Log.Info("Mod descargado");
+        Log.Close();
+    }
+
+    /// <summary>Copia los avisos y errores al registro de BepInEx (consola y LogOutput.log).</summary>
+    private void Mirror(int level, string message) {
+        if (level == 1) {
+            Logger.LogWarning(message);
+        } else if (level >= 2) {
+            Logger.LogError(message);
+        }
+    }
+}
