@@ -1,8 +1,13 @@
+using System;
+using System.Collections.Generic;
+using SilksongCoop.Game.World;
+using SilksongCoop.Util;
+
 namespace SilksongCoop.Game;
 
 /// <summary>
-/// Lo que otros componentes pueden pedirle al mod: abrir una partida, unirse, salir y ver cómo va. Lo usa el menú; todo
-/// pasa por <see cref="CoopRunner"/>.
+/// Lo que otros componentes pueden pedirle al mod: abrir una partida, unirse, salir, manejar los mundos coop y ver cómo va.
+/// Lo usa el menú; todo pasa por <see cref="CoopRunner"/> y los mundos por <see cref="WorldStore"/> y <see cref="CoopSaves"/>.
 /// </summary>
 public static class Coop {
     /// <summary>Si el mod está activo y listo para abrir partidas.</summary>
@@ -20,6 +25,104 @@ public static class Coop {
 
     public static void Leave() => CoopRunner.Instance?.Leave();
 
+    // =====================================================================================================
+    // Mundos coop
+    // =====================================================================================================
+
+    /// <summary>Los mundos coop de este PC (los más recientes primero).</summary>
+    public static List<CoopWorldInfo> Worlds() => WorldStore.List();
+
+    /// <summary>Nombre del mundo en el que se juega ahora, o null si no hay ninguno.</summary>
+    public static string ActiveWorldName => CoopSaves.ActiveWorld?.Name;
+
+    /// <summary>Si se juega en un mundo coop (propio o del host).</summary>
+    public static bool InWorld => CoopSaves.ActiveWorld != null;
+
+    /// <summary>Si el mundo activo es de este PC. Con false, se juega el de otro y aquí no se guarda nada.</summary>
+    public static bool IsWorldHost => CoopSaves.ActiveWorld != null && CoopSaves.IsHostWorld;
+
+    /// <summary>Crea un mundo vacío (se empezará con partida nueva). Null si ya hay 4.</summary>
+    public static CoopWorldInfo CreateWorld(string name, bool steelSoul) =>
+        WorldStore.Create(name, steelSoul ? CoopWorldMode.SteelSoul : CoopWorldMode.Classic);
+
+    /// <summary>
+    /// Crea un mundo como copia de una de las partidas normales (ranuras 1 a 4); la original no se toca. Avisa con el
+    /// mundo, o con null si la ranura está vacía, no se lee, ya hay 4 mundos o la partida de Acero está perdida.
+    /// </summary>
+    public static void CreateWorldFromSlot(string name, int slot, Action<CoopWorldInfo> done) {
+        WorldStore.ReadSlot(slot, data => {
+            if (data == null) {
+                Log.Warn($"La ranura {slot} está vacía o no se pudo leer");
+                done?.Invoke(null);
+                return;
+            }
+
+            done?.Invoke(WorldStore.CreateFromSave(name, data));
+        });
+    }
+
+    /// <summary>Borra un mundo coop y sus copias. Las partidas normales no se tocan.</summary>
+    public static bool DeleteWorld(string worldId) {
+        if (CoopSaves.ActiveWorld != null && CoopSaves.ActiveWorld.Id == worldId) {
+            Log.Warn("No se borra el mundo que está abierto");
+            return false;
+        }
+
+        if (WorldStore.ReadInfo(worldId) == null) {
+            return false;
+        }
+
+        WorldStore.Delete(worldId);
+        return true;
+    }
+
+    /// <summary>
+    /// Abre una partida (sesión en <paramref name="port"/>) y carga ese mundo. Con <paramref name="roomCode"/> nulo se usa
+    /// el código del mundo (se crea la primera vez y se recuerda). Devuelve el código, o null si no se pudo (el motivo
+    /// queda en el estado del mod).
+    /// </summary>
+    public static string HostWorld(string worldId, int port = CoopRunner.DefaultPort, string roomCode = null) {
+        var runner = CoopRunner.Instance;
+        if (runner == null) {
+            return null;
+        }
+
+        var world = WorldStore.ReadInfo(worldId);
+        if (world == null) {
+            Log.Warn("Ese mundo no existe");
+            return null;
+        }
+
+        if (world.Lost) {
+            Log.Warn($"El mundo {world.Name} se perdió en el modo Acero: solo se puede borrar");
+            return null;
+        }
+
+        if (!CoopSaves.CanStart) {
+            Log.Warn("Los mundos coop se abren desde el menú principal");
+            return null;
+        }
+
+        var code = string.IsNullOrEmpty(roomCode) ? (string.IsNullOrEmpty(world.RoomCode) ? null : world.RoomCode) : roomCode;
+        if (!runner.Host(Settings.Current.PlayerName, port, code)) {
+            return null;
+        }
+
+        var session = runner.Session;
+        if (world.RoomCode != session.RoomCode) {
+            // El código del mundo se recuerda para reutilizarlo (solo en este PC; nunca va al registro)
+            world.RoomCode = session.RoomCode;
+            WorldStore.UpdateInfo(world);
+        }
+
+        if (!CoopSaves.Start(world)) {
+            runner.Leave();
+            return null;
+        }
+
+        return session.RoomCode;
+    }
+
     /// <summary>Resumen de la partida: estado, jugadores y en qué sala está cada uno, y lo que se dibuja.</summary>
     public static string Describe() {
         var runner = CoopRunner.Instance;
@@ -29,7 +132,7 @@ public static class Coop {
 
         var session = runner.Session;
         if (session == null) {
-            return runner.Status;
+            return $"{runner.Status}; mundo={WorldRole()}";
         }
 
         var players = new System.Text.StringBuilder();
@@ -38,9 +141,13 @@ public static class Coop {
                            $"{(player.IsLocal ? string.Empty : $" {player.Ping} ms")}]");
         }
 
-        return $"{runner.Status}; {(session.IsHost ? "host" : "invitado")}; jugadores:{players}; " +
+        return $"{runner.Status}; {(session.IsHost ? "host" : "invitado")}; mundo={WorldRole()}; jugadores:{players}; " +
                $"dibujados={runner.Players.VisibleCount} enviados={runner.Players.Sent} recibidos={runner.Players.Received}";
     }
+
+    /// <summary>El mundo activo y el papel de este PC en él, para el registro de pruebas (sin código ni rutas).</summary>
+    public static string WorldRole() =>
+        CoopSaves.ActiveWorld == null ? "ninguno" : $"{CoopSaves.ActiveWorld.Name} ({(CoopSaves.IsHostWorld ? "host" : "invitado")})";
 
     /// <summary>Posición de la marioneta del jugador remoto <paramref name="id"/> en la sala, si se dibuja.</summary>
     public static bool TryGetPartnerPosition(ushort id, out UnityEngine.Vector3 position) {

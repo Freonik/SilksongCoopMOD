@@ -1,8 +1,11 @@
 using System;
+using System.Collections;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using HarmonyLib;
 using SilksongCoop.Game.Players;
+using SilksongCoop.Game.World;
 using SilksongCoop.Net;
 using SilksongCoop.Net.Crypto;
 using SilksongCoop.Net.Transport;
@@ -30,13 +33,22 @@ internal sealed class CoopRunner : MonoBehaviour {
 
     public PlayerSync Players { get; } = new();
 
+    /// <summary>Mundos coop: envío del mundo y los personajes entre el host y los demás, y guardado automático.</summary>
+    public WorldSync World { get; } = new();
+
+    /// <summary>Tiempo máximo que el host espera el personaje de cada invitado antes de cerrar.</summary>
+    private const float CollectTimeout = 4f;
+
+    /// <summary>Se acabó de recoger a los invitados: ya se puede cerrar el juego.</summary>
+    private static bool _quitReady;
+
     /// <summary>Último estado legible de la conexión (para el menú y el registro).</summary>
     public string Status { get; private set; } = "Sin partida";
 
     /// <summary>Sesión que se cerró desde dentro de su propio Update: se libera al terminar el frame.</summary>
     private GameSession _closing;
 
-    public static void Create() {
+    public static void Create(Harmony harmony) {
         if (Instance != null) {
             return;
         }
@@ -44,6 +56,63 @@ internal sealed class CoopRunner : MonoBehaviour {
         var go = new GameObject("SilksongCoop");
         DontDestroyOnLoad(go);
         Instance = go.AddComponent<CoopRunner>();
+        Instance.Install(harmony);
+    }
+
+    private void Install(Harmony harmony) {
+        // El host vuelve al menú: antes recoge el personaje de cada invitado
+        var returnToMenu = AccessTools.Method(typeof(GameManager), "ReturnToMainMenu");
+        if (returnToMenu != null) {
+            harmony.Patch(returnToMenu, postfix: new HarmonyMethod(typeof(CoopRunner), nameof(ReturnToMainMenuPostfix)));
+        } else {
+            Log.Error("No se encontró GameManager.ReturnToMainMenu: al salir, el host no recogerá el personaje de los invitados");
+        }
+
+        // Al volver al menú desde un mundo, la sesión termina (el invitado no sigue conectado ni el host abierto)
+        CoopSaves.ExitedWorld += () => {
+            if (Session != null) {
+                Leave();
+            }
+        };
+        World.WorldRejected += reason => {
+            Log.Warn($"No se pudo entrar en el mundo del host: {reason}");
+            SetStatus(reason);
+            _closing = Session;
+        };
+
+        // Cerrar el juego siendo host con invitados: se recogen sus personajes, se guarda el mundo y entonces se cierra
+        Application.wantsToQuit += () => {
+            if (_quitReady || !World.HasGuestsToSave) {
+                return true;
+            }
+
+            StartCoroutine(CollectGuestsAndQuit());
+            return false;
+        };
+    }
+
+    private static void ReturnToMainMenuPostfix(ref IEnumerator __result) {
+        if (Instance != null) {
+            __result = Instance.CollectGuestsThen(__result);
+        }
+    }
+
+    private IEnumerator CollectGuestsThen(IEnumerator next) {
+        if (World.HasGuestsToSave) {
+            yield return World.CollectGuests(CollectTimeout);
+        }
+
+        yield return next;
+    }
+
+    private IEnumerator CollectGuestsAndQuit() {
+        yield return World.CollectGuests(CollectTimeout);
+        if (CoopSaves.IsHostWorld && HeroController.instance != null) {
+            GameManager.instance.SaveGame(null);
+        }
+
+        _quitReady = true;
+        Application.Quit();
     }
 
     // =====================================================================================================
@@ -62,7 +131,15 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         udp.Error += message => Log.Warn($"Red: {message}");
-        var code = roomCode != null ? RoomCode.Normalize(roomCode) : RoomCode.Generate();
+        var code = roomCode != null ? RoomCode.Normalize(roomCode) : null;
+        if (code == null || !RoomCode.IsValid(code)) {
+            // Un código mal escrito (o uno viejo guardado en el mundo) dejaba una partida a la que nadie podía unirse
+            if (roomCode != null) {
+                Log.Warn("El código pedido no es válido: se genera uno nuevo");
+            }
+
+            code = RoomCode.Generate();
+        }
         Session = GameSession.Host(udp, code, GameSession.CleanName(name), CurrentScene(), CoopPlugin.ModVersion, Log.Info,
             threaded: true);
         Wire(Session);
@@ -120,12 +197,14 @@ internal sealed class CoopRunner : MonoBehaviour {
 
         Session = null;
         Players.Detach();
+        World.Detach();
         session.Dispose();
         SetStatus("Sin partida");
     }
 
     private void Wire(GameSession session) {
         Players.Attach(session);
+        World.Attach(session);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {
@@ -185,6 +264,12 @@ internal sealed class CoopRunner : MonoBehaviour {
         } catch (Exception e) {
             Log.Error("El menú Multijugador", e);
         }
+
+        try {
+            CoopSaves.Update();
+        } catch (Exception e) {
+            Log.Error("Los mundos coop", e);
+        }
     }
 
     private void LateUpdate() {
@@ -224,9 +309,18 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Error("Los compañeros", e);
         }
 
+        try {
+            World.Update();
+        } catch (Exception e) {
+            Log.Error("El guardado del mundo", e);
+        }
+
         if (_closing != null && _closing == Session) {
             _closing = null;
+            // Se conserva el motivo (desconexión, mundo rechazado) para que el menú lo muestre
+            var reason = Status;
             Leave();
+            SetStatus(reason);
         }
     }
 

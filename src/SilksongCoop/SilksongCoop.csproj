@@ -30,6 +30,7 @@
         <!-- El Steamworks.NET del juego (Steam: invitar y unirse sin abrir puertos). Opcional: sin Steam, solo por IP -->
         <Reference Include="$(References)\com.rlabrecque.steamworks.net.dll" Private="False" />
         <Reference Include="$(References)\Newtonsoft.Json.dll" Private="False" />
+        <Reference Include="$(References)\Newtonsoft.Json.UnityConverters.dll" Private="False" />
         <Reference Include="$(References)\PlayMaker.dll" Private="False" />
         <Reference Include="$(References)\TeamCherry.*.dll" Private="False" />
         <Reference Include="$(References)\UnityEngine.dll" Private="False" />

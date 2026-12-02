@@ -1,7 +1,9 @@
 using System;
 using System.Collections;
+using System.Globalization;
 using GlobalEnums;
 using SilksongCoop.Game;
+using SilksongCoop.Game.World;
 using SilksongCoop.Net.Crypto;
 using SilksongCoop.Util;
 using UnityEngine;
@@ -12,10 +14,11 @@ namespace SilksongCoop.UI;
 
 /// <summary>
 /// Menú "Multijugador" del menú principal: botón bajo "Iniciar partida" (copia del botón del juego) y pantalla con páginas:
-/// inicio (nombre, estado y salir de la partida), hostear (puerto) y unirse (dirección, puerto y código).
+/// inicio (nombre, estado y salir de la partida), hostear (elegir el mundo coop y el puerto), crear un mundo nuevo o desde
+/// una partida, borrar un mundo y unirse (dirección, puerto y código).
 /// <para>
-/// Todavía no hay mundos coop: tras hostear o unirse, el jugador vuelve al menú principal y entra a su partida con
-/// «Iniciar partida» como siempre. Cuando existan los mundos coop, aquí se elegirá el mundo al hostear.
+/// Al hostear se elige un mundo y se abre la partida con él; al unirse, el mundo del host llega solo y se entra en él sin
+/// pasar por «Iniciar partida». Las partidas normales del juego nunca se tocan.
 /// </para>
 /// </summary>
 internal sealed class MultiplayerMenu : GameStyledMenu {
@@ -24,6 +27,9 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private const int StartPage = 0;
     private const int HostPage = 1;
     private const int JoinPage = 2;
+    private const int NewWorldPage = 3;
+    private const int FromSavePage = 4;
+    private const int ConfirmPage = 5;
 
     private static MenuButton _mainMenuButton;
 
@@ -33,9 +39,21 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private InputField _joinPort;
     private InputField _joinCode;
     private Text _startStatus;
-    private Text _startHint;
     private Text _hostStatus;
     private Text _joinStatus;
+    private GameObject _worldList;
+    private InputField _newName;
+    private MenuButton _modeButton;
+    private Text _newStatus;
+    private bool _steelSoul;
+    private InputField _slotName;
+    private GameObject _slotList;
+    private Text _slotStatus;
+    private int _slotRead;
+    private Text _confirmText;
+    private CoopWorldInfo _deleteTarget;
+    private bool _joinTried;
+    private bool _hiddenForWorld;
     private Text _codeText;
     private GameObject _codeRow;
     private MenuButton _showCodeButton;
@@ -125,19 +143,45 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         var codeButtons = AddRow(_codeRow, "CodeButtons", 84, 40);
         _showCodeButton = AddButton(codeButtons, Lang.T("Mostrar código", "Show code"), ToggleCode, 34, 420);
         AddButton(codeButtons, Lang.T("Copiar código", "Copy code"), CopyCode, 34, 420);
-        _startHint = AddText(start, Lang.T(
-            "Después vuelve al menú principal y entra a tu partida con «Iniciar partida» como siempre.",
-            "Then go back to the main menu and enter your save with \"Start Game\" as usual."), 30);
-        _startHint.color = new Color(1f, 1f, 1f, 0.6f);
 
         var host = NewPage(HostPage);
-        AddText(host, Lang.T("Abre una partida en este PC. Tus amigos se unen con tu dirección y el código que sale al abrirla.",
-            "Open a game on this PC. Your friends join with your address and the code shown once it is open."), 36);
-        AddSpace(host, 20);
+        AddText(host, Lang.T("Elige el mundo que vas a abrir. Tus amigos entran en él con tu dirección y el código de la partida.",
+            "Choose the world to open. Your friends join it with your address and the game code."), 34);
+        AddSpace(host, 10);
         _hostPort = AddInput(host, Lang.T("Puerto", "Port"), settings.Port.ToString(), 5, InputField.ContentType.IntegerNumber);
-        AddSpace(host, 30);
-        AddButton(host, Lang.T("Hostear", "Host"), HostGame);
-        _hostStatus = AddText(host, string.Empty, 34);
+        AddSpace(host, 10);
+        _worldList = NewBox(host, "Worlds");
+        AddSpace(host, 10);
+        var hostButtons = AddRow(host, "WorldButtons", 84, 30);
+        AddButton(hostButtons, Lang.T("Nuevo mundo", "New world"), () => ShowPage(NewWorldPage), 34, 480);
+        AddButton(hostButtons, Lang.T("Desde una partida", "From a save"), () => ShowPage(FromSavePage), 34, 560);
+        _hostStatus = AddText(host, string.Empty, 32);
+
+        var newWorld = NewPage(NewWorldPage);
+        AddText(newWorld, Lang.T("Un mundo nuevo empieza una partida desde el principio, aparte de las tuyas.",
+            "A new world starts a game from the beginning, separate from your saves."), 36);
+        AddSpace(newWorld, 20);
+        _newName = AddInput(newWorld, Lang.T("Nombre del mundo", "World name"), string.Empty, 40, InputField.ContentType.Standard);
+        _modeButton = AddButton(newWorld, ModeLabel(), ToggleMode, 34, 900);
+        AddSpace(newWorld, 20);
+        AddButton(newWorld, Lang.T("Crear", "Create"), CreateWorld);
+        _newStatus = AddText(newWorld, string.Empty, 32);
+
+        var fromSave = NewPage(FromSavePage);
+        AddText(fromSave, Lang.T("Crea un mundo como copia de una de tus partidas. La partida original no se toca.",
+            "Create a world as a copy of one of your saves. The original save is not touched."), 36);
+        AddSpace(fromSave, 10);
+        _slotName = AddInput(fromSave, Lang.T("Nombre del mundo", "World name"), string.Empty, 40, InputField.ContentType.Standard);
+        AddSpace(fromSave, 10);
+        _slotList = NewBox(fromSave, "Slots");
+        _slotStatus = AddText(fromSave, string.Empty, 32);
+
+        var confirm = NewPage(ConfirmPage);
+        _confirmText = AddText(confirm, string.Empty, 38);
+        AddSpace(confirm, 20);
+        var confirmButtons = AddRow(confirm, "ConfirmButtons", 84, 30);
+        AddButton(confirmButtons, Lang.T("Sí, borrar", "Yes, delete"), DeleteConfirmed, 34, 420);
+        AddButton(confirmButtons, Lang.T("Cancelar", "Cancel"), () => ShowPage(HostPage), 34, 420);
 
         var join = NewPage(JoinPage);
         AddText(join, Lang.T("Pide al host su dirección y el código de la partida.", "Ask the host for their address and the game code."), 38);
@@ -191,6 +235,8 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         if (CurrentPage == StartPage) {
             SaveFields();
             UIManager.instance.StartCoroutine(LeaveRoutine());
+        } else if (CurrentPage is NewWorldPage or FromSavePage or ConfirmPage) {
+            ShowPage(HostPage);
         } else {
             ShowPage(StartPage);
         }
@@ -207,8 +253,15 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     protected override void OnPageShowing(int page) {
         if (page == HostPage) {
             _hostStatus.text = string.Empty;
+            RebuildWorldList();
         } else if (page == JoinPage) {
             _joinStatus.text = string.Empty;
+            _joinTried = false;
+        } else if (page == NewWorldPage) {
+            _newStatus.text = string.Empty;
+        } else if (page == FromSavePage) {
+            _slotStatus.text = string.Empty;
+            ReadSlots();
         }
     }
 
@@ -219,8 +272,15 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private static bool TryPort(InputField field, out int port) =>
         int.TryParse(field.text, out port) && port is > 0 and < 65536;
 
-    private void HostGame() {
+    /// <summary>Abre la partida con ese mundo: sesión en el puerto elegido (con el código del mundo) y carga del mundo.</summary>
+    private void HostWorld(CoopWorldInfo world) {
         if (Busy) {
+            return;
+        }
+
+        if (world.Lost) {
+            _hostStatus.text = Lang.T("Ese mundo se perdió en el modo Acero: solo se puede borrar",
+                "That world was lost in Steel mode: it can only be deleted");
             return;
         }
 
@@ -230,15 +290,177 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         }
 
         SaveFields(port);
-        var code = Coop.Host(PlayerName(), port);
+        _codeVisible = false;
+        var code = Coop.HostWorld(world.Id, port);
         if (code == null) {
             // El runner dejó el motivo en su estado (puerto ocupado...)
-            _hostStatus.text = CoopRunner.Instance != null ? CoopRunner.Instance.Status : string.Empty;
+            var reason = CoopRunner.Instance != null ? CoopRunner.Instance.Status : string.Empty;
+            _hostStatus.text = !string.IsNullOrEmpty(reason) ? reason : Lang.T("No se pudo abrir el mundo", "Could not open the world");
             return;
         }
 
-        _codeVisible = false;
-        ShowPage(StartPage);
+        _hostStatus.text = Lang.T("Abriendo el mundo...", "Opening the world...");
+    }
+
+    /// <summary>Vuelve a dibujar la lista de mundos (al mostrar la página, y tras crear o borrar uno).</summary>
+    private void RebuildWorldList() {
+        Clear(_worldList);
+        var worlds = WorldStore.List();
+        if (worlds.Count == 0) {
+            AddText(_worldList, Lang.T("Aún no hay mundos: crea uno.", "No worlds yet: create one."), 34);
+            return;
+        }
+
+        foreach (var world in worlds) {
+            var captured = world;
+            var row = AddRow(_worldList, "World-" + world.Id, 84, 20);
+            AddButton(row, DescribeWorld(world), () => HostWorld(captured), 30, 1150);
+            AddButton(row, Lang.T("Borrar", "Delete"), () => AskDelete(captured), 30, 260);
+        }
+    }
+
+    private static string DescribeWorld(CoopWorldInfo world) {
+        var text = world.Name;
+        if (world.Mode == CoopWorldMode.SteelSoul) {
+            text += Lang.T(" (Acero)", " (Steel)");
+        }
+
+        if (world.Lost) {
+            return text + Lang.T("  -  perdido", "  -  lost");
+        }
+
+        if (world.IsNew) {
+            return text + Lang.T("  -  nuevo", "  -  new");
+        }
+
+        return $"{text}  -  {PrettyZone(world.Area)}  -  {world.PlayTime / 3600f:0.0} h  -  " +
+               world.LastSaved.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>«MOSS_GROTTO» como «Moss Grotto».</summary>
+    private static string PrettyZone(string zone) => string.IsNullOrEmpty(zone)
+        ? "-"
+        : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(zone.Replace('_', ' ').ToLowerInvariant());
+
+    /// <summary>Quita lo que hay dentro de un contenedor (y lo apaga ya, para que el diseño no lo cuente).</summary>
+    private static void Clear(GameObject box) {
+        foreach (Transform child in box.transform) {
+            child.gameObject.SetActive(false);
+            Destroy(child.gameObject);
+        }
+    }
+
+    private static GameObject NewBox(GameObject parent, string name) {
+        var box = new GameObject(name, typeof(RectTransform), typeof(VerticalLayoutGroup));
+        box.transform.SetParent(parent.transform, false);
+        var layout = box.GetComponent<VerticalLayoutGroup>();
+        layout.childControlHeight = true;
+        layout.childControlWidth = true;
+        layout.childForceExpandHeight = false;
+        layout.childForceExpandWidth = true;
+        layout.childAlignment = TextAnchor.UpperCenter;
+        return box;
+    }
+
+    private string ModeLabel() => _steelSoul
+        ? Lang.T("Modo: Acero (si caes, el mundo se pierde)", "Mode: Steel (if you fall, the world is lost)")
+        : Lang.T("Modo: Clásico", "Mode: Classic");
+
+    private void ToggleMode() {
+        _steelSoul = !_steelSoul;
+        SetButtonText(_modeButton, ModeLabel());
+    }
+
+    private void CreateWorld() {
+        var world = Coop.CreateWorld(_newName.text, _steelSoul);
+        if (world == null) {
+            _newStatus.text = Lang.F("Ya hay {0} mundos: borra uno para crear otro",
+                "There are already {0} worlds: delete one to create another", WorldStore.MaxWorlds);
+            return;
+        }
+
+        _newName.text = string.Empty;
+        ShowPage(HostPage);
+    }
+
+    /// <summary>Lee las 4 partidas del juego (sin tocarlas) y muestra las que se pueden copiar a un mundo.</summary>
+    private void ReadSlots() {
+        Clear(_slotList);
+        AddText(_slotList, Lang.T("Leyendo tus partidas...", "Reading your saves..."), 32);
+        var token = ++_slotRead;
+        var results = new SaveGameData[5];
+        var pending = 4;
+        for (var slot = 1; slot <= 4; slot++) {
+            var captured = slot;
+            WorldStore.ReadSlot(slot, data => {
+                results[captured] = data;
+                if (--pending == 0 && token == _slotRead) {
+                    FillSlots(results);
+                }
+            });
+        }
+    }
+
+    private void FillSlots(SaveGameData[] results) {
+        Clear(_slotList);
+        for (var slot = 1; slot <= 4; slot++) {
+            var captured = slot;
+            var data = results[slot];
+            if (data == null) {
+                AddText(_slotList, Lang.F("Partida {0}: vacía", "Save {0}: empty", slot), 32);
+            } else if (data.playerData.permadeathMode == PermadeathModes.Dead) {
+                AddText(_slotList, Lang.F("Partida {0}: modo Acero perdido", "Save {0}: lost Steel mode", slot), 32);
+            } else {
+                var steel = data.playerData.permadeathMode == PermadeathModes.On ? Lang.T(" (Acero)", " (Steel)") : string.Empty;
+                var hours = (data.playerData.playTime / 3600f).ToString("0.0", CultureInfo.InvariantCulture);
+                var label = Lang.F("Partida {0}{1}  -  {2}  -  {3} h", "Save {0}{1}  -  {2}  -  {3} h", slot, steel,
+                    PrettyZone(data.playerData.mapZone.ToString()), hours);
+                AddButton(_slotList, label, () => CreateFromSlot(captured), 32, 1100);
+            }
+        }
+
+        if (CurrentPage == FromSavePage) {
+            SelectFirst();
+        }
+    }
+
+    private void CreateFromSlot(int slot) {
+        if (Busy) {
+            return;
+        }
+
+        var name = _slotName.text.Trim();
+        if (name.Length == 0) {
+            name = Lang.F("Partida {0}", "Save {0}", slot);
+        }
+
+        _slotStatus.text = Lang.T("Creando el mundo...", "Creating the world...");
+        Coop.CreateWorldFromSlot(name, slot, world => {
+            if (world == null) {
+                _slotStatus.text = Lang.F("No se pudo crear el mundo (¿ya hay {0}?)",
+                    "Could not create the world (are there already {0}?)", WorldStore.MaxWorlds);
+                return;
+            }
+
+            _slotName.text = string.Empty;
+            ShowPage(HostPage);
+        });
+    }
+
+    private void AskDelete(CoopWorldInfo world) {
+        _deleteTarget = world;
+        _confirmText.text = Lang.F("¿Borrar el mundo «{0}»? No se puede deshacer. Tus partidas normales no se tocan.",
+            "Delete the world \"{0}\"? This cannot be undone. Your normal saves are not touched.", world.Name);
+        ShowPage(ConfirmPage);
+    }
+
+    private void DeleteConfirmed() {
+        if (_deleteTarget != null) {
+            Coop.DeleteWorld(_deleteTarget.Id);
+            _deleteTarget = null;
+        }
+
+        ShowPage(HostPage);
     }
 
     private void JoinGame() {
@@ -262,9 +484,9 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
             return;
         }
 
-        // El código no se guarda: se borra del campo en cuanto se usa
+        // El código no se guarda: se borra del campo en cuanto se usa. La página se queda mostrando el estado hasta entrar
         _joinCode.text = string.Empty;
-        ShowPage(StartPage);
+        _joinTried = true;
     }
 
     private void LeaveGame() {
@@ -318,16 +540,34 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
             _leaveButton.gameObject.SetActive(session != null);
             var hosting = session != null && session.IsHost;
             _codeRow.SetActive(hosting);
-            _startHint.gameObject.SetActive(session != null);
             if (hosting) {
                 // Oculto por defecto: lo que se ve en una pantalla compartida o en un directo no debe dar acceso a la partida
                 var code = _codeVisible ? session.RoomCode : "****-****";
                 SetText(_codeText, Lang.F("Código: {0}", "Code: {0}", code));
                 SetButtonText(_showCodeButton, _codeVisible ? Lang.T("Ocultar código", "Hide code") : Lang.T("Mostrar código", "Show code"));
             }
-        } else if (CurrentPage == JoinPage && session != null) {
-            SetText(_joinStatus, status);
+        } else if (CurrentPage == JoinPage && (session != null || _joinTried)) {
+            // El mundo del host manda el estado mientras llega y se entra; sin él, el de la conexión
+            var world = runner?.World.JoinStatus;
+            SetText(_joinStatus, session != null && !string.IsNullOrEmpty(world) ? world : status);
+        } else if (CurrentPage == HostPage && session != null && !string.IsNullOrEmpty(_hostStatus.text)) {
+            SetText(_hostStatus, status);
         }
+
+        // Con el mundo en marcha, la pantalla del mod se cierra para dejar paso al juego (hosteando o al entrar el invitado)
+        if (!Coop.InWorld) {
+            _hiddenForWorld = false;
+        } else if (!_hiddenForWorld && !Busy && Screen.gameObject.activeInHierarchy) {
+            _hiddenForWorld = true;
+            UIManager.instance.StartCoroutine(HideForWorld());
+        }
+    }
+
+    private IEnumerator HideForWorld() {
+        Busy = true;
+        var ui = UIManager.instance;
+        yield return ui.StartCoroutine(ui.HideMenu(Screen));
+        Busy = false;
     }
 
     private static void SetText(Text label, string text) {

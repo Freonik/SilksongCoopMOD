@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Newtonsoft.Json.UnityConverters;
+using SilksongCoop.Util;
+
+namespace SilksongCoop.Game.World;
+
+/// <summary>
+/// Lo que es de cada jugador dentro de un mundo coop: su estado (vida, seda, geo, banco de reaparición, capullo), su
+/// aguja, sus habilidades, sus herramientas y blasones, su inventario, sus compras en las tiendas y su mapa personal
+/// (mapas comprados, alfileres y marcadores). Lo demás es del mundo y se comparte: jefes, puertas, palancas, misiones,
+/// personajes, y las salas visitadas y dibujadas del mapa (mapa compartido).
+/// </summary>
+internal static class CharacterData {
+    // Los campos del personaje se agrupan por tema. Los que no existan en PlayerData (otra versión del juego) se avisan una
+    // vez en el registro y se ignoran: lo que no está aquí es del mundo.
+
+    private static readonly string[] StateFields = {
+        "playTime", "health", "maxHealth", "maxHealthBase", "healthBlue", "prevHealth", "heartPieces", "geo", "silk",
+        "silkMax", "silkRegenMax", "silkParts", "silkSpoolParts", "IsSilkSpoolBroken", "ShellShards", "TempGeoStore",
+        "TempShellShardStore"
+    };
+
+    private static readonly string[] RespawnFields = {
+        "respawnScene", "mapZone", "extraRestZone", "respawnMarkerName", "respawnType", "tempRespawnScene",
+        "tempRespawnMarker", "tempRespawnType", "nonLethalRespawnScene", "nonLethalRespawnMarker", "nonLethalRespawnType",
+        "hazardRespawnLocation", "hazardRespawnFacing", "nextScene", "currentArea", "environmentType", "previousDarkness",
+        "dreamReturnScene", "bossReturnEntryGate", "PreMemoryState", "HasStoredMemoryState"
+    };
+
+    private static readonly string[] CocoonFields = {
+        "HeroCorpseScene", "HeroDeathScenePos", "HeroDeathSceneSize", "HeroCorpseMarkerGuid", "HeroCorpseType",
+        "HeroCorpseMoneyPool"
+    };
+
+    private static readonly string[] NeedleFields = {
+        "nailRange", "beamDamage", "nailUpgrades", "silkSpecialLevel", "attunement", "attunementLevel"
+    };
+
+    private static readonly string[] AbilityFields = {
+        "hasSilkSpecial", "hasNeedleThrow", "hasThreadSphere", "hasParry", "hasHarpoonDash", "hasSilkCharge",
+        "hasSilkBomb", "hasSilkBossNeedle", "hasNeedolin", "hasNeedolinMemoryPowerup", "hasDash", "hasBrolly",
+        "hasWalljump", "hasDoubleJump", "hasChargeSlash", "hasSuperJump"
+    };
+
+    private static readonly string[] TutorialFields = {
+        "HasSeenDash", "HasSeenWalljump", "HasSeenSuperJump", "HasSeenNeedolin", "HasSeenNeedolinUp",
+        "HasSeenNeedolinDown", "HasSeenHarpoon", "HasSeenEvaHeal", "HasSeenSilkHearts", "SeenBindPrompt",
+        "SeenToolGetPrompt", "SeenToolWeaponGetPrompt", "SeenToolEquipPrompt", "SeenToolUsePrompt", "HasSeenGeo",
+        "HasSeenGeoMid", "HasSeenGeoBig", "HasSeenShellShards", "HasSeenRation", "seenMateriumMsg", "seenJournalMsg",
+        "seenJournalQuestUpdateMsg"
+    };
+
+    private static readonly string[] CrestAndToolFields = {
+        "CurrentCrestID", "PreviousCrestID", "IsCurrentCrestTemp", "ToolEquips", "ExtraToolEquips", "Tools", "ToolLiquids",
+        "ToolPouchUpgrades", "ToolKitUpgrades", "LightningToolToggle", "ToolPaneHasNew", "InvNailHasNew",
+        "JournalPaneHasNew", "UnlockedExtraBlueSlot", "UnlockedExtraYellowSlot", "completedMemory_reaper",
+        "completedMemory_wanderer", "completedMemory_beast", "completedMemory_witch", "completedMemory_toolmaster",
+        "completedMemory_shaman"
+    };
+
+    private static readonly string[] InventoryFields = {
+        "Collectables", "Relics", "MateriumCollected", "EnemyJournalKillData", "hasJournal", "hasQuill", "QuillState",
+        "hasGodfinder", "HasSlabKeyA", "HasSlabKeyB", "HasSlabKeyC", "CollectedDustCageKey", "collectedWardKey",
+        "collectedWardBossKey", "CollectedHeartFlower", "CollectedHeartCoral", "CollectedHeartHunter",
+        "CollectedHeartClover", "CollectedMementoGrey", "CollectedMementoSprintmaster", "gotPickledRoachEgg",
+        "GotGourmandReward", "tookRestroomRosaries", "tookGreymoor17Spool", "pilgrimQuestSpoolCollected",
+        "CollectedToolMetal"
+    };
+
+    /// <summary>Compras en las tiendas: cada jugador compra lo suyo (las tiendas personales).</summary>
+    private static readonly string[] PurchaseFields = {
+        "PurchasedBonebottomToolMetal", "PurchasedPilgrimsRestToolPouch", "PurchasedBelltownToolPouch",
+        "PurchasedForgeToolKit", "purchasedGrindleToolKit", "PurchasedArchitectToolKit", "PurchasedBonebottomHeartPiece",
+        "PurchasedBelltownSpoolSegment", "purchasedGrindleSpoolPiece", "MerchantEnclaveSpoolPiece",
+        "PurchasedBonebottomFaithToken", "PurchasedPilgrimsRestMemoryLocket", "PurchasedBelltownShellFragment",
+        "PurchasedBelltownMemoryLocket", "purchasedGrindleSimpleKey", "purchasedGrindleMemoryLocket",
+        "PurchasedArchitectKey", "MerchantEnclaveWardKey", "MerchantEnclaveSimpleKey", "MerchantEnclaveToolMetal"
+    };
+
+    /// <summary>
+    /// Pines y marcadores del mapa. Los mapas comprados (<c>Has*Map</c>) se añaden por reflexión. Las salas visitadas y
+    /// dibujadas (<c>scenesVisited</c>, <c>scenesMapped</c>) no están: son del mundo.
+    /// </summary>
+    private static readonly string[] MapFields = {
+        "hasPinBench", "hasPinCocoon", "hasPinShop", "hasPinSpa", "hasPinStag", "hasPinTube", "hasPinFleaMarrowlands",
+        "hasPinFleaMidlands", "hasPinFleaBlastedlands", "hasPinFleaCitadel", "hasPinFleaPeaklands", "hasPinFleaMucklands",
+        "hasMarker", "hasMarker_a", "hasMarker_b", "hasMarker_c", "hasMarker_d", "hasMarker_e", "placedMarkers"
+    };
+
+    private static readonly Regex MapOwnedPattern = new(@"^Has\w+Map$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Principios de nombre de los objetos de sala que cada jugador recoge por su cuenta (lo que recoge uno no desaparece
+    /// para el otro). Vacía por ahora: falta medir en el juego qué identificadores usan los objetos de Silksong. Hasta
+    /// entonces todos los objetos de sala son del mundo.
+    /// </summary>
+    private static readonly string[] IndividualItemPrefixes = Array.Empty<string>();
+
+    /// <summary>Campos que se toman del host para un personaje nuevo: empieza donde reaparece el host.</summary>
+    private static readonly string[] FromHostForNew = {
+        "respawnScene", "mapZone", "respawnMarkerName", "respawnType", "extraRestZone", "nextScene", "currentArea",
+        "environmentType"
+    };
+
+    private static readonly Dictionary<string, FieldInfo> Fields = BuildFields();
+
+    /// <summary><c>PlayerData.SetupNewPlayerData(bool addEditorOverrides)</c>, privado: prepara una partida nueva.</summary>
+    private static readonly MethodInfo SetupNewPlayerData =
+        HarmonyLib.AccessTools.Method(typeof(PlayerData), "SetupNewPlayerData", new[] { typeof(bool) });
+
+    /// <summary>Serializador igual al del guardado del juego (convertidores de Unity), sin nombres de tipo.</summary>
+    private static readonly JsonSerializer Serializer = BuildSerializer();
+
+    private static JsonSerializer BuildSerializer() {
+        var serializer = JsonSerializer.Create(UnityConverterInitializer.defaultUnityConvertersSettings);
+        serializer.DefaultValueHandling = DefaultValueHandling.Populate;
+        serializer.ReferenceLoopHandling = ReferenceLoopHandling.Ignore;
+        serializer.NullValueHandling = NullValueHandling.Ignore;
+        serializer.MissingMemberHandling = MissingMemberHandling.Ignore;
+        serializer.TypeNameHandling = TypeNameHandling.None;
+        return serializer;
+    }
+
+    private static Dictionary<string, FieldInfo> BuildFields() {
+        var fields = new Dictionary<string, FieldInfo>();
+        var names = StateFields.Concat(RespawnFields).Concat(CocoonFields).Concat(NeedleFields).Concat(AbilityFields)
+            .Concat(TutorialFields).Concat(CrestAndToolFields).Concat(InventoryFields).Concat(PurchaseFields)
+            .Concat(MapFields)
+            .Concat(typeof(PlayerData).GetFields(BindingFlags.Public | BindingFlags.Instance)
+                .Where(f => f.FieldType == typeof(bool) && MapOwnedPattern.IsMatch(f.Name)).Select(f => f.Name));
+        foreach (var name in names) {
+            var field = typeof(PlayerData).GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (field == null) {
+                Log.Warn($"PlayerData no tiene el campo {name} (se ignora)");
+                continue;
+            }
+
+            fields[name] = field;
+        }
+
+        return fields;
+    }
+
+    /// <summary>Si un campo es del personaje (no se comparte).</summary>
+    public static bool IsCharacterField(string name) => Fields.ContainsKey(name);
+
+    /// <summary>Si un objeto de sala lo recoge cada jugador por su cuenta (no se comparte).</summary>
+    public static bool IsIndividualItem(string id) {
+        if (string.IsNullOrEmpty(id)) {
+            return false;
+        }
+
+        foreach (var prefix in IndividualItemPrefixes) {
+            if (id.StartsWith(prefix, StringComparison.Ordinal)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Saca del <see cref="PlayerData"/> los campos del personaje (un valor nulo se guarda como nulo explícito).</summary>
+    public static JObject Extract(PlayerData playerData) {
+        var data = new JObject();
+        foreach (var pair in Fields) {
+            var value = pair.Value.GetValue(playerData);
+            data[pair.Key] = value == null ? JValue.CreateNull() : JToken.FromObject(value, Serializer);
+        }
+
+        return data;
+    }
+
+    /// <summary>
+    /// Personaje nuevo para este mundo: inventario y estado de una partida nueva (sin tocar <c>PlayerData.instance</c>),
+    /// con la vida y la seda llenas y empezando donde reaparece el host.
+    /// </summary>
+    public static JObject CreateNew(PlayerData host) {
+        // Una instancia aparte: PlayerData.CreateNewSingleton cambiaría el singleton de la partida en marcha
+        // Como PlayerData.CreateNewSingleton: leer "{}" deja nulos los campos sin valor por defecto (la lectura del juego
+        // rellena lo que falta con el valor por defecto del tipo), así que se vuelve a preparar como partida nueva. Sin esto
+        // el invitado nuevo llegaba sin herramientas ni blasones (null) y el juego fallaba al cargar
+        var fresh = SaveDataUtility.DeserializeSaveData<PlayerData>("{}");
+        if (SetupNewPlayerData == null) {
+            Log.Error("No se encontró PlayerData.SetupNewPlayerData: el personaje nuevo puede llegar incompleto");
+        }
+
+        SetupNewPlayerData?.Invoke(fresh, new object[] { false });
+        fresh.SetupExistingPlayerData();
+        var data = Extract(fresh);
+        if (host != null) {
+            var hostData = Extract(host);
+            foreach (var name in FromHostForNew) {
+                if (hostData[name] != null) {
+                    data[name] = hostData[name];
+                }
+            }
+        }
+
+        // Vida y seda llenas (el juego pone la seda a 0 al cargar; la llena cuando se descansa en un banco)
+        data["health"] = fresh.maxHealthBase;
+        data["maxHealth"] = fresh.maxHealthBase;
+        data["silk"] = fresh.silkMax;
+        return data;
+    }
+
+    /// <summary>
+    /// Deja solo lo válido de un personaje recibido de otro PC: campos conocidos que se leen con su tipo. Lo demás se
+    /// descarta (nombres desconocidos, valores de otro tipo).
+    /// </summary>
+    public static JObject Sanitize(JObject character) {
+        var clean = new JObject();
+        ApplyFields(clean, character, keepNulls: true);
+        return clean;
+    }
+
+    /// <summary>
+    /// Pone un personaje en el JSON de una partida completa (<c>playerData</c>): sus campos en lugar de los de quien
+    /// guardó la partida. Lo que falte se toma de <paramref name="defaults"/> (un personaje guardado con otra versión del
+    /// mod).
+    /// </summary>
+    public static void ApplyToWorld(JObject worldJson, JObject character, JObject defaults) {
+        if (worldJson["playerData"] is not JObject playerJson) {
+            return;
+        }
+
+        if (defaults != null && character != defaults) {
+            ApplyFields(playerJson, defaults, keepNulls: false);
+        }
+
+        ApplyFields(playerJson, character, keepNulls: false);
+    }
+
+    /// <param name="keepNulls">
+    /// Con true un nulo se copia como nulo (guardar el personaje); con false se quita del destino, y al leer la partida el
+    /// campo queda con su valor de partida nueva (el JSON del juego no lleva nulos).
+    /// </param>
+    private static void ApplyFields(JObject target, JObject source, bool keepNulls) {
+        foreach (var property in source.Properties()) {
+            if (!Fields.TryGetValue(property.Name, out var field)) {
+                continue;
+            }
+
+            try {
+                if (property.Value.Type == JTokenType.Null) {
+                    if (field.FieldType.IsValueType) {
+                        continue;
+                    }
+
+                    if (keepNulls) {
+                        target[property.Name] = JValue.CreateNull();
+                    } else {
+                        target.Remove(property.Name);
+                    }
+
+                    continue;
+                }
+
+                // Se comprueba que el valor se puede leer con el tipo del campo antes de copiarlo
+                property.Value.ToObject(field.FieldType, Serializer);
+                target[property.Name] = property.Value.DeepClone();
+            } catch (Exception e) when (e is JsonException or ArgumentException or FormatException or InvalidCastException) {
+                Log.Warn($"Dato de personaje no válido en {property.Name}: se ignora");
+            }
+        }
+    }
+}

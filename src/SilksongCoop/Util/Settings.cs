@@ -7,7 +7,8 @@ namespace SilksongCoop.Util;
 
 /// <summary>
 /// Ajustes del jugador, en <c>SilksongCoop.settings.json</c> junto al registro. Solo lo que el menú recuerda: el nombre,
-/// el último puerto y la última dirección. El código de la partida no se guarda nunca.
+/// el último puerto, la última dirección y la clave de personaje (que identifica al jugador en los mundos de otros hosts).
+/// El código de la partida no se guarda nunca.
 /// </summary>
 internal sealed class Settings {
     public const string FileName = "SilksongCoop.settings.json";
@@ -20,6 +21,12 @@ internal sealed class Settings {
 
     /// <summary>Última dirección del host a la que se unió.</summary>
     public string LastAddress = string.Empty;
+
+    /// <summary>
+    /// Clave de personaje (32 hexadecimales): se crea la primera vez y es siempre la misma, para que el host reconozca el
+    /// personaje del jugador en cada mundo. No sale de este archivo salvo hacia el host al unirse, y no va al registro.
+    /// </summary>
+    public string PlayerKey = string.Empty;
 
     public static Settings Current { get; private set; } = new();
 
@@ -37,12 +44,26 @@ internal sealed class Settings {
                 if (loaded != null) {
                     Current = loaded;
                     Current.Fix();
+                    EnsurePlayerKey();
                     return;
                 }
             } catch (Exception e) when (e is IOException or JsonException) {
                 Log.Warn($"No se pudieron leer los ajustes ({e.GetType().Name}): se prueba con la copia anterior");
             }
         }
+
+        EnsurePlayerKey();
+    }
+
+    /// <summary>Crea la clave de personaje si falta o no es válida, y guarda los ajustes. Nunca se escribe en el registro.</summary>
+    private static void EnsurePlayerKey() {
+        if (CharacterKey.IsValid(Current.PlayerKey)) {
+            return;
+        }
+
+        Current.PlayerKey = CharacterKey.New();
+        Log.Info("Clave de personaje creada");
+        Save();
     }
 
     public static void Save() {

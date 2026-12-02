@@ -43,7 +43,10 @@ public enum MessageType : byte {
     /// <summary>Acompañantes del jugador (crías, tejedoras, Grimmchild): dónde están y qué sprite muestran.</summary>
     PlayerCompanions = 34,
 
-    /// <summary>Primer tipo libre para las capas de juego.</summary>
+    /// <summary>
+    /// Primer tipo libre para las capas de juego. En uso fuera de este enum: 40 y 41 (<c>WorldSync</c>: clave de personaje y
+    /// «guarda ya»); la capa siguiente empieza en 42.
+    /// </summary>
     FirstGameType = 40
 }
 
