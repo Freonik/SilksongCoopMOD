@@ -4,7 +4,7 @@ using System.Text;
 namespace SilksongCoop.Util;
 
 /// <summary>
-/// Guardado que aguanta un cierre de golpe o un corte de luz (issue #19). El texto se escribe en un <c>.tmp</c>, se fuerza
+/// Guardado que aguanta un cierre de golpe o un corte de luz (visto en HKMultiplayer). El texto se escribe en un <c>.tmp</c>, se fuerza
 /// al disco y solo entonces sustituye al archivo, cuya versión anterior queda como <c>.bak</c>. Sin forzarlo, Windows
 /// puede renombrar el archivo antes de escribir su contenido, y tras un apagón queda vacío o lleno de ceros.
 /// </summary>

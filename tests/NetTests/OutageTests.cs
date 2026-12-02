@@ -3,7 +3,7 @@ using SilksongCoop.Net;
 namespace SilksongCoop.Tests;
 
 /// <summary>
-/// Microcortes de la red (issue #29: echaba al invitado a menudo). La conexión aguanta un corte corto y al volver se pone al
+/// Microcortes de la red (en HKMultiplayer echaban al invitado a menudo). La conexión aguanta un corte corto y al volver se pone al
 /// día sola; solo un silencio de más de <see cref="NetConstants.TimeoutSeconds"/> la corta. Van en tiempo real (cerca de
 /// un minuto).
 /// </summary>

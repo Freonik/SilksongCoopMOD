@@ -5,7 +5,7 @@ using SilksongCoop.Util;
 
 namespace SilksongCoop.Tests;
 
-/// <summary>Guardado seguro de los mundos (issue #19): el anterior queda como copia y no quedan restos.</summary>
+/// <summary>Guardado seguro de los mundos (visto en HKMultiplayer): el anterior queda como copia y no quedan restos.</summary>
 public static partial class Program {
     private static void RunSafeFileTests() {
         Run("Guardado seguro: el nuevo en su sitio, el anterior como .bak y sin .tmp", SafeFileKeepsBackup);

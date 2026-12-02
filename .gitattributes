@@ -1,0 +1,2 @@
+# Scripts de shell: siempre LF, con CRLF fallan en Mac y Linux
+*.sh text eol=lf

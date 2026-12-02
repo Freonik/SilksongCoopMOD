@@ -66,7 +66,7 @@ internal static class LogSummary {
     /// <summary>
     /// Lo que más ayuda en <paramref name="maxChars"/> caracteres, por orden de importancia: el principio (versiones), los
     /// cortes de conexión y los avisos y errores (en su orden, los más recientes si no caben), y con lo que sobre, el
-    /// final. Antes, si no cabía, se cortaba por delante y se perdía justo eso: en el issue #29 («me echan a menudo») solo
+    /// final. Antes, si no cabía, se cortaba por delante y se perdía justo eso: en un informe de HKMultiplayer («me echan a menudo») solo
     /// llegó el final.
     /// </summary>
     public static string Summary(string log, int maxChars) {

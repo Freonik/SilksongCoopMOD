@@ -311,7 +311,7 @@ public sealed class GameSession : INetListener, IDisposable {
         }
 
         // Sin conexión (el host acaba de cerrar y este PC guardaba): antes fallaba aquí con el mensaje ya marcado como
-        // empezado, y cada mensaje siguiente volvía a fallar al descartarlo (issue #8)
+        // empezado, y cada mensaje siguiente volvía a fallar al descartarlo (visto en HKMultiplayer)
         var connection = _client?.Connection ?? throw new InvalidOperationException("Sin conexión con el host");
         _writingLocal = true;
         _localType = (byte) type;

@@ -1,0 +1,59 @@
+name: Error / Bug
+description: Algo no funciona como debería / Something doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por avisar. Si es un problema de seguridad, **no** lo pongas aquí: mira SECURITY.md.
+        Thanks for reporting. Security problems go through SECURITY.md, not here.
+  - type: input
+    id: version
+    attributes:
+      label: Versión del mod / Mod version
+      description: Sale en la primera línea de SilksongCoop.log y en el nombre del zip. / Shown in the first line of SilksongCoop.log and in the zip name.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: ¿Eras el host o el invitado? / Were you the host or the guest?
+      options:
+        - Host
+        - Invitado / Guest
+        - Los dos / Both
+    validations:
+      required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: Conexión / Connection
+      options:
+        - Misma red local / Same local network
+        - Internet
+        - VPN (Radmin, ZeroTier, Tailscale...)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Qué pasó / What happened
+      description: Qué esperabas, qué pasó y en qué zona o jefe. / What you expected, what happened, and where.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Cómo repetirlo / How to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: textarea
+    id: logs
+    attributes:
+      label: SilksongCoop.log y capturas / SilksongCoop.log and screenshots
+      description: |
+        Arrastra aquí tu SilksongCoop.log (<carpeta del juego>\BepInEx\SilksongCoop.log) y capturas de los dos PCs si
+        puedes. / Drag your SilksongCoop.log (<game folder>\BepInEx\SilksongCoop.log) and screenshots from both PCs here.

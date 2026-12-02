@@ -29,7 +29,7 @@ public static class NetConstants {
 
     /// <summary>
     /// Sin recibir nada durante este tiempo, la conexión se da por perdida. Con 10 s, un microcorte de la red (wifi, Steam
-    /// cambiando de relé) echaba al invitado y tenía que volver a entrar en el mundo entero (issue #29): ahora aguanta como
+    /// cambiando de relé) echaba al invitado y tenía que volver a entrar en el mundo entero (visto en HKMultiplayer): ahora aguanta como
     /// los juegos en línea, con el aviso en pantalla (<c>ConnectionHud</c>), y al volver la red los mensajes fiables que
     /// quedaron pendientes llegan en orden (no se pierde nada). Con 20 s, un corte de unos 25 s de Steam echaba al
     /// invitado justo antes de volver la red: ahora son 30.

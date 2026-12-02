@@ -3,7 +3,7 @@ using SilksongCoop.Util;
 
 namespace SilksongCoop.Tests;
 
-/// <summary>El resumen del registro de «Reportar un problema» (issue #29: solo llegaba el final del registro).</summary>
+/// <summary>El resumen del registro de «Reportar un problema» (en HKMultiplayer solo llegaba el final del registro).</summary>
 public static partial class Program {
     private static void RunLogSummaryTests() {
         Run("Resumen del registro: versiones y cortes de conexión aunque el registro sea largo", SummaryKeepsHeadAndCuts);
@@ -21,7 +21,7 @@ public static partial class Program {
     }
 
     private static void LogRotatesOnInit() {
-        // Junto al ejecutable de las pruebas: en este PC %TEMP% puede negar el acceso (ver «Guardado seguro»)
+        // Junto al ejecutable de las pruebas: %TEMP% puede negar el acceso en algunos equipos (ver «Guardado seguro»)
         var dir = System.IO.Path.Combine(System.AppContext.BaseDirectory, "log-test-" + System.Guid.NewGuid().ToString("N"));
         try {
             Log.Init(dir, null);
