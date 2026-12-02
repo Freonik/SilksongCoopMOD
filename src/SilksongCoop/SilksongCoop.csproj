@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!--
+      SilksongCoop: mod cooperativo para Hollow Knight: Silksong (Unity 6, Mono) como plugin de BepInEx 5.
+      El transporte (carpetas Net y Session) no depende de Unity y se prueba también fuera del juego (tests/NetTests).
+    -->
+    <PropertyGroup>
+        <AssemblyName>SilksongCoop</AssemblyName>
+        <RootNamespace>SilksongCoop</RootNamespace>
+        <AssemblyVersion>0.1.0.0</AssemblyVersion>
+        <Version>0.1.0</Version>
+        <TargetFramework>net472</TargetFramework>
+        <LangVersion>latest</LangVersion>
+        <Nullable>disable</Nullable>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <!-- Referencias para compilar: ensamblados del juego y de BepInEx (carpeta lib, solo local; tools/setup-dev.ps1) -->
+        <References>$(MSBuildProjectDirectory)\..\..\lib</References>
+        <OutputDirectory>$(MSBuildProjectDirectory)\..\..\out\SilksongCoop</OutputDirectory>
+        <!-- Unity 6: compilar contra el mscorlib/System del juego -->
+        <FrameworkPathOverride>$(References)</FrameworkPathOverride>
+        <PathMap Condition="'$(Configuration)' == 'Release'">$(MSBuildProjectDirectory)=source</PathMap>
+        <!-- Sin el mapa de SourceLink en el .pdb: guardaría la ruta local de la carpeta del repositorio -->
+        <EnableSourceLink>false</EnableSourceLink>
+        <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Reference Include="$(References)\Assembly-CSharp.dll" Private="False" />
+        <Reference Include="$(References)\Assembly-CSharp-firstpass.dll" Private="False" />
+        <!-- El Steamworks.NET del juego (Steam: invitar y unirse sin abrir puertos). Opcional: sin Steam, solo por IP -->
+        <Reference Include="$(References)\com.rlabrecque.steamworks.net.dll" Private="False" />
+        <Reference Include="$(References)\Newtonsoft.Json.dll" Private="False" />
+        <Reference Include="$(References)\PlayMaker.dll" Private="False" />
+        <Reference Include="$(References)\TeamCherry.*.dll" Private="False" />
+        <Reference Include="$(References)\UnityEngine.dll" Private="False" />
+        <Reference Include="$(References)\UnityEngine.*Module.dll" Private="False" />
+        <Reference Include="$(References)\UnityEngine.UI.dll" Private="False" />
+        <Reference Include="$(References)\Unity.InputSystem.dll" Private="False" Condition="Exists('$(References)\Unity.InputSystem.dll')" />
+        <Reference Include="$(References)\Unity.TextMeshPro.dll" Private="False" Condition="Exists('$(References)\Unity.TextMeshPro.dll')" />
+        <Reference Include="$(References)\netstandard.dll" Private="False" />
+        <!-- BepInEx 5 y HarmonyX, de la versión fijada en tools/bepinex.json -->
+        <Reference Include="$(References)\bepinex\BepInEx.dll" Private="False" />
+        <Reference Include="$(References)\bepinex\0Harmony.dll" Private="False" />
+        <!-- Primitivas de cifrado (X25519, HKDF, ChaCha20-Poly1305) -->
+        <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.1" />
+    </ItemGroup>
+
+    <!-- En out/SilksongCoop queda solo lo que se instala en BepInEx/plugins/SilksongCoop -->
+    <Target Name="CopyMod" AfterTargets="Build">
+        <Copy SourceFiles="$(TargetDir)SilksongCoop.dll;$(TargetDir)SilksongCoop.pdb;$(TargetDir)BouncyCastle.Cryptography.dll"
+              DestinationFolder="$(OutputDirectory)" />
+    </Target>
+</Project>
