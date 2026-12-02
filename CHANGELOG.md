@@ -2,6 +2,20 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.6.0)
+
+- **Shared enemies**: each enemy is moved by one player's game, the closest one, and everyone else sees it in the same
+  place doing the same thing. Before, every player had their own copy of each enemy, which went its own way as soon as
+  the fight started (measured: 11.5 units apart on average; now 0.05).
+- Your hits on an enemy moved by a partner count: its health goes down for everyone, and you still get your silk and
+  the hit effects right away. Enemy health is the same for everyone (before, the same enemy could have different health
+  on each screen).
+- When an enemy dies, it dies on every screen and **each player gets their own loot**. An enemy that died before you
+  entered the room stays dead for you.
+- If a partner gets closer to an enemy, or hits it, it switches to their game without jumping: it carries on from what
+  it was doing.
+- The network protocol changes (version 5): 0.6.0 doesn't connect to earlier versions.
+
 ## Unreleased (0.5.0)
 
 - **Shared cocoons**: you see your partners' cocoons, with their look (plain, with rosaries or cursed), and they see

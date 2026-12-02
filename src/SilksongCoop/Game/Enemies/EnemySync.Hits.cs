@@ -1,0 +1,273 @@
+using System;
+using System.Reflection;
+using HarmonyLib;
+using SilksongCoop.Game.Players.Visuals;
+using SilksongCoop.Net;
+using SilksongCoop.Session;
+using SilksongCoop.Util;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace SilksongCoop.Game.Enemies;
+
+/// <summary>Golpes y muertes: ganchos en <see cref="HealthManager"/> y lo que viaja al dueño de cada enemigo.</summary>
+internal sealed partial class EnemySync {
+    /// <summary>Se está corriendo la muerte que mandó el dueño (en una marioneta no se deja morir por otra vía).</summary>
+    private static bool _allowDie;
+
+    /// <summary>Se está aplicando un golpe de otro PC: sin escalado de aquí y sin seda para la Hornet de aquí.</summary>
+    private static bool _applyingRemote;
+
+    private static readonly AccessTools.FieldRef<HealthManager, float> EvasionByHit =
+        AccessTools.FieldRefAccess<HealthManager, float>("evasionByHitRemaining");
+
+    public static void Install(Harmony harmony) {
+        var hit = AccessTools.Method(typeof(HealthManager), nameof(HealthManager.Hit));
+        Patch(harmony, hit, nameof(HitPrefix), nameof(HitPostfix), "HealthManager.Hit (golpes a enemigos de otro PC)");
+
+        var die = AccessTools.Method(typeof(HealthManager), nameof(HealthManager.Die), new[] {
+            typeof(float?), typeof(AttackTypes), typeof(NailElements), typeof(GameObject), typeof(bool), typeof(float),
+            typeof(bool), typeof(bool)
+        });
+        Patch(harmony, die, nameof(DiePrefix), nameof(DiePostfix), "HealthManager.Die (muertes compartidas)");
+
+        var scaling = AccessTools.Method(typeof(HealthManager), "ApplyDamageScaling");
+        Patch(harmony, scaling, nameof(ScalingPrefix), null, "HealthManager.ApplyDamageScaling (daño de otro PC)");
+
+        var recoil = AccessTools.Method(typeof(Recoil), nameof(Recoil.RecoilByDirection), new[] { typeof(int), typeof(float) });
+        Patch(harmony, recoil, nameof(RecoilPrefix), null, "Recoil.RecoilByDirection (retroceso de las marionetas)");
+
+        // Un golpe de otro PC no da seda ni cuenta como golpe de aguja de la Hornet de aquí
+        var silk = 0;
+        foreach (var method in AccessTools.GetDeclaredMethods(typeof(HeroController))) {
+            if (method.Name is "SilkGain" or "NailHitEnemy" && !method.IsAbstract &&
+                Array.Exists(method.GetParameters(), p => p.ParameterType == typeof(HitInstance))) {
+                harmony.Patch(method, prefix: new HarmonyMethod(typeof(EnemySync), nameof(SkipWhileRemote)));
+                silk++;
+            }
+        }
+
+        if (silk == 0) {
+            Log.Warn("No se encontraron HeroController.SilkGain/NailHitEnemy: un golpe de otro PC podría dar seda aquí");
+        }
+    }
+
+    private static void Patch(Harmony harmony, MethodInfo method, string prefix, string postfix, string what) {
+        if (method == null) {
+            Log.Error($"No se encontró {what}");
+            return;
+        }
+
+        harmony.Patch(method,
+            prefix: prefix != null ? new HarmonyMethod(typeof(EnemySync), prefix) : null,
+            postfix: postfix != null ? new HarmonyMethod(typeof(EnemySync), postfix) : null);
+    }
+
+    // =====================================================================================================
+    // Ganchos
+    // =====================================================================================================
+
+    /// <summary>
+    /// Golpe a un enemigo. En una marioneta corre entero (efectos, seda para quien pega) apuntando la vida de antes; los
+    /// golpes que no son de la Hornet de aquí (peligros de la sala) no le hacen nada: ya los vive el dueño.
+    /// </summary>
+    private static bool HitPrefix(HealthManager __instance, HitInstance hitInstance, out int __state) {
+        __state = int.MinValue;
+        var sync = _current;
+        if (sync == null || _applyingRemote || !sync._byHealth.TryGetValue(__instance, out var enemy)) {
+            return true;
+        }
+
+        var local = hitInstance.Source != null && HeroOwnership.IsOwned(hitInstance.Source.transform);
+        if (!enemy.Puppet) {
+            if (local) {
+                enemy.LastHitter = sync._session.LocalId;
+                enemy.LastHitAt = Time.unscaledTime;
+            }
+
+            return true;
+        }
+
+        if (!local) {
+            return false;
+        }
+
+        // Lo que el juego descarta al empezar (ya muerto, ventana tras otro golpe): no viaja
+        if (!__instance.isDead && EvasionByHit(__instance) <= 0f) {
+            __state = __instance.hp;
+        }
+
+        return true;
+    }
+
+    private static void HitPostfix(HealthManager __instance, HitInstance hitInstance, int __state) {
+        if (__state == int.MinValue) {
+            return;
+        }
+
+        var sync = _current;
+        if (sync == null || !sync._byHealth.TryGetValue(__instance, out var enemy)) {
+            return;
+        }
+
+        try {
+            var damage = __state - __instance.hp;
+            // En la marioneta no se muere: la vida la manda el dueño
+            __instance.hp = Math.Max(1, __instance.hp);
+            sync.SendHit(enemy, hitInstance, damage);
+        } catch (Exception e) {
+            Log.Error($"Golpe a la marioneta {enemy.Path}", e);
+        }
+    }
+
+    private static bool DiePrefix(HealthManager __instance) {
+        var sync = _current;
+        return sync == null || _allowDie || !sync._byHealth.TryGetValue(__instance, out var enemy) || !enemy.Puppet;
+    }
+
+    private static void DiePostfix(HealthManager __instance, float? attackDirection, AttackTypes attackType) {
+        var sync = _current;
+        if (sync == null || _allowDie || !__instance.isDead || !sync._byHealth.TryGetValue(__instance, out var enemy) ||
+            enemy.Puppet || enemy.Dead) {
+            return;
+        }
+
+        enemy.Dead = true;
+        try {
+            sync.SendDied(enemy, attackDirection, attackType);
+        } catch (Exception e) {
+            Log.Error($"Avisar de la muerte de {enemy.Path}", e);
+        }
+    }
+
+    private static bool ScalingPrefix(HitInstance hitInstance, ref HitInstance __result) {
+        if (!_applyingRemote) {
+            return true;
+        }
+
+        // El daño ya viene escalado con la aguja y las herramientas de quien pegó
+        __result = hitInstance;
+        return false;
+    }
+
+    private static bool RecoilPrefix(Recoil __instance) {
+        var sync = _current;
+        if (sync == null) {
+            return true;
+        }
+
+        var health = __instance.GetComponent<HealthManager>();
+        return health == null || !sync._byHealth.TryGetValue(health, out var enemy) || !enemy.Puppet;
+    }
+
+    private static bool SkipWhileRemote() => !_applyingRemote;
+
+    // =====================================================================================================
+    // Golpe a una marioneta → dueño
+    // =====================================================================================================
+
+    private void SendHit(Enemy enemy, in HitInstance hit, int damage) {
+        if (_session == null || !_session.CanSend) {
+            return;
+        }
+
+        var frame = new EnemyFrame.Hit {
+            SceneHash = _sceneHash,
+            Id = enemy.Id,
+            Controller = enemy.Controller,
+            Damage = Mathf.Clamp(damage > 0 ? damage : hit.DamageDealt, 0, EnemyFrame.MaxDamage),
+            Blocked = damage <= 0,
+            AttackType = (byte) hit.AttackType,
+            NailElement = (byte) hit.NailElement,
+            SpecialType = (byte) hit.SpecialType,
+            Direction = hit.Direction,
+            Magnitude = Mathf.Clamp(hit.MagnitudeMultiplier, 0f, 100f),
+            StunDamage = Mathf.Clamp(hit.StunDamage, 0f, EnemyFrame.MaxDamage),
+            IgnoreInvulnerable = hit.IgnoreInvulnerable,
+            NonLethal = hit.NonLethal
+        };
+        frame.Write(_session.Begin(HitMessage));
+        _session.End();
+        _hitsSent++;
+        enemy.LastHitter = _session.LocalId;
+        enemy.LastHitAt = Time.unscaledTime;
+    }
+
+    private void OnHit(SessionPlayer from, PacketReader reader) {
+        if (!_readHit.Read(reader) || !InMyScene(from, _readHit.SceneHash) ||
+            !_enemies.TryGetValue(_readHit.Id, out var enemy)) {
+            return;
+        }
+
+        // El dueño de la sala lo apunta para el reparto (quien pega cuenta como más cerca)
+        enemy.LastHitter = from.Id;
+        enemy.LastHitAt = Time.unscaledTime;
+        if (_readHit.Controller != _session.LocalId || enemy.Puppet || !enemy.Alive) {
+            return;
+        }
+
+        if (!Enum.IsDefined(typeof(AttackTypes), (int) _readHit.AttackType) ||
+            !Enum.IsDefined(typeof(NailElements), (int) _readHit.NailElement)) {
+            return;
+        }
+
+        var source = RemoteSource(from.Id);
+        var hit = new HitInstance {
+            Source = source,
+            AttackType = (AttackTypes) _readHit.AttackType,
+            NailElement = (NailElements) _readHit.NailElement,
+            SpecialType = (SpecialTypes) _readHit.SpecialType,
+            DamageDealt = _readHit.Damage,
+            Direction = _readHit.Direction,
+            MagnitudeMultiplier = _readHit.Magnitude,
+            Multiplier = 1f,
+            StunDamage = _readHit.StunDamage,
+            IgnoreInvulnerable = _readHit.IgnoreInvulnerable,
+            NonLethal = _readHit.NonLethal,
+            IsFirstHit = true
+        };
+
+        // La ventana tras un golpe ya la pasó la marioneta del que pegó: aquí no lo descarta
+        EvasionByHit(enemy.Health) = 0f;
+        _applyingRemote = true;
+        try {
+            enemy.Health.Hit(hit);
+            _hitsApplied++;
+        } catch (Exception e) {
+            Log.Error($"Golpe de {from.Id} a {enemy.Path}", e);
+        } finally {
+            _applyingRemote = false;
+        }
+    }
+
+    /// <summary>«Quien pega» en un golpe de otro PC: un objeto vacío donde está su marioneta (sin FSM ni etiqueta).</summary>
+    private GameObject RemoteSource(ushort player) {
+        if (_remoteSource == null) {
+            _remoteSource = new GameObject("SilksongCoop golpe de un compañero");
+            Object.DontDestroyOnLoad(_remoteSource);
+        }
+
+        if (_players != null && _players.TryGetAvatarPosition(player, out var position)) {
+            _remoteSource.transform.position = position;
+        }
+
+        return _remoteSource;
+    }
+
+    private void SendDied(Enemy enemy, float? direction, AttackTypes attack) {
+        if (_session == null || !_session.CanSend) {
+            return;
+        }
+
+        var writer = _session.Begin(Health);
+        EnemyFrame.WriteHealthHeader(writer, _sceneHash, EnemyFrame.HealthKind.Died, 1);
+        EnemyFrame.WriteHealth(writer, EnemyFrame.HealthKind.Died, new EnemyFrame.Health {
+            Id = enemy.Id,
+            Hp = enemy.Health.hp,
+            Direction = direction ?? float.NaN,
+            AttackType = (byte) attack
+        });
+        _session.End();
+        Log.Info($"Murió {enemy.Root.name} (lo movía yo)");
+    }
+}

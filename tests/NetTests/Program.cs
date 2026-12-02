@@ -60,6 +60,7 @@ public static partial class Program {
         RunSoundTests();
         RunReviveTests();
         RunCocoonTests();
+        RunEnemyTests();
         RunOutageTests();
         RunChannelAndThreadTests();
 

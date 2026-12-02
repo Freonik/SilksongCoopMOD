@@ -243,6 +243,13 @@ public static class Coop {
     public static string DescribeCocoons() =>
         CoopRunner.Instance != null ? CoopRunner.Instance.Cocoons.Describe() : "sin coop";
 
+    /// <summary>Hora de partida (ms desde que el host la abrió, la misma en todos los PC), o null sin coop.</summary>
+    public static long? SessionMs => Util.Log.SessionClock?.Invoke();
+
+    /// <summary>Enemigos de la sala: quién mueve cada uno y en qué está su copia.</summary>
+    public static string DescribeEnemies() =>
+        CoopRunner.Instance != null ? CoopRunner.Instance.Enemies.Describe() : "sin coop";
+
     public static string DescribeMirror() =>
         CoopRunner.Instance != null ? CoopRunner.Instance.Players.DescribeMirror() : "sin coop";
 }

@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+using SilksongCoop.Game.Enemies;
+using SilksongCoop.Game.Players;
+
+namespace SilksongCoop.Tests;
+
+/// <summary>Los mensajes de enemigos tal como viajan: ida y vuelta, y lo que llega mal se rechaza.</summary>
+public static partial class Program {
+    private static void RunEnemyTests() {
+        Run("Enemigos: estados, dueños, golpe, vida y traspaso de ida y vuelta", EnemyRoundTrip);
+        Run("Enemigos: demasiados, posiciones imposibles, daño fuera de rango y mensajes cortados", EnemyRejectsBadData);
+        Run("Enemigos: la huella de la ruta es la misma siempre y distingue rutas", EnemyIdStable);
+    }
+
+    private static void EnemyRoundTrip() {
+        var buffer = new byte[2048];
+        var writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 1234, 2);
+        var a = new PlayerSnapshot {
+            X = 12.5f, Y = -3.25f, FacingRight = true, Extra = EnemyFrame.ActiveBit | EnemyFrame.FlipXBit, SpriteId = 7,
+            Collection = 3, Rotation = 9000
+        };
+        var b = new PlayerSnapshot { X = 1f, Y = 2f, SpriteId = EnemyFrame.NoClip };
+        EnemyFrame.WriteState(writer, 0xDEADBEEF, a);
+        EnemyFrame.WriteState(writer, 5, b);
+        var states = new List<EnemyFrame.Entry>();
+        Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out var scene, states), "estados rechazados");
+        Assert(scene == 77 && states.Count == 2, $"llegaron {states.Count} estados de la sala {scene}");
+        var read = states[0].State;
+        Assert(states[0].Id == 0xDEADBEEF && read.Tick == 1234 && read.X == 12.5f && read.Y == -3.25f && read.FacingRight &&
+               read.Extra == a.Extra && read.SpriteId == 7 && read.Collection == 3 && read.Rotation == 9000,
+            "el primer estado no llegó igual");
+        Assert(states[1].Id == 5 && !states[1].State.FacingRight && states[1].State.SpriteId == EnemyFrame.NoClip,
+            "el segundo estado no llegó igual");
+
+        writer = NewReviveWriter(buffer);
+        writer.WriteUShort(77);
+        writer.WriteByte(2);
+        writer.WriteUInt(10);
+        writer.WriteUShort(1);
+        writer.WriteUInt(11);
+        writer.WriteUShort(2);
+        var control = new List<KeyValuePair<uint, ushort>>();
+        Assert(EnemyFrame.ReadControl(NewReviveReader(buffer, writer.Length), out scene, control) && control.Count == 2 &&
+               control[1].Key == 11 && control[1].Value == 2, "los dueños no llegaron igual");
+
+        var hit = new EnemyFrame.Hit {
+            SceneHash = 77, Id = 9, Controller = 2, Damage = 13, AttackType = 4, NailElement = 1, SpecialType = 2,
+            Direction = 180f, Magnitude = 1.5f, StunDamage = 1f, IgnoreInvulnerable = true, Blocked = true
+        };
+        writer = NewReviveWriter(buffer);
+        hit.Write(writer);
+        var hitRead = new EnemyFrame.Hit();
+        Assert(hitRead.Read(NewReviveReader(buffer, writer.Length)), "golpe rechazado");
+        Assert(hitRead.Id == 9 && hitRead.Controller == 2 && hitRead.Damage == 13 && hitRead.AttackType == 4 &&
+               hitRead.NailElement == 1 && hitRead.SpecialType == 2 && hitRead.Direction == 180f && hitRead.Magnitude == 1.5f &&
+               hitRead.IgnoreInvulnerable && !hitRead.NonLethal && hitRead.Blocked, "el golpe no llegó igual");
+
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteHealthHeader(writer, 77, EnemyFrame.HealthKind.Died, 1);
+        EnemyFrame.WriteHealth(writer, EnemyFrame.HealthKind.Died,
+            new EnemyFrame.Health { Id = 3, Hp = -4, Direction = float.NaN, AttackType = 2 });
+        var health = new List<EnemyFrame.Health>();
+        Assert(EnemyFrame.ReadHealth(NewReviveReader(buffer, writer.Length), out scene, out var kind, health) &&
+               kind == EnemyFrame.HealthKind.Died && health.Count == 1 && health[0].Id == 3 && health[0].Hp == -4 &&
+               float.IsNaN(health[0].Direction) && health[0].AttackType == 2, "la muerte no llegó igual");
+
+        var handover = new EnemyFrame.Handover { SceneHash = 77, Id = 3, To = 2, VelocityX = -4f, VelocityY = 1f };
+        handover.States.Add(new KeyValuePair<string, string>("Control", "Attack Antic"));
+        handover.States.Add(new KeyValuePair<string, string>("Berry Sprite", ""));
+        writer = NewReviveWriter(buffer);
+        handover.Write(writer);
+        var handoverRead = new EnemyFrame.Handover();
+        Assert(handoverRead.Read(NewReviveReader(buffer, writer.Length)) && handoverRead.To == 2 &&
+               handoverRead.VelocityX == -4f && handoverRead.States.Count == 2 &&
+               handoverRead.States[0].Value == "Attack Antic" && handoverRead.States[1].Value == "",
+            "el traspaso no llegó igual");
+    }
+
+    private static void EnemyRejectsBadData() {
+        var buffer = new byte[4096];
+        var states = new List<EnemyFrame.Entry>();
+
+        // Más estados de los que caben
+        var writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 1, 1, EnemyFrame.MaxStatesPerMessage + 1);
+        Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out _, states), "aceptó demasiados estados");
+
+        // Posición imposible o rotación fuera de rango
+        foreach (var bad in new[] {
+                     new PlayerSnapshot { X = float.NaN },
+                     new PlayerSnapshot { Y = float.PositiveInfinity },
+                     new PlayerSnapshot { X = 1e9f },
+                     new PlayerSnapshot { Rotation = 36000 }
+                 }) {
+            writer = NewReviveWriter(buffer);
+            EnemyFrame.WriteStatesHeader(writer, 1, 1, 1);
+            EnemyFrame.WriteState(writer, 1, bad);
+            Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out _, states),
+                $"aceptó un estado roto ({bad.X}, {bad.Y}, {bad.Rotation})");
+        }
+
+        // Golpes imposibles
+        foreach (var bad in new[] {
+                     new EnemyFrame.Hit { Damage = -1 },
+                     new EnemyFrame.Hit { Damage = EnemyFrame.MaxDamage + 1 },
+                     new EnemyFrame.Hit { Direction = float.NaN },
+                     new EnemyFrame.Hit { Magnitude = 1000f },
+                     new EnemyFrame.Hit { StunDamage = -1f }
+                 }) {
+            writer = NewReviveWriter(buffer);
+            bad.Write(writer);
+            Assert(!new EnemyFrame.Hit().Read(NewReviveReader(buffer, writer.Length)),
+                $"aceptó un golpe roto ({bad.Damage}, {bad.Direction}, {bad.Magnitude}, {bad.StunDamage})");
+        }
+
+        // Tipo de vida desconocido y vidas imposibles
+        var health = new List<EnemyFrame.Health>();
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteHealthHeader(writer, 1, (EnemyFrame.HealthKind) 9, 0);
+        Assert(!EnemyFrame.ReadHealth(NewReviveReader(buffer, writer.Length), out _, out _, health),
+            "aceptó un tipo de vida desconocido");
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteHealthHeader(writer, 1, EnemyFrame.HealthKind.Update, 1);
+        EnemyFrame.WriteHealth(writer, EnemyFrame.HealthKind.Update, new EnemyFrame.Health { Id = 1, Hp = int.MaxValue });
+        Assert(!EnemyFrame.ReadHealth(NewReviveReader(buffer, writer.Length), out _, out _, health), "aceptó una vida imposible");
+
+        // Traspaso con demasiadas FSM o velocidad imposible
+        writer = NewReviveWriter(buffer);
+        writer.WriteUShort(1);
+        writer.WriteUInt(1);
+        writer.WriteUShort(1);
+        writer.WriteFloat(0f);
+        writer.WriteFloat(0f);
+        writer.WriteByte(EnemyFrame.MaxHandoverFsms + 1);
+        Assert(!new EnemyFrame.Handover().Read(NewReviveReader(buffer, writer.Length)), "aceptó un traspaso con demasiadas FSM");
+        var fast = new EnemyFrame.Handover { VelocityX = float.NaN };
+        writer = NewReviveWriter(buffer);
+        fast.Write(writer);
+        Assert(!new EnemyFrame.Handover().Read(NewReviveReader(buffer, writer.Length)), "aceptó una velocidad imposible");
+
+        // Un mensaje cortado lanza en vez de leer basura
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 1, 1, 1);
+        EnemyFrame.WriteState(writer, 1, new PlayerSnapshot());
+        var threw = false;
+        try {
+            EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length - 3), out _, states);
+        } catch (Exception) {
+            threw = true;
+        }
+
+        Assert(threw, "leyó un estado cortado");
+    }
+
+    private static void EnemyIdStable() {
+        var a = EnemyFrame.Hash("Bone_11/Pilgrim 03#0");
+        Assert(a == EnemyFrame.Hash("Bone_11/Pilgrim 03#0"), "la misma ruta dio otra huella");
+        Assert(a != EnemyFrame.Hash("Bone_11/Pilgrim 03#1"), "dos rutas dieron la misma huella");
+        // FNV-1a de 32 bits: valor fijo, igual en cualquier PC y versión de .NET
+        Assert(EnemyFrame.Hash("a") == 0xE40C292C, $"la huella de «a» es {EnemyFrame.Hash("a"):x8}");
+        Assert(EnemyFrame.Hash(string.Empty) != 0, "la huella vacía es 0");
+    }
+}

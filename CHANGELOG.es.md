@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.6.0)
+
+- **Enemigos compartidos**: cada enemigo lo mueve el juego de un jugador, el que está más cerca, y los demás lo ven en el
+  mismo sitio haciendo lo mismo. Antes cada jugador tenía su propia copia de cada enemigo, que se iba por su lado en
+  cuanto empezaba la pelea (medido: 11,5 unidades de diferencia de media; ahora 0,05).
+- Tus golpes a un enemigo que mueve un compañero cuentan: su vida baja para todos, y la seda y los efectos del golpe te
+  llegan al momento. La vida de los enemigos es la misma para todos (antes el mismo enemigo podía tener distinta vida en
+  cada pantalla).
+- Cuando un enemigo muere, muere en todas las pantallas y **cada jugador recibe su propio botín**. Un enemigo que murió
+  antes de que entraras en la sala sigue muerto para ti.
+- Si un compañero se acerca más a un enemigo, o le pega, el enemigo pasa a su juego sin saltos: sigue con lo que estaba
+  haciendo.
+- Cambia el protocolo de red (versión 5): la 0.6.0 no se conecta con versiones anteriores.
+
 ## Sin publicar (0.5.0)
 
 - **Capullos compartidos**: ves el capullo de tus compañeros, con su aspecto (normal, con rosarios o maldito), y el

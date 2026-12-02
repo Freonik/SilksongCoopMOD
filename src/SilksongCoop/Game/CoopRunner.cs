@@ -58,6 +58,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Capullos compartidos: cada uno ve el de los demás y romperlo se lo devuelve a su dueño.</summary>
     public CocoonSync Cocoons { get; } = new();
 
+    /// <summary>Enemigos compartidos: cada uno lo mueve un PC y los demás ven su marioneta.</summary>
+    public Enemies.EnemySync Enemies { get; } = new();
+
     /// <summary>Tiempo máximo que el host espera el personaje de cada invitado antes de cerrar.</summary>
     private const float CollectTimeout = 4f;
 
@@ -100,6 +103,13 @@ internal sealed class CoopRunner : MonoBehaviour {
             UI.SessionMenu.Install(harmony);
         } catch (Exception e) {
             Log.Error("La pausa en coop o los viajes entre salas", e);
+        }
+
+        // Enemigos compartidos: golpes a las marionetas y muertes
+        try {
+            global::SilksongCoop.Game.Enemies.EnemySync.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Los ganchos de los enemigos (los golpes a enemigos de otro PC no llegarán)", e);
         }
 
         // Caer en vez de morir y levantar con bind: si falla, el juego muere como siempre
@@ -279,6 +289,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Gifts.Detach();
         Travel.Detach();
         Cocoons.Detach();
+        Enemies.Detach();
         HostSettings.Detach();
         Log.SessionClock = null;
         session.Dispose();
@@ -298,6 +309,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Travel.Attach(session);
         Revive.Attach(session, Vitals, Players);
         Cocoons.Attach(session);
+        Enemies.Attach(session, Players, Vitals);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {
@@ -450,6 +462,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Cocoons.Update(scene);
         } catch (Exception e) {
             Log.Error("Los capullos compartidos", e);
+        }
+
+        try {
+            Enemies.Update(scene);
+        } catch (Exception e) {
+            Log.Error("Los enemigos compartidos", e);
         }
 
         // Después de dibujar a los remotos: el HUD de los compañeros usa la posición de sus marionetas

@@ -1,0 +1,334 @@
+using System;
+using System.Collections.Generic;
+using SilksongCoop.Game.Players;
+using SilksongCoop.Net;
+
+namespace SilksongCoop.Game.Enemies;
+
+/// <summary>
+/// Formato de los mensajes de enemigos (sin Unity, se prueba fuera del juego). Todo lo que llega se valida: cuántos
+/// enemigos, que las posiciones sean números razonables, el daño acotado y los textos cortos.
+/// </summary>
+internal static class EnemyFrame {
+    /// <summary>Enemigos como mucho en un mensaje de estado (unos 19 bytes cada uno, dentro de un datagrama).</summary>
+    public const int MaxStatesPerMessage = 48;
+
+    /// <summary>Entradas como mucho en un mensaje de dueños o de vidas.</summary>
+    public const int MaxEntriesPerMessage = 128;
+
+    /// <summary>FSM como mucho en un traspaso.</summary>
+    public const int MaxHandoverFsms = 16;
+
+    /// <summary>Más allá, una posición no es de una sala del juego.</summary>
+    public const float MaxCoordinate = 100000f;
+
+    /// <summary>Daño como mucho de un golpe (el mayor del juego es de unos cientos).</summary>
+    public const int MaxDamage = 10000;
+
+    public const int MaxNameBytes = 96;
+
+    // Bits de Extra en el estado de un enemigo
+    public const byte ActiveBit = 1;
+    public const byte RendererBit = 2;
+    public const byte FlipXBit = 4;
+    public const byte FlipYBit = 8;
+    public const byte NegativeScaleYBit = 16;
+
+    /// <summary>Sin animación (el enemigo no tiene animador o no tiene clip).</summary>
+    public const ushort NoClip = ushort.MaxValue;
+
+    public struct Entry {
+        public uint Id;
+        public PlayerSnapshot State;
+    }
+
+    // =====================================================================================================
+    // Estado continuo: sceneHash, tick, n × (id, x, y, flags, extra, clip, fotograma, rotación)
+    // =====================================================================================================
+
+    public static void WriteStatesHeader(PacketWriter writer, ushort sceneHash, uint tick, int count) {
+        writer.WriteUShort(sceneHash);
+        writer.WriteUInt(tick);
+        writer.WriteByte((byte) count);
+    }
+
+    public static void WriteState(PacketWriter writer, uint id, in PlayerSnapshot state) {
+        writer.WriteUInt(id);
+        writer.WriteFloat(state.X);
+        writer.WriteFloat(state.Y);
+        writer.WriteByte((byte) (state.FacingRight ? 1 : 0));
+        writer.WriteByte(state.Extra);
+        writer.WriteUShort(state.SpriteId);
+        writer.WriteByte((byte) state.Collection);
+        writer.WriteUShort(state.Rotation);
+    }
+
+    /// <summary>Lee un mensaje de estados en <paramref name="into"/>.</summary>
+    /// <returns>false si viene mal formado (se descarta entero).</returns>
+    public static bool ReadStates(PacketReader reader, out ushort sceneHash, List<Entry> into) {
+        into.Clear();
+        sceneHash = reader.ReadUShort();
+        var tick = reader.ReadUInt();
+        var count = reader.ReadByte();
+        if (count > MaxStatesPerMessage) {
+            return false;
+        }
+
+        for (var i = 0; i < count; i++) {
+            var entry = new Entry { Id = reader.ReadUInt() };
+            ref var state = ref entry.State;
+            state.Tick = tick;
+            state.SceneHash = sceneHash;
+            state.X = reader.ReadFloat();
+            state.Y = reader.ReadFloat();
+            state.FacingRight = reader.ReadByte() != 0;
+            state.Visible = true;
+            state.Extra = reader.ReadByte();
+            state.SpriteId = reader.ReadUShort();
+            state.Collection = reader.ReadByte();
+            state.Rotation = reader.ReadUShort();
+            if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000) {
+                return false;
+            }
+
+            into.Add(entry);
+        }
+
+        return true;
+    }
+
+    // =====================================================================================================
+    // Dueños: sceneHash, n × (id, jugador)
+    // =====================================================================================================
+
+    public static bool ReadControl(PacketReader reader, out ushort sceneHash, List<KeyValuePair<uint, ushort>> into) {
+        into.Clear();
+        sceneHash = reader.ReadUShort();
+        var count = reader.ReadByte();
+        if (count > MaxEntriesPerMessage) {
+            return false;
+        }
+
+        for (var i = 0; i < count; i++) {
+            into.Add(new KeyValuePair<uint, ushort>(reader.ReadUInt(), reader.ReadUShort()));
+        }
+
+        return true;
+    }
+
+    // =====================================================================================================
+    // Golpe a una marioneta, para su dueño
+    // =====================================================================================================
+
+    public sealed class Hit {
+        public ushort SceneHash;
+        public uint Id;
+
+        /// <summary>A quién va (el PC que mueve al enemigo); los demás lo ignoran.</summary>
+        public ushort Controller;
+
+        /// <summary>Vida que quitó en la marioneta (ya con la aguja, las herramientas y el crítico de quien pega).</summary>
+        public int Damage;
+
+        public byte AttackType;
+        public byte NailElement;
+        public byte SpecialType;
+        public float Direction;
+        public float Magnitude;
+        public float StunDamage;
+        public bool IgnoreInvulnerable;
+        public bool NonLethal;
+
+        /// <summary>En la marioneta el golpe no hizo daño (lo paró su invencibilidad); el dueño decide igual.</summary>
+        public bool Blocked;
+
+        private const byte IgnoreInvulnerableBit = 1;
+        private const byte NonLethalBit = 2;
+        private const byte BlockedBit = 4;
+
+        public void Write(PacketWriter writer) {
+            writer.WriteUShort(SceneHash);
+            writer.WriteUInt(Id);
+            writer.WriteUShort(Controller);
+            writer.WriteInt(Damage);
+            writer.WriteByte(AttackType);
+            writer.WriteByte(NailElement);
+            writer.WriteByte(SpecialType);
+            writer.WriteFloat(Direction);
+            writer.WriteFloat(Magnitude);
+            writer.WriteFloat(StunDamage);
+            writer.WriteByte((byte) ((IgnoreInvulnerable ? IgnoreInvulnerableBit : 0) | (NonLethal ? NonLethalBit : 0) |
+                                     (Blocked ? BlockedBit : 0)));
+        }
+
+        /// <returns>false si los valores no son de un golpe del juego.</returns>
+        public bool Read(PacketReader reader) {
+            SceneHash = reader.ReadUShort();
+            Id = reader.ReadUInt();
+            Controller = reader.ReadUShort();
+            Damage = reader.ReadInt();
+            AttackType = reader.ReadByte();
+            NailElement = reader.ReadByte();
+            SpecialType = reader.ReadByte();
+            Direction = reader.ReadFloat();
+            Magnitude = reader.ReadFloat();
+            StunDamage = reader.ReadFloat();
+            var flags = reader.ReadByte();
+            IgnoreInvulnerable = (flags & IgnoreInvulnerableBit) != 0;
+            NonLethal = (flags & NonLethalBit) != 0;
+            Blocked = (flags & BlockedBit) != 0;
+            return Damage >= 0 && Damage <= MaxDamage && Finite(Direction) && Math.Abs(Direction) <= 3600f &&
+                   Finite(Magnitude) && Magnitude >= 0f && Magnitude <= 100f && Finite(StunDamage) &&
+                   StunDamage >= 0f && StunDamage <= MaxDamage;
+        }
+    }
+
+    // =====================================================================================================
+    // Vida y muerte: sceneHash, tipo, n × (id, vida) y, en una muerte, dirección y tipo de ataque
+    // =====================================================================================================
+
+    public enum HealthKind : byte {
+        /// <summary>Vida actual (cambió o foto periódica).</summary>
+        Update = 0,
+
+        /// <summary>Murió ahora en el PC que lo mueve: cada copia corre su propia muerte (cadáver y botín).</summary>
+        Died = 1,
+
+        /// <summary>Ya estaba muerto cuando entró este jugador: se esconde sin botín.</summary>
+        AlreadyDead = 2
+    }
+
+    public struct Health {
+        public uint Id;
+        public int Hp;
+
+        /// <summary>Solo en <see cref="HealthKind.Died"/>: dirección del golpe final (NaN si no la hay).</summary>
+        public float Direction;
+
+        public byte AttackType;
+    }
+
+    public static void WriteHealthHeader(PacketWriter writer, ushort sceneHash, HealthKind kind, int count) {
+        writer.WriteUShort(sceneHash);
+        writer.WriteByte((byte) kind);
+        writer.WriteByte((byte) count);
+    }
+
+    public static void WriteHealth(PacketWriter writer, HealthKind kind, in Health health) {
+        writer.WriteUInt(health.Id);
+        writer.WriteInt(health.Hp);
+        if (kind == HealthKind.Died) {
+            writer.WriteFloat(health.Direction);
+            writer.WriteByte(health.AttackType);
+        }
+    }
+
+    public static bool ReadHealth(PacketReader reader, out ushort sceneHash, out HealthKind kind, List<Health> into) {
+        into.Clear();
+        sceneHash = reader.ReadUShort();
+        kind = (HealthKind) reader.ReadByte();
+        var count = reader.ReadByte();
+        if (kind > HealthKind.AlreadyDead || count > MaxEntriesPerMessage) {
+            return false;
+        }
+
+        for (var i = 0; i < count; i++) {
+            var health = new Health { Id = reader.ReadUInt(), Hp = reader.ReadInt(), Direction = float.NaN };
+            if (kind == HealthKind.Died) {
+                health.Direction = reader.ReadFloat();
+                health.AttackType = reader.ReadByte();
+                if (!float.IsNaN(health.Direction) && (!Finite(health.Direction) || Math.Abs(health.Direction) > 3600f)) {
+                    return false;
+                }
+            }
+
+            if (health.Hp < -100000 || health.Hp > 100000000) {
+                return false;
+            }
+
+            into.Add(health);
+        }
+
+        return true;
+    }
+
+    // =====================================================================================================
+    // Traspaso: el que lo movía cuenta en qué estado estaba cada FSM, para seguir desde ahí
+    // =====================================================================================================
+
+    public sealed class Handover {
+        public ushort SceneHash;
+        public uint Id;
+
+        /// <summary>A quién va (el nuevo dueño).</summary>
+        public ushort To;
+
+        public float VelocityX;
+        public float VelocityY;
+
+        /// <summary>(nombre de la FSM, estado activo).</summary>
+        public readonly List<KeyValuePair<string, string>> States = new();
+
+        public void Write(PacketWriter writer) {
+            writer.WriteUShort(SceneHash);
+            writer.WriteUInt(Id);
+            writer.WriteUShort(To);
+            writer.WriteFloat(VelocityX);
+            writer.WriteFloat(VelocityY);
+            var count = Math.Min(States.Count, MaxHandoverFsms);
+            writer.WriteByte((byte) count);
+            for (var i = 0; i < count; i++) {
+                writer.WriteString(Clip(States[i].Key));
+                writer.WriteString(Clip(States[i].Value));
+            }
+        }
+
+        public bool Read(PacketReader reader) {
+            States.Clear();
+            SceneHash = reader.ReadUShort();
+            Id = reader.ReadUInt();
+            To = reader.ReadUShort();
+            VelocityX = reader.ReadFloat();
+            VelocityY = reader.ReadFloat();
+            var count = reader.ReadByte();
+            if (count > MaxHandoverFsms || !Finite(VelocityX) || !Finite(VelocityY) ||
+                Math.Abs(VelocityX) > 1000f || Math.Abs(VelocityY) > 1000f) {
+                return false;
+            }
+
+            for (var i = 0; i < count; i++) {
+                var fsm = reader.ReadString(MaxNameBytes);
+                var state = reader.ReadString(MaxNameBytes);
+                States.Add(new KeyValuePair<string, string>(fsm, state));
+            }
+
+            return true;
+        }
+
+        private static string Clip(string text) {
+            if (text == null) {
+                return string.Empty;
+            }
+
+            // Por bytes en UTF-8: nombres de estado del juego, casi siempre ASCII
+            return text.Length > MaxNameBytes / 3 ? text.Substring(0, MaxNameBytes / 3) : text;
+        }
+    }
+
+    // =====================================================================================================
+    // Identidad
+    // =====================================================================================================
+
+    /// <summary>Huella FNV-1a de 32 bits (igual en todos los PC, no como <c>string.GetHashCode</c>).</summary>
+    public static uint Hash(string text) {
+        var hash = 2166136261u;
+        foreach (var c in text) {
+            hash = (hash ^ c) * 16777619u;
+        }
+
+        return hash == 0 ? 1u : hash;
+    }
+
+    private static bool Finite(float value) =>
+        !float.IsNaN(value) && !float.IsInfinity(value) && Math.Abs(value) <= MaxCoordinate;
+}

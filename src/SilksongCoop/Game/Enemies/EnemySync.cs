@@ -1,0 +1,1137 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using HarmonyLib;
+using SilksongCoop.Game.Features;
+using SilksongCoop.Game.Players;
+using SilksongCoop.Net;
+using SilksongCoop.Session;
+using SilksongCoop.Util;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace SilksongCoop.Game.Enemies;
+
+/// <summary>
+/// Enemigos compartidos. Cada enemigo lo mueve un solo PC, el de su dueño (el jugador más cercano), y allí corre su IA
+/// contra la Hornet de ese PC. En los demás es una marioneta: IA y física paradas, y se dibuja donde dice el dueño.
+/// <para>
+/// Los golpes a una marioneta corren en local (efectos, seda para quien pega) y la vida que quitaron viaja al dueño, que
+/// la aplica con un golpe de verdad. La vida la manda el dueño y en la marioneta nunca baja de 1. Cuando muere en el dueño,
+/// cada PC corre su propia muerte: cadáver, botín de cada uno y diario.
+/// </para>
+/// <para>
+/// El reparto lo hace el dueño de la sala (el primero que entró): el más cercano y en pie, con margen para no cambiar a
+/// cada paso, y quien acaba de pegarle cuenta como más cerca. Al cambiar de dueño, el que lo soltaba manda en qué
+/// estado estaba cada FSM y el nuevo sigue desde ahí.
+/// </para>
+/// </summary>
+internal sealed partial class EnemySync {
+    /// <summary>Estado continuo de los enemigos que mueve un PC (no fiable).</summary>
+    public const MessageType States = (MessageType) 63;
+
+    /// <summary>Quién mueve cada enemigo (dueño de la sala → sala).</summary>
+    public const MessageType Control = (MessageType) 64;
+
+    /// <summary>Golpe a una marioneta, para el PC que mueve ese enemigo.</summary>
+    public const MessageType HitMessage = (MessageType) 65;
+
+    /// <summary>Vida, muertes y muertos de antes.</summary>
+    public const MessageType Health = (MessageType) 66;
+
+    /// <summary>Traspaso: en qué estado estaba cada FSM, para el nuevo dueño.</summary>
+    public const MessageType Handover = (MessageType) 67;
+
+    /// <summary>Espera tras cargar la sala antes de buscar sus enemigos.</summary>
+    private const float ScanDelay = 0.5f;
+
+    private const float RescanInterval = 1f;
+
+    /// <summary>Estados por segundo del dueño.</summary>
+    private const float StatesPerSecond = 30f;
+
+    /// <summary>Un enemigo quieto se reenvía igual cada tanto (por si se perdió el último).</summary>
+    private const double KeepAliveSeconds = 1;
+
+    private const float AssignInterval = 0.5f;
+
+    /// <summary>Reparto completo cada tanto, para quien acaba de entrar o perdió un mensaje.</summary>
+    private const float ControlResendInterval = 2f;
+
+    private const float HealthResendInterval = 10f;
+
+    /// <summary>Lo que tiene que estar otro más cerca, y durante cuánto, para quitarle el enemigo al dueño.</summary>
+    private const float SwitchMargin = 4f;
+
+    private const float SwitchSeconds = 5f;
+
+    /// <summary>Quien le pegó hace poco cuenta como tanto más cerca, durante este tiempo.</summary>
+    private const float ThreatBonus = 7f;
+
+    private const float ThreatSeconds = 3f;
+
+    /// <summary>Lo que espera el nuevo dueño el traspaso antes de seguir con lo que tiene.</summary>
+    private const float HandoverWait = 1f;
+
+    /// <summary>Lo que se guarda lo que llega antes de encontrar al enemigo (sala aún sin escanear).</summary>
+    private const int MaxPending = 256;
+
+    private const double TickRate = 60;
+
+    /// <summary>Lo que se queda funcionando en una marioneta (por nombre de clase o su comienzo).</summary>
+    private static readonly string[] KeepOnPuppet = {
+        "HealthManager", "tk2d", "DamageHero", "SpriteFlash", "EnemyHitEffects", "EnemyDeathEffects", "PersistentBoolItem",
+        "SilksongCoop"
+    };
+
+    private sealed class Enemy {
+        public uint Id;
+        public string Path;
+        public HealthManager Health;
+        public GameObject Root;
+        public Transform Transform;
+        public tk2dSpriteAnimator Animator;
+        public tk2dBaseSprite Sprite;
+        public Renderer Renderer;
+        public Rigidbody2D Body;
+
+        /// <summary>PC que lo mueve (0 = aún no se sabe).</summary>
+        public ushort Controller;
+
+        public bool Puppet;
+        public readonly SnapshotBuffer Buffer = new();
+        public bool HasState;
+
+        /// <summary>Lo que se apagó al hacerlo marioneta, para encenderlo igual.</summary>
+        public readonly List<Behaviour> Disabled = new();
+
+        public readonly List<KeyValuePair<PlayMakerFSM, bool>> Paused = new();
+        public RigidbodyType2D BodyType;
+        public bool BodyChanged;
+
+        // Dueño: lo último enviado
+        public PlayerSnapshot LastSent;
+        public bool HasSent;
+        public double LastSentAt;
+        public int LastSentHp = int.MinValue;
+
+        /// <summary>Vida que dice el dueño (en una marioneta).</summary>
+        public int KnownHp = int.MinValue;
+
+        /// <summary>Murió en esta visita (por mensaje o aquí).</summary>
+        public bool Dead;
+
+        // Nuevo dueño esperando el traspaso
+        public float TakeDeadline = -1f;
+
+        // Reparto (solo el dueño de la sala)
+        public ushort Candidate;
+        public float CandidateSince;
+        public ushort LastHitter;
+        public float LastHitAt = -100f;
+
+        public bool Alive => Root != null && Health != null && !Health.isDead && !Dead;
+    }
+
+    private static EnemySync _current;
+
+    private readonly Dictionary<uint, Enemy> _enemies = new();
+    private readonly Dictionary<HealthManager, Enemy> _byHealth = new();
+    private readonly Dictionary<uint, ushort> _pendingControl = new();
+    private readonly HashSet<uint> _pendingDead = new();
+    private readonly Dictionary<tk2dSpriteAnimation, Dictionary<tk2dSpriteAnimationClip, ushort>> _clipIndex = new();
+    private readonly List<EnemyFrame.Entry> _readStates = new();
+    private readonly List<KeyValuePair<uint, ushort>> _readControl = new();
+    private readonly List<EnemyFrame.Health> _readHealth = new();
+    private readonly List<Enemy> _batch = new();
+    private readonly EnemyFrame.Hit _readHit = new();
+    private readonly EnemyFrame.Handover _readHandover = new();
+
+    private GameSession _session;
+    private PlayerSync _players;
+    private PartnerVitals _vitals;
+    private string _scene = string.Empty;
+    private ushort _sceneHash;
+    private float _scanAt = -1f;
+    private float _nextRescan;
+    private float _nextStates;
+    private float _nextAssign;
+    private float _nextControlResend;
+    private float _nextHealthResend;
+    private bool _forceSend;
+    private bool _scanned;
+
+    /// <summary>Objeto que hace de «quien pega» en los golpes que llegan de otro PC (el juego necesita uno).</summary>
+    private GameObject _remoteSource;
+
+    // Diagnóstico
+    private int _hitsSent;
+    private int _hitsApplied;
+    private int _deathsReceived;
+    private int _takeovers;
+
+    static EnemySync() {
+        MessageRoutes.Register(States, Route.SameScene, reliable: false);
+        MessageRoutes.Register(Control, Route.SameScene, reliable: true);
+        MessageRoutes.Register(HitMessage, Route.SameScene, reliable: true);
+        MessageRoutes.Register(Health, Route.SameScene, reliable: true);
+        MessageRoutes.Register(Handover, Route.SameScene, reliable: true);
+    }
+
+    public void Attach(GameSession session, PlayerSync players, PartnerVitals vitals) {
+        _session = session;
+        _players = players;
+        _vitals = vitals;
+        _current = this;
+        session.On(States, OnStates);
+        session.On(Control, OnControl);
+        session.On(HitMessage, OnHit);
+        session.On(Health, OnHealth);
+        session.On(Handover, OnHandover);
+        session.PlayerSceneChanged += OnPlayerSceneChanged;
+        session.PlayerLeft += OnPlayerLeft;
+        _scene = string.Empty;
+    }
+
+    public void Detach() {
+        if (_session != null) {
+            _session.On(States, null);
+            _session.On(Control, null);
+            _session.On(HitMessage, null);
+            _session.On(Health, null);
+            _session.On(Handover, null);
+            _session.PlayerSceneChanged -= OnPlayerSceneChanged;
+            _session.PlayerLeft -= OnPlayerLeft;
+            _session = null;
+        }
+
+        // Sin coop, todos los enemigos vuelven a moverse solos
+        foreach (var enemy in _enemies.Values) {
+            try {
+                if (enemy.Puppet) {
+                    TakeControl(enemy, null, "fin del coop");
+                }
+            } catch (Exception e) {
+                Log.Error($"Devolver el enemigo {enemy.Path}", e);
+            }
+        }
+
+        Clear();
+        if (_remoteSource != null) {
+            Object.Destroy(_remoteSource);
+            _remoteSource = null;
+        }
+
+        if (_current == this) {
+            _current = null;
+        }
+    }
+
+    private void Clear() {
+        _enemies.Clear();
+        _byHealth.Clear();
+        _pendingControl.Clear();
+        _pendingDead.Clear();
+        _clipIndex.Clear();
+        _scanned = false;
+    }
+
+    /// <summary>Llamar cada frame, después de la red y de dibujar a los compañeros.</summary>
+    public void Update(string scene) {
+        if (_session == null) {
+            return;
+        }
+
+        if (scene != _scene) {
+            Log.Info($"Enemigos: sala {(scene.Length > 0 ? scene : "cargando")}");
+            _scene = scene;
+            _sceneHash = PlayerSnapshot.HashScene(scene);
+            Clear();
+            _scanAt = scene.Length > 0 ? Time.unscaledTime + ScanDelay : -1f;
+        }
+
+        if (_scene.Length == 0) {
+            return;
+        }
+
+        var now = Time.unscaledTime;
+        if (_scanAt >= 0f && now >= _scanAt) {
+            _scanAt = -1f;
+            Scan(true);
+            _nextRescan = now + RescanInterval;
+        } else if (_scanned && now >= _nextRescan) {
+            _nextRescan = now + RescanInterval;
+            Scan(false);
+        }
+
+        if (!_scanned) {
+            return;
+        }
+
+        if (_session.IsLocalSceneOwner && now >= _nextAssign) {
+            _nextAssign = now + AssignInterval;
+            Assign(now);
+        }
+
+        UpdateTakeovers(now);
+        UpdatePuppets();
+        if (_session.CanSend) {
+            SendStates(now);
+            SendHealth(now);
+        }
+    }
+
+    // =====================================================================================================
+    // Enemigos de la sala
+    // =====================================================================================================
+
+    /// <summary>
+    /// Busca los enemigos de la sala. La primera vez, todos (también los inactivos), con la ruta tal como está al cargar;
+    /// después, solo los activos que aún no estaban.
+    /// </summary>
+    private void Scan(bool full) {
+        var found = 0;
+        if (full) {
+            for (var i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++) {
+                var unityScene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                if (!unityScene.isLoaded || unityScene.name != _scene) {
+                    continue;
+                }
+
+                foreach (var root in unityScene.GetRootGameObjects()) {
+                    foreach (var health in root.GetComponentsInChildren<HealthManager>(true)) {
+                        found += Register(health) ? 1 : 0;
+                    }
+                }
+            }
+
+            _scanned = true;
+            Log.Info($"Enemigos de {_scene}: {found}; los mueve {Describe(OwnerOfScene())}");
+        } else {
+            foreach (var health in HealthManager.EnumerateActiveEnemies()) {
+                if (health != null && !_byHealth.ContainsKey(health) && health.gameObject.scene.name == _scene) {
+                    found += Register(health) ? 1 : 0;
+                }
+            }
+
+            if (found > 0) {
+                Log.Info($"Enemigos nuevos en {_scene}: {found}");
+            }
+        }
+    }
+
+    private bool Register(HealthManager health) {
+        if (_byHealth.ContainsKey(health)) {
+            return false;
+        }
+
+        // Un segundo HealthManager en el mismo objeto no es otro enemigo
+        var first = health.GetComponent<HealthManager>();
+        if (first != health) {
+            return false;
+        }
+
+        var path = PathOf(health.transform);
+        var id = EnemyFrame.Hash(path);
+        while (_enemies.ContainsKey(id)) {
+            // Dos con la misma ruta (clones con el mismo nombre): el orden de búsqueda es el mismo en todos los PC
+            id = EnemyFrame.Hash(path + "#" + id);
+        }
+
+        var enemy = new Enemy {
+            Id = id,
+            Path = path,
+            Health = health,
+            Root = health.gameObject,
+            Transform = health.transform,
+            Animator = health.GetComponent<tk2dSpriteAnimator>(),
+            Sprite = health.GetComponent<tk2dBaseSprite>(),
+            Renderer = health.GetComponent<Renderer>(),
+            Body = health.GetComponent<Rigidbody2D>(),
+            Controller = OwnerOfScene()
+        };
+        _enemies[id] = enemy;
+        _byHealth[health] = enemy;
+
+        if (_pendingControl.TryGetValue(id, out var controller)) {
+            _pendingControl.Remove(id);
+            enemy.Controller = controller;
+        }
+
+        if (_pendingDead.Remove(id)) {
+            HideDead(enemy);
+            return true;
+        }
+
+        if (enemy.Controller != _session.LocalId && !health.isDead) {
+            MakePuppet(enemy);
+        }
+
+        return true;
+    }
+
+    /// <summary>Sala + jerarquía con el índice entre hermanos: la misma en todos los PC para el mismo enemigo.</summary>
+    private static string PathOf(Transform transform) {
+        var path = new StringBuilder();
+        for (var node = transform; node != null; node = node.parent) {
+            path.Insert(0, "/" + node.name + "#" + node.GetSiblingIndex());
+        }
+
+        return transform.gameObject.scene.name + path;
+    }
+
+    private ushort OwnerOfScene() {
+        var owner = _session.OwnerOf(_scene);
+        return owner != 0 ? owner : _session.LocalId;
+    }
+
+    // =====================================================================================================
+    // Marioneta
+    // =====================================================================================================
+
+    private static bool Keep(Behaviour behaviour) {
+        var name = behaviour.GetType().Name;
+        var space = behaviour.GetType().Namespace;
+        if (space != null && space.StartsWith("SilksongCoop", StringComparison.Ordinal)) {
+            return true;
+        }
+
+        foreach (var keep in KeepOnPuppet) {
+            if (name.StartsWith(keep, StringComparison.Ordinal)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void MakePuppet(Enemy enemy) {
+        if (enemy.Puppet || enemy.Root == null) {
+            return;
+        }
+
+        enemy.Puppet = true;
+        enemy.HasState = false;
+        enemy.Buffer.Clear();
+
+        // Las FSM se paran sin volver a su estado inicial al encenderlas (el traspaso dice desde dónde seguir)
+        foreach (var fsm in enemy.Root.GetComponentsInChildren<PlayMakerFSM>(true)) {
+            if (!fsm.enabled) {
+                continue;
+            }
+
+            enemy.Paused.Add(new KeyValuePair<PlayMakerFSM, bool>(fsm, fsm.Fsm.RestartOnEnable));
+            fsm.Fsm.RestartOnEnable = false;
+            fsm.enabled = false;
+        }
+
+        // La IA en C# (Walker, Crawler, Recoil...): solo la del propio enemigo
+        foreach (var behaviour in enemy.Root.GetComponents<MonoBehaviour>()) {
+            if (behaviour == null || !behaviour.enabled || behaviour is PlayMakerFSM || Keep(behaviour)) {
+                continue;
+            }
+
+            behaviour.enabled = false;
+            enemy.Disabled.Add(behaviour);
+        }
+
+        if (enemy.Body != null) {
+            enemy.BodyType = enemy.Body.bodyType;
+            enemy.BodyChanged = true;
+            enemy.Body.linearVelocity = Vector2.zero;
+            enemy.Body.angularVelocity = 0f;
+            enemy.Body.bodyType = RigidbodyType2D.Kinematic;
+        }
+    }
+
+    /// <summary>Este PC pasa a mover el enemigo: se enciende lo apagado y, con traspaso, cada FSM sigue en su estado.</summary>
+    private void TakeControl(Enemy enemy, EnemyFrame.Handover handover, string why) {
+        enemy.TakeDeadline = -1f;
+        if (!enemy.Puppet) {
+            return;
+        }
+
+        enemy.Puppet = false;
+        if (enemy.Root == null) {
+            return;
+        }
+
+        if (enemy.BodyChanged && enemy.Body != null) {
+            enemy.Body.bodyType = enemy.BodyType;
+            enemy.BodyChanged = false;
+            if (handover != null) {
+                enemy.Body.linearVelocity = new Vector2(handover.VelocityX, handover.VelocityY);
+            }
+        }
+
+        foreach (var behaviour in enemy.Disabled) {
+            if (behaviour != null) {
+                behaviour.enabled = true;
+            }
+        }
+
+        enemy.Disabled.Clear();
+        var setStates = 0;
+        foreach (var pair in enemy.Paused) {
+            var fsm = pair.Key;
+            if (fsm == null) {
+                continue;
+            }
+
+            fsm.enabled = true;
+            fsm.Fsm.RestartOnEnable = pair.Value;
+            if (handover == null) {
+                continue;
+            }
+
+            foreach (var state in handover.States) {
+                if (state.Key == fsm.FsmName && state.Value.Length > 0 && state.Value != fsm.ActiveStateName) {
+                    try {
+                        fsm.SetState(state.Value);
+                        setStates++;
+                    } catch (Exception e) {
+                        Log.Warn($"Traspaso de {enemy.Path}: la FSM {fsm.FsmName} no pudo ir a {state.Value} ({e.Message})");
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        enemy.Paused.Clear();
+        enemy.HasSent = false;
+        enemy.LastSentHp = int.MinValue;
+        _takeovers++;
+        Log.Info($"Muevo {enemy.Root.name} ({why}{(handover != null ? $", {setStates} FSM en su estado" : string.Empty)})");
+    }
+
+    /// <summary>Dibuja cada marioneta donde dice su dueño, un poco en el pasado para que el movimiento sea continuo.</summary>
+    private void UpdatePuppets() {
+        var time = Time.unscaledTimeAsDouble;
+        foreach (var enemy in _enemies.Values) {
+            if (!enemy.Puppet || enemy.Dead || enemy.Root == null || !enemy.HasState) {
+                continue;
+            }
+
+            if (!enemy.Buffer.Sample(time, out var state)) {
+                continue;
+            }
+
+            try {
+                Apply(enemy, state);
+            } catch (Exception e) {
+                Log.Error($"Dibujar el enemigo {enemy.Path}", e);
+                enemy.HasState = false;
+            }
+        }
+    }
+
+    private void Apply(Enemy enemy, in PlayerSnapshot state) {
+        var active = (state.Extra & EnemyFrame.ActiveBit) != 0;
+        if (enemy.Root.activeSelf != active) {
+            enemy.Root.SetActive(active);
+        }
+
+        if (!active) {
+            return;
+        }
+
+        var t = enemy.Transform;
+        t.position = new Vector3(state.X, state.Y, t.position.z);
+        var scale = t.localScale;
+        var sx = Mathf.Abs(scale.x) * (state.FacingRight ? 1f : -1f);
+        var sy = Mathf.Abs(scale.y) * ((state.Extra & EnemyFrame.NegativeScaleYBit) != 0 ? -1f : 1f);
+        if (sx != scale.x || sy != scale.y) {
+            t.localScale = new Vector3(sx, sy, scale.z);
+        }
+
+        var angles = t.localEulerAngles;
+        var rotation = state.Rotation / 100f;
+        if (Mathf.Abs(Mathf.DeltaAngle(angles.z, rotation)) > 0.01f) {
+            t.localEulerAngles = new Vector3(angles.x, angles.y, rotation);
+        }
+
+        if (enemy.Renderer != null) {
+            enemy.Renderer.enabled = (state.Extra & EnemyFrame.RendererBit) != 0;
+        }
+
+        if (enemy.Sprite != null) {
+            var flipX = (state.Extra & EnemyFrame.FlipXBit) != 0;
+            var flipY = (state.Extra & EnemyFrame.FlipYBit) != 0;
+            if (enemy.Sprite.FlipX != flipX) {
+                enemy.Sprite.FlipX = flipX;
+            }
+
+            if (enemy.Sprite.FlipY != flipY) {
+                enemy.Sprite.FlipY = flipY;
+            }
+        }
+
+        if (enemy.Body != null) {
+            enemy.Body.linearVelocity = Vector2.zero;
+        }
+
+        var animator = enemy.Animator;
+        if (animator == null || animator.Library == null || state.SpriteId == EnemyFrame.NoClip) {
+            return;
+        }
+
+        var clips = animator.Library.clips;
+        if (clips == null || state.SpriteId >= clips.Length) {
+            return;
+        }
+
+        var clip = clips[state.SpriteId];
+        var frame = (int) state.Collection;
+        if (clip == null || clip.frames == null || clip.frames.Length == 0) {
+            return;
+        }
+
+        frame = Mathf.Clamp(frame, 0, clip.frames.Length - 1);
+        if (animator.CurrentClip != clip) {
+            animator.PlayFromFrame(clip, frame);
+        } else if (Math.Abs(animator.CurrentFrame - frame) > 1) {
+            animator.SetFrame(frame);
+        }
+    }
+
+    // =====================================================================================================
+    // Dueño: estado y vida
+    // =====================================================================================================
+
+    private void SendStates(float now) {
+        if (now < _nextStates) {
+            return;
+        }
+
+        _nextStates = now + 1f / StatesPerSecond;
+        var time = Time.unscaledTimeAsDouble;
+        var tick = (uint) (time * TickRate);
+        _batch.Clear();
+        foreach (var enemy in _enemies.Values) {
+            if (enemy.Puppet || enemy.Dead || enemy.Root == null || enemy.Controller != _session.LocalId) {
+                continue;
+            }
+
+            var state = Read(enemy);
+            if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && time - enemy.LastSentAt < KeepAliveSeconds) {
+                continue;
+            }
+
+            enemy.LastSent = state;
+            enemy.HasSent = true;
+            enemy.LastSentAt = time;
+            _batch.Add(enemy);
+        }
+
+        _forceSend = false;
+        for (var start = 0; start < _batch.Count; start += EnemyFrame.MaxStatesPerMessage) {
+            var count = Math.Min(EnemyFrame.MaxStatesPerMessage, _batch.Count - start);
+            var writer = _session.Begin(States);
+            EnemyFrame.WriteStatesHeader(writer, _sceneHash, tick, count);
+            for (var i = start; i < start + count; i++) {
+                EnemyFrame.WriteState(writer, _batch[i].Id, _batch[i].LastSent);
+            }
+
+            _session.End();
+        }
+    }
+
+    private static bool SameLook(in PlayerSnapshot a, in PlayerSnapshot b) =>
+        Mathf.Abs(a.X - b.X) < 0.001f && Mathf.Abs(a.Y - b.Y) < 0.001f && a.FacingRight == b.FacingRight &&
+        a.Extra == b.Extra && a.SpriteId == b.SpriteId && a.Collection == b.Collection && a.Rotation == b.Rotation;
+
+    private PlayerSnapshot Read(Enemy enemy) {
+        var t = enemy.Transform;
+        var position = t.position;
+        var scale = t.localScale;
+        var active = enemy.Root.activeInHierarchy;
+        byte extra = 0;
+        if (enemy.Root.activeSelf) {
+            extra |= EnemyFrame.ActiveBit;
+        }
+
+        if (enemy.Renderer != null && enemy.Renderer.enabled) {
+            extra |= EnemyFrame.RendererBit;
+        }
+
+        if (enemy.Sprite != null) {
+            if (enemy.Sprite.FlipX) {
+                extra |= EnemyFrame.FlipXBit;
+            }
+
+            if (enemy.Sprite.FlipY) {
+                extra |= EnemyFrame.FlipYBit;
+            }
+        }
+
+        if (scale.y < 0f) {
+            extra |= EnemyFrame.NegativeScaleYBit;
+        }
+
+        var clip = EnemyFrame.NoClip;
+        byte frame = 0;
+        if (active && enemy.Animator != null && enemy.Animator.CurrentClip != null && enemy.Animator.Library != null) {
+            clip = ClipIndex(enemy.Animator.Library, enemy.Animator.CurrentClip);
+            frame = (byte) Mathf.Clamp(enemy.Animator.CurrentFrame, 0, 255);
+        }
+
+        var rotation = Mathf.Repeat(t.localEulerAngles.z, 360f);
+        return new PlayerSnapshot {
+            X = position.x,
+            Y = position.y,
+            FacingRight = scale.x >= 0f,
+            Visible = true,
+            Extra = extra,
+            SpriteId = clip,
+            Collection = frame,
+            Rotation = (ushort) Mathf.Min(35999, Mathf.RoundToInt(rotation * 100f))
+        };
+    }
+
+    private ushort ClipIndex(tk2dSpriteAnimation library, tk2dSpriteAnimationClip clip) {
+        if (!_clipIndex.TryGetValue(library, out var map)) {
+            map = new Dictionary<tk2dSpriteAnimationClip, ushort>();
+            if (library.clips != null) {
+                for (var i = 0; i < library.clips.Length && i < EnemyFrame.NoClip; i++) {
+                    if (library.clips[i] != null && !map.ContainsKey(library.clips[i])) {
+                        map[library.clips[i]] = (ushort) i;
+                    }
+                }
+            }
+
+            _clipIndex[library] = map;
+        }
+
+        return map.TryGetValue(clip, out var index) ? index : EnemyFrame.NoClip;
+    }
+
+    private void SendHealth(float now) {
+        var full = now >= _nextHealthResend;
+        if (full) {
+            _nextHealthResend = now + HealthResendInterval;
+        }
+
+        _batch.Clear();
+        foreach (var enemy in _enemies.Values) {
+            if (enemy.Puppet || enemy.Dead || enemy.Health == null || enemy.Controller != _session.LocalId) {
+                continue;
+            }
+
+            var hp = enemy.Health.hp;
+            if (hp != enemy.LastSentHp || full) {
+                enemy.LastSentHp = hp;
+                _batch.Add(enemy);
+            }
+        }
+
+        for (var start = 0; start < _batch.Count; start += EnemyFrame.MaxEntriesPerMessage) {
+            var count = Math.Min(EnemyFrame.MaxEntriesPerMessage, _batch.Count - start);
+            var writer = _session.Begin(Health);
+            EnemyFrame.WriteHealthHeader(writer, _sceneHash, EnemyFrame.HealthKind.Update, count);
+            for (var i = start; i < start + count; i++) {
+                EnemyFrame.WriteHealth(writer, EnemyFrame.HealthKind.Update,
+                    new EnemyFrame.Health { Id = _batch[i].Id, Hp = _batch[i].Health.hp });
+            }
+
+            _session.End();
+        }
+    }
+
+    // =====================================================================================================
+    // Recibir
+    // =====================================================================================================
+
+    private bool InMyScene(SessionPlayer from, ushort sceneHash) =>
+        _scanned && sceneHash == _sceneHash && from != null && from.Scene == _scene;
+
+    private void OnStates(SessionPlayer from, PacketReader reader) {
+        if (!EnemyFrame.ReadStates(reader, out var sceneHash, _readStates) || !InMyScene(from, sceneHash)) {
+            return;
+        }
+
+        var time = Time.unscaledTimeAsDouble;
+        foreach (var entry in _readStates) {
+            // Solo vale el de quien lo mueve: un estado atrasado del dueño anterior no lo devuelve atrás
+            if (!_enemies.TryGetValue(entry.Id, out var enemy) || enemy.Controller != from.Id || !enemy.Puppet) {
+                continue;
+            }
+
+            enemy.Buffer.Add(entry.State, time);
+            enemy.HasState = true;
+        }
+    }
+
+    private void OnControl(SessionPlayer from, PacketReader reader) {
+        if (!EnemyFrame.ReadControl(reader, out var sceneHash, _readControl) || sceneHash != _sceneHash ||
+            from == null || from.Scene != _scene || _session.OwnerOf(_scene) != from.Id) {
+            return;
+        }
+
+        foreach (var pair in _readControl) {
+            if (!_session.TryGetPlayer(pair.Value, out _)) {
+                continue;
+            }
+
+            if (_enemies.TryGetValue(pair.Key, out var enemy)) {
+                SetController(enemy, pair.Value);
+            } else if (_pendingControl.Count < MaxPending) {
+                _pendingControl[pair.Key] = pair.Value;
+            }
+        }
+    }
+
+    private void SetController(Enemy enemy, ushort controller) {
+        if (enemy.Controller == controller) {
+            return;
+        }
+
+        var previous = enemy.Controller;
+        enemy.Controller = controller;
+        var me = _session.LocalId;
+        if (enemy.Dead || enemy.Health == null || enemy.Health.isDead) {
+            return;
+        }
+
+        if (previous == me && controller != me && !enemy.Puppet) {
+            SendHandoverTo(enemy, controller);
+            MakePuppet(enemy);
+            Log.Info($"Suelto {enemy.Root.name} → {controller}");
+        } else if (controller == me && enemy.Puppet) {
+            // Si el que lo movía sigue en la sala, se espera su traspaso; si no, se sigue desde aquí
+            var previousHere = _session.TryGetPlayer(previous, out var player) && player.Scene == _scene && previous != me;
+            if (previousHere) {
+                enemy.TakeDeadline = Time.unscaledTime + HandoverWait;
+            } else {
+                TakeControl(enemy, null, "el que lo movía se fue");
+            }
+        } else if (controller != me && !enemy.Puppet) {
+            MakePuppet(enemy);
+        }
+    }
+
+    private void UpdateTakeovers(float now) {
+        foreach (var enemy in _enemies.Values) {
+            if (enemy.TakeDeadline >= 0f && now >= enemy.TakeDeadline) {
+                TakeControl(enemy, null, "sin traspaso");
+            }
+        }
+    }
+
+    private void SendHandoverTo(Enemy enemy, ushort to) {
+        var handover = new EnemyFrame.Handover { SceneHash = _sceneHash, Id = enemy.Id, To = to };
+        if (enemy.Body != null) {
+            handover.VelocityX = enemy.Body.linearVelocity.x;
+            handover.VelocityY = enemy.Body.linearVelocity.y;
+        }
+
+        foreach (var fsm in enemy.Root.GetComponentsInChildren<PlayMakerFSM>(true)) {
+            if (fsm.enabled && handover.States.Count < EnemyFrame.MaxHandoverFsms) {
+                handover.States.Add(new KeyValuePair<string, string>(fsm.FsmName, fsm.ActiveStateName ?? string.Empty));
+            }
+        }
+
+        // Lo último del estado y la vida antes de soltarlo, para que el nuevo dueño parta de lo mismo
+        handover.Write(_session.Begin(Handover));
+        _session.End();
+    }
+
+    private void OnHandover(SessionPlayer from, PacketReader reader) {
+        if (!_readHandover.Read(reader) || !InMyScene(from, _readHandover.SceneHash) || _readHandover.To != _session.LocalId) {
+            return;
+        }
+
+        if (_enemies.TryGetValue(_readHandover.Id, out var enemy) && enemy.Controller == _session.LocalId) {
+            TakeControl(enemy, _readHandover, $"traspaso de {from.Id}");
+        }
+    }
+
+    private void OnHealth(SessionPlayer from, PacketReader reader) {
+        if (!EnemyFrame.ReadHealth(reader, out var sceneHash, out var kind, _readHealth) || from == null ||
+            sceneHash != _sceneHash || from.Scene != _scene) {
+            return;
+        }
+
+        if (!_scanned) {
+            // Llegó antes de buscar los enemigos de la sala: los muertos se esconden al encontrarlos
+            if (kind != EnemyFrame.HealthKind.Update) {
+                foreach (var health in _readHealth) {
+                    if (_pendingDead.Count < MaxPending) {
+                        _pendingDead.Add(health.Id);
+                    }
+                }
+            }
+
+            return;
+        }
+
+        foreach (var health in _readHealth) {
+            if (!_enemies.TryGetValue(health.Id, out var enemy)) {
+                if (kind != EnemyFrame.HealthKind.Update && _pendingDead.Count < MaxPending) {
+                    _pendingDead.Add(health.Id);
+                }
+
+                continue;
+            }
+
+            switch (kind) {
+                case EnemyFrame.HealthKind.Update:
+                    if (enemy.Controller == from.Id && enemy.Puppet && enemy.Health != null && !enemy.Dead) {
+                        enemy.KnownHp = health.Hp;
+                        enemy.Health.hp = Math.Max(1, health.Hp);
+                    }
+
+                    break;
+                case EnemyFrame.HealthKind.Died:
+                    if (enemy.Controller == from.Id) {
+                        DieHere(enemy, health);
+                    }
+
+                    break;
+                case EnemyFrame.HealthKind.AlreadyDead:
+                    if (!enemy.Dead && enemy.Puppet) {
+                        HideDead(enemy);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Murió en el PC que lo mueve: aquí corre su propia muerte (cadáver, botín de este jugador, diario).</summary>
+    private void DieHere(Enemy enemy, in EnemyFrame.Health health) {
+        enemy.Dead = true;
+        _deathsReceived++;
+        if (enemy.Health == null || enemy.Health.isDead || enemy.Root == null) {
+            return;
+        }
+
+        // El cadáver sale de donde estaba el enemigo en el otro PC (el último estado, sin el retraso de dibujo)
+        if (enemy.Buffer.TryGetNewest(out var newest)) {
+            enemy.Transform.position = new Vector3(newest.X, newest.Y, enemy.Transform.position.z);
+        }
+
+        if (!enemy.Root.activeSelf) {
+            enemy.Root.SetActive(true);
+        }
+
+        float? direction = float.IsNaN(health.Direction) ? null : health.Direction;
+        var attack = Enum.IsDefined(typeof(AttackTypes), (int) health.AttackType)
+            ? (AttackTypes) health.AttackType
+            : AttackTypes.Generic;
+        _allowDie = true;
+        try {
+            enemy.Health.Die(direction, attack, true);
+        } finally {
+            _allowDie = false;
+        }
+
+        Log.Info($"Murió {enemy.Root.name} (lo movía {enemy.Controller})");
+    }
+
+    private static void HideDead(Enemy enemy) {
+        enemy.Dead = true;
+        if (enemy.Health != null) {
+            enemy.Health.isDead = true;
+        }
+
+        if (enemy.Root != null && enemy.Root.activeSelf) {
+            enemy.Root.SetActive(false);
+        }
+    }
+
+    private void OnPlayerSceneChanged(SessionPlayer player) {
+        if (player.IsLocal || player.Scene != _scene || !_scanned) {
+            return;
+        }
+
+        // Alguien entró: estado y vida al momento, y el dueño de la sala le cuenta quién mueve qué y qué murió ya
+        _forceSend = true;
+        _nextHealthResend = 0f;
+        if (_session.IsLocalSceneOwner) {
+            _nextControlResend = 0f;
+            _nextAssign = 0f;
+            SendAlreadyDead();
+        }
+    }
+
+    private void OnPlayerLeft(SessionPlayer player) {
+        // El dueño de la sala lo reparte en la siguiente vuelta (su jugador ya no está en la sala)
+        _nextAssign = 0f;
+    }
+
+    private void SendAlreadyDead() {
+        _batch.Clear();
+        foreach (var enemy in _enemies.Values) {
+            if (enemy.Dead) {
+                _batch.Add(enemy);
+            }
+        }
+
+        for (var start = 0; start < _batch.Count; start += EnemyFrame.MaxEntriesPerMessage) {
+            var count = Math.Min(EnemyFrame.MaxEntriesPerMessage, _batch.Count - start);
+            var writer = _session.Begin(Health);
+            EnemyFrame.WriteHealthHeader(writer, _sceneHash, EnemyFrame.HealthKind.AlreadyDead, count);
+            for (var i = start; i < start + count; i++) {
+                EnemyFrame.WriteHealth(writer, EnemyFrame.HealthKind.AlreadyDead, new EnemyFrame.Health { Id = _batch[i].Id });
+            }
+
+            _session.End();
+        }
+    }
+
+    // =====================================================================================================
+    // Reparto (solo el dueño de la sala)
+    // =====================================================================================================
+
+    private readonly List<KeyValuePair<ushort, Vector2>> _candidates = new();
+    private readonly List<KeyValuePair<uint, ushort>> _changes = new();
+
+    private void Assign(float now) {
+        _candidates.Clear();
+        foreach (var player in _session.Players) {
+            if (player.Scene != _scene || !Eligible(player.Id)) {
+                continue;
+            }
+
+            if (player.IsLocal) {
+                var hero = HeroController.instance;
+                if (hero != null) {
+                    _candidates.Add(new KeyValuePair<ushort, Vector2>(player.Id, hero.transform.position));
+                }
+            } else if (_players.TryGetAvatarPosition(player.Id, out var position)) {
+                _candidates.Add(new KeyValuePair<ushort, Vector2>(player.Id, position));
+            }
+        }
+
+        if (_candidates.Count == 0) {
+            return;
+        }
+
+        var resendAll = now >= _nextControlResend;
+        if (resendAll) {
+            _nextControlResend = now + ControlResendInterval;
+        }
+
+        _changes.Clear();
+        foreach (var enemy in _enemies.Values) {
+            if (enemy.Root == null) {
+                continue;
+            }
+
+            var target = enemy.Alive && enemy.Root.activeInHierarchy ? Pick(enemy, now) : enemy.Controller;
+            if (target == 0) {
+                target = _session.LocalId;
+            }
+
+            if (target != enemy.Controller) {
+                _changes.Add(new KeyValuePair<uint, ushort>(enemy.Id, target));
+            } else if (resendAll) {
+                _changes.Add(new KeyValuePair<uint, ushort>(enemy.Id, enemy.Controller));
+            }
+        }
+
+        for (var start = 0; start < _changes.Count; start += EnemyFrame.MaxEntriesPerMessage) {
+            var count = Math.Min(EnemyFrame.MaxEntriesPerMessage, _changes.Count - start);
+            var writer = _session.Begin(Control);
+            writer.WriteUShort(_sceneHash);
+            writer.WriteByte((byte) count);
+            for (var i = start; i < start + count; i++) {
+                writer.WriteUInt(_changes[i].Key);
+                writer.WriteUShort(_changes[i].Value);
+            }
+
+            _session.End();
+        }
+
+        // Y aquí mismo (el mensaje no vuelve a quien lo manda)
+        foreach (var change in _changes) {
+            if (_enemies.TryGetValue(change.Key, out var enemy)) {
+                if (enemy.Controller != change.Value) {
+                    Log.Info($"Reparto: {enemy.Root.name} {enemy.Controller} → {change.Value}");
+                }
+
+                SetController(enemy, change.Value);
+            }
+        }
+    }
+
+    private bool Eligible(ushort id) {
+        var vitals = _vitals?.Get(id);
+        return vitals == null || (!vitals.Dead && !vitals.Paused);
+    }
+
+    /// <summary>El más cercano (quien le pegó hace poco cuenta como más cerca), con margen para no cambiar a cada paso.</summary>
+    private ushort Pick(Enemy enemy, float now) {
+        var at = (Vector2) enemy.Transform.position;
+        ushort best = 0;
+        var bestDistance = float.MaxValue;
+        var currentDistance = float.MaxValue;
+        foreach (var candidate in _candidates) {
+            var distance = Vector2.Distance(at, candidate.Value);
+            if (candidate.Key == enemy.LastHitter && now - enemy.LastHitAt < ThreatSeconds) {
+                distance -= ThreatBonus;
+            }
+
+            if (candidate.Key == enemy.Controller) {
+                currentDistance = distance;
+            }
+
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = candidate.Key;
+            }
+        }
+
+        // El dueño actual ya no está (se fue, cayó o está en pausa): cambia ya
+        if (currentDistance == float.MaxValue) {
+            enemy.Candidate = 0;
+            return best;
+        }
+
+        if (best == enemy.Controller || currentDistance - bestDistance < SwitchMargin) {
+            enemy.Candidate = 0;
+            return enemy.Controller;
+        }
+
+        if (enemy.Candidate != best) {
+            enemy.Candidate = best;
+            enemy.CandidateSince = now;
+        }
+
+        return now - enemy.CandidateSince >= SwitchSeconds ? best : enemy.Controller;
+    }
+
+    // =====================================================================================================
+    // Diagnóstico
+    // =====================================================================================================
+
+    private static string Describe(ushort player) => $"jugador {player}";
+
+    public string Describe() {
+        var text = new StringBuilder();
+        var mine = 0;
+        var puppets = 0;
+        foreach (var enemy in _enemies.Values) {
+            if (enemy.Puppet) {
+                puppets++;
+            } else if (enemy.Controller == _session?.LocalId) {
+                mine++;
+            }
+        }
+
+        text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
+                    $"aplicados {_hitsApplied}, muertes recibidas {_deathsReceived}, tomas {_takeovers}");
+        foreach (var enemy in _enemies.Values) {
+            if (enemy.Root == null) {
+                continue;
+            }
+
+            text.Append($" [{enemy.Root.name} {enemy.Id:x8} mueve={enemy.Controller}{(enemy.Puppet ? " marioneta" : string.Empty)}" +
+                        $" hp={(enemy.Health != null ? enemy.Health.hp : 0)}{(enemy.Dead ? " muerto" : string.Empty)}" +
+                        $"{(enemy.Root.activeSelf ? string.Empty : " inactivo")}]");
+        }
+
+        return text.ToString();
+    }
+}
