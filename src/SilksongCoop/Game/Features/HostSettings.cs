@@ -58,7 +58,27 @@ internal static class HostSettings {
     public static readonly HostOption AllowPartnerTravel = new("allowPartnerTravel", "Ir con un compañero",
         "Go to a partner", YesNoEs, YesNoEn, 0);
 
-    public static readonly HostOption[] Options = { PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel };
+    /// <summary>Si al quedarse a 0 de vida Hornet cae y un compañero puede levantarla (en vez de morir al momento).</summary>
+    public static readonly HostOption ReviveFallen = new("revive", "Revivir a los caídos", "Revive fallen players",
+        YesNoEs, YesNoEn, 0);
+
+    /// <summary>Con cuántas máscaras se levanta un caído (la última opción es la vida completa).</summary>
+    public static readonly HostOption ReviveHealth = new("reviveMasks", "Vida al levantarse", "Health on getting up",
+        new[] { "1", "2", "3", "Todas" }, new[] { "1", "2", "3", "All" }, 0);
+
+    /// <summary>Segundos de invulnerabilidad al levantarse.</summary>
+    public static readonly HostOption ReviveInvulnerability = new("reviveInvulnerable", "Invulnerable al levantarse",
+        "Invulnerable after getting up", new[] { "1 s", "2 s", "3 s", "5 s" }, new[] { "1 s", "2 s", "3 s", "5 s" }, 1);
+
+    /// <summary>Si sentarse en un banco levanta con la vida completa a los caídos de esa sala.</summary>
+    public static readonly HostOption ReviveBench = new("reviveAtBench", "El banco levanta a los caídos",
+        "Benches revive fallen players", YesNoEs, YesNoEn, 0);
+
+    public static readonly HostOption[] Options = {
+        PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench
+    };
+
+    private static readonly int[] ReviveSeconds = { 1, 2, 3, 5 };
 
     private static readonly int[] Values = new int[Options.Length];
     private static readonly int[] Choices = new int[Options.Length];
@@ -82,7 +102,24 @@ internal static class HostSettings {
 
     public static bool PartnerTravel => Values[IndexOf(AllowPartnerTravel)] == 0;
 
-    public static int Get(HostOption option) => Values[IndexOf(option)];
+    /// <summary>Si los caídos se pueden levantar (si no, a 0 de vida se muere como siempre).</summary>
+    public static bool ReviveEnabled => Values[IndexOf(ReviveFallen)] == 0;
+
+    /// <summary>Vida con la que se levanta un caído, o 0 para la completa.</summary>
+    public static int ReviveMasks {
+        get {
+            var value = Values[IndexOf(ReviveHealth)];
+            return value >= 3 ? 0 : value + 1;
+        }
+    }
+
+    /// <summary>Segundos de invulnerabilidad al levantarse.</summary>
+    public static float ReviveInvulnerableSeconds => ReviveSeconds[Math.Max(0, Math.Min(ReviveSeconds.Length - 1, Values[IndexOf(ReviveInvulnerability)]))];
+
+    /// <summary>Si el banco levanta a los caídos de su sala.</summary>
+    public static bool ReviveAtBench => Values[IndexOf(ReviveBench)] == 0;
+
+    public static int Get(HostOption option)=> Values[IndexOf(option)];
 
     private static int IndexOf(HostOption option) => Array.IndexOf(Options, option);
 
@@ -201,7 +238,8 @@ internal static class HostSettings {
                 text.Append(' ');
             }
 
-            text.Append(Options[i].Key).Append('=').Append(Values[i] == 0 ? "sí" : "no");
+            // Los de sí/no con esas palabras; los de varios valores, con su número de opción
+            text.Append(Options[i].Key).Append('=').Append(Options[i].Choices == 2 ? Values[i] == 0 ? "sí" : "no" : Values[i].ToString());
         }
 
         return text.ToString();

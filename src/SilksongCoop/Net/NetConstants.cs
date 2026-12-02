@@ -9,9 +9,9 @@ public static class NetConstants {
 
     /// <summary>
     /// Versión del protocolo: si no coincide, no se puede conectar. 2 desde la 0.3.0 (espejo del compañero y sprite por
-    /// colección con nombre).
+    /// colección con nombre); 3 desde la 0.4.0 (caer y revivir: mensajes 53 a 59 y tres ajustes nuevos del anfitrión).
     /// </summary>
-    public const ushort ProtocolVersion = 2;
+    public const ushort ProtocolVersion = 3;
 
     /// <summary>
     /// Tamaño máximo de un datagrama. 1200 bytes caben sin fragmentarse en casi cualquier red (también por VPN).

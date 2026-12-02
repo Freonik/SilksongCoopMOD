@@ -148,6 +148,13 @@ internal sealed class PartnerVitals {
             flags |= FlagDead;
         }
 
+        // Caída (la vida real es 1 para que nada la vea en 0): para los demás está a 0 y caída
+        if (Revive.LocalDowned) {
+            flags |= FlagDead;
+            entry.Health = 0;
+            entry.Blue = 0;
+        }
+
         if (hero == null || gm == null || CoopRunner.CurrentScene().Length == 0 || gm.GameState == GameState.CUTSCENE) {
             flags |= FlagBusy;
         }

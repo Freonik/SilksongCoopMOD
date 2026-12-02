@@ -235,6 +235,9 @@ public static class Coop {
     public static string DescribeSounds() =>
         CoopRunner.Instance != null ? CoopRunner.Instance.Players.DescribeSounds() : "sin coop";
 
+    public static string DescribeRevive() =>
+        CoopRunner.Instance != null && CoopRunner.Instance.Revive != null ? CoopRunner.Instance.Revive.Describe() : "sin coop";
+
     public static string DescribeMirror() =>
         CoopRunner.Instance != null ? CoopRunner.Instance.Players.DescribeMirror() : "sin coop";
 }

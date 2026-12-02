@@ -1,0 +1,914 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using GlobalEnums;
+using HarmonyLib;
+using SilksongCoop.Game.Players;
+using SilksongCoop.Game.World;
+using SilksongCoop.Net;
+using SilksongCoop.Session;
+using SilksongCoop.UI;
+using SilksongCoop.Util;
+using UnityEngine;
+
+namespace SilksongCoop.Game.Features;
+
+/// <summary>
+/// Caer y revivir. Con el ajuste «Revivir a los caídos», cuando Hornet se queda sin vida no muere: cae (tendida, sin
+/// control, invulnerable y con la vida en 1) y un compañero puede levantarla haciendo bind a su lado. Si ya no queda nadie
+/// en pie, todos mueren de verdad con la lógica del juego (capullo, modo acero y vuelta al banco).
+/// <list type="bullet">
+/// <item>Caer: prefijo en <c>HeroController.Die</c>. Memorias y daño no letal siguen el flujo del juego. La tendida no es
+/// <c>cState.dead</c> (con eso <c>RelinquishControl</c> no haría nada): es una bandera del mod.</item>
+/// <item>Levantar: prefijo en <c>HeroController.AddHealth</c>. Si Hornet hace bind junto a un caído, esa curación no es para
+/// ella: se pide al anfitrión levantarlo (el bind cuesta seda como siempre).</item>
+/// <item>El anfitrión decide: lleva el conjunto de caídos, valida las peticiones, levanta con el banco y avisa de que no
+/// queda nadie en pie.</item>
+/// </list>
+/// Los demás ven la Hornet tendida por el espejo del compañero: no hace falta un cuerpo aparte.
+/// </summary>
+internal sealed partial class Revive {
+    /// <summary>Un jugador cayó: sala y punto (jugador → anfitrión; el anfitrión lo reenvía con el id delante).</summary>
+    public const MessageType Downed = (MessageType) 53;
+
+    /// <summary>Levantar a este caído (jugador → anfitrión).</summary>
+    public const MessageType ReviveRequest = (MessageType) 54;
+
+    /// <summary>Este caído se levanta: objetivo, si con la vida completa y quién (anfitrión → todos).</summary>
+    public const MessageType Revived = (MessageType) 55;
+
+    /// <summary>No queda nadie en pie: los caídos mueren de verdad (anfitrión → todos).</summary>
+    public const MessageType Wipe = (MessageType) 56;
+
+    /// <summary>Me senté en un banco en esta sala (jugador → anfitrión).</summary>
+    public const MessageType BenchRest = (MessageType) 57;
+
+    /// <summary>No se pudo levantar a ese caído (anfitrión → quien lo pidió).</summary>
+    public const MessageType ReviveDenied = (MessageType) 58;
+
+    /// <summary>Estoy haciendo bind junto a este caído (a la sala, sin fiabilidad: se repite mientras dure).</summary>
+    public const MessageType Reviving = (MessageType) 59;
+
+    /// <summary>Hasta dónde llega el bind para levantar (unidades del mundo, medidas entre las dos Hornet).</summary>
+    private const float HelpReach = 2.5f;
+
+    /// <summary>Desde dónde se ve el texto «haz bind para levantar».</summary>
+    private const float PromptReach = 4f;
+
+    /// <summary>Cada cuánto se avisa «estoy levantando» mientras se hace bind.</summary>
+    private const float RevivingInterval = 0.1f;
+
+    /// <summary>Un «está levantando» recibido vale este tiempo (se repite cada 0,1 s).</summary>
+    private const float RevivingFresh = 0.6f;
+
+    /// <summary>Si el anfitrión no responde a una petición en este tiempo, la curación se devuelve a quien hizo bind.</summary>
+    private const float RequestTimeout = 5f;
+
+    /// <summary>Seda que cuesta un bind (la paga la FSM del juego; aquí solo se avisa si falta).</summary>
+    private const int BindSilkCost = 9;
+
+    private const float DownedNoticeSeconds = 6f;
+
+    /// <summary>Si Hornet local está caída ahora (para el estado que se envía y para cancelar la muerte).</summary>
+    public static bool LocalDowned { get; private set; }
+
+    private static Revive _instance;
+    private static bool _installed;
+    private static bool _quitting;
+
+    /// <summary>Se deja morir de verdad (el parche de <c>Die</c> no cancela).</summary>
+    private static bool _allowRealDeath;
+
+    /// <summary>La curación que se devuelve o se aplica al levantarse no se intercepta.</summary>
+    private static bool _passHeal;
+
+    private static MethodInfo _dieMethod;
+    private static MethodInfo _startInvulnerable;
+
+    /// <summary>Fuente de invulnerabilidad del mod mientras se está caída.</summary>
+    private static readonly object InvulnerabilitySource = new();
+
+    private static HazardType _lastHazard;
+    private static float _lastHazardAt = -100f;
+
+    private struct Reviver {
+        public ushort By;
+        public float At;
+    }
+
+    private GameSession _session;
+    private PartnerVitals _vitals;
+    private PlayerSync _players;
+
+    /// <summary>Anfitrión: quién está caído.</summary>
+    private readonly HashSet<ushort> _downed = new();
+
+    private bool _reviveWasOn = true;
+    private bool _wasAtBench;
+
+    // Una petición de levantar en curso: la curación del bind espera la respuesta del anfitrión
+    private int _pendingAmount;
+    private ushort _pendingTarget;
+    private float _pendingAt;
+
+    private float _nextReviving;
+    private readonly Dictionary<ushort, Reviver> _revivers = new();
+
+    /// <summary>Cuándo termina la animación de levantarse (0: no hay).</summary>
+    private float _wakeUntil;
+
+    static Revive() {
+        MessageRoutes.Register(Downed, Route.Server, reliable: true);
+        MessageRoutes.Register(ReviveRequest, Route.Server, reliable: true);
+        MessageRoutes.Register(Revived, Route.Everyone, reliable: true);
+        MessageRoutes.Register(Wipe, Route.Everyone, reliable: true);
+        MessageRoutes.Register(BenchRest, Route.Server, reliable: true);
+        MessageRoutes.Register(ReviveDenied, Route.Server, reliable: true);
+        MessageRoutes.Register(Reviving, Route.SameScene, reliable: false);
+    }
+
+    // =====================================================================================================
+    // Parches
+    // =====================================================================================================
+
+    public static void Install(Harmony harmony) {
+        if (_installed) {
+            return;
+        }
+
+        _installed = true;
+        Application.quitting += () => _quitting = true;
+        _dieMethod = AccessTools.Method(typeof(HeroController), "Die", new[] { typeof(bool), typeof(bool) });
+        _startInvulnerable = AccessTools.Method(typeof(HeroController), "StartInvulnerable", new[] { typeof(float) });
+        if (_dieMethod == null) {
+            Log.Error("No se encontró HeroController.Die: no se podrá caer ni revivir (se muere como siempre)");
+            return;
+        }
+
+        harmony.Patch(_dieMethod, prefix: new HarmonyMethod(typeof(Revive), nameof(DiePrefix)));
+        var addHealth = AccessTools.Method(typeof(HeroController), "AddHealth", new[] { typeof(int) });
+        if (addHealth != null) {
+            harmony.Patch(addHealth, prefix: new HarmonyMethod(typeof(Revive), nameof(AddHealthPrefix)));
+        } else {
+            Log.Error("No se encontró HeroController.AddHealth: no se podrá levantar a un compañero con bind");
+        }
+
+        var takeDamage = AccessTools.Method(typeof(HeroController), "TakeDamage");
+        if (takeDamage != null) {
+            harmony.Patch(takeDamage, prefix: new HarmonyMethod(typeof(Revive), nameof(TakeDamagePrefix)));
+        } else {
+            Log.Warn("No se encontró HeroController.TakeDamage: al caer por un peligro no se llevará a Hornet al suelo seguro");
+        }
+
+        if (_startInvulnerable == null) {
+            Log.Warn("No se encontró HeroController.StartInvulnerable: al levantarse no habrá invulnerabilidad");
+        }
+    }
+
+    /// <summary>Apunta el último peligro que hizo daño (para llevar al suelo seguro a quien cae por él).</summary>
+    private static void TakeDamagePrefix(HazardType hazardType) {
+        _lastHazard = hazardType;
+        _lastHazardAt = Time.unscaledTime;
+    }
+
+    /// <summary>Hornet iba a morir: si puede, cae en su lugar. Un fallo aquí deja morir como siempre.</summary>
+    private static bool DiePrefix(HeroController __instance, ref IEnumerator __result, bool nonLethal) {
+        try {
+            return _instance == null || _instance.OnDie(__instance, ref __result, nonLethal);
+        } catch (Exception e) {
+            Log.Error("Al caer en vez de morir (se deja morir)", e);
+            LocalDowned = false;
+            return true;
+        }
+    }
+
+    /// <summary>La curación de un bind junto a un caído es para levantarlo, no para quien hace bind.</summary>
+    private static bool AddHealthPrefix(HeroController __instance, int amount) {
+        try {
+            return _instance == null || _passHeal || _instance.OnHeal(__instance, amount);
+        } catch (Exception e) {
+            Log.Error("Al levantar con bind (se cura como siempre)", e);
+            return true;
+        }
+    }
+
+    private static IEnumerator Nothing() {
+        yield break;
+    }
+
+    // =====================================================================================================
+    // Conectar
+    // =====================================================================================================
+
+    public void Attach(GameSession session, PartnerVitals vitals, PlayerSync players) {
+        _session = session;
+        _vitals = vitals;
+        _players = players;
+        _instance = this;
+        _downed.Clear();
+        _revivers.Clear();
+        _pendingTarget = 0;
+        _pendingAmount = 0;
+        _reviveWasOn = true;
+        _wasAtBench = false;
+        session.On(Downed, OnDowned);
+        session.On(ReviveRequest, OnReviveRequest);
+        session.On(Revived, OnRevived);
+        session.On(Wipe, OnWipe);
+        session.On(BenchRest, OnBenchRest);
+        session.On(ReviveDenied, OnReviveDenied);
+        session.On(Reviving, OnReviving);
+        session.PlayerLeft += OnPlayerLeft;
+    }
+
+    public void Detach() {
+        // Si la partida se cierra estando caída (el host la cierra, expulsa o se corta la red), se levanta con 1 máscara: no
+        // fue culpa suya y morir de verdad le costaría el carrete y los rosarios. Al salir al menú o cerrar el juego, igual
+        if (LocalDowned) {
+            var gm = GameManager.instance;
+            var playing = !_quitting && HeroController.instance != null && gm != null && gm.GameState == GameState.PLAYING;
+            CancelFall(playing ? "se cerró la partida estando caída" : "salida al menú o cierre del juego");
+            if (playing) {
+                Notice.Show(Lang.T("Se cerró la partida: te levantas con 1 máscara", "The game was closed: you get up with 1 mask"));
+            }
+        }
+
+        FinishWake(false);
+        if (_session != null) {
+            _session.On(Downed, null);
+            _session.On(ReviveRequest, null);
+            _session.On(Revived, null);
+            _session.On(Wipe, null);
+            _session.On(BenchRest, null);
+            _session.On(ReviveDenied, null);
+            _session.On(Reviving, null);
+            _session.PlayerLeft -= OnPlayerLeft;
+        }
+
+        DetachHud();
+        _session = null;
+        _vitals = null;
+        _players = null;
+        if (_instance == this) {
+            _instance = null;
+        }
+
+        _downed.Clear();
+        _revivers.Clear();
+        _pendingTarget = 0;
+        _pendingAmount = 0;
+    }
+
+    // =====================================================================================================
+    // Caer
+    // =====================================================================================================
+
+    private bool OnDie(HeroController hero, ref IEnumerator __result, bool nonLethal) {
+        if (_allowRealDeath) {
+            return true;
+        }
+
+        // Ya caída: nada la remata (CheckDeathCatch vuelve a llamar a Die con la vida en 0)
+        if (LocalDowned) {
+            __result = Nothing();
+            return false;
+        }
+
+        var pd = PlayerData.instance;
+        var gm = GameManager.instance;
+        if (_session == null || !_session.CanSend || pd == null || gm == null || hero.cState.dead) {
+            return true;
+        }
+
+        if (!HostSettings.ReviveEnabled) {
+            return true;
+        }
+
+        // Memorias y daño no letal: no se pierde nada, siguen el flujo del juego
+        if (nonLethal || gm.IsMemoryScene()) {
+            return true;
+        }
+
+        var scene = CoopRunner.CurrentScene();
+        if (scene.Length == 0) {
+            return true;
+        }
+
+        if (!OthersStanding()) {
+            // Se avisa igual al host: al no quedar nadie en pie, manda morir también a los caídos (si no, se quedaban
+            // tendidos mientras este reaparecía en su banco)
+            Log.Info("Sin vida y sin nadie en pie: muerte normal");
+            var position = hero.transform.position;
+            var writer = _session.Begin(Downed);
+            ReviveFrame.WriteDowned(writer, scene, position.x, position.y);
+            _session.End();
+            return true;
+        }
+
+        BeginFall(hero, pd, scene);
+        __result = Nothing();
+        return false;
+    }
+
+    /// <summary>Si queda algún compañero en pie (conectado y sin estar caído ni muerto).</summary>
+    private bool OthersStanding() {
+        foreach (var player in _session.Players) {
+            if (player.IsLocal) {
+                continue;
+            }
+
+            var vitals = _vitals?.Get(player.Id);
+            if (vitals == null || !vitals.Dead) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void BeginFall(HeroController hero, PlayerData pd, string scene) {
+        LocalDowned = true;
+        pd.health = 1;
+        hero.AddInvulnerabilitySource(InvulnerabilitySource);
+        var body = hero.GetComponent<Rigidbody2D>();
+        if (body != null) {
+            body.linearVelocity = Vector2.zero;
+        }
+
+        hero.RelinquishControl();
+        hero.StopAnimationControl();
+
+        // Si cayó por un peligro (pinchos, ácido, vacío…), a Hornet la llevaría el juego al último suelo seguro: no se queda
+        // tendida encima de ellos, donde nadie podría levantarla
+        var hazard = Time.unscaledTime - _lastHazardAt < 1f && _lastHazard != HazardType.NON_HAZARD &&
+                     _lastHazard != HazardType.ENEMY && _lastHazard != HazardType.EXPLOSION;
+        if ((hazard || OverVoid(hero)) && pd.hazardRespawnLocation != Vector3.zero) {
+            SceneTravel.PlaceHere(hero, (Vector2) pd.hazardRespawnLocation);
+        }
+
+        hero.AnimCtrl.PlayClipForced("Prostrate");
+        var position = hero.transform.position;
+        Log.Info($"Cae en {scene} ({position.x:0.0}, {position.y:0.0}), por {(hazard ? _lastHazard.ToString() : "daño")}");
+        var writer = _session.Begin(Downed);
+        ReviveFrame.WriteDowned(writer, scene, position.x, position.y);
+        _session.End();
+    }
+
+    /// <summary>Si Hornet está en el aire y bajo ella no hay suelo (cayó al vacío).</summary>
+    private static bool OverVoid(HeroController hero) {
+        if (hero.cState.onGround) {
+            return false;
+        }
+
+        var terrain = LayerMask.GetMask("Terrain");
+        return terrain != 0 && Physics2D.Raycast(hero.transform.position, Vector2.down, 40f, terrain).collider == null;
+    }
+
+    /// <summary>Deja la caída sin más (salida al menú): ni muerte ni levantarse.</summary>
+    private static void CancelFall(string reason) {
+        Log.Info($"Se cancela la caída: {reason}");
+        LocalDowned = false;
+        var hero = HeroController.instance;
+        if (hero == null) {
+            return;
+        }
+
+        try {
+            hero.RemoveInvulnerabilitySource(InvulnerabilitySource);
+            hero.StartAnimationControl();
+            hero.RegainControl();
+        } catch (Exception e) {
+            Log.Warn($"Al cancelar la caída: {e.Message}");
+        }
+    }
+
+    // =====================================================================================================
+    // Cada frame
+    // =====================================================================================================
+
+    /// <summary>Llamar cada frame.</summary>
+    public void Update() {
+        if (_session == null) {
+            return;
+        }
+
+        var hero = HeroController.instance;
+        var pd = PlayerData.instance;
+        var gm = GameManager.instance;
+        var now = Time.unscaledTime;
+
+        // Anfitrión: con el ajuste apagado, los caídos mueren
+        var on = HostSettings.ReviveEnabled;
+        if (_session.IsHost && _reviveWasOn && !on && _downed.Count > 0) {
+            HostWipe("se apagó «Revivir a los caídos»");
+        }
+
+        _reviveWasOn = on;
+
+        if (LocalDowned) {
+            if (hero == null || pd == null || gm == null || gm.GameState == GameState.MAIN_MENU) {
+                CancelFall("sin partida en marcha");
+            } else if (hero.cState.dead) {
+                // Murió de verdad por otro camino: ya no está caída
+                LocalDowned = false;
+                hero.RemoveInvulnerabilitySource(InvulnerabilitySource);
+            } else if (pd.health <= 0) {
+                pd.health = 1;
+            }
+        }
+
+        if (_wakeUntil > 0f && now >= _wakeUntil) {
+            FinishWake(true);
+        }
+
+        if (_pendingTarget != 0 && now - _pendingAt > RequestTimeout) {
+            Log.Warn($"El anfitrión no respondió a levantar a {_pendingTarget}: la curación vuelve a quien hizo bind");
+            GiveBackHeal();
+        }
+
+        if (hero == null || pd == null || gm == null || gm.GameState != GameState.PLAYING || LocalDowned) {
+            _wasAtBench = false;
+            return;
+        }
+
+        // Hacer bind junto a un caído: se avisa a la sala cada 0,1 s
+        if (hero.cState.isBinding && now >= _nextReviving && _session.CanSend) {
+            var target = FindNearestDowned(hero, HelpReach, out _);
+            if (target != 0) {
+                _nextReviving = now + RevivingInterval;
+                var writer = _session.Begin(Reviving);
+                writer.WriteUShort(target);
+                _session.End();
+            }
+        }
+
+        // Sentarse en un banco levanta a los caídos de la sala (lo decide el anfitrión)
+        var scene = CoopRunner.CurrentScene();
+        if (scene.Length > 0) {
+            var atBench = pd.atBench;
+            if (atBench && !_wasAtBench && on && HostSettings.ReviveAtBench && _session.CanSend) {
+                var writer = _session.Begin(BenchRest);
+                ReviveFrame.WriteScene(writer, scene);
+                _session.End();
+            }
+
+            _wasAtBench = atBench;
+        }
+    }
+
+    /// <summary>
+    /// El caído más cercano a Hornet local que esté en su misma sala, a menos de <paramref name="reach"/>: su id, o 0 si no
+    /// hay. Se sabe que está caído por su estado (muerto = caído o muerto de verdad: el anfitrión lo comprueba al pedir).
+    /// </summary>
+    private ushort FindNearestDowned(HeroController hero, float reach, out float distance) {
+        distance = float.MaxValue;
+        ushort best = 0;
+        var scene = CoopRunner.CurrentScene();
+        if (scene.Length == 0 || _session == null) {
+            return best;
+        }
+
+        var mine = (Vector2) hero.transform.position;
+        foreach (var player in _session.Players) {
+            if (player.IsLocal || player.Scene != scene || _vitals?.Get(player.Id) is not { Dead: true } ||
+                !_players.TryGetAvatarPosition(player.Id, out var position)) {
+                continue;
+            }
+
+            var away = Vector2.Distance(mine, position);
+            if (away <= reach && away < distance) {
+                distance = away;
+                best = player.Id;
+            }
+        }
+
+        return best;
+    }
+
+    // =====================================================================================================
+    // Levantar (quien hace bind)
+    // =====================================================================================================
+
+    private bool OnHeal(HeroController hero, int amount) {
+        if (_session == null || !_session.CanSend || LocalDowned || !HostSettings.ReviveEnabled || !hero.cState.isBinding ||
+            _pendingTarget != 0) {
+            return true;
+        }
+
+        var target = FindNearestDowned(hero, HelpReach, out _);
+        if (target == 0) {
+            return true;
+        }
+
+        _pendingAmount = amount;
+        _pendingTarget = target;
+        _pendingAt = Time.unscaledTime;
+        Log.Info($"Bind junto al caído {target}: se pide levantarlo (la curación de {amount} no es para Hornet)");
+        var writer = _session.Begin(ReviveRequest);
+        writer.WriteUShort(target);
+        _session.End();
+        return false;
+    }
+
+    /// <summary>La petición no prosperó: la curación del bind vuelve a quien lo hizo.</summary>
+    private void GiveBackHeal() {
+        var amount = _pendingAmount;
+        _pendingAmount = 0;
+        _pendingTarget = 0;
+        var hero = HeroController.instance;
+        if (amount <= 0 || hero == null) {
+            return;
+        }
+
+        _passHeal = true;
+        try {
+            hero.AddHealth(amount);
+        } catch (Exception e) {
+            Log.Warn($"Al devolver la curación del bind: {e.Message}");
+        } finally {
+            _passHeal = false;
+        }
+    }
+
+    private void OnReviveDenied(SessionPlayer from, PacketReader reader) {
+        if (_session == null || _session.IsHost || from == null || from.Id != GameSession.HostPlayerId) {
+            return;
+        }
+
+        HandleDenied(reader.ReadUShort());
+    }
+
+    private void HandleDenied(ushort target) {
+        if (target != _pendingTarget) {
+            return;
+        }
+
+        Log.Info($"El anfitrión no deja levantar a {target}: la curación vuelve a quien hizo bind");
+        GiveBackHeal();
+    }
+
+    // =====================================================================================================
+    // Anfitrión
+    // =====================================================================================================
+
+    private void OnDowned(SessionPlayer from, PacketReader reader) {
+        if (_session == null || from == null) {
+            return;
+        }
+
+        if (!_session.IsHost) {
+            // El anfitrión avisa de que otro cayó: id, sala y punto
+            if (from.Id != GameSession.HostPlayerId) {
+                return;
+            }
+
+            var fallenId = reader.ReadUShort();
+            if (!ReviveFrame.TryReadDowned(reader, out _, out _, out _) || !_session.TryGetPlayer(fallenId, out var fallen) ||
+                fallen.IsLocal) {
+                return;
+            }
+
+            AnnounceFall(fallen);
+            return;
+        }
+
+        if (!ReviveFrame.TryReadDowned(reader, out var scene, out var px, out var py)) {
+            Log.Warn($"Cayó {from.Id} con datos imposibles: se ignora");
+            return;
+        }
+
+        if (!HostSettings.ReviveEnabled) {
+            // Su PC tenía el ajuste viejo: que muera de verdad
+            Log.Info($"Cayó {from.Id} con revivir apagado: muere de verdad");
+            if (from.IsLocal) {
+                HandleWipe();
+            } else {
+                var writer = _session.BeginTo(from, Wipe);
+                writer.WriteByte(0);
+                _session.EndTo();
+            }
+
+            return;
+        }
+
+        _downed.Add(from.Id);
+        Log.Info($"Cayó {from.Id} en {scene} ({px:0.0}, {py:0.0}); caídos: {_downed.Count}");
+        foreach (var player in _session.Players) {
+            if (player.IsLocal || player.Id == from.Id) {
+                continue;
+            }
+
+            var writer = _session.BeginTo(player, Downed);
+            writer.WriteUShort(from.Id);
+            ReviveFrame.WriteDowned(writer, scene, px, py);
+            _session.EndTo();
+        }
+
+        if (!from.IsLocal) {
+            AnnounceFall(from);
+        }
+
+        if (CountStanding(0) == 0) {
+            HostWipe("no queda nadie en pie");
+        }
+    }
+
+    /// <summary>Cuántos jugadores siguen en pie (sin contar a <paramref name="except"/>, el que se fue).</summary>
+    private int CountStanding(ushort except) {
+        var count = 0;
+        foreach (var player in _session.Players) {
+            if (player.Id == except || _downed.Contains(player.Id) || _vitals?.Get(player.Id) is { Dead: true }) {
+                continue;
+            }
+
+            count++;
+        }
+
+        return count;
+    }
+
+    private void OnReviveRequest(SessionPlayer from, PacketReader reader) {
+        if (_session == null || !_session.IsHost || from == null) {
+            return;
+        }
+
+        var target = reader.ReadUShort();
+        string reason = null;
+        SessionPlayer fallen = null;
+        if (!HostSettings.ReviveEnabled) {
+            reason = "revivir está apagado";
+        } else if (target == from.Id) {
+            reason = "pidió levantarse a sí mismo";
+        } else if (!_session.TryGetPlayer(target, out fallen)) {
+            reason = "ese jugador no existe";
+        } else if (!_downed.Contains(target)) {
+            reason = "no está caído";
+        } else if (_downed.Contains(from.Id)) {
+            reason = "quien pide está caído";
+        } else if (from.Scene.Length == 0 || from.Scene != fallen.Scene) {
+            reason = "no están en la misma sala";
+        }
+
+        if (reason != null) {
+            Log.Info($"{from.Id} pidió levantar a {target}: no ({reason})");
+            if (from.IsLocal) {
+                HandleDenied(target);
+            } else {
+                var writer = _session.BeginTo(from, ReviveDenied);
+                writer.WriteUShort(target);
+                _session.EndTo();
+            }
+
+            return;
+        }
+
+        _downed.Remove(target);
+        Log.Info($"{from.Id} levanta a {target}");
+        HostRevived(target, false, from.Id);
+    }
+
+    private void OnBenchRest(SessionPlayer from, PacketReader reader) {
+        if (_session == null || !_session.IsHost || from == null) {
+            return;
+        }
+
+        if (!ReviveFrame.TryReadScene(reader, out var scene)) {
+            return;
+        }
+
+        if (!HostSettings.ReviveEnabled || !HostSettings.ReviveAtBench || _downed.Contains(from.Id) || from.Scene != scene) {
+            return;
+        }
+
+        List<ushort> rise = null;
+        foreach (var id in _downed) {
+            if (_session.TryGetPlayer(id, out var fallen) && fallen.Scene == scene) {
+                (rise ??= new List<ushort>()).Add(id);
+            }
+        }
+
+        if (rise == null) {
+            return;
+        }
+
+        foreach (var id in rise) {
+            _downed.Remove(id);
+            Log.Info($"El banco de {from.Id} levanta a {id} con la vida completa");
+            HostRevived(id, true, from.Id);
+        }
+    }
+
+    private void OnPlayerLeft(SessionPlayer player) {
+        _revivers.Remove(player.Id);
+        if (_pendingTarget == player.Id) {
+            GiveBackHeal();
+        }
+
+        if (_session == null || !_session.IsHost) {
+            return;
+        }
+
+        if (_downed.Remove(player.Id)) {
+            Log.Info($"Se fue el caído {player.Id}");
+        }
+
+        // Si el que se fue era el último en pie, los caídos que quedan no tienen quién los levante
+        if (_downed.Count > 0 && CountStanding(player.Id) == 0) {
+            HostWipe("se fue el último en pie");
+        }
+    }
+
+    private void HostRevived(ushort target, bool full, ushort by) {
+        if (_session.CanSend) {
+            var writer = _session.Begin(Revived);
+            ReviveFrame.WriteRevived(writer, target, full, by);
+            _session.End();
+        }
+
+        HandleRevived(target, full, by);
+    }
+
+    private void HostWipe(string reason) {
+        Log.Info($"Wipe: {reason}");
+        _downed.Clear();
+        if (_session.CanSend) {
+            var writer = _session.Begin(Wipe);
+            writer.WriteByte(0);
+            _session.End();
+        }
+
+        HandleWipe();
+    }
+
+    // =====================================================================================================
+    // Llegan al caído (y a todos)
+    // =====================================================================================================
+
+    private void OnRevived(SessionPlayer from, PacketReader reader) {
+        if (_session == null || _session.IsHost || from == null || from.Id != GameSession.HostPlayerId) {
+            return;
+        }
+
+        ReviveFrame.ReadRevived(reader, out var target, out var full, out var by);
+        if (!_session.TryGetPlayer(target, out _)) {
+            return;
+        }
+
+        HandleRevived(target, full, by);
+    }
+
+    private void HandleRevived(ushort target, bool full, ushort by) {
+        _revivers.Remove(target);
+        if (_pendingTarget == target) {
+            // Ya está levantado: la curación del bind era para él y no se devuelve
+            _pendingTarget = 0;
+            _pendingAmount = 0;
+        }
+
+        if (_session == null || target != _session.LocalId || !LocalDowned) {
+            return;
+        }
+
+        var byName = _session.TryGetPlayer(by, out var helper) ? helper.Name : "?";
+        Rise(full, byName);
+    }
+
+    private void OnWipe(SessionPlayer from, PacketReader reader) {
+        if (_session == null || _session.IsHost || from == null || from.Id != GameSession.HostPlayerId) {
+            return;
+        }
+
+        HandleWipe();
+    }
+
+    private void HandleWipe() {
+        _pendingTarget = 0;
+        _pendingAmount = 0;
+        _revivers.Clear();
+        if (LocalDowned) {
+            RealDeath("no queda nadie en pie");
+        }
+    }
+
+    private void OnReviving(SessionPlayer from, PacketReader reader) {
+        if (_session == null || from == null || from.IsLocal) {
+            return;
+        }
+
+        var target = reader.ReadUShort();
+        if (!_session.TryGetPlayer(target, out _) || _revivers.Count > 16) {
+            return;
+        }
+
+        _revivers[target] = new Reviver { By = from.Id, At = Time.unscaledTime };
+    }
+
+    /// <summary>Hornet local se levanta: vida, invulnerabilidad y la animación de levantarse; el control vuelve al acabar.</summary>
+    private void Rise(bool full, string byName) {
+        var hero = HeroController.instance;
+        var pd = PlayerData.instance;
+        LocalDowned = false;
+        if (hero == null || pd == null) {
+            return;
+        }
+
+        try {
+            var masks = full ? 0 : HostSettings.ReviveMasks;
+            var wanted = masks == 0 ? pd.maxHealth : Math.Min(masks, pd.maxHealth);
+            var add = wanted - pd.health;
+            if (add > 0) {
+                _passHeal = true;
+                try {
+                    hero.AddHealth(add);
+                } finally {
+                    _passHeal = false;
+                }
+            }
+
+            hero.RemoveInvulnerabilitySource(InvulnerabilitySource);
+            var seconds = HostSettings.ReviveInvulnerableSeconds;
+            if (_startInvulnerable != null) {
+                _startInvulnerable.Invoke(hero, new object[] { seconds });
+            }
+
+            const string clip = "Wake Up Ground";
+            var duration = hero.AnimCtrl.GetClipDuration(clip);
+            if (duration <= 0f || duration > 5f) {
+                duration = 1f;
+            }
+
+            hero.AnimCtrl.PlayClipForced(clip);
+            _wakeUntil = Time.unscaledTime + duration;
+            Log.Info($"Se levanta ({byName}): vida {pd.health}, invulnerable {seconds:0} s, animación {duration:0.0} s{(full ? ", por el banco" : string.Empty)}");
+            Notice.Show(Lang.F("{0} te levantó", "{0} revived you", byName));
+        } catch (Exception e) {
+            Log.Error("Al levantarse", e);
+            FinishWake(true);
+        }
+    }
+
+    /// <summary>Termina la animación de levantarse: vuelven la animación normal y el control.</summary>
+    private void FinishWake(bool giveControl) {
+        if (_wakeUntil <= 0f) {
+            return;
+        }
+
+        _wakeUntil = 0f;
+        var hero = HeroController.instance;
+        if (!giveControl || hero == null) {
+            return;
+        }
+
+        try {
+            hero.StartAnimationControl();
+            hero.RegainControl();
+        } catch (Exception e) {
+            Log.Warn($"Al devolver el control tras levantarse: {e.Message}");
+        }
+    }
+
+    /// <summary>Muerte de verdad con la lógica del juego: capullo, modo acero y vuelta al banco.</summary>
+    private static void RealDeath(string reason) {
+        Log.Info($"Muerte de verdad estando caída: {reason}");
+        LocalDowned = false;
+        var hero = HeroController.instance;
+        var pd = PlayerData.instance;
+        if (hero == null || pd == null || _dieMethod == null) {
+            return;
+        }
+
+        try {
+            hero.RemoveInvulnerabilitySource(InvulnerabilitySource);
+            hero.StartAnimationControl();
+            pd.health = 0;
+            _allowRealDeath = true;
+            hero.StartCoroutine((IEnumerator) _dieMethod.Invoke(hero, new object[] { false, false }));
+        } catch (Exception e) {
+            Log.Error("Al morir de verdad estando caída", e);
+        } finally {
+            _allowRealDeath = false;
+        }
+    }
+
+    /// <summary>Aviso en el PC de los demás cuando alguien cae.</summary>
+    private void AnnounceFall(SessionPlayer fallen) {
+        if (LocalDowned) {
+            return;
+        }
+
+        var text = Lang.F("{0} cayó. Ve a su lado y haz bind para levantarla",
+            "{0} went down. Go to her side and bind to revive her", fallen.Name);
+        // Si está en otra sala, se dice en qué zona
+        var vitals = _vitals?.Get(fallen.Id);
+        if (fallen.Scene != CoopRunner.CurrentScene() && vitals != null && vitals.Zone != (ushort) MapZone.NONE) {
+            text += Lang.F(" (en {0})", " (in {0})", Zones.Name(vitals.Zone));
+        }
+
+        Notice.Show(text, DownedNoticeSeconds);
+    }
+
+    /// <summary>Resumen para el registro de pruebas.</summary>
+    public string Describe() =>
+        $"caída={LocalDowned} caídos(host)={_downed.Count} petición={_pendingTarget} levantándose={_wakeUntil > 0f}";
+}

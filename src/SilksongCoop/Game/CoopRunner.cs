@@ -49,6 +49,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Ir con un compañero, desatascarse y recargar la sala.</summary>
     public PartnerTravel Travel { get; } = new();
 
+    /// <summary>Caer en vez de morir y levantar a los compañeros caídos con bind.</summary>
+    public Revive Revive { get; } = new();
+
     /// <summary>Tiempo máximo que el host espera el personaje de cada invitado antes de cerrar.</summary>
     private const float CollectTimeout = 4f;
 
@@ -91,6 +94,13 @@ internal sealed class CoopRunner : MonoBehaviour {
             UI.SessionMenu.Install(harmony);
         } catch (Exception e) {
             Log.Error("La pausa en coop o los viajes entre salas", e);
+        }
+
+        // Caer en vez de morir y levantar con bind: si falla, el juego muere como siempre
+        try {
+            Features.Revive.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Caer y revivir (se muere como siempre)", e);
         }
 
         // El host vuelve al menú: antes recoge el personaje de cada invitado
@@ -253,6 +263,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         Session = null;
+        // Antes que los demás: estando caída, cerrar la partida es morir de verdad
+        Revive.Detach();
         Players.Detach();
         World.Detach();
         Vitals.Detach();
@@ -272,6 +284,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Hud.Attach(session, Vitals, Players);
         Gifts.Attach(session, Vitals);
         Travel.Attach(session);
+        Revive.Attach(session, Vitals, Players);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {
@@ -414,11 +427,23 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Error("El estado de los compañeros o los viajes", e);
         }
 
+        try {
+            Revive.Update();
+        } catch (Exception e) {
+            Log.Error("Caer y revivir", e);
+        }
+
         // Después de dibujar a los remotos: el HUD de los compañeros usa la posición de sus marionetas
         try {
             Hud.Update(scene);
         } catch (Exception e) {
             Log.Error("El HUD de los compañeros", e);
+        }
+
+        try {
+            Revive.UpdateHud(scene);
+        } catch (Exception e) {
+            Log.Error("Los textos de caer y revivir", e);
         }
 
         if (_closing != null && _closing == Session) {

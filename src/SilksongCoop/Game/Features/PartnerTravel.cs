@@ -123,6 +123,10 @@ internal sealed class PartnerTravel {
             return Lang.T("Ahora no se puede: espera a estar jugando", "Not now: wait until you're playing");
         }
 
+        if (Revive.LocalDowned) {
+            return Lang.T("Ahora no se puede: has caído", "Not now: you're down");
+        }
+
         if (hero.cState.dead || hero.cState.hazardDeath || hero.cState.hazardRespawning) {
             return Lang.T("Ahora no se puede: estás cayendo", "Not now: you're falling");
         }

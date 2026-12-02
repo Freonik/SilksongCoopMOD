@@ -8,6 +8,14 @@
   seda y si está caída, en pausa, en un banco o en otra zona. Cuando le cambia la vida, sus máscaras salen un momento
   sobre su cabeza, y una flecha en el borde de la pantalla señala a los compañeros de la sala que no se ven.
 - **El nombre sobre cada compañero** se escribe con la letra de los títulos del juego.
+- **Caer y revivir**: si te quedas sin vida y queda un compañero en pie, no mueres: quedas tendida y él te levanta
+  haciendo bind a tu lado. Su bind no le cura a él, te levanta a ti con la vida que diga el host, unos segundos
+  invulnerable. Se avisa a todos de quién cayó, sobre el cuerpo se ve qué hacer y el caído ve quién lo está levantando.
+  Si caen todos, todos mueren de verdad, como siempre (capullo incluido). Sentarse en un banco levanta con la vida
+  completa a los caídos de esa sala. Si la partida se cierra mientras estás caída, te levantas con 1 máscara.
+- **Ajustes nuevos del host**: revivir a los caídos, vida al levantarse (1, 2, 3 o todas), segundos invulnerable y si el
+  banco levanta a los caídos.
+- Cambia el protocolo de red (versión 3): la 0.4.0 no se conecta con versiones anteriores.
 
 ## Sin publicar (0.3.0)
 
