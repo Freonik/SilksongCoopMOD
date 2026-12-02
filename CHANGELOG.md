@@ -21,3 +21,6 @@ In development, not playable yet.
   is opened a backup is made (the last 5 are kept).
 - Partners show up in the same room: position, facing, Hornet's exact sprite at every moment, invulnerability blink and
   their name above them. They disappear when one changes rooms and show up again when they meet.
+- Shared bench: sitting on the same bench, each player takes their own spot, side by side and in the same order on every
+  PC (and never inside the wall). Whoever is already sitting slides over to make room as soon as someone walks up, and
+  back to the middle when left alone; nobody jumps around.

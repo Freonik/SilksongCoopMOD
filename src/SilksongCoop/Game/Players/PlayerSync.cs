@@ -9,7 +9,7 @@ namespace SilksongCoop.Game.Players;
 /// Sincroniza a los jugadores: envía el estado de Hornet local a 60 Hz (menos si está quieta) y dibuja a los remotos que
 /// están en la misma sala, interpolados con <see cref="SnapshotBuffer"/>. Sin memoria nueva por frame.
 /// </summary>
-internal sealed class PlayerSync {
+internal sealed partial class PlayerSync {
     /// <summary>Si el jugador está quieto, se repite su estado cada tantos ticks (para que se sepa que sigue ahí).</summary>
     private const int IdleResendTicks = 6;
 
@@ -17,6 +17,11 @@ internal sealed class PlayerSync {
         public SessionPlayer Player;
         public readonly SnapshotBuffer Buffer = new();
         public RemoteAvatar Avatar;
+
+        /// <summary>X a la que se la dibuja sentada en el banco compartido (null si no comparte banco con esta Hornet).</summary>
+        public float? BenchX;
+
+        public float BenchVelocity;
     }
 
     private readonly Dictionary<ushort, Remote> _remotes = new();
@@ -37,6 +42,7 @@ internal sealed class PlayerSync {
     private ushort _localSceneHash;
 
     private PlayerSnapshot _incoming;
+    private readonly List<(Remote Remote, PlayerSnapshot State)> _sampled = new();
     private Font _font;
 
     public PlayerSync() {
@@ -197,6 +203,7 @@ internal sealed class PlayerSync {
         var visible = 0;
         var heroReady = RefreshHero();
         var z = heroReady ? _hero.transform.position.z : 0f;
+        _sampled.Clear();
         foreach (var remote in _remotes.Values) {
             var sameScene = heroReady && _localScene.Length > 0 && remote.Player.Scene == _localScene;
             if (!sameScene) {
@@ -208,10 +215,13 @@ internal sealed class PlayerSync {
                 continue;
             }
 
-            if (!remote.Buffer.Sample(time, out var state)) {
-                continue;
+            if (remote.Buffer.Sample(time, out var state)) {
+                _sampled.Add((remote, state));
             }
+        }
 
+        ShareBench(_sampled, Time.unscaledDeltaTime);
+        foreach (var (remote, state) in _sampled) {
             remote.Avatar ??= new RemoteAvatar(remote.Player.Name, _hero, Font);
             remote.Avatar.SetNameVisible(state.Visible);
             remote.Avatar.Apply(state, _sprites, z);

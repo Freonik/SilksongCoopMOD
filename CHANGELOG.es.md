@@ -21,3 +21,6 @@ En desarrollo, todavía no se puede jugar.
   que se abre un mundo se hace una copia de seguridad (se guardan las 5 últimas).
 - Los compañeros se ven en la misma sala: posición, dirección, sprite exacto de Hornet en cada momento, parpadeo de
   invulnerabilidad y su nombre encima. Al cambiar de sala dejan de verse y se vuelven a ver al juntarse.
+- Banco compartido: sentados en el mismo banco, cada uno ocupa su sitio, lado a lado y en el mismo orden en todos los PCs
+  (y sin meterse en la pared). Quien ya está sentado se desliza para dejar sitio en cuanto otro se acerca, y vuelve al
+  centro si se queda solo; nadie salta de golpe.
