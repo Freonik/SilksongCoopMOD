@@ -42,6 +42,10 @@
   without personal data, ready to attach.
 - Notices at the top of the screen (rosaries received, kicks, game closed), area names as the game shows them, larger
   menu text and partners' names hidden while paused.
+- **Lighter network use:** the copy of your partner's Hornet only sends what appears, changes or disappears (with the
+  full list a few times a second, in case something is lost), repeats less of what doesn't change, and empty packets are
+  no longer sent. A fighting player goes from about 13 to under 10 KB/s, and an idle one from about 5 to 2-4 KB/s.
+- The log records the network usage every minute, so stutters or drops can be diagnosed from the file alone.
 - The network protocol changes (version 2): 0.3.0 doesn't connect to earlier versions.
 
 ## Unreleased (0.2.0)

@@ -355,6 +355,8 @@ internal sealed class CoopRunner : MonoBehaviour {
             return;
         }
 
+        LogTraffic(session);
+
         var scene = CurrentScene();
         if (Time.unscaledDeltaTime > LongFrameSeconds) {
             Log.Warn($"El juego estuvo parado {Time.unscaledDeltaTime:0.0} s (sala {(scene.Length > 0 ? scene : "cargando")})");
@@ -442,6 +444,45 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         yield return ui.StartCoroutine(ui.EmergencyReturnToMainMenu());
+    }
+
+    /// <summary>Cada cuánto se apunta en el registro lo que gasta la red.</summary>
+    private const float TrafficLogSeconds = 60f;
+
+    private GameSession _trafficSession;
+    private float _trafficSince;
+    private long _trafficSent;
+    private long _trafficReceived;
+
+    /// <summary>
+    /// Una línea por minuto con lo que se envió y recibió (con compañeros conectados): así un reporte de tirones o cortes
+    /// dice si la red iba justa con solo el registro.
+    /// </summary>
+    private void LogTraffic(GameSession session) {
+        var now = Time.unscaledTime;
+        if (_trafficSession != session) {
+            _trafficSession = session;
+            _trafficSince = now;
+            _trafficSent = session.BytesSent;
+            _trafficReceived = session.BytesReceived;
+            return;
+        }
+
+        if (now - _trafficSince < TrafficLogSeconds) {
+            return;
+        }
+
+        var sent = session.BytesSent;
+        var received = session.BytesReceived;
+        var seconds = now - _trafficSince;
+        if (session.Players.Count > 1) {
+            Log.Info($"Red, último minuto: enviados {(sent - _trafficSent) / 1024f / seconds:0.0} KB/s, recibidos " +
+                     $"{(received - _trafficReceived) / 1024f / seconds:0.0} KB/s ({session.Players.Count} jugadores)");
+        }
+
+        _trafficSince = now;
+        _trafficSent = sent;
+        _trafficReceived = received;
     }
 
     private void OnApplicationQuit() => Leave();

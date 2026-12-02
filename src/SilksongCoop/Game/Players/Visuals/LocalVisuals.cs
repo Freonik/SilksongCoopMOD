@@ -14,11 +14,21 @@ internal sealed class LocalVisuals {
     public const MessageType VisualsMessage = (MessageType) 42;
     public const MessageType NamesMessage = (MessageType) 43;
 
-    /// <summary>Cada cuántos ticks se repite el detalle de un nodo aunque no cambie (por si se perdió).</summary>
-    private const int RefreshEvery = 6;
+    /// <summary>
+    /// Cada cuántos ticks se repite el detalle de un nodo aunque no cambie, por si se perdió (un tercio de segundo). Con
+    /// 6 ticks, las repeticiones eran dos tercios del espejo al pelear; quien entra en la sala recibe todo el detalle de
+    /// golpe (<see cref="ResetAnnouncements"/>), así que esperar a la repetición solo pasa si se pierde un paquete.
+    /// </summary>
+    private const int RefreshEvery = 20;
 
-    /// <summary>Si nada cambió, se repite el cuadro cada tantos ticks (para que se sepa que sigue igual).</summary>
-    private const int IdleResendTicks = 6;
+    /// <summary>
+    /// Cada cuántos ticks va la lista completa de lo visible, si algo cambió desde la anterior. Entre medias, cada cuadro
+    /// lleva solo lo que aparece, cambia o desaparece; si se pierde uno, la lista completa siguiente lo corrige.
+    /// </summary>
+    private const int FullListEvery = 6;
+
+    /// <summary>Sin cambios desde la última lista completa, se repite cada tantos ticks (para quien llegue o la perdiera).</summary>
+    private const int IdleFullListEvery = 30;
 
     /// <summary>Lo que solo tiene sentido en la pantalla del jugador local (la viñeta oscura alrededor de Hornet).</summary>
     private static readonly string[] ExcludedSegments = { "Vignette" };
@@ -76,22 +86,50 @@ internal sealed class LocalVisuals {
     private uint _lastSentTick;
     private bool _hasSent;
 
+    /// <summary>Lo que el otro PC tiene visible según lo enviado (raíz y ruta), para saber qué desapareció.</summary>
+    private HashSet<ulong> _sentVisible = new();
+
+    private HashSet<ulong> _currentVisible = new();
+    private uint _lastFullTick;
+    private bool _changedSinceFull;
+    private bool _forceFull;
+
+    /// <summary>Si el cuadro que se arma lleva la lista completa (si no, solo lo que cambia).</summary>
+    private bool _full;
+
     /// <summary>Nodos y bytes del último cuadro (diagnóstico).</summary>
     public int LastNodeCount { get; private set; }
 
     public int LastBytes { get; private set; }
+
+    /// <summary>Totales desde que empezó la partida, para medir qué pesa: cuadros, nodos listados, con cambio, repetidos.</summary>
+    public long StatFrames, StatBytes, StatNodes, StatChanged, StatRefreshed;
+
+    public string DescribeStats() =>
+        $"cuadros={StatFrames} bytes={StatBytes} nodos={StatNodes} cambios={StatChanged} repetidos={StatRefreshed}";
 
     public static void RegisterRoutes() {
         MessageRoutes.Register(VisualsMessage, Route.SameScene, reliable: false);
         MessageRoutes.Register(NamesMessage, Route.SameScene, reliable: true);
     }
 
-    /// <summary>Alguien nuevo puede no conocer los nombres ya anunciados: se repiten.</summary>
-    public void ResetAnnouncements() => _announced.Clear();
+    /// <summary>
+    /// Alguien nuevo en la sala no conoce los nombres ya anunciados ni el detalle de cada nodo: se repiten los nombres y
+    /// el siguiente cuadro lleva el detalle de todos los nodos.
+    /// </summary>
+    public void ResetAnnouncements() {
+        _announced.Clear();
+        _forceFull = true;
+        foreach (var info in _infos.Values) {
+            info.HasLast = false;
+        }
+    }
 
     public void Reset() {
         _infos.Clear();
         _hasSent = false;
+        _sentVisible.Clear();
+        _changedSinceFull = false;
         _announced.Clear();
     }
 
@@ -147,10 +185,14 @@ internal sealed class LocalVisuals {
         _frame.SceneHash = sceneHash;
         _changed = false;
         _signature = 2166136261u;
+        _full = !_hasSent || _forceFull || tick - _lastFullTick >= (_changedSinceFull ? FullListEvery : IdleFullListEvery);
+        _frame.FullList = _full;
+        _currentVisible.Clear();
 
         // Hornet (su sprite principal es el nodo de ruta vacía: su color, tintes y destellos)
         _frame.BeginRoot(new RootRecord { Id = 0 });
         CollectRoot(heroTransform, tick);
+        AddRemovals(0);
 
         // Lo que se soltó de Hornet desde el tick anterior: va aparte desde ahora
         foreach (var info in _heroVisiblePrevious) {
@@ -180,13 +222,17 @@ internal sealed class LocalVisuals {
                 ScaleY = scaleY
             };
             var before = _frame.Nodes.Count;
+            var visibleBefore = _currentVisible.Count;
             _frame.BeginRoot(root);
             CollectRoot(t, tick);
-            if (_frame.Nodes.Count == before) {
-                // Nada visible: la raíz no viaja
+            if (_currentVisible.Count == visibleBefore) {
+                // Nada visible: la raíz no viaja (y en el otro PC se quita entera)
                 _frame.Roots.RemoveAt(_frame.Roots.Count - 1);
+                _frame.Nodes.RemoveRange(before, _frame.Nodes.Count - before);
                 continue;
             }
+
+            AddRemovals(owned.Id);
 
             Announce(owned.PrefabHash, owned.PrefabName);
             Mix(owned.Id);
@@ -194,8 +240,8 @@ internal sealed class LocalVisuals {
             _changed = true;
         }
 
-        LastNodeCount = _frame.Nodes.Count;
-        if (_hasSent && !_changed && _signature == _lastSignature && tick - _lastSentTick < IdleResendTicks) {
+        LastNodeCount = _currentVisible.Count;
+        if (!_full && !_changed && _signature == _lastSignature) {
             return;
         }
 
@@ -211,9 +257,20 @@ internal sealed class LocalVisuals {
         }
 
         LastBytes = bytes;
+        StatFrames++;
+        StatBytes += bytes;
         _lastSignature = _signature;
         _lastSentTick = tick;
         _hasSent = true;
+        // Tras este cuadro, el otro PC ve justo lo visible ahora (si no se pierde: la lista completa lo corrige)
+        (_sentVisible, _currentVisible) = (_currentVisible, _sentVisible);
+        if (_full) {
+            _lastFullTick = tick;
+            _changedSinceFull = false;
+            _forceFull = false;
+        } else {
+            _changedSinceFull = true;
+        }
     }
 
     private void CollectRoot(Transform root, uint tick) {
@@ -237,16 +294,30 @@ internal sealed class LocalVisuals {
             var due = !info.HasLast || (tick + info.Path) % RefreshEvery == 0;
             var changed = !info.HasLast || !SameDetail(record, info.Last);
             record.HasDetail = due || changed;
+            StatNodes++;
+            if (changed) {
+                StatChanged++;
+            } else if (due) {
+                StatRefreshed++;
+            }
+
             if (changed) {
                 _changed = true;
                 info.Last = record;
                 info.HasLast = true;
             }
 
+            var emitChanged = false;
             if (record.Kind is VisualKind.Particles or VisualKind.Trail && record.EmitState != info.Last.EmitState) {
                 _changed = true;
+                emitChanged = true;
                 info.Last.EmitState = record.EmitState;
             }
+
+            // Entre listas completas solo viaja lo que aparece o cambia (detalle o emisión)
+            var key = KeyOf(_frame.Roots[_frame.Roots.Count - 1].Id, info.Path);
+            _currentVisible.Add(key);
+            record.Omit = !_full && !record.HasDetail && !emitChanged && _sentVisible.Contains(key);
 
             if (root == _hero) {
                 info.LastVisibleTick = tick;
@@ -257,6 +328,21 @@ internal sealed class LocalVisuals {
             Mix(record.EmitState);
             Announce(info.Path, info.PathText);
             _frame.AddNode(record);
+        }
+    }
+
+    private static ulong KeyOf(ushort rootId, uint path) => ((ulong) rootId << 32) | path;
+
+    /// <summary>Entre listas completas: lo que el otro PC tiene visible de esa raíz y ya no se ve se le dice quitar.</summary>
+    private void AddRemovals(ushort rootId) {
+        if (_full) {
+            return;
+        }
+
+        foreach (var key in _sentVisible) {
+            if ((ushort) (key >> 32) == rootId && !_currentVisible.Contains(key)) {
+                _frame.AddNode(new NodeRecord { Path = (uint) key, Removed = true });
+            }
         }
     }
 

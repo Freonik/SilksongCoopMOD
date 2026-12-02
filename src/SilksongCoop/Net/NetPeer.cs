@@ -57,6 +57,20 @@ public abstract class NetPeer : IDisposable {
 
     internal readonly PacketReader ScratchReader = new();
 
+    // Bytes de datos enviados y recibidos con todas las conexiones (los escribe el hilo de red y los lee el principal)
+    private long _totalSent;
+    private long _totalReceived;
+
+    /// <summary>Bytes de datos enviados en total, con todas las conexiones (cabecera y cifrado incluidos).</summary>
+    public long TotalBytesSent => Interlocked.Read(ref _totalSent);
+
+    /// <summary>Bytes de datos recibidos en total, con todas las conexiones.</summary>
+    public long TotalBytesReceived => Interlocked.Read(ref _totalReceived);
+
+    internal void CountSent(int bytes) => Interlocked.Add(ref _totalSent, bytes);
+
+    internal void CountReceived(int bytes) => Interlocked.Add(ref _totalReceived, bytes);
+
     // Hilo dedicado de red y cola de eventos hacia el hilo principal (intercambio de doble cola bajo bloqueo corto)
     private readonly object _inboundLock = new();
     private Queue<NetEvent> _inbound = new();

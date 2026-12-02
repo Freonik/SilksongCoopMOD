@@ -119,7 +119,7 @@ internal sealed class VisualMirror {
     // =====================================================================================================
 
     public void Receive(PacketReader reader, ushort localSceneHash) {
-        VisualFrame.ReadHeader(reader, out var tick, out var scene, out var part, out var last);
+        VisualFrame.ReadHeader(reader, out var tick, out var scene, out var part, out var last, out var fullList);
         if (scene != localSceneHash || localSceneHash == 0 || _hasApplied && tick <= _appliedTick) {
             return;
         }
@@ -153,6 +153,8 @@ internal sealed class VisualMirror {
             _frames.Insert(insertAt, frame);
         }
 
+        frame.FullList = fullList;
+
         try {
             frame.ReadPart(reader, part, last);
         } catch (PacketException) {
@@ -181,7 +183,6 @@ internal sealed class VisualMirror {
         _body = avatar.Body;
         _localHero = localHero;
         Prewarm();
-        VisualFrame latest = null;
         var consumed = 0;
         for (var i = 0; i < _frames.Count; i++) {
             var frame = _frames[i];
@@ -194,13 +195,10 @@ internal sealed class VisualMirror {
                 continue;
             }
 
+            // En orden: entre listas completas, cada cuadro dice solo qué apareció, cambió o desapareció
             ApplyDetails(frame);
-            latest = frame;
-        }
-
-        if (latest != null) {
-            ApplyVisibility(latest);
-            _appliedTick = latest.Tick;
+            ApplyVisibility(frame);
+            _appliedTick = frame.Tick;
             _hasApplied = true;
         }
 
@@ -223,6 +221,10 @@ internal sealed class VisualMirror {
 
             for (var i = 0; i < root.NodeCount; i++) {
                 var record = frame.Nodes[root.NodeStart + i];
+                if (record.Removed) {
+                    continue;
+                }
+
                 var node = NodeFor(root.Id, record, parent, mirrorRoot);
                 if (node?.Copy == null) {
                     continue;
@@ -823,42 +825,35 @@ internal sealed class VisualMirror {
 
     private void ApplyVisibility(VisualFrame frame) {
         _stamp++;
-        var visible = 0;
         foreach (var root in frame.Roots) {
             if (root.Id != 0 && _roots.TryGetValue(root.Id, out var mirrorRoot)) {
                 mirrorRoot.Seen = _stamp;
             }
 
             for (var i = 0; i < root.NodeCount; i++) {
-                var key = ((ulong) root.Id << 32) | frame.Nodes[root.NodeStart + i].Path;
-                if (_nodes.TryGetValue(key, out var node)) {
+                var record = frame.Nodes[root.NodeStart + i];
+                var key = ((ulong) root.Id << 32) | record.Path;
+                if (!_nodes.TryGetValue(key, out var node)) {
+                    continue;
+                }
+
+                if (frame.FullList) {
                     node.Seen = _stamp;
+                } else {
+                    // Sin lista completa: lo que viene se ve, lo quitado se oculta y lo demás sigue como estaba
+                    SetShown(node, !record.Removed);
                 }
             }
         }
 
+        var visible = 0;
         foreach (var node in _nodes.Values) {
-            var show = node.Seen == _stamp;
-            if (show) {
+            if (frame.FullList) {
+                SetShown(node, node.Seen == _stamp);
+            }
+
+            if (node.Visible) {
                 visible++;
-            }
-
-            if (node.IsMain || node.Copy == null || show == node.Visible) {
-                continue;
-            }
-
-            node.Visible = show;
-            if (node.Renderer != null) {
-                node.Renderer.enabled = show;
-            }
-
-            if (!show && node.Particles != null) {
-                node.Particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-                node.HasEmitState = false;
-            }
-
-            if (!show && node.Trail != null) {
-                node.Trail.Clear();
             }
         }
 
@@ -874,6 +869,26 @@ internal sealed class VisualMirror {
 
         foreach (var id in _removeRoots) {
             ReleaseRoot(_roots[id]);
+        }
+    }
+
+    private static void SetShown(MirrorNode node, bool show) {
+        if (node.IsMain || node.Copy == null || show == node.Visible) {
+            return;
+        }
+
+        node.Visible = show;
+        if (node.Renderer != null) {
+            node.Renderer.enabled = show;
+        }
+
+        if (!show && node.Particles != null) {
+            node.Particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            node.HasEmitState = false;
+        }
+
+        if (!show && node.Trail != null) {
+            node.Trail.Clear();
         }
     }
 

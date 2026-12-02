@@ -89,6 +89,12 @@ public sealed class GameSession : INetListener, IDisposable {
     /// <summary>Puerto en el que escucha el host.</summary>
     public int Port => _server?.LocalPort ?? 0;
 
+    /// <summary>Bytes enviados en total en esta partida (para el registro y las mediciones).</summary>
+    public long BytesSent => (_server as Net.NetPeer ?? _client)?.TotalBytesSent ?? 0;
+
+    /// <summary>Bytes recibidos en total en esta partida.</summary>
+    public long BytesReceived => (_server as Net.NetPeer ?? _client)?.TotalBytesReceived ?? 0;
+
     /// <summary>Latencia con el host en segundos (0 en el host).</summary>
     public double Rtt => _client?.Connection?.Rtt ?? 0;
 
@@ -307,6 +313,8 @@ public sealed class GameSession : INetListener, IDisposable {
             _localType = (byte) type;
             // Host: se escribe aparte y al terminar se reparte a cada destinatario
             _localWriter.Reset(_localScratch, 0, _localScratch.Length - 3);
+            _localStartWriter = _localWriter;
+            _localStart = 0;
             return _localWriter;
         }
 
@@ -320,7 +328,25 @@ public sealed class GameSession : INetListener, IDisposable {
             ? connection.BeginReliable(MessageRoutes.ChannelOf(_localType), 2)
             : connection.BeginUnreliable(2);
         writer.WriteByte(_localType);
+        _localStartWriter = writer;
+        _localStart = writer.Position;
         return writer;
+    }
+
+    private PacketWriter _localStartWriter;
+    private int _localStart;
+
+    /// <summary>
+    /// Bytes de cada tipo de mensaje que escribió el jugador local (sin cabeceras ni copias del reenvío): para medir qué
+    /// gasta la red. Solo el hilo principal.
+    /// </summary>
+    public long[] LocalBytesByType { get; } = new long[256];
+
+    private void CountLocal() {
+        if (_localStartWriter != null) {
+            LocalBytesByType[_localType] += _localStartWriter.Position - _localStart + 1;
+            _localStartWriter = null;
+        }
     }
 
     /// <summary>Mensajes empezados que se descartaron a medias (su escritor falló).</summary>
@@ -349,6 +375,7 @@ public sealed class GameSession : INetListener, IDisposable {
         }
 
         _writingLocal = false;
+        CountLocal();
         if (_server == null) {
             _client.Connection.EndMessage();
             return;

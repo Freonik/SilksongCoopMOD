@@ -26,6 +26,12 @@ internal struct NodeRecord {
     /// <summary>Lleva transformación, sprite y color (si no, se usa el último recibido).</summary>
     public bool HasDetail;
 
+    /// <summary>En un cuadro sin lista completa: el nodo dejó de verse (solo lleva la ruta).</summary>
+    public bool Removed;
+
+    /// <summary>Solo al enviar: el otro PC ya lo tiene igual y este cuadro no lleva la lista completa, así que no viaja.</summary>
+    public bool Omit;
+
     public float X;
     public float Y;
     public float Z;
@@ -141,6 +147,12 @@ internal sealed class VisualFrame {
 
     private const byte LastPartFlag = 0x80;
 
+    /// <summary>El cuadro lleva la lista completa de lo visible (si no, solo lo que apareció, cambió o desapareció).</summary>
+    private const byte FullListFlag = 0x40;
+
+    /// <summary>Tipo de nodo que en realidad dice «ya no se ve».</summary>
+    private const byte RemovedKind = 0x07;
+
     private const byte RootPlaced = 4;
 
     private const byte NodeKindMask = 0x07;
@@ -159,6 +171,9 @@ internal sealed class VisualFrame {
     public uint Tick;
     public ushort SceneHash;
 
+    /// <summary>Si lleva la lista completa: lo que no está, no se ve. Si no, lo que no está sigue como estaba.</summary>
+    public bool FullList;
+
     /// <summary>Partes recibidas (bit por parte) y cuántas son (0 hasta recibir la última).</summary>
     public int PartsMask;
 
@@ -175,6 +190,7 @@ internal sealed class VisualFrame {
     public void Clear() {
         Tick = 0;
         SceneHash = 0;
+        FullList = false;
         PartsMask = 0;
         PartCount = 0;
         Roots.Clear();
@@ -255,17 +271,22 @@ internal sealed class VisualFrame {
                 break;
             }
 
-            // Cuántos nodos de esta raíz caben
+            // Cuántos nodos de esta raíz caben (los que no viajan no ocupan)
             var budget = writer.Remaining - headerSize;
             var fit = 0;
+            var written = 0;
             for (var i = 0; i < remainingNodes; i++) {
-                var size = NodeSize(Nodes[root.NodeStart + cursor.Node + i]);
+                var node = Nodes[root.NodeStart + cursor.Node + i];
+                var size = node.Omit ? 0 : NodeSize(node);
                 if (size > budget) {
                     break;
                 }
 
                 budget -= size;
                 fit++;
+                if (!node.Omit) {
+                    written++;
+                }
             }
 
             if (fit == 0 && remainingNodes > 0) {
@@ -279,9 +300,12 @@ internal sealed class VisualFrame {
             }
 
             WriteRootHeader(writer, root);
-            writer.WriteVarUInt((uint) fit);
+            writer.WriteVarUInt((uint) written);
             for (var i = 0; i < fit; i++) {
-                WriteNode(writer, Nodes[root.NodeStart + cursor.Node + i]);
+                var node = Nodes[root.NodeStart + cursor.Node + i];
+                if (!node.Omit) {
+                    WriteNode(writer, node);
+                }
             }
 
             wroteSomething = true;
@@ -297,7 +321,7 @@ internal sealed class VisualFrame {
         cursor.Done = cursor.Root >= Roots.Count || cursor.Part + 1 >= MaxParts;
         var end = writer.Position;
         writer.Seek(partPosition);
-        writer.WriteByte((byte) (cursor.Part | (cursor.Done ? LastPartFlag : 0)));
+        writer.WriteByte((byte) (cursor.Part | (cursor.Done ? LastPartFlag : 0) | (FullList ? FullListFlag : 0)));
         writer.Seek(end);
         cursor.Part++;
     }
@@ -313,6 +337,10 @@ internal sealed class VisualFrame {
 
     private int NodeSize(in NodeRecord node) {
         var size = 5;
+        if (node.Removed) {
+            return size;
+        }
+
         if (node.Kind is VisualKind.Particles or VisualKind.Trail) {
             size++;
         }
@@ -371,6 +399,11 @@ internal sealed class VisualFrame {
 
     private void WriteNode(PacketWriter writer, in NodeRecord node) {
         writer.WriteUInt(node.Path);
+        if (node.Removed) {
+            writer.WriteByte(RemovedKind);
+            return;
+        }
+
         var flags = (byte) ((byte) node.Kind & NodeKindMask);
         if (node.HasDetail) {
             flags |= NodeDetail;
@@ -492,12 +525,14 @@ internal sealed class VisualFrame {
     // =====================================================================================================
 
     /// <summary>Lee la cabecera de una parte: tick, sala, número de parte y si es la última.</summary>
-    public static void ReadHeader(PacketReader reader, out uint tick, out ushort scene, out int part, out bool last) {
+    public static void ReadHeader(PacketReader reader, out uint tick, out ushort scene, out int part, out bool last,
+        out bool fullList) {
         tick = reader.ReadUInt();
         scene = reader.ReadUShort();
         var info = reader.ReadByte();
         part = info & 0x0F;
         last = (info & LastPartFlag) != 0;
+        fullList = (info & FullListFlag) != 0;
     }
 
     /// <summary>
@@ -546,6 +581,11 @@ internal sealed class VisualFrame {
     private NodeRecord ReadNode(PacketReader reader) {
         var node = new NodeRecord { Path = reader.ReadUInt() };
         var flags = reader.ReadByte();
+        if (flags == RemovedKind) {
+            node.Removed = true;
+            return node;
+        }
+
         var kind = flags & NodeKindMask;
         if (kind > (int) VisualKind.Mask) {
             throw new PacketException($"Tipo de nodo desconocido ({kind})");

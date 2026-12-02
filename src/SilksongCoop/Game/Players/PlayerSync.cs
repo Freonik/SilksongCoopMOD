@@ -248,7 +248,7 @@ internal sealed partial class PlayerSync {
 
     /// <summary>Resumen del espejo (para el registro).</summary>
     public string DescribeMirror() {
-        var text = $"envío: {Visuals.LastNodeCount} nodos, {Visuals.LastBytes} B, {HeroOwnership.Owned.Count} raíces creadas, " +
+        var text = $"envío: {Visuals.LastNodeCount} nodos, {Visuals.LastBytes} B, [{Visuals.DescribeStats()}] {HeroOwnership.Owned.Count} raíces creadas, " +
                    $"{HeroOwnership.PatchedCount} métodos vigilados";
         foreach (var remote in _remotes.Values) {
             text += $"; {remote.Player.Name}: {(remote.Mirror != null ? remote.Mirror.VisibleNodes : 0)} nodos dibujados, " +

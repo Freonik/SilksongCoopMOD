@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SilksongCoop.Game.World;
 using SilksongCoop.Util;
 
@@ -212,7 +213,10 @@ public static class Coop {
             return "sin coop";
         }
 
-        var text = new System.Text.StringBuilder($"ajustes[{Features.HostSettings.Describe()}]");
+        var types = string.Join(" ", Enumerable.Range(0, 256).Where(t => session.LocalBytesByType[t] > 0)
+            .OrderByDescending(t => session.LocalBytesByType[t]).Select(t => $"{t}:{session.LocalBytesByType[t]}"));
+        var text = new System.Text.StringBuilder($"red[enviado={session.BytesSent} recibido={session.BytesReceived}] " +
+                                                 $"tipos[{types}] ajustes[{Features.HostSettings.Describe()}]");
         foreach (var player in session.Players) {
             var entry = runner.Vitals.Get(player.Id);
             text.Append(entry == null

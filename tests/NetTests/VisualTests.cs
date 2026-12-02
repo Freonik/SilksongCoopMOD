@@ -10,6 +10,7 @@ public static partial class Program {
         Run("Espejo: ida y vuelta de raíces y nodos de cada tipo", VisualRoundTrip);
         Run("Espejo: un cuadro grande va en varias partes y se junta igual", VisualSplitsInParts);
         Run("Espejo: un tipo de nodo desconocido o demasiados nodos se rechazan", VisualRejectsBadData);
+        Run("Espejo: entre listas completas solo viaja lo que aparece, cambia o se quita", VisualDeltaRoundTrip);
     }
 
     private static VisualFrame SampleFrame(int extraRoots) {
@@ -65,9 +66,10 @@ public static partial class Program {
         foreach (var bytes in reverse) {
             var reader = new PacketReader();
             reader.Reset(bytes, 0, bytes.Length);
-            VisualFrame.ReadHeader(reader, out var tick, out var scene, out var part, out var last);
+            VisualFrame.ReadHeader(reader, out var tick, out var scene, out var part, out var last, out var full);
             read.Tick = tick;
             read.SceneHash = scene;
+            read.FullList = full;
             read.ReadPart(reader, part, last);
         }
 
@@ -129,7 +131,7 @@ public static partial class Program {
         frame.WritePart(writer, ref cursor);
         var reader = new PacketReader();
         reader.Reset(buffer, 0, writer.Length);
-        VisualFrame.ReadHeader(reader, out _, out _, out var part, out var last);
+        VisualFrame.ReadHeader(reader, out _, out _, out var part, out var last, out _);
         partial.ReadPart(reader, part, last);
         Assert(!partial.Complete, "con una sola parte de varias se dio por completo");
     }
@@ -145,7 +147,7 @@ public static partial class Program {
         writer.WriteByte(0);
         writer.WriteVarUInt(1);
         writer.WriteUInt(5);
-        writer.WriteByte(7); // tipo 7: no existe
+        writer.WriteByte(0x0F); // tipo 7 con detalle: no existe (un 7 solo, sin más marcas, es «ya no se ve»)
         Assert(Throws(buffer, writer.Length), "se aceptó un tipo de nodo desconocido");
 
         writer.Reset(buffer, 0, buffer.Length);
@@ -158,10 +160,31 @@ public static partial class Program {
         Assert(Throws(buffer, writer.Length), "se aceptaron 100000 nodos");
     }
 
+    private static void VisualDeltaRoundTrip() {
+        var full = SampleFrame(1);
+        full.FullList = true;
+        var (readFull, _) = WriteAndRead(full, 1000);
+        Assert(readFull.FullList, "la lista completa llegó como parcial");
+
+        var frame = new VisualFrame { Tick = 1240, SceneHash = 77 };
+        frame.BeginRoot(new RootRecord { Id = 0 });
+        frame.AddNode(new NodeRecord { Path = 11, Kind = VisualKind.Tk2d, HasDetail = true, Asset = 9, SpriteId = 38, ScaleX = 1, ScaleY = 1 });
+        frame.AddNode(new NodeRecord { Path = 12, Kind = VisualKind.Sprite, Omit = true });
+        frame.AddNode(new NodeRecord { Path = 13, Removed = true });
+        frame.BeginRoot(new RootRecord { Id = 3, Prefab = 999, X = 1, ScaleX = 1, ScaleY = 1 });
+        frame.AddNode(new NodeRecord { Path = 1000, Kind = VisualKind.Sprite, Omit = true });
+        var (read, parts) = WriteAndRead(frame, 1000);
+        Assert(parts == 1 && read.Complete && !read.FullList, "el cuadro parcial no llegó como parcial");
+        Assert(read.Roots.Count == 2, $"raíces {read.Roots.Count}: también va la que no trae cambios");
+        Assert(read.Roots[0].NodeCount == 2 && read.Roots[1].NodeCount == 0, "los nodos omitidos viajaron");
+        Assert(read.Nodes[0].Path == 11 && read.Nodes[0].SpriteId == 38 && !read.Nodes[0].Removed, "el nodo que cambió llegó distinto");
+        Assert(read.Nodes[1].Path == 13 && read.Nodes[1].Removed, "el nodo quitado no llegó como quitado");
+    }
+
     private static bool Throws(byte[] buffer, int length) {
         var reader = new PacketReader();
         reader.Reset(buffer, 0, length);
-        VisualFrame.ReadHeader(reader, out _, out _, out var part, out var last);
+        VisualFrame.ReadHeader(reader, out _, out _, out var part, out var last, out _);
         try {
             new VisualFrame().ReadPart(reader, part, last);
             return false;

@@ -578,7 +578,11 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         return chunk;
     }
 
-    /// <summary>Envía los paquetes de este tick: al menos uno (acuses y latido) y más si hay mensajes pendientes.</summary>
+    /// <summary>
+    /// Envía los paquetes de este tick si hay algo que mandar: mensajes, un reenvío que ya toca, acuses de mensajes fiables
+    /// recibidos o el latido (como mucho <see cref="KeepAliveSeconds"/> sin enviar). Antes salía un paquete en cada tick
+    /// aunque fuera vacío: con los dos jugadores quietos eran unos 2 KB/s solo de cabeceras, cifrado y acuses.
+    /// </summary>
     internal void SendTick(double now, byte[] plain, byte[] datagram, PacketWriter writer) {
         if (_sendCipher == null) {
             return;
@@ -587,6 +591,12 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         FeedLargeTransfers(now);
         var nextUnreliable = 0;
         var resendDelay = ResendDelay(now);
+        if (!MustSend(now, resendDelay)) {
+            return;
+        }
+
+        _ackOwed = false;
+        _lastDatagramAt = now;
         for (var packet = 0; packet < NetConstants.MaxPacketsPerTick; packet++) {
             var sequence = _localSequence++;
             writer.Reset(plain, 0, NetConstants.MaxDatagramSize - NetConstants.DataHeaderSize - NetConstants.TagSize);
@@ -636,6 +646,28 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         UpdateSenderStats();
     }
 
+    /// <summary>Lo más que se pasa sin enviar nada (latido: acuses para la latencia y que el otro sepa que seguimos).</summary>
+    internal const double KeepAliveSeconds = 0.1;
+
+    /// <summary>Llegó un mensaje fiable desde el último paquete enviado: se acusa en el tick siguiente.</summary>
+    private bool _ackOwed;
+
+    private double _lastDatagramAt = double.MinValue;
+
+    private bool MustSend(double now, double resendDelay) {
+        if (_unreliableCount > 0 || _ackOwed || now - _lastDatagramAt >= KeepAliveSeconds) {
+            return true;
+        }
+
+        for (var c = 0; c < ReliableChannels.Count; c++) {
+            if (_reliableSenders[c].HasDue(now, resendDelay)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void SendData(uint sequence, byte[] plain, int plainLength, byte[] datagram, double now) {
         // Cabecera en claro: firma, tipo y secuencia (también datos asociados del cifrado)
         WriteHeader(datagram, sequence);
@@ -645,6 +677,7 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         _sentSequence[sequence % 1024] = sequence;
         _peer.Transport.Send(datagram, 0, NetConstants.DataHeaderSize + cipherLength, EndPoint);
         _bytesSent += NetConstants.DataHeaderSize + cipherLength;
+        _peer.CountSent(NetConstants.DataHeaderSize + cipherLength);
     }
 
     // Bytes de datos enviados y recibidos en total (para el registro)
@@ -698,6 +731,7 @@ public sealed class NetConnection : ReliableReceiver.ISink {
 
         Volatile.Write(ref _lastReceive, now);
         _bytesReceived += length;
+        _peer.CountReceived(length);
         reader.Reset(plain, 0, plainLength);
         try {
             var ack = reader.ReadUInt();
@@ -719,6 +753,7 @@ public sealed class NetConnection : ReliableReceiver.ISink {
                     var offset = reader.Position;
                     reader.Skip(messageLength);
                     _reliableReceivers[channel].Receive(id, plain, offset, messageLength, this);
+                    _ackOwed = true;
                 } else {
                     throw new PacketException("Registro desconocido");
                 }

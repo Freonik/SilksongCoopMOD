@@ -41,6 +41,10 @@
   registro sin datos personales para adjuntarla.
 - Avisos arriba de la pantalla (rosarios recibidos, expulsiones, partida cerrada), nombres de zona como los del juego,
   textos del menú más grandes y los nombres de los compañeros ocultos mientras está la pausa.
+- **Red más ligera:** la copia de la Hornet del compañero solo manda lo que aparece, cambia o desaparece (con la lista
+  completa unas veces por segundo, por si se pierde algo), repite menos lo que no cambia y ya no se mandan paquetes
+  vacíos. Un jugador peleando pasa de unos 13 a menos de 10 KB/s, y uno quieto de unos 5 a 2-4 KB/s.
+- El registro apunta cada minuto lo que gastó la red, para diagnosticar tirones o cortes con solo el archivo.
 - Cambia el protocolo de red (versión 2): la 0.3.0 no se conecta con versiones anteriores.
 
 ## Sin publicar (0.2.0)
