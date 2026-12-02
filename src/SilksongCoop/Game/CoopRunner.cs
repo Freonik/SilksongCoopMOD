@@ -178,6 +178,15 @@ internal sealed class CoopRunner : MonoBehaviour {
         return gm.sceneName ?? string.Empty;
     }
 
+    private void Update() {
+        // El botón «Multijugador» del título: se añade en cuanto el menú principal existe (y se rehace si el juego lo recrea)
+        try {
+            UI.MultiplayerMenu.EnsureInstalled();
+        } catch (Exception e) {
+            Log.Error("El menú Multijugador", e);
+        }
+    }
+
     private void LateUpdate() {
         var session = Session;
         if (session == null) {
