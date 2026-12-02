@@ -52,6 +52,7 @@ public sealed class CoopPlugin : BaseUnityPlugin {
 
         Log.Info($"Versión comprobada: {build}");
         harmony = new Harmony(Guid);
+        Game.CoopRunner.Create();
         Active = true;
     }
 
