@@ -325,7 +325,10 @@ internal sealed class RemoteSounds {
     // Lo que hay cargado en este PC
     // =====================================================================================================
 
-    private AudioClip ClipOf(uint hash) {
+    private AudioClip ClipOf(uint hash) => FindClip(hash, _owner);
+
+    /// <summary>El clip cargado en este PC con esa huella de nombre (también para los sonidos de los enemigos).</summary>
+    public static AudioClip FindClip(uint hash, string who) {
         if (Clips.TryGetValue(hash, out var clip) && clip != null) {
             return clip;
         }
@@ -345,7 +348,7 @@ internal sealed class RemoteSounds {
         }
 
         if (Missing.Add(hash)) {
-            Log.Warn($"Sonido de {_owner}: el clip {hash:X8} no está cargado en este PC");
+            Log.Warn($"Sonido de {who}: el clip {hash:X8} no está cargado en este PC");
         }
 
         return null;

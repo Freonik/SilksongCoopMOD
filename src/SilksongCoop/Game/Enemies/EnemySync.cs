@@ -106,6 +106,12 @@ internal sealed partial class EnemySync {
         public readonly List<Behaviour> Disabled = new();
 
         public readonly List<KeyValuePair<PlayMakerFSM, bool>> Paused = new();
+
+        /// <summary>Sus fuentes de sonido (índice = el que viaja) y lo último visto en cada una.</summary>
+        public readonly List<KeyValuePair<AudioSource, SourceState>> Sources = new();
+
+        /// <summary>Su jerarquía al registrarlo (índice = el que viaja como padre de lo que crea).</summary>
+        public readonly List<Transform> Parts = new();
         public RigidbodyType2D BodyType;
         public bool BodyChanged;
 
@@ -176,6 +182,8 @@ internal sealed partial class EnemySync {
         MessageRoutes.Register(HitMessage, Route.SameScene, reliable: true);
         MessageRoutes.Register(Health, Route.SameScene, reliable: true);
         MessageRoutes.Register(Handover, Route.SameScene, reliable: true);
+        MessageRoutes.Register(Sounds, Route.SameScene, reliable: true);
+        MessageRoutes.Register(Spawns, Route.SameScene, reliable: true);
     }
 
     public void Attach(GameSession session, PlayerSync players, PartnerVitals vitals) {
@@ -188,6 +196,8 @@ internal sealed partial class EnemySync {
         session.On(HitMessage, OnHit);
         session.On(Health, OnHealth);
         session.On(Handover, OnHandover);
+        session.On(Sounds, OnSounds);
+        session.On(Spawns, OnSpawns);
         session.PlayerSceneChanged += OnPlayerSceneChanged;
         session.PlayerLeft += OnPlayerLeft;
         _scene = string.Empty;
@@ -200,6 +210,8 @@ internal sealed partial class EnemySync {
             _session.On(HitMessage, null);
             _session.On(Health, null);
             _session.On(Handover, null);
+            _session.On(Sounds, null);
+            _session.On(Spawns, null);
             _session.PlayerSceneChanged -= OnPlayerSceneChanged;
             _session.PlayerLeft -= OnPlayerLeft;
             _session = null;
@@ -233,6 +245,13 @@ internal sealed partial class EnemySync {
         _pendingControl.Clear();
         _pendingDead.Clear();
         _clipIndex.Clear();
+        _fsmOwners.Clear();
+        _sourceOwners.Clear();
+        PendingSounds.Clear();
+        PendingSpawns.Clear();
+        _prefabs.Clear();
+        _context = null;
+        _contextDepth = 0;
         _scanned = false;
     }
 
@@ -278,6 +297,9 @@ internal sealed partial class EnemySync {
         if (_session.CanSend) {
             SendStates(now);
             SendHealth(now);
+            SendSpawns();
+        } else {
+            PendingSpawns.Clear();
         }
     }
 
@@ -306,6 +328,8 @@ internal sealed partial class EnemySync {
             }
 
             _scanned = true;
+            // Las FSM que corrieron antes de registrar a su enemigo se apuntaron como «de nadie»
+            _fsmOwners.Clear();
             Log.Info($"Enemigos de {_scene}: {found}; los mueve {Describe(OwnerOfScene())}");
         } else {
             foreach (var health in HealthManager.EnumerateActiveEnemies()) {
@@ -315,6 +339,7 @@ internal sealed partial class EnemySync {
             }
 
             if (found > 0) {
+                _fsmOwners.Clear();
                 Log.Info($"Enemigos nuevos en {_scene}: {found}");
             }
         }
@@ -352,6 +377,14 @@ internal sealed partial class EnemySync {
         };
         _enemies[id] = enemy;
         _byHealth[health] = enemy;
+        RegisterSources(enemy);
+        foreach (var part in health.GetComponentsInChildren<Transform>(true)) {
+            if (enemy.Parts.Count >= MaxParts) {
+                break;
+            }
+
+            enemy.Parts.Add(part);
+        }
 
         if (_pendingControl.TryGetValue(id, out var controller)) {
             _pendingControl.Remove(id);
@@ -499,6 +532,12 @@ internal sealed partial class EnemySync {
         }
 
         enemy.Paused.Clear();
+        // Lo que ya suena no se vuelve a anunciar: los demás lo oyen igual desde que era suyo
+        foreach (var source in enemy.Sources) {
+            source.Value.Playing = source.Key != null && source.Key.isPlaying && source.Key.clip != null;
+            source.Value.Clip = source.Value.Playing ? source.Key.clip : null;
+        }
+
         enemy.HasSent = false;
         enemy.LastSentHp = int.MinValue;
         _takeovers++;
@@ -613,6 +652,7 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
+            PollSources(enemy);
             var state = Read(enemy);
             if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
@@ -625,6 +665,7 @@ internal sealed partial class EnemySync {
         }
 
         _forceSend = false;
+        SendSounds();
         for (var start = 0; start < _batch.Count; start += EnemyFrame.MaxStatesPerMessage) {
             var count = Math.Min(EnemyFrame.MaxStatesPerMessage, _batch.Count - start);
             var writer = _session.Begin(States);
@@ -1121,7 +1162,8 @@ internal sealed partial class EnemySync {
         }
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
-                    $"aplicados {_hitsApplied}, muertes recibidas {_deathsReceived}, tomas {_takeovers}");
+                    $"aplicados {_hitsApplied}, muertes recibidas {_deathsReceived}, tomas {_takeovers}; sonidos enviados {_soundsSent}, " +
+                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {
                 continue;

@@ -13,11 +13,11 @@ internal static class EnemyFrame {
     /// <summary>Enemigos como mucho en un mensaje de estado (unos 19 bytes cada uno, dentro de un datagrama).</summary>
     public const int MaxStatesPerMessage = 48;
 
-    /// <summary>Entradas como mucho en un mensaje de dueños o de vidas.</summary>
-    public const int MaxEntriesPerMessage = 128;
+    /// <summary>Entradas como mucho en un mensaje de dueños o de vidas (8 bytes cada una, dentro de los 1.000 de un mensaje).</summary>
+    public const int MaxEntriesPerMessage = 100;
 
-    /// <summary>FSM como mucho en un traspaso.</summary>
-    public const int MaxHandoverFsms = 16;
+    /// <summary>FSM como mucho en un traspaso (cada una con dos nombres de hasta 32 letras).</summary>
+    public const int MaxHandoverFsms = 10;
 
     /// <summary>Más allá, una posición no es de una sala del juego.</summary>
     public const float MaxCoordinate = 100000f;
