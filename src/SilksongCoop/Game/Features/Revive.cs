@@ -73,6 +73,15 @@ internal sealed partial class Revive {
     /// <summary>Si Hornet local está caída ahora (para el estado que se envía y para cancelar la muerte).</summary>
     public static bool LocalDowned { get; private set; }
 
+    /// <summary>
+    /// Si Hornet caída ya está fuera del alcance de los enemigos: capa 2, sin caja de golpes y quieta, como hace el juego al
+    /// morir (HC:9378-9389). Así ningún enemigo la detecta ni le pega mientras espera.
+    /// </summary>
+    private static bool _hidden;
+
+    private static int _savedLayer = 9;
+    private static float _fellAt;
+
     private static Revive _instance;
     private static bool _installed;
     private static bool _quitting;
@@ -329,6 +338,7 @@ internal sealed partial class Revive {
 
     private void BeginFall(HeroController hero, PlayerData pd, string scene) {
         LocalDowned = true;
+        _fellAt = Time.unscaledTime;
         pd.health = 1;
         hero.AddInvulnerabilitySource(InvulnerabilitySource);
         var body = hero.GetComponent<Rigidbody2D>();
@@ -370,6 +380,7 @@ internal sealed partial class Revive {
         Log.Info($"Se cancela la caída: {reason}");
         LocalDowned = false;
         var hero = HeroController.instance;
+        ShowToEnemies(hero);
         if (hero == null) {
             return;
         }
@@ -412,9 +423,16 @@ internal sealed partial class Revive {
             } else if (hero.cState.dead) {
                 // Murió de verdad por otro camino: ya no está caída
                 LocalDowned = false;
+                _hidden = false;
                 hero.RemoveInvulnerabilitySource(InvulnerabilitySource);
             } else if (pd.health <= 0) {
                 pd.health = 1;
+            }
+
+            // En el suelo (o pasado un momento, si quedó en el agua o enganchada), fuera del alcance de los enemigos
+            if (LocalDowned && !_hidden && hero != null && !hero.cState.dead &&
+                (hero.cState.onGround || Time.unscaledTime - _fellAt > 2f)) {
+                HideFromEnemies(hero);
             }
         }
 
@@ -809,6 +827,7 @@ internal sealed partial class Revive {
         var hero = HeroController.instance;
         var pd = PlayerData.instance;
         LocalDowned = false;
+        ShowToEnemies(hero);
         if (hero == null || pd == null) {
             return;
         }
@@ -868,11 +887,56 @@ internal sealed partial class Revive {
         }
     }
 
+    private static void HideFromEnemies(HeroController hero) {
+        try {
+            _savedLayer = hero.gameObject.layer;
+            hero.gameObject.layer = 2;
+            if (hero.heroBox != null) {
+                hero.heroBox.HeroBoxOff();
+            }
+
+            HeroBox.Inactive = true;
+            hero.AffectedByGravity(false);
+            hero.Body.linearVelocity = Vector2.zero;
+            hero.Body.isKinematic = true;
+            _hidden = true;
+            Log.Info("Caída: fuera del alcance de los enemigos (capa 2, sin caja de golpes)");
+        } catch (Exception e) {
+            Log.Warn($"Al apartar a la caída de los enemigos: {e.Message}");
+        }
+    }
+
+    /// <summary>Lo contrario de <see cref="HideFromEnemies"/> (como hace el juego al reaparecer, HC:7144).</summary>
+    private static void ShowToEnemies(HeroController hero) {
+        if (!_hidden) {
+            return;
+        }
+
+        _hidden = false;
+        if (hero == null) {
+            return;
+        }
+
+        try {
+            hero.gameObject.layer = _savedLayer;
+            if (hero.heroBox != null) {
+                hero.heroBox.HeroBoxNormal();
+            }
+
+            HeroBox.Inactive = false;
+            hero.Body.isKinematic = false;
+            hero.AffectedByGravity(true);
+        } catch (Exception e) {
+            Log.Warn($"Al devolver a la caída al mundo: {e.Message}");
+        }
+    }
+
     /// <summary>Muerte de verdad con la lógica del juego: capullo, modo acero y vuelta al banco.</summary>
     private static void RealDeath(string reason) {
         Log.Info($"Muerte de verdad estando caída: {reason}");
         LocalDowned = false;
         var hero = HeroController.instance;
+        ShowToEnemies(hero);
         var pd = PlayerData.instance;
         if (hero == null || pd == null || _dieMethod == null) {
             return;

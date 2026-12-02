@@ -10,7 +10,7 @@
 - **The name above each partner** uses the game's title font.
 - **Falling and reviving**: if you run out of health while a partner is still standing, you don't die: you lie down
   and they get you up by binding next to you. Their bind doesn't heal them; it revives you with the health the host
-  chose, invulnerable for a few seconds. Everyone is told who fell, the body shows what to do, and the fallen player
+  chose, invulnerable for a few seconds. While waiting, enemies don't see or hit them. Everyone is told who fell, the body shows what to do, and the fallen player
   sees who is reviving them. If everyone falls, everyone dies for real as usual (cocoon included). Resting at a bench
   revives the fallen in that room with full health. If the game is closed while you're down, you get up with 1 mask.
 - **New host settings**: revive the fallen, health after getting up (1, 2, 3 or all), invulnerability seconds, and

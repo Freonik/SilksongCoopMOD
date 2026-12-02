@@ -10,7 +10,7 @@
 - **El nombre sobre cada compañero** se escribe con la letra de los títulos del juego.
 - **Caer y revivir**: si te quedas sin vida y queda un compañero en pie, no mueres: quedas tendida y él te levanta
   haciendo bind a tu lado. Su bind no le cura a él, te levanta a ti con la vida que diga el host, unos segundos
-  invulnerable. Se avisa a todos de quién cayó, sobre el cuerpo se ve qué hacer y el caído ve quién lo está levantando.
+  invulnerable. Mientras espera, los enemigos no la ven ni la golpean. Se avisa a todos de quién cayó, sobre el cuerpo se ve qué hacer y el caído ve quién lo está levantando.
   Si caen todos, todos mueren de verdad, como siempre (capullo incluido). Sentarse en un banco levanta con la vida
   completa a los caídos de esa sala. Si la partida se cierra mientras estás caída, te levantas con 1 máscara.
 - **Ajustes nuevos del host**: revivir a los caídos, vida al levantarse (1, 2, 3 o todas), segundos invulnerable y si el
