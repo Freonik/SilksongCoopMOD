@@ -2,6 +2,18 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.2.0)
+
+- **Separate coop worlds**, like in HKMultiplayer: multiplayer never touches your four normal saves. The host picks or
+  creates a world (up to 4): a new one (classic or Steel Soul) or a copy of one of their saves, which stays as it was.
+  When you join you get the host's world and enter on your own; your character (health, silk, skills, crests, tools,
+  items, purchases, maps) is yours and is saved in the host's world, so you pick up where you left off. The world is
+  saved at benches, when leaving and every 2 minutes; each guest's character also every 30 seconds. Every time a world
+  is opened a backup is made (the last 5 are kept).
+- Shared bench: sitting on the same bench, each player takes their own spot, side by side and in the same order on every
+  PC (and never inside the wall). Whoever is already sitting slides over to make room as soon as someone walks up, and
+  back to the middle when left alone; nobody jumps around.
+
 ## Unreleased (0.1.0)
 
 In development, not playable yet.
@@ -13,14 +25,5 @@ In development, not playable yet.
 - «Multiplayer» button on the title screen, in the game's own menu style: your name, host (port, with the room code hidden
   until you show it), join (address, port and room code) and leave the game. It remembers your name, port and last
   address in `BepInEx\SilksongCoop.settings.json` (never the room code).
-- **Separate coop worlds**, like in HKMultiplayer: multiplayer never touches your four normal saves. The host picks or
-  creates a world (up to 4): a new one (classic or Steel Soul) or a copy of one of their saves, which stays as it was.
-  When you join you get the host's world and enter on your own; your character (health, silk, skills, crests, tools,
-  items, purchases, maps) is yours and is saved in the host's world, so you pick up where you left off. The world is
-  saved at benches, when leaving and every 2 minutes; each guest's character also every 30 seconds. Every time a world
-  is opened a backup is made (the last 5 are kept).
 - Partners show up in the same room: position, facing, Hornet's exact sprite at every moment, invulnerability blink and
   their name above them. They disappear when one changes rooms and show up again when they meet.
-- Shared bench: sitting on the same bench, each player takes their own spot, side by side and in the same order on every
-  PC (and never inside the wall). Whoever is already sitting slides over to make room as soon as someone walks up, and
-  back to the middle when left alone; nobody jumps around.

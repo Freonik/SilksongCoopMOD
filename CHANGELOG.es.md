@@ -2,6 +2,18 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.2.0)
+
+- **Mundos coop aparte**, como en HKMultiplayer: el multijugador nunca toca tus cuatro partidas normales. El host elige
+  o crea un mundo (hasta 4): nuevo (clásico o modo Acero) o copia de una de sus partidas, que se queda como estaba. Al
+  unirte recibes el mundo del host y entras solo; tu personaje (vida, seda, habilidades, blasones, herramientas,
+  objetos, compras, mapas) es tuyo y se guarda en el mundo del host, así que al volver sigues donde lo dejaste. El mundo
+  se guarda en los bancos, al salir y cada 2 minutos; el personaje de cada invitado, además, cada 30 segundos. Cada vez
+  que se abre un mundo se hace una copia de seguridad (se guardan las 5 últimas).
+- Banco compartido: sentados en el mismo banco, cada uno ocupa su sitio, lado a lado y en el mismo orden en todos los PCs
+  (y sin meterse en la pared). Quien ya está sentado se desliza para dejar sitio en cuanto otro se acerca, y vuelve al
+  centro si se queda solo; nadie salta de golpe.
+
 ## Sin publicar (0.1.0)
 
 En desarrollo, todavía no se puede jugar.
@@ -13,14 +25,5 @@ En desarrollo, todavía no se puede jugar.
 - Botón «Multijugador» en el título, con el aspecto de los menús del juego: tu nombre, hostear (puerto, con el código
   oculto hasta que lo muestres), unirse (dirección, puerto y código) y salir de la partida. Recuerda tu nombre, el puerto
   y la última dirección en `BepInEx\SilksongCoop.settings.json` (nunca el código).
-- **Mundos coop aparte**, como en HKMultiplayer: el multijugador nunca toca tus cuatro partidas normales. El host elige
-  o crea un mundo (hasta 4): nuevo (clásico o modo Acero) o copia de una de sus partidas, que se queda como estaba. Al
-  unirte recibes el mundo del host y entras solo; tu personaje (vida, seda, habilidades, blasones, herramientas,
-  objetos, compras, mapas) es tuyo y se guarda en el mundo del host, así que al volver sigues donde lo dejaste. El mundo
-  se guarda en los bancos, al salir y cada 2 minutos; el personaje de cada invitado, además, cada 30 segundos. Cada vez
-  que se abre un mundo se hace una copia de seguridad (se guardan las 5 últimas).
 - Los compañeros se ven en la misma sala: posición, dirección, sprite exacto de Hornet en cada momento, parpadeo de
   invulnerabilidad y su nombre encima. Al cambiar de sala dejan de verse y se vuelven a ver al juntarse.
-- Banco compartido: sentados en el mismo banco, cada uno ocupa su sitio, lado a lado y en el mismo orden en todos los PCs
-  (y sin meterse en la pared). Quien ya está sentado se desliza para dejar sitio en cuanto otro se acerca, y vuelve al
-  centro si se queda solo; nadie salta de golpe.
