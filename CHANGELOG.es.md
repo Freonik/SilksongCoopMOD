@@ -14,6 +14,12 @@
 - **El pasto se mueve al paso de tus compañeros**, igual que con tu Hornet.
 - **En las salas oscuras cada compañero lleva su propio círculo de luz**: antes, lejos de tu Hornet, se perdía en la
   oscuridad.
+- **Aviso de conexión** arriba en el centro: ping alto, conexión inestable, «sin conexión: esperando» con los segundos,
+  y «conexión recuperada» al volver. Así sabes por qué tu compañero se quedó quieto.
+- Solo se juntan jugadores con la misma versión del mod **y del juego**; si no, se avisa de que el host usa otra.
+- El host deja de atender a un jugador que manda una cantidad de mensajes imposible jugando, sin cortar la partida.
+- Cada línea del registro (`SilksongCoop.log`) lleva la hora común de la partida (`s=`), la misma en todos los PC, para
+  poder comparar los registros de un fallo.
 - Cambia el protocolo de red (versión 4): la 0.5.0 no se conecta con versiones anteriores.
 
 ## Sin publicar (0.4.0)

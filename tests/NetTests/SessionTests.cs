@@ -30,6 +30,8 @@ public static partial class Program {
         Run("Sesión: memoria del reenvío en régimen estable", SessionRelayAllocations);
         Run("Sesión: un mensaje del invitado del tamaño máximo se reenvía y la conexión sigue", SessionRelayMaxSize);
         Run("Sesión: nombre de 24 caracteres chinos", SessionLongUnicodeName);
+        Run("Sesión: hora común del host en el invitado", SessionSharedClock);
+        Run("Sesión: el host tira lo que pasa del límite de mensajes por segundo", SessionFloodLimit);
     }
 
     /// <summary>Un host y varios clientes sobre la red simulada, con lo que recibe cada uno.</summary>
@@ -311,5 +313,42 @@ public static partial class Program {
         Console.Write($"[{perTick:0} bytes por tick con 3 jugadores en la misma sala, {delivered} estados entregados] ");
         Assert(delivered > ticks * 6 * 0.9, $"se perdieron estados: {delivered}");
         Assert(perTick < 2048, $"demasiada memoria por tick: {perTick:0} bytes");
+    }
+
+    private static void SessionSharedClock() {
+        var world = new World();
+        var a = world.JoinOrFail("Ana", "Town");
+        Assert(world.Pump(() => a.SessionMs.HasValue, 3), "el invitado no recibió la hora del host");
+        world.Settle();
+        var host = world.Host.SessionMs.Value;
+        var guest = a.SessionMs.Value;
+        Console.Write($"[host {host} ms, invitado {guest} ms] ");
+        Assert(Math.Abs(host - guest) < 50, $"las horas no coinciden: host {host}, invitado {guest}");
+    }
+
+    private static void SessionFloodLimit() {
+        var world = new World();
+        var a = world.JoinOrFail("Ana", "Town");
+        var received = 0;
+        world.Host.On(MessageType.PlayerState, (_, r) => {
+            r.ReadUInt();
+            received++;
+        });
+
+        // Muchos más de los que caben en un segundo, todos de golpe
+        for (var frame = 0; frame < 20; frame++) {
+            for (uint i = 0; i < 1000; i++) {
+                Send(a, MessageType.PlayerState, i);
+            }
+
+            world.Pump(() => false, 0.01);
+        }
+
+        world.Settle();
+        var ana = world.Host.Players.First(p => p.Name == "Ana");
+        Console.Write($"[{received} recibidos, {ana.FloodDropped} tirados] ");
+        Assert(ana.FloodDropped > 0, "no se tiró nada");
+        Assert(received <= GameSession.MaxMessagesPerSecond * 2, $"pasaron demasiados: {received}");
+        Assert(a.IsActive, "el invitado quedó fuera");
     }
 }

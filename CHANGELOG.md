@@ -13,6 +13,14 @@
 - **Grass moves as your partners walk through it**, just like with your own Hornet.
 - **In dark rooms each partner carries their own circle of light**: before, away from your Hornet, they were lost in
   the dark.
+- **Connection warning** at the top center: high ping, unstable connection, "no connection: waiting" with the seconds,
+  and "connection restored" when it comes back. So you know why your partner stopped moving.
+- Only players with the same mod version **and game version** can play together; otherwise you're told the host uses
+  another one.
+- The host stops handling a player who sends an amount of messages that's impossible in normal play, without ending the
+  game.
+- Every line of the log (`SilksongCoop.log`) carries the game's shared time (`s=`), the same on every PC, so the logs of
+  a bug can be compared.
 - The network protocol changes (version 4): 0.5.0 doesn't connect to earlier versions.
 
 ## Unreleased (0.4.0)

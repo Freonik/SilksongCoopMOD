@@ -23,6 +23,15 @@ public sealed class SessionPlayer {
     /// <summary>Latencia con el host en milisegundos (0 para el host).</summary>
     public int Ping { get; internal set; }
 
+    /// <summary>Mensajes de este jugador en el segundo en curso y desde cuándo (límite del host, ver GameSession).</summary>
+    internal double FloodWindowStart;
+
+    internal int FloodWindowCount;
+    internal double FloodLoggedAt = double.MinValue;
+
+    /// <summary>Mensajes de este jugador que el host tiró por pasarse del límite.</summary>
+    public int FloodDropped { get; internal set; }
+
     /// <summary>Datos libres de las capas de juego (p. ej. su avatar).</summary>
     public object UserData { get; set; }
 
@@ -215,6 +224,10 @@ public sealed class GameSession : INetListener, IDisposable {
 
     private DisconnectReason? ApproveConnection(NetConnection connection) {
         if (connection.RemoteVersion != _version) {
+            // Lo que manda el otro va al registro sin saltos de línea ni caracteres de control
+            var remote = new string(Array.FindAll((connection.RemoteVersion ?? string.Empty).ToCharArray(),
+                c => !char.IsControl(c)));
+            _log?.Invoke($"Rechazado un jugador con otra versión: «{remote}» (la de aquí es «{_version}»)");
             return DisconnectReason.VersionMismatch;
         }
 
@@ -260,7 +273,59 @@ public sealed class GameSession : INetListener, IDisposable {
     private const double PingInterval = 1.0;
     private double _nextPings;
 
-    /// <summary>El host reparte cada segundo la latencia de cada jugador, para que todos la vean.</summary>
+    /// <summary>Cuándo empezó la partida en el reloj del host (su hora común cuenta desde ahí).</summary>
+    private readonly double _startedAt = NetPeer.Now;
+
+    /// <summary>
+    /// Muestras de «hora del host − hora local» (ms) del invitado, una por cada reparto de pings. Un mensaje que se
+    /// retrasa solo puede dar una muestra menor que la real, así que vale la mayor de las últimas.
+    /// </summary>
+    private const int ClockSamples = 8;
+
+    private readonly double[] _clockOffsets = new double[ClockSamples];
+    private int _clockCount;
+    private int _clockNext;
+    private double _clockOffset;
+
+    /// <summary>
+    /// Hora común de la partida en milisegundos (la del host desde que la abrió), igual en todos los PC con un error de
+    /// pocos milisegundos. Null en el invitado hasta la primera muestra o fuera de una partida.
+    /// </summary>
+    public long? SessionMs {
+        get {
+            if (!IsActive) {
+                return null;
+            }
+
+            if (_server != null) {
+                return (long) ((NetPeer.Now - _startedAt) * 1000);
+            }
+
+            return _clockCount > 0 ? Math.Max(0, (long) (NetPeer.Now * 1000 + _clockOffset)) : null;
+        }
+    }
+
+    /// <summary>El invitado recibió la hora del host: se apunta como muestra (contando la mitad de la latencia).</summary>
+    private void SampleHostClock(uint hostMs) {
+        var rtt = _client?.Connection?.Rtt ?? 0;
+        _clockOffsets[_clockNext] = hostMs + rtt * 500 - NetPeer.Now * 1000;
+        _clockNext = (_clockNext + 1) % ClockSamples;
+        if (_clockCount < ClockSamples) {
+            _clockCount++;
+        }
+
+        var best = double.MinValue;
+        for (var i = 0; i < _clockCount; i++) {
+            best = Math.Max(best, _clockOffsets[i]);
+        }
+
+        _clockOffset = best;
+    }
+
+    /// <summary>
+    /// El host reparte cada segundo la latencia de cada jugador, para que todos la vean, y su hora común (ver
+    /// <see cref="SessionMs"/>).
+    /// </summary>
     private void BroadcastPings() {
         var now = NetPeer.Now;
         if (now < _nextPings) {
@@ -285,6 +350,7 @@ public sealed class GameSession : INetListener, IDisposable {
                 writer.WriteUShort((ushort) Math.Min(player.Ping, ushort.MaxValue));
             }
 
+            writer.WriteUInt((uint) Math.Max(0, (NetPeer.Now - _startedAt) * 1000));
             target.Connection.EndMessage();
         }
     }
@@ -711,10 +777,38 @@ public sealed class GameSession : INetListener, IDisposable {
         Disconnected?.Invoke(reason);
     }
 
+    /// <summary>
+    /// Mensajes por segundo que el host acepta de cada invitado. Jugando se mandan unos cientos (estado, espejo y sonidos
+    /// a 60 por segundo); más de esto es un PC que inunda la partida: lo de más se tira y se avisa en el registro.
+    /// </summary>
+    public const int MaxMessagesPerSecond = 4000;
+
+    /// <summary>Cuenta un mensaje de un invitado. False si se pasa del límite de este segundo (se tira).</summary>
+    private bool AcceptFrom(SessionPlayer from) {
+        var now = NetPeer.Now;
+        if (now - from.FloodWindowStart >= 1.0) {
+            from.FloodWindowStart = now;
+            from.FloodWindowCount = 0;
+        }
+
+        if (++from.FloodWindowCount <= MaxMessagesPerSecond) {
+            return true;
+        }
+
+        from.FloodDropped++;
+        if (now - from.FloodLoggedAt >= 10) {
+            from.FloodLoggedAt = now;
+            _log($"{from} manda más de {MaxMessagesPerSecond} mensajes por segundo: se tiran los de más " +
+                 $"({from.FloodDropped} en total)");
+        }
+
+        return false;
+    }
+
     void INetListener.OnMessage(NetConnection connection, PacketReader reader) {
         var type = reader.ReadByte();
         if (_server != null) {
-            if (connection.UserData is not SessionPlayer from) {
+            if (connection.UserData is not SessionPlayer from || !AcceptFrom(from)) {
                 return;
             }
 
@@ -812,6 +906,10 @@ public sealed class GameSession : INetListener, IDisposable {
                     if (_players.TryGetValue(id, out var player) && !player.IsLocal) {
                         player.Ping = ping;
                     }
+                }
+
+                if (_client != null && reader.Remaining >= 4) {
+                    SampleHostClock(reader.ReadUInt());
                 }
 
                 break;

@@ -23,6 +23,15 @@ public sealed class CoopPlugin : BaseUnityPlugin {
     /// <summary>Si el mod está activo (versión del juego comprobada y sin errores al arrancar).</summary>
     public static bool Active { get; private set; }
 
+    /// <summary>Versión comprobada del juego en este PC (p. ej. «1.0.30000»), o null si el mod está apagado.</summary>
+    public static string GameLabel { get; private set; }
+
+    /// <summary>
+    /// Lo que el saludo compara entre host e invitado: versión del mod y del juego. Con dos versiones del juego
+    /// comprobadas (p. ej. antes y después de una actualización), quien tenga otra no puede entrar.
+    /// </summary>
+    public static string SessionVersion => $"{ModVersion} {GameLabel}";
+
     private Harmony harmony;
 
     private void Awake() {
@@ -51,6 +60,7 @@ public sealed class CoopPlugin : BaseUnityPlugin {
         }
 
         Log.Info($"Versión comprobada: {build}");
+        GameLabel = build;
         harmony = new Harmony(Guid);
         Settings.Load();
         Game.World.CoopSaves.Install(harmony);

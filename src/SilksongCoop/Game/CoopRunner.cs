@@ -43,6 +43,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>HUD de los compañeros (vida, seda, estado y flechas), con la interfaz uGUI del mod.</summary>
     public PartnerHud Hud { get; } = new();
 
+    /// <summary>Aviso de conexión arriba en el centro (ping alto, inestable, sin conexión, recuperada).</summary>
+    public ConnectionHud Connection { get; } = new();
+
     /// <summary>Regalar rosarios (lo valida el anfitrión).</summary>
     public RosaryGifts Gifts { get; } = new();
 
@@ -187,7 +190,7 @@ internal sealed class CoopRunner : MonoBehaviour {
 
             code = RoomCode.Generate();
         }
-        Session = GameSession.Host(udp, code, GameSession.CleanName(name), CurrentScene(), CoopPlugin.ModVersion, Log.Info,
+        Session = GameSession.Host(udp, code, GameSession.CleanName(name), CurrentScene(), CoopPlugin.SessionVersion, Log.Info,
             threaded: true);
         Wire(Session);
         // Sin el código: el registro lo adjunta el jugador a los issues
@@ -228,7 +231,7 @@ internal sealed class CoopRunner : MonoBehaviour {
 
         transport.Error += message => Log.Warn($"Red: {message}");
         Session = GameSession.Join(transport, new IPEndPoint(ip, port), code, GameSession.CleanName(name),
-            CoopPlugin.ModVersion, Log.Info, threaded: true);
+            CoopPlugin.SessionVersion, Log.Info, threaded: true);
         Wire(Session);
         // Sin la IP: el estado va al registro
         SetStatus("Conectando con el host...");
@@ -272,20 +275,25 @@ internal sealed class CoopRunner : MonoBehaviour {
         World.Detach();
         Vitals.Detach();
         Hud.Detach();
+        Connection.Detach();
         Gifts.Detach();
         Travel.Detach();
         Cocoons.Detach();
         HostSettings.Detach();
+        Log.SessionClock = null;
         session.Dispose();
         SetStatus("Sin partida");
     }
 
     private void Wire(GameSession session) {
+        // Cada línea del registro lleva la hora común de la partida («s=»): los registros de todos se pueden juntar
+        Log.SessionClock = () => session.SessionMs;
         Players.Attach(session);
         World.Attach(session);
         HostSettings.Attach(session);
         Vitals.Attach(session);
         Hud.Attach(session, Vitals, Players);
+        Connection.Attach(session);
         Gifts.Attach(session, Vitals);
         Travel.Attach(session);
         Revive.Attach(session, Vitals, Players);
@@ -317,7 +325,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     private static string DescribeDisconnect(DisconnectReason reason) => reason switch {
         DisconnectReason.Timeout => "Se perdió la conexión con la partida",
         DisconnectReason.WrongCode => "El código no es el de la partida",
-        DisconnectReason.VersionMismatch => "El host usa otra versión del mod",
+        DisconnectReason.VersionMismatch => "El host usa otra versión del mod o del juego",
         DisconnectReason.Full => "La partida está llena",
         DisconnectReason.Kicked => "El host te sacó de la partida",
         DisconnectReason.Rejected => "El host rechazó la conexión",
@@ -447,6 +455,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         // Después de dibujar a los remotos: el HUD de los compañeros usa la posición de sus marionetas
         try {
             Hud.Update(scene);
+            Connection.Update(scene);
         } catch (Exception e) {
             Log.Error("El HUD de los compañeros", e);
         }
