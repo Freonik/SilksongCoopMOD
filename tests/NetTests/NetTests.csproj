@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Pruebas del transporte y la sesión fuera del juego: se compilan los mismos archivos de src/SilksongCoop/Net y Session -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net472</TargetFramework>
+        <LangVersion>latest</LangVersion>
+        <Nullable>disable</Nullable>
+        <RootNamespace>SilksongCoop.Tests</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Include="..\..\src\SilksongCoop\Net\**\*.cs" Link="Net\%(RecursiveDir)%(Filename)%(Extension)" />
+        <Compile Include="..\..\src\SilksongCoop\Session\**\*.cs" Link="Session\%(RecursiveDir)%(Filename)%(Extension)" />
+        <Compile Include="..\..\src\SilksongCoop\Game\Players\PlayerSnapshot.cs;..\..\src\SilksongCoop\Game\Players\SnapshotBuffer.cs" Link="Game\%(Filename)%(Extension)" />
+        <Compile Include="..\..\src\SilksongCoop\Util\SafeFile.cs" Link="Util\SafeFile.cs" />
+        <Compile Include="..\..\src\SilksongCoop\Util\LogSummary.cs" Link="Util\LogSummary.cs" />
+        <Compile Include="..\..\src\SilksongCoop\Util\Log.cs" Link="Util\Log.cs" />
+        <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.1" />
+    </ItemGroup>
+</Project>

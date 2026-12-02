@@ -1,0 +1,105 @@
+using System.Text;
+using SilksongCoop.Util;
+
+namespace SilksongCoop.Tests;
+
+/// <summary>El resumen del registro de «Reportar un problema» (issue #29: solo llegaba el final del registro).</summary>
+public static partial class Program {
+    private static void RunLogSummaryTests() {
+        Run("Resumen del registro: versiones y cortes de conexión aunque el registro sea largo", SummaryKeepsHeadAndCuts);
+        Run("Resumen del registro: sin IP, ID de Steam ni código de partida", SanitizeRemovesIdentifiers);
+        Run("Registro para pegar: si no cabe, versiones y final", ClipKeepsHeadAndTail);
+        Run("Registro: fecha, nivel y hora común de la sesión en cada línea", LogLineFormat);
+        Run("Registro: el del arranque anterior pasa a .prev y el nuevo empieza vacío", LogRotatesOnInit);
+    }
+
+    private static void LogLineFormat() {
+        var now = new System.DateTime(2026, 12, 1, 18, 4, 5, 123);
+        Assert(Log.Format(now, 0, null, "hola") == "2026-12-01 18:04:05.123 [INFO] hola", "línea de info sin sesión");
+        Assert(Log.Format(now, 1, 1234567, "x") == "2026-12-01 18:04:05.123 [AVISO] s=1234.567 x", "aviso con sesión");
+        Assert(Log.Format(now, 2, 5, "y") == "2026-12-01 18:04:05.123 [ERROR] s=0.005 y", "error con sesión corta");
+    }
+
+    private static void LogRotatesOnInit() {
+        // Junto al ejecutable de las pruebas: en este PC %TEMP% puede negar el acceso (ver «Guardado seguro»)
+        var dir = System.IO.Path.Combine(System.AppContext.BaseDirectory, "log-test-" + System.Guid.NewGuid().ToString("N"));
+        try {
+            Log.Init(dir, null);
+            Log.Info("primer arranque");
+            Log.Close();
+            Log.Init(dir, null);
+            Log.Warn("segundo arranque");
+            Log.Close();
+            var current = System.IO.File.ReadAllText(System.IO.Path.Combine(dir, Log.FileName));
+            var previous = System.IO.File.ReadAllText(System.IO.Path.Combine(dir, Log.PreviousFileName));
+            Assert(current.Contains("[AVISO] segundo arranque") && !current.Contains("primer"), "el actual no es solo el nuevo");
+            Assert(previous.Contains("[INFO] primer arranque"), "el anterior no quedó en .prev");
+        } finally {
+            Log.Close();
+            try {
+                System.IO.Directory.Delete(dir, true);
+            } catch {
+                // Se limpia con la carpeta de compilación
+            }
+        }
+    }
+
+    private static void ClipKeepsHeadAndTail() {
+        var log = new StringBuilder();
+        log.AppendLine("Iniciando SilksongCoop 9.9.9");
+        for (var i = 0; i < 5000; i++) {
+            log.AppendLine($"línea número {i} del registro con algo de texto");
+        }
+
+        Assert(LogSummary.Clip("corto", 100) == "corto", "recortó un registro que cabía");
+        var clip = LogSummary.Clip(log.ToString(), 20000);
+        Assert(clip.Length <= 20000, $"ocupa {clip.Length}");
+        Assert(clip.StartsWith("Iniciando SilksongCoop 9.9.9"), "sin la versión del mod");
+        Assert(clip.Contains("línea número 4999 "), "sin el final");
+        Assert(!clip.Contains("línea número 2000 "), "con el medio");
+        var tailStart = clip.IndexOf("…\n", System.StringComparison.Ordinal) + 2;
+        Assert(clip.Substring(tailStart).StartsWith("línea número"), "el final no empieza en una línea entera");
+    }
+
+    private static void SummaryKeepsHeadAndCuts() {
+        var log = new StringBuilder();
+        log.AppendLine("2026-12-01 10:00:00.000 [INFO] Iniciando SilksongCoop 9.9.9");
+        for (var i = 0; i < 11; i++) {
+            log.AppendLine($"2026-12-01 10:00:00.000 [INFO] línea de cabecera {i}");
+        }
+
+        for (var i = 0; i < 2000; i++) {
+            log.AppendLine($"2026-12-01 10:{i / 60:00}:{i % 60:00}.000 [INFO] algo normal de la partida número {i}");
+            if (i == 900) {
+                log.AppendLine("2026-12-01 10:15:00.000 [INFO] Desconectado del host (TimedOut)");
+                log.AppendLine("2026-12-01 10:15:05.000 [INFO] Reconectando con el host (intento 1 de 12)");
+            }
+
+            if (i == 1500) {
+                log.AppendLine("2026-12-01 10:25:00.000 [AVISO] No llega nada de host: 3 s sin paquetes");
+                log.AppendLine("2026-12-01 10:25:00.000 [AVISO] El mod tardó 80 ms en un frame: red 80");
+            }
+        }
+
+        foreach (var max in new[] { 6500, 2500, 1200 }) {
+            var summary = LogSummary.Summary(log.ToString(), max);
+            Assert(summary.Length <= max, $"el resumen de {max} ocupa {summary.Length}");
+            Assert(summary.Contains("Iniciando SilksongCoop 9.9.9"), $"con {max}, sin la versión del mod");
+            Assert(summary.Contains("Desconectado del host (TimedOut)"), $"con {max}, sin el corte y su motivo");
+            Assert(summary.Contains("No llega nada de host"), $"con {max}, sin el aviso de silencio");
+            Assert(!summary.Contains("tardó 80 ms"), $"con {max}, con un aviso de coste por frame");
+        }
+
+        var big = LogSummary.Summary(log.ToString(), 6500);
+        Assert(big.Contains("número 1999"), "con espacio de sobra, sin el final del registro");
+    }
+
+    private static void SanitizeRemovesIdentifiers() {
+        var clean = LogSummary.Sanitize("Conectando a 192.168.1.20:27300 con el código ABCD-1234, Steam 76561198000000001; " +
+                                        "local 127.0.0.1");
+        Assert(!clean.Contains("192.168.1.20"), "quedó la IP");
+        Assert(!clean.Contains("76561198000000001"), "quedó el ID de Steam");
+        Assert(!clean.Contains("ABCD-1234"), "quedó el código de partida");
+        Assert(clean.Contains("127.0.0.1"), "quitó la IP local, que no identifica a nadie");
+    }
+}

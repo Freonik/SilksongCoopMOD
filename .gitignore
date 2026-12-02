@@ -1,0 +1,19 @@
+# Ensamblados del juego (propiedad de Team Cherry) y de BepInEx: solo en local, los copia tools/setup-dev
+lib/
+
+# Compilación y paquetes
+out/
+dist/
+**/bin/
+**/obj/
+*.user
+.vs/
+.idea/
+
+# Nunca subir claves, certificados ni ajustes con datos de la cuenta
+*.pem
+*.key
+*.cer
+*.crt
+*.pfx
+*.p12
