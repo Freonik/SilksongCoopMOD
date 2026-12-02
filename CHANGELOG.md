@@ -2,6 +2,14 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.5.0)
+
+- **Shared cocoons**: you see your partners' cocoons, with their look (plain, with rosaries or cursed), and they see
+  yours. If you break a partner's cocoon, they get their rosaries and silk back even if they're in another room, and
+  they're told who did it. Whoever breaks it keeps nothing. When someone gets their cocoon back, it breaks on the other
+  screens too. The cocoon of someone who isn't connected isn't shown.
+- The network protocol changes (version 4): 0.5.0 doesn't connect to earlier versions.
+
 ## Unreleased (0.4.0)
 
 - **Your partners on the HUD**, top right and with the game's own sprites: their name, masks, silk and whether they
@@ -11,7 +19,8 @@
 - **Falling and reviving**: if you run out of health while a partner is still standing, you don't die: you lie down
   and they get you up by binding next to you. Their bind doesn't heal them; it revives you with the health the host
   chose, invulnerable for a few seconds. While waiting, enemies don't see or hit them. Everyone is told who fell, the body shows what to do, and the fallen player
-  sees who is reviving them. If everyone falls, everyone dies for real as usual (cocoon included). Resting at a bench
+  sees who is reviving them. After a few seconds, the fallen player's camera follows a standing partner in the room,
+  with the light around them, and goes back to the body if they leave. If everyone falls, everyone dies for real as usual (cocoon included). Resting at a bench
   revives the fallen in that room with full health. If the game is closed while you're down, you get up with 1 mask.
 - **New host settings**: revive the fallen, health after getting up (1, 2, 3 or all), invulnerability seconds, and
   whether a bench revives the fallen.

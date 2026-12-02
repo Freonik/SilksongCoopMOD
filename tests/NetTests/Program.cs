@@ -59,6 +59,7 @@ public static partial class Program {
         RunHostOptionTests();
         RunSoundTests();
         RunReviveTests();
+        RunCocoonTests();
         RunOutageTests();
         RunChannelAndThreadTests();
 

@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.5.0)
+
+- **Capullos compartidos**: ves el capullo de tus compañeros, con su aspecto (normal, con rosarios o maldito), y el
+  tuyo lo ven ellos. Si rompes el de un compañero, él recupera sus rosarios y su seda aunque esté en otra sala, y se
+  le avisa de quién fue. Quien lo rompe no se queda con nada. Cuando alguien recupera su capullo, en las demás
+  pantallas también se rompe. El capullo de quien no está conectado no se ve.
+- Cambia el protocolo de red (versión 4): la 0.5.0 no se conecta con versiones anteriores.
+
 ## Sin publicar (0.4.0)
 
 - **Ves a tus compañeros en el HUD**, arriba a la derecha y con los sprites del juego: su nombre, sus máscaras, su
@@ -11,6 +19,8 @@
 - **Caer y revivir**: si te quedas sin vida y queda un compañero en pie, no mueres: quedas tendida y él te levanta
   haciendo bind a tu lado. Su bind no le cura a él, te levanta a ti con la vida que diga el host, unos segundos
   invulnerable. Mientras espera, los enemigos no la ven ni la golpean. Se avisa a todos de quién cayó, sobre el cuerpo se ve qué hacer y el caído ve quién lo está levantando.
+  Pasados unos segundos, la cámara del caído mira al compañero en pie de su sala, con la luz alrededor, y vuelve al
+  cuerpo si este se va.
   Si caen todos, todos mueren de verdad, como siempre (capullo incluido). Sentarse en un banco levanta con la vida
   completa a los caídos de esa sala. Si la partida se cierra mientras estás caída, te levantas con 1 máscara.
 - **Ajustes nuevos del host**: revivir a los caídos, vida al levantarse (1, 2, 3 o todas), segundos invulnerable y si el

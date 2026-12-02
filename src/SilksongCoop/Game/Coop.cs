@@ -238,6 +238,10 @@ public static class Coop {
     public static string DescribeRevive() =>
         CoopRunner.Instance != null && CoopRunner.Instance.Revive != null ? CoopRunner.Instance.Revive.Describe() : "sin coop";
 
+    /// <summary>Resumen de los capullos compartidos (para el registro de pruebas).</summary>
+    public static string DescribeCocoons() =>
+        CoopRunner.Instance != null ? CoopRunner.Instance.Cocoons.Describe() : "sin coop";
+
     public static string DescribeMirror() =>
         CoopRunner.Instance != null ? CoopRunner.Instance.Players.DescribeMirror() : "sin coop";
 }

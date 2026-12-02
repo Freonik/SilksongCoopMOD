@@ -381,6 +381,7 @@ internal sealed partial class Revive {
         LocalDowned = false;
         var hero = HeroController.instance;
         ShowToEnemies(hero);
+        ReleaseCamera();
         if (hero == null) {
             return;
         }
@@ -424,6 +425,7 @@ internal sealed partial class Revive {
                 // Murió de verdad por otro camino: ya no está caída
                 LocalDowned = false;
                 _hidden = false;
+                ReleaseCamera(restoreMode: false);
                 hero.RemoveInvulnerabilitySource(InvulnerabilitySource);
             } else if (pd.health <= 0) {
                 pd.health = 1;
@@ -433,6 +435,11 @@ internal sealed partial class Revive {
             if (LocalDowned && !_hidden && hero != null && !hero.cState.dead &&
                 (hero.cState.onGround || Time.unscaledTime - _fellAt > 2f)) {
                 HideFromEnemies(hero);
+            }
+
+            // La cámara mira al compañero de la sala (en pausa o en transición se queda como está)
+            if (LocalDowned && gm != null && hero != null) {
+                UpdateSpectator(hero, gm, CoopRunner.CurrentScene());
             }
         }
 
@@ -828,6 +835,7 @@ internal sealed partial class Revive {
         var pd = PlayerData.instance;
         LocalDowned = false;
         ShowToEnemies(hero);
+        ReleaseCamera();
         if (hero == null || pd == null) {
             return;
         }
@@ -937,6 +945,7 @@ internal sealed partial class Revive {
         LocalDowned = false;
         var hero = HeroController.instance;
         ShowToEnemies(hero);
+        ReleaseCamera();
         var pd = PlayerData.instance;
         if (hero == null || pd == null || _dieMethod == null) {
             return;
@@ -974,5 +983,5 @@ internal sealed partial class Revive {
 
     /// <summary>Resumen para el registro de pruebas.</summary>
     public string Describe() =>
-        $"caída={LocalDowned} caídos(host)={_downed.Count} petición={_pendingTarget} levantándose={_wakeUntil > 0f}";
+        $"caída={LocalDowned} caídos(host)={_downed.Count} petición={_pendingTarget} levantándose={_wakeUntil > 0f} cámara={_spectating}";
 }

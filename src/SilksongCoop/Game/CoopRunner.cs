@@ -52,6 +52,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Caer en vez de morir y levantar a los compañeros caídos con bind.</summary>
     public Revive Revive { get; } = new();
 
+    /// <summary>Capullos compartidos: cada uno ve el de los demás y romperlo se lo devuelve a su dueño.</summary>
+    public CocoonSync Cocoons { get; } = new();
+
     /// <summary>Tiempo máximo que el host espera el personaje de cada invitado antes de cerrar.</summary>
     private const float CollectTimeout = 4f;
 
@@ -271,6 +274,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Hud.Detach();
         Gifts.Detach();
         Travel.Detach();
+        Cocoons.Detach();
         HostSettings.Detach();
         session.Dispose();
         SetStatus("Sin partida");
@@ -285,6 +289,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Gifts.Attach(session, Vitals);
         Travel.Attach(session);
         Revive.Attach(session, Vitals, Players);
+        Cocoons.Attach(session);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {
@@ -431,6 +436,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Revive.Update();
         } catch (Exception e) {
             Log.Error("Caer y revivir", e);
+        }
+
+        try {
+            Cocoons.Update(scene);
+        } catch (Exception e) {
+            Log.Error("Los capullos compartidos", e);
         }
 
         // Después de dibujar a los remotos: el HUD de los compañeros usa la posición de sus marionetas
