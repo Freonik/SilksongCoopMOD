@@ -64,6 +64,12 @@ internal sealed partial class EnemySync {
 
         /// <summary>Los hijos del padre antes de la primera elección, en su orden (el que deja el dueño en lo que no sale).</summary>
         public List<GameObject> Original;
+
+        /// <summary>Entre quiénes elige, si no son los hijos del padre (la lista de un <c>ActivateRandomChild</c>).</summary>
+        public Transform[] Candidates;
+
+        /// <summary>Solo enciende uno (y apaga los demás): al cambiar la elección no se mueve nada de sitio.</summary>
+        public bool ActivationOnly;
     }
 
     private sealed class PendingChoice {
@@ -92,6 +98,7 @@ internal sealed partial class EnemySync {
 
         harmony.Patch(enter, prefix: new HarmonyMethod(typeof(EnemySync), nameof(RoomChoicePrefix)),
             postfix: new HarmonyMethod(typeof(EnemySync), nameof(RoomChoicePostfix)));
+        InstallRandomChild(harmony);
     }
 
     /// <summary>La clave de la elección número <paramref name="index"/> de un grupo, igual en todos los PC.</summary>
@@ -187,8 +194,12 @@ internal sealed partial class EnemySync {
     }
 
     /// <summary>El grupo de elecciones de esta carga de la sala: si el padre es otro objeto (la sala se volvió a cargar), empieza de cero.</summary>
-    private ChoiceGroup GroupOf(uint groupKey, GameObject parent) {
+    private ChoiceGroup GroupOf(uint groupKey, GameObject parent, Transform[] candidates = null, bool activationOnly = false) {
         if (_choiceGroups.TryGetValue(groupKey, out var group) && group.Parent == parent) {
+            if (candidates != null) {
+                group.Candidates = candidates;
+            }
+
             return group;
         }
 
@@ -203,7 +214,9 @@ internal sealed partial class EnemySync {
             _roomChoices.Remove(key);
         }
 
-        group = new ChoiceGroup { Parent = parent, Original = new List<GameObject>() };
+        group = new ChoiceGroup {
+            Parent = parent, Original = new List<GameObject>(), Candidates = candidates, ActivationOnly = activationOnly
+        };
         foreach (Transform child in parent.transform) {
             group.Original.Add(child.gameObject);
         }
@@ -366,7 +379,10 @@ internal sealed partial class EnemySync {
             if (_roomChoices.TryGetValue(key, out var extra)) {
                 _roomChoices.Remove(key);
                 if (extra.Chosen != null) {
-                    extra.Chosen.transform.SetParent(group.Parent.transform, true);
+                    if (!group.ActivationOnly) {
+                        extra.Chosen.transform.SetParent(group.Parent.transform, true);
+                    }
+
                     extra.Chosen.SetActive(extra.WasActive);
                     Log.Info($"{group.Parent.name}: {extra.Chosen.name} no sale; en el PC del dueño de la sala (PC de {from}) salen {total}");
                 }
@@ -421,7 +437,7 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        var target = group.Parent.transform.Find(name);
+        var target = FindCandidate(group, name);
         if (target == null) {
             if (_choiceWarned.Count < MaxRoomChoices && _choiceWarned.Add(ChoiceKey(groupKey, index))) {
                 Log.Warn($"{group.Parent.name}: el dueño de la sala (PC de {from}) eligió {Clip(name)}, que aquí no existe");
@@ -432,7 +448,9 @@ internal sealed partial class EnemySync {
 
         var wasActive = target.gameObject.activeSelf;
         target.gameObject.SetActive(previous.Chosen.activeSelf);
-        target.SetParent(previous.Chosen.transform.parent, true);
+        if (!group.ActivationOnly) {
+            target.SetParent(previous.Chosen.transform.parent, true);
+        }
         _roomChoices[ChoiceKey(groupKey, index)] = new RoomChoice {
             Scene = previous.Scene, Group = groupKey, Index = index, Fsm = previous.Fsm, State = previous.State,
             Action = previous.Action, Chosen = target.gameObject, WasActive = wasActive, At = Time.unscaledTime, Sent = true
@@ -452,6 +470,10 @@ internal sealed partial class EnemySync {
         if (aActive != bActive) {
             a.SetActive(bActive);
             b.SetActive(aActive);
+        }
+
+        if (group.ActivationOnly) {
+            return;
         }
 
         var at = a.transform;
@@ -489,6 +511,10 @@ internal sealed partial class EnemySync {
     /// el acólito que salía aquí por el dueño se quedaba quieto: los movimientos del dueño llegaban con otra identidad.
     /// </summary>
     private void FixChoiceLayout(ChoiceGroup group) {
+        if (group.ActivationOnly) {
+            return;
+        }
+
         var parent = group.Parent.transform;
         var index = 0;
         foreach (var child in group.Original) {
@@ -539,7 +565,7 @@ internal sealed partial class EnemySync {
     /// <summary>El hijo con ese nombre: aún dentro del padre o ya sacado por otra elección de este grupo.</summary>
     private GameObject FindChoiceTarget(ChoiceGroup group, uint groupKey, string name, out RoomChoice other) {
         other = null;
-        var child = group.Parent.transform.Find(name);
+        var child = FindCandidate(group, name);
         foreach (var choice in _roomChoices.Values) {
             if (choice.Group == groupKey && choice.Chosen != null &&
                 (child != null ? choice.Chosen == child.gameObject : choice.Chosen.name == name)) {
@@ -551,11 +577,26 @@ internal sealed partial class EnemySync {
         return child != null ? child.gameObject : null;
     }
 
+    /// <summary>El candidato con ese nombre: en la lista del componente o entre los hijos del padre.</summary>
+    private static Transform FindCandidate(ChoiceGroup group, string name) {
+        if (group.Candidates == null) {
+            return group.Parent.transform.Find(name);
+        }
+
+        foreach (var candidate in group.Candidates) {
+            if (candidate != null && candidate.name == name) {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Quita las elecciones de FSM que ya no existen (salas descargadas).</summary>
     private void PruneRoomChoices() {
         _staleChoices.Clear();
         foreach (var pair in _roomChoices) {
-            if (pair.Value.Chosen == null || pair.Value.Fsm?.GameObject == null) {
+            if (pair.Value.Chosen == null || pair.Value.Fsm != null && pair.Value.Fsm.GameObject == null) {
                 _staleChoices.Add(pair.Key);
             }
         }

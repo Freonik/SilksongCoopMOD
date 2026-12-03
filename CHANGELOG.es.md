@@ -35,7 +35,8 @@
 - **Lo que una sala elige al azar entre grupos de enemigos** (la oleada de autómatas de Cog_05 tras su arena) sale
   igual en todos los PC: manda la elección del dueño de la sala. Antes, cada PC encendía otra oleada y el compañero veía
   enemigos quietos mientras los que se movían eran invisibles. También cuando elige varios seguidos y cuántos: los
-  acólitos que salen al volver a la biblioteca (Library_01) son los mismos en todos y se mueven igual.
+  acólitos que salen al volver a la biblioteca (Library_01) son los mismos en todos y se mueven igual. Y cuando el grupo
+  lo enciende un componente de la sala al cargar: los Conch Drillers de Coral_38 salen en el mismo sitio para todos.
 - **Jefes, repaso en coop:**
   - Los jefes que empiezan cuando alguien entra en una zona (el Trobbio Atormentado) empiezan aunque entre un
     compañero y el jefe lo mueva otro PC. Antes, la pelea podía no empezar nunca.
