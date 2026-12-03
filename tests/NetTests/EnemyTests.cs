@@ -229,23 +229,34 @@ public static partial class Program {
 
         sent = new EnemyFrame.RoomEvent {
             SceneHash = 77, Kind = EnemyFrame.RoomEventKind.Action, FsmId = 0x1234, FromState = "Roar 4", Event = "Control",
-            ActionIndex = 5
+            ActionIndex = 5, Text = "CORAL_KING"
         };
         writer = NewReviveWriter(buffer);
         sent.Write(writer);
         Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.Action &&
-               read.FsmId == 0x1234 && read.FromState == "Roar 4" && read.Event == "Control" && read.ActionIndex == 5,
+               read.FsmId == 0x1234 && read.FromState == "Roar 4" && read.Event == "Control" && read.ActionIndex == 5 &&
+               read.Text == "CORAL_KING",
             "la acción no llegó igual");
         sent.Kind = EnemyFrame.RoomEventKind.ActionExit;
         writer = NewReviveWriter(buffer);
         sent.Write(writer);
         Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.ActionExit &&
-               read.ActionIndex == 5, "la salida de la acción no llegó igual");
+               read.ActionIndex == 5 && read.Text.Length == 0, "la salida de la acción no llegó igual");
+
+        // Al dueño de una marioneta y el final propio de un jefe: enemigo, FSM y estado/evento
+        foreach (var kind in new[] { EnemyFrame.RoomEventKind.ToOwner, EnemyFrame.RoomEventKind.FinalSequence }) {
+            sent = new EnemyFrame.RoomEvent { SceneHash = 77, Kind = kind, FsmId = 0x55, FromState = "Control", Event = "CHALLENGE" };
+            writer = NewReviveWriter(buffer);
+            sent.Write(writer);
+            Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == kind && read.FsmId == 0x55 &&
+                   read.FromState == "Control" && read.Event == "CHALLENGE" && read.Text.Length == 0, $"{kind} no llegó igual");
+        }
 
         // Sin evento, tipo desconocido, registro con FSM, FSM sin huella, acción sin estado o fuera de rango
         foreach (var bad in new[] {
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Fsm, FsmId = 1 },
-                     new EnemyFrame.RoomEvent { Kind = (EnemyFrame.RoomEventKind) 4, FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = (EnemyFrame.RoomEventKind) 6, FromState = "S", FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.ToOwner, FsmId = 0, FromState = "S", Event = "X" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Action, FsmId = 1, Event = "X" },
                      new EnemyFrame.RoomEvent {
                          Kind = EnemyFrame.RoomEventKind.Action, FsmId = 1, FromState = "S", Event = "X",

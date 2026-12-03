@@ -27,6 +27,14 @@
   Ahora lo decide el PC que lo mueve, y en los demás se transforma con el mismo fundido cuando se transforma allí.
 - Los enemigos conservan en todos los PC el **color y la profundidad** que les dan sus acciones: las moscas del Maestro
   vuelven negras desde el fondo y se funden a su color mientras bajan. Antes los compañeros las veían negras.
+- **Jefes, repaso en coop:**
+  - Aceptar el reto o despertar a un jefe que mueve otro PC (la Reina Cazadora, el Rey de Coral) arranca la pelea en
+    todos. Antes, si quien aceptaba no era quien lo movía, la pelea no empezaba.
+  - Los jefes que mueren con su propia secuencia (el corazón del Rey de Coral) la hacen en todos los PC, con su diálogo
+    final y la salida de la memoria. Antes, el compañero se quedaba con la pantalla en blanco.
+  - El título del jefe sale también en los compañeros cuando el nombre depende de la partida.
+  - Los cambios de escenario de las fases del jefe (el fondo y las olas de Lace Perdida) se ven en todos los PC.
+  - El daño que recibe tu Hornet ya no hace saltar los efectos de daño (sonido apagado, vida) en los compañeros.
 
 ## Sin publicar (0.9.0)
 

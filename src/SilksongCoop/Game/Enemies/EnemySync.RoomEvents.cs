@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using HutongGames.PlayMaker;
+using SilksongCoop.Game.Players.Visuals;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
 using SilksongCoop.Util;
@@ -42,8 +43,17 @@ internal sealed partial class EnemySync {
 
     /// <summary>Acciones de la FSM de un jefe que se repiten con su marioneta (por el nombre de su clase).</summary>
     private static readonly string[] MirroredActions = {
-        "DisplayBossTitle", "StartRoarEmitter", "StopRoarEmitter", "ApplyMusicCue", "TransitionToAudioSnapshot"
+        "DisplayBossTitle", "StartRoarEmitter", "StopRoarEmitter", "ApplyMusicCue", "TransitionToAudioSnapshot",
+        "ActivateGameObject", "AnimatorPlay"
     };
+
+    /// <summary>
+    /// De esas, las que cambian un objeto: solo se repiten si es de la sala y no del jefe (el fondo que cambia de fase,
+    /// las olas, la cámara fija de un momento). Lo de dentro del jefe ya llega con sus partes.
+    /// </summary>
+    private static readonly string[] SceneActions = { "ActivateGameObject", "AnimatorPlay" };
+
+    private static readonly Dictionary<Type, System.Reflection.FieldInfo> TargetFields = new();
 
     /// <summary>Dentro de una de esas acciones en el dueño: lo que mande a los registros ya lo hará la marioneta.</summary>
     private static int _inMirroredAction;
@@ -125,6 +135,10 @@ internal sealed partial class EnemySync {
             return;
         }
 
+        if (Array.IndexOf(SceneActions, __instance.GetType().Name) >= 0 && !sync.ChangesRoom(__instance, enemy, kind)) {
+            return;
+        }
+
         __state = true;
         _inMirroredAction++;
         try {
@@ -136,7 +150,9 @@ internal sealed partial class EnemySync {
             }
 
             sync._writeRoomEvent.ActionIndex = (byte) index;
+            sync._writeRoomEvent.Text = kind == EnemyFrame.RoomEventKind.Action ? TitleOf(__instance) : string.Empty;
             sync.SendRoomEvent(kind, enemy.Id, state.Name, fsm.Name);
+            sync._writeRoomEvent.Text = string.Empty;
             sync.RememberAudio(__instance, kind, enemy.Id, state.Name, fsm.Name, (byte) index);
         } catch (Exception e) {
             Log.Warn($"Repetir la acción {__instance.GetType().Name}: {e.Message}");
@@ -149,6 +165,60 @@ internal sealed partial class EnemySync {
         }
 
         return __exception;
+    }
+
+    /// <summary>La clave del título que va a mostrar una acción <c>DisplayBossTitle</c> (vacío en las demás).</summary>
+    private static string TitleOf(FsmStateAction action) =>
+        AccessTools.Field(action.GetType(), "bossTitle")?.GetValue(action) is FsmString title && title.Value != null
+            ? title.Value
+            : string.Empty;
+
+    /// <summary>Una clave de texto del juego (letras, cifras, «_», «-», «.» y espacios), para no mostrar cualquier cosa.</summary>
+    private static bool IsTitleKey(string text) {
+        if (text.Length > 64) {
+            return false;
+        }
+
+        foreach (var c in text) {
+            if (!char.IsLetterOrDigit(c) && c != '_' && c != '-' && c != '.' && c != ' ') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Si la acción cambia un objeto de la sala que no es de ningún enemigo ni de Hornet. Al salir del estado, solo si
+    /// lo deshace (<c>resetOnExit</c>).
+    /// </summary>
+    private bool ChangesRoom(FsmStateAction action, Enemy enemy, EnemyFrame.RoomEventKind kind) {
+        try {
+            var type = action.GetType();
+            if (kind == EnemyFrame.RoomEventKind.ActionExit &&
+                !(AccessTools.Field(type, "resetOnExit")?.GetValue(action) is bool reset && reset)) {
+                return false;
+            }
+
+            if (!TargetFields.TryGetValue(type, out var field)) {
+                field = AccessTools.Field(type, "gameObject");
+                TargetFields[type] = field;
+            }
+
+            var target = field?.GetValue(action) is FsmOwnerDefault owner && action.Fsm != null
+                ? action.Fsm.GetOwnerDefaultTarget(owner)
+                : null;
+            if (target == null || target.scene.name != _scene || enemy.Root == null ||
+                target.transform.IsChildOf(enemy.Root.transform) || HeroOwnership.IsOwned(target.transform)) {
+                return false;
+            }
+
+            var health = target.GetComponentInParent<HealthManager>(true);
+            return health == null || !_byHealth.ContainsKey(health);
+        } catch (Exception e) {
+            Log.Warn($"Mirar el destino de {action.GetType().Name}: {e.Message}");
+            return false;
+        }
     }
 
     /// <summary>Las FSM de la sala que no son de un enemigo, y cuáles dirigen una pelea de jefe.</summary>
@@ -243,13 +313,22 @@ internal sealed partial class EnemySync {
 
     private static void FsmEventPrefix(Fsm __instance, object[] __args) {
         var sync = _current;
-        if (sync == null || _applyingRoomEvent || __instance == null || __args.Length == 0 ||
-            __args[0] is not FsmEvent fsmEvent || sync._roomFsmIds.Count == 0) {
+        if (sync == null || __instance == null || __args.Length == 0 || __args[0] is not FsmEvent fsmEvent ||
+            sync._roomFsmIds.Count == 0) {
             return;
         }
 
         try {
             if (!sync._roomFsmIds.TryGetValue(__instance, out var id)) {
+                // La FSM de un enemigo de este PC: se apunta lo que le llega (ToOwner no lo repite)
+                if (sync.EnemyOfFsm(__instance) is { Puppet: false } && fsmEvent.Name != null) {
+                    sync.NoteOwnEvent(__instance, fsmEvent.Name);
+                }
+
+                return;
+            }
+
+            if (_applyingRoomEvent) {
                 return;
             }
 
@@ -296,6 +375,8 @@ internal sealed partial class EnemySync {
             EnemyFrame.RoomEventKind.Register => "registro",
             EnemyFrame.RoomEventKind.Action => $"acción {_writeRoomEvent.ActionIndex} de {fromState}",
             EnemyFrame.RoomEventKind.ActionExit => $"salida de la acción {_writeRoomEvent.ActionIndex} de {fromState}",
+            EnemyFrame.RoomEventKind.ToOwner => $"al dueño de la marioneta, FSM {fromState}",
+            EnemyFrame.RoomEventKind.FinalSequence => $"final propio del jefe desde {fromState}",
             _ => $"FSM {fsmId:x8} en {fromState}"
         };
         Log.Info($"Evento de sala {name} ({what}): se avisa a la sala");
@@ -336,6 +417,12 @@ internal sealed partial class EnemySync {
             }
 
             var exit = received.Kind == EnemyFrame.RoomEventKind.ActionExit;
+            if (!exit && received.Text.Length > 0 && IsTitleKey(received.Text) &&
+                AccessTools.Field(action.GetType(), "bossTitle")?.GetValue(action) is FsmString title) {
+                // La FSM apagada de la marioneta no rellenó la variable del título: se usa la del dueño
+                title.Value = received.Text;
+            }
+
             if (exit) {
                 action.OnExit();
             } else {
@@ -362,6 +449,16 @@ internal sealed partial class EnemySync {
                 EventRegister.SendEvent(name);
                 _roomEventsApplied++;
                 Log.Info($"Registro {name} del PC de {from.Id}: se repite aquí");
+                return;
+            }
+
+            if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.FinalSequence) {
+                ApplyFinalSequence(from, _readRoomEvent);
+                return;
+            }
+
+            if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.ToOwner) {
+                ApplyToOwner(from, _readRoomEvent);
                 return;
             }
 

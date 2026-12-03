@@ -26,6 +26,14 @@
   moves it decides, and the others turn it with the same fade when it turns there.
 - Enemies keep the **color and depth** their actions give them on every PC: the Maestro's flies come back black from
   the background and fade into their color while they come down. Before, partners saw them black.
+- **Bosses, co-op pass:**
+  - Accepting the challenge or waking a boss that another PC moves (the Hunter Queen, the Coral King) starts the fight
+    for everyone. Before, if the player who accepted wasn't the one moving it, the fight never started.
+  - Bosses that die through their own sequence (the Coral King's heart) play it on every PC, with their last words and
+    the exit from the memory. Before, the partner was left on a white screen.
+  - The boss title also shows for partners when the name depends on the save.
+  - Scenery changes in a boss's phases (Lost Lace's background and waves) show on every PC.
+  - Damage taken by your Hornet no longer triggers the damage effects (muffled sound, health) on partners.
 
 ## Unreleased (0.9.0)
 

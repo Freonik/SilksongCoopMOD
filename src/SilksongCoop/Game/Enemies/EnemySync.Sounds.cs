@@ -71,7 +71,8 @@ internal sealed partial class EnemySync {
     /// <summary>FSM de un enemigo que mueve este PC corriendo ahora (lo que suene suelto es suyo).</summary>
     private static Enemy _context;
 
-    private static int _contextDepth;
+    /// <summary>Contextos de fuera, para volver a ellos al salir de una FSM anidada.</summary>
+    private static readonly Stack<Enemy> ContextStack = new();
 
     /// <summary>Se están repitiendo aquí sonidos de otro PC: no se vuelven a apuntar.</summary>
     private static bool _playingRemoteSound;
@@ -100,6 +101,18 @@ internal sealed partial class EnemySync {
             Log.Error("No se encontraron los estados de Fsm: los sonidos sueltos de los enemigos no se oirán en los otros PC");
         }
 
+        var heroDamage = 0;
+        foreach (var method in AccessTools.GetDeclaredMethods(typeof(HeroController))) {
+            if (method.Name == "TakeDamage" && !method.IsAbstract) {
+                harmony.Patch(method, prefix: new HarmonyMethod(typeof(EnemySync), nameof(HeroDamagePrefix)), finalizer: pop);
+                heroDamage++;
+            }
+        }
+
+        if (heroDamage == 0) {
+            Log.Warn("No se encontró HeroController.TakeDamage: lo que avise el daño de Hornet podría repetirse en otros PC");
+        }
+
         var oneShot = AccessTools.Method(typeof(AudioSource), nameof(AudioSource.PlayOneShot),
             new[] { typeof(AudioClip), typeof(float) });
         if (oneShot != null) {
@@ -117,22 +130,45 @@ internal sealed partial class EnemySync {
         }
 
         var enemy = sync.EnemyOfFsm(__instance);
-        if (enemy == null || enemy.Puppet) {
+        if (enemy != null && enemy.Puppet) {
             return;
         }
 
+        if (enemy == null) {
+            // Una FSM que no es de enemigo corriendo dentro de la de un enemigo de este PC (le pegó a Hornet y saltan
+            // las de su daño, o la cámara): lo que hagan Hornet y lo global es de este PC, no del enemigo
+            if (_context == null || !IsLocalFsm(__instance, sync)) {
+                return;
+            }
+        }
+
+
         __state = true;
-        _contextDepth++;
+        ContextStack.Push(_context);
         _context = enemy;
     }
 
     private static Exception FsmContextFinalizer(Exception __exception, bool __state) {
-        if (__state && --_contextDepth <= 0) {
-            _contextDepth = 0;
-            _context = null;
+        if (__state) {
+            _context = ContextStack.Count > 0 ? ContextStack.Pop() : null;
         }
 
         return __exception;
+    }
+
+    /// <summary>Una FSM de Hornet o de fuera de la sala (cámara, música, HUD), que siempre es de cada PC.</summary>
+    private static bool IsLocalFsm(Fsm fsm, EnemySync sync) {
+        var owner = fsm.GameObject;
+        return owner == null || owner.scene.name != sync._scene || HeroOwnership.IsOwned(owner.transform);
+    }
+
+    /// <summary>Mientras Hornet recibe un golpe no corre nada de un enemigo: lo que avise su daño es de este PC.</summary>
+    private static void HeroDamagePrefix(out bool __state) {
+        __state = _context != null;
+        if (__state) {
+            ContextStack.Push(_context);
+            _context = null;
+        }
     }
 
     private Enemy EnemyOfFsm(Fsm fsm) {

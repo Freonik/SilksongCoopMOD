@@ -123,7 +123,7 @@ internal sealed partial class EnemySync {
         _batch.Clear();
         foreach (var enemy in _enemies.Values) {
             var health = enemy.Health;
-            if (!enemy.Dead || enemy.Puppet || enemy.Root == null || health == null || health.isDead || health.hp <= 0 ||
+            if (!enemy.Dead || enemy.Released || enemy.Puppet || enemy.Root == null || health == null || health.isDead || health.hp <= 0 ||
                 !enemy.Root.activeInHierarchy) {
                 continue;
             }

@@ -161,6 +161,12 @@ internal sealed partial class EnemySync {
         /// <summary>Jefe: su FSM principal y sus estados de calma (null si no es jefe). Ver EnemySync.Bosses.</summary>
         public PlayMakerFSM MainFsm;
 
+        /// <summary>
+        /// Un jefe que muere por su propia FSM (sin <c>Die</c>, como el corazón del Rey de Coral): cada PC hace su final
+        /// por su cuenta desde el mismo estado y nadie lo mueve ya.
+        /// </summary>
+        public bool Released;
+
         public HashSet<string> CalmStates;
 
         /// <summary>Jefe a mitad de un ataque (lo dice el dueño): solo cambia de dueño en calma.</summary>
@@ -326,7 +332,9 @@ internal sealed partial class EnemySync {
         _stickyAudio.Clear();
         _prefabs.Clear();
         _context = null;
-        _contextDepth = 0;
+        ContextStack.Clear();
+        _localEvents.Clear();
+        _forwarded.Clear();
         _scanned = false;
     }
 
@@ -372,6 +380,7 @@ internal sealed partial class EnemySync {
         SweepLaunched(now);
         if (_session.CanSend) {
             CheckRevived();
+            CheckFinalSequences();
             SendStates(now);
             SendHealth(now);
             SendSpawns();
@@ -1535,7 +1544,7 @@ internal sealed partial class EnemySync {
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
                     $"aplicados {_hitsApplied}, muertes recibidas {_deathsReceived}, tomas {_takeovers}; sonidos enviados {_soundsSent}, " +
-                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}");
+                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}; de marionetas al dueño {_eventsToOwner}, recibidos {_eventsFromPuppets}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {
                 continue;

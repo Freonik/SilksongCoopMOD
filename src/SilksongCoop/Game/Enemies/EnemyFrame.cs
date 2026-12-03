@@ -437,7 +437,21 @@ internal static class EnemyFrame {
         Action = 2,
 
         /// <summary>Como <see cref="Action"/>, al salir de su estado (el rugido se apaga ahí).</summary>
-        ActionExit = 3
+        ActionExit = 3,
+
+        /// <summary>
+        /// Una FSM de la sala de un PC le mandó un evento a un enemigo que allí es marioneta (aceptar el reto de un
+        /// jefe): lo hace el PC que lo mueve. <see cref="RoomEvent.FsmId"/> es el enemigo, <see cref="RoomEvent.FromState"/>
+        /// el nombre de su FSM y <see cref="RoomEvent.Event"/> el evento.
+        /// </summary>
+        ToOwner = 4,
+
+        /// <summary>
+        /// Un jefe sin vida entra en la muerte de su propia FSM: cada PC suelta su marioneta y sigue esa FSM desde el
+        /// mismo estado. <see cref="RoomEvent.FsmId"/> es el enemigo, <see cref="RoomEvent.Event"/> el nombre de su FSM
+        /// principal y <see cref="RoomEvent.FromState"/>, el estado.
+        /// </summary>
+        FinalSequence = 5
     }
 
     /// <summary>Acciones como mucho en un estado de FSM (los del juego tienen unas decenas).</summary>
@@ -458,6 +472,12 @@ internal static class EnemyFrame {
         /// <summary>Solo en <see cref="RoomEventKind.Action"/>: qué acción del estado.</summary>
         public byte ActionIndex;
 
+        /// <summary>
+        /// Solo en <see cref="RoomEventKind.Action"/>: el texto que usó la acción en el dueño (la clave del título del
+        /// jefe, que su FSM rellena justo antes y en la marioneta está vacía). Vacío si no hace falta.
+        /// </summary>
+        public string Text = string.Empty;
+
         public void Write(PacketWriter writer) {
             writer.WriteUShort(SceneHash);
             writer.WriteByte((byte) Kind);
@@ -466,6 +486,10 @@ internal static class EnemyFrame {
             writer.WriteString(Handover.ClipName(Event));
             if (Kind >= RoomEventKind.Action) {
                 writer.WriteByte(ActionIndex);
+            }
+
+            if (Kind == RoomEventKind.Action) {
+                writer.WriteString(Handover.ClipName(Text));
             }
         }
 
@@ -476,13 +500,15 @@ internal static class EnemyFrame {
             FsmId = reader.ReadUInt();
             FromState = reader.ReadName(MaxNameBytes);
             Event = reader.ReadName(MaxNameBytes);
-            if (kind > (byte) RoomEventKind.ActionExit || Event.Length == 0) {
+            if (kind > (byte) RoomEventKind.FinalSequence || Event.Length == 0) {
                 return false;
             }
 
             Kind = (RoomEventKind) kind;
             var action = Kind >= RoomEventKind.Action;
             ActionIndex = action ? reader.ReadByte() : (byte) 0;
+            // (ToOwner y FinalSequence llevan el byte de acción, sin uso, por tener el mismo formato que las acciones)
+            Text = Kind == RoomEventKind.Action ? reader.ReadName(MaxNameBytes) : string.Empty;
             if (action && (FromState.Length == 0 || ActionIndex >= MaxStateActions)) {
                 return false;
             }
