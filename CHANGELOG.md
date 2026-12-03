@@ -59,6 +59,9 @@
     on the other PCs too. Before, only hits on the puppet showed them.
   - If a partner kills an enemy that is holding your Hornet (Groal with her in its mouth) and the enemy never lets go,
     she is released after a few seconds. Before, she stayed invisible and without control.
+  - With many enemies at once (the Broodmother's flies), the PC moving them stopped sending their positions to the
+    others because of a size error, and they froze on the partners' screens. They are now split across several
+    messages by size.
   - **Father of the Flame:** one PC runs the boss and its four arms and everyone else goes through the same states,
     with the same random values; anyone's hits on the arms and the core count. Its flames appear on every PC in the
     same place, with the same shape and the same explosion, and they burn each player's Hornet. Before, each PC ran its

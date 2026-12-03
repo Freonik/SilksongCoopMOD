@@ -946,12 +946,31 @@ internal sealed partial class EnemySync {
 
         _forceSend = false;
         SendSounds();
-        for (var start = 0; start < _batch.Count; start += EnemyFrame.MaxStatesPerMessage) {
-            var count = Math.Min(EnemyFrame.MaxStatesPerMessage, _batch.Count - start);
+        // Se llenan por tamaño: los que llevan objetos sueltos o armazón ocupan mucho más (las moscas de la Madre de
+        // moscas desbordaban el paquete con 32 estados fijos)
+        var next = 0;
+        while (next < _batch.Count) {
             var writer = _session.Begin(States);
-            EnemyFrame.WriteStatesHeader(writer, _sceneHash, tick, count);
-            for (var i = start; i < start + count; i++) {
-                var sent = _batch[i];
+            EnemyFrame.WriteStatesHeader(writer, _sceneHash, tick, 0);
+            var countAt = writer.Position - 1;
+            var count = 0;
+            while (next < _batch.Count && count < EnemyFrame.MaxStatesPerMessage) {
+                var sent = _batch[next];
+                var size = EnemyFrame.StateSize(sent.LookTouched, sent.ParticleParts != 0, sent.Rig != null, sent.RigSent,
+                    sent.Props != null, sent.PropsSent);
+                if (size > writer.Remaining) {
+                    if (count == 0) {
+                        // Ni solo cabe: se salta (no debería pasar) para no atascar a los demás
+                        Log.Warn($"El estado de {sent.Path} no cabe en un mensaje ({size} bytes)");
+                        next++;
+                        continue;
+                    }
+
+                    break;
+                }
+
+                next++;
+                count++;
                 EnemyFrame.WriteState(writer, sent.Id, sent.LastSent, sent.LastSentParts, sent.LastSentGuard,
                     sent.LookTouched, sent.LastSentColor, sent.LastSentZ, sent.ParticleParts != 0, sent.LastSentEmitting,
                     sent.Rig != null, sent.Props != null);
@@ -964,6 +983,10 @@ internal sealed partial class EnemySync {
                 }
             }
 
+            var end = writer.Position;
+            writer.Seek(countAt);
+            writer.WriteByte((byte) count);
+            writer.Seek(end);
             _session.End();
         }
     }

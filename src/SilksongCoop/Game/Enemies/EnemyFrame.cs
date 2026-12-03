@@ -201,6 +201,32 @@ internal static class EnemyFrame {
         }
     }
 
+    /// <summary>
+    /// Bytes que ocupa un estado con lo que lleva detrás (<see cref="WriteState"/>, <see cref="WriteRig"/> y
+    /// <see cref="WriteProps"/>): los mensajes se llenan por tamaño, no solo por número.
+    /// </summary>
+    public static int StateSize(bool hasLook, bool hasEmitting, bool hasRig, in RigState rig, bool hasProps,
+        PropState[] props) {
+        var size = 4 + 4 + 4 + 1 + 1 + 1 + 2 + 1 + 2 + 8;
+        if (hasLook) {
+            size += 4 + 4;
+        }
+
+        if (hasEmitting) {
+            size += 8;
+        }
+
+        if (hasRig) {
+            size += 4 + 4 + 4 + 1 + 1 + 2 * Math.Min((int) rig.Count, Math.Min(MaxRigPieces, rig.Clips?.Length ?? 0));
+        }
+
+        if (hasProps) {
+            size += 1 + (4 + 4 + 2 + 1 + 2) * Math.Min(MaxProps, props?.Length ?? 0);
+        }
+
+        return size;
+    }
+
     /// <summary>El armazón, justo detrás de un <see cref="WriteState"/> con <c>hasRig</c>.</summary>
     public static void WriteRig(PacketWriter writer, in RigState rig) {
         writer.WriteFloat(rig.X);
