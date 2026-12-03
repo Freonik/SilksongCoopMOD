@@ -652,7 +652,21 @@ internal static class EnemyFrame {
         /// Lo que salió al azar en una acción de un director de la sala (<c>RandomFloat</c>, <c>RandomInt</c>…):
         /// <see cref="RoomEvent.ActionIndex"/> es la acción del estado y <see cref="RoomEvent.Text"/> el valor.
         /// </summary>
-        DirectorValue = 8
+        DirectorValue = 8,
+
+        /// <summary>
+        /// Una escena que empezó un PC (la Hornet de allí sin mando) mueve a un enemigo que allí es marioneta: ese PC lo
+        /// reclama y el reparto se lo da un rato (EnemySync.Claims). <see cref="RoomEvent.FsmId"/> es el enemigo,
+        /// <see cref="RoomEvent.FromState"/> la FSM de la sala y <see cref="RoomEvent.Event"/>, su estado.
+        /// </summary>
+        Claim = 9,
+
+        /// <summary>
+        /// Estado de la FSM de la sala que lleva la escena de un reclamo (el santuario de la Primera Tejedora): los demás
+        /// PC la siguen desde ahí, sin la parte de antes (diálogo, enlace). <see cref="RoomEvent.FsmId"/> es la FSM de la
+        /// sala, <see cref="RoomEvent.FromState"/> el estado y <see cref="RoomEvent.Event"/>, el nombre de la FSM.
+        /// </summary>
+        SceneState = 10
     }
 
     /// <summary>Acciones como mucho en un estado de FSM (los del juego tienen unas decenas).</summary>
@@ -701,7 +715,7 @@ internal static class EnemyFrame {
             FsmId = reader.ReadUInt();
             FromState = reader.ReadName(MaxNameBytes);
             Event = reader.ReadName(MaxNameBytes);
-            if (kind > (byte) RoomEventKind.DirectorValue || Event.Length == 0) {
+            if (kind > (byte) RoomEventKind.SceneState || Event.Length == 0) {
                 return false;
             }
 

@@ -59,6 +59,7 @@ internal sealed partial class EnemySync {
         InstallPart(InstallDifficulty, harmony, "vida extra");
         InstallPart(InstallBlackThread, harmony, "hilo negro");
         InstallPart(InstallToOwner, harmony, "eventos al dueño");
+        InstallPart(InstallClaims, harmony, "reclamos de enemigos para escenas de un jugador");
         if (silk == 0) {
             Log.Warn("No se encontraron HeroController.SilkGain/NailHitEnemy: un golpe de otro PC podría dar seda aquí");
         }

@@ -236,6 +236,7 @@ internal sealed partial class EnemySync {
         _roomFsms.Clear();
         _roomFsmIds.Clear();
         _bossControls.Clear();
+        _ledScenes.Clear();
         _bossRoom = false;
         foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
             if (fsm == null || !InRoom(fsm.gameObject.scene) || fsm.Fsm == null) {
@@ -433,6 +434,8 @@ internal sealed partial class EnemySync {
             EnemyFrame.RoomEventKind.SharedFinal => $"final compartido en {fromState}, fase {_writeRoomEvent.ActionIndex}",
             EnemyFrame.RoomEventKind.Director => $"el director pasa a {fromState}",
             EnemyFrame.RoomEventKind.DirectorValue => $"valor al azar del director en {fromState}",
+            EnemyFrame.RoomEventKind.Claim => $"reclamo del enemigo {fsmId:x8} desde {fromState}",
+            EnemyFrame.RoomEventKind.SceneState => $"escena que lleva este PC, estado {fromState}",
             _ => $"FSM {fsmId:x8} en {fromState}"
         };
         Log.Info($"Evento de sala {name} ({what}): se avisa a la sala");
@@ -520,6 +523,16 @@ internal sealed partial class EnemySync {
 
             if (_readRoomEvent.Kind is EnemyFrame.RoomEventKind.Director or EnemyFrame.RoomEventKind.DirectorValue) {
                 ApplyDirector(from, _readRoomEvent);
+                return;
+            }
+
+            if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.SceneState) {
+                ApplySceneState(from, _readRoomEvent);
+                return;
+            }
+
+            if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.Claim) {
+                ApplyClaim(from, _readRoomEvent);
                 return;
             }
 

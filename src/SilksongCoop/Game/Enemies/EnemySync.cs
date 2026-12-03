@@ -222,6 +222,11 @@ internal sealed partial class EnemySync {
         /// <summary>Murió en esta visita (por mensaje o aquí).</summary>
         public bool Dead;
 
+        /// <summary>Quién lo reclamó para una escena suya (EnemySync.Claims) y hasta cuándo; 0 si nadie.</summary>
+        public ushort ClaimedBy;
+        public float ClaimUntil = -1f;
+        public float ClaimSentAt = -100f;
+
         /// <summary>
         /// En el dueño: está en la muerte especial que lleva su FSM (como los husks de la pelea del Conductor, que caen y
         /// vuelven a su carpeta). No se avisa como muerte: la marioneta copia la caída con el estado de cada frame.
@@ -1665,6 +1670,13 @@ internal sealed partial class EnemySync {
 
     /// <summary>El más cercano (quien le pegó hace poco cuenta como más cerca), con margen para no cambiar a cada paso.</summary>
     private ushort Pick(Enemy enemy, float now) {
+        // Lo reclamó un PC para una escena suya: con él, sin esperas
+        var claimed = ClaimedController(enemy, now);
+        if (claimed != 0) {
+            enemy.Candidate = 0;
+            return claimed;
+        }
+
         var at = (Vector2) enemy.Transform.position;
         ushort best = 0;
         var bestDistance = float.MaxValue;
@@ -1736,7 +1748,7 @@ internal sealed partial class EnemySync {
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
                     $"aplicados {_hitsApplied}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, golpes pasados al director {_directorEventsForwarded}, creados por directores seguidos {_directorSpawnsShown}, sobrantes {_directorSpawnsHidden}, muertes recibidas {_deathsReceived}, tomas {_takeovers}; sonidos enviados {_soundsSent}, " +
-                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}; de marionetas al dueño {_eventsToOwner}, recibidos {_eventsFromPuppets}");
+                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}; de marionetas al dueño {_eventsToOwner}, recibidos {_eventsFromPuppets}; reclamos enviados {_claimsSent}, recibidos {_claimsReceived}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {
                 continue;
