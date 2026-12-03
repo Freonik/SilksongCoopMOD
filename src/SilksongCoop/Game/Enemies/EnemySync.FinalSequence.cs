@@ -33,8 +33,9 @@ internal sealed partial class EnemySync {
     }
 
     /// <summary>
-    /// En el dueño, al morir con <c>HealthManager.Die</c>: un jefe cuya FSM principal pasó en ese momento a un estado de
-    /// muerte (ZERO HP → «Death Stagger» en la Hilandera) termina por su FSM, no con el cadáver de Die.
+    /// En el dueño, al morir con <c>HealthManager.Die</c> y muerte especial: un jefe cuya FSM principal pasó en ese
+    /// momento a un estado de muerte y se marcó muerto ella misma (ZERO HP → «Death Stagger», con SetIsDead, en la
+    /// Hilandera) termina por su FSM, no con el cadáver de Die.
     /// </summary>
     private bool EnteredOwnDeath(Enemy enemy, string before) {
         if (enemy.CalmStates == null || enemy.MainFsm == null || !enemy.MainFsm.enabled || enemy.Root == null ||

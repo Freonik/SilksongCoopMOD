@@ -218,9 +218,11 @@ internal sealed partial class EnemySync {
         }
 
         enemy.SpecialDying = false;
-        if (sync.EnteredOwnDeath(enemy, __state.FsmState)) {
-            // Su FSM lleva el final (la Hilandera: Hornet la enlaza y va a la memoria): matar la marioneta con Die la
-            // quitaba en los otros PC sin final. Cada uno sigue esa FSM con su Hornet
+        if (__state.Special && sync.EnteredOwnDeath(enemy, __state.FsmState)) {
+            // Muerte especial cuya FSM se marca muerta ella misma al recibir ZERO HP y lleva el final (la Hilandera:
+            // SetIsDead en Death Stagger, Hornet la enlaza y va a la memoria). Matar la marioneta con Die la quitaba en
+            // los otros PC sin final: cada uno sigue esa FSM con su Hornet. Los jefes sin muerte especial siguen
+            // mandando la muerte (su cadáver sale de Die)
             sync.SendFinalSequence(enemy, enemy.MainFsm.ActiveStateName);
             return;
         }
