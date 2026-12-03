@@ -1,6 +1,7 @@
 using System;
 using HarmonyLib;
 using SilksongCoop.Util;
+using UnityEngine;
 
 namespace SilksongCoop.Game.Enemies;
 
@@ -64,6 +65,10 @@ internal sealed partial class EnemySync {
             return;
         }
 
+        if (!threaded && !thread.IsVisiblyThreaded) {
+            ClearThreadVisual(enemy);
+        }
+
         // Una vez por cambio del dueño: el fundido tarda y aún no se ve con hilo
         var asked = enemy.ThreadAsked;
         enemy.ThreadAsked = threaded;
@@ -88,6 +93,32 @@ internal sealed partial class EnemySync {
         } finally {
             _applyingThread = false;
         }
+    }
+
+    private static readonly int BlackThreadAmount = Shader.PropertyToID("_BlackThreadAmount");
+
+    /// <summary>
+    /// El material de los enemigos trae el hilo negro puesto (<c>_BlackThreadAmount</c> = 1) y es su BlackThreadState el
+    /// que lo pone a 0 al empezar. En una marioneta que se encendió tarde (los autómatas de la oleada de Cog_05) ese
+    /// componente ya estaba apagado por el mod y nunca lo hizo: se veía negra, como con hilo, aunque no lo tuviera.
+    /// </summary>
+    private static void ClearThreadVisual(Enemy enemy) {
+        var renderer = enemy.Renderer;
+        if (enemy.ThreadVisualSet || renderer == null || renderer.sharedMaterial == null ||
+            !renderer.sharedMaterial.HasProperty(BlackThreadAmount)) {
+            return;
+        }
+
+        enemy.ThreadVisualSet = true;
+        var block = new MaterialPropertyBlock();
+        renderer.GetPropertyBlock(block);
+        if (block.HasFloat(BlackThreadAmount)) {
+            return;
+        }
+
+        block.SetFloat(BlackThreadAmount, 0f);
+        renderer.SetPropertyBlock(block);
+        Log.Info($"{enemy.Root.name}: sin hilo negro en el material, como en el PC de {enemy.Controller} (aquí su BlackThreadState no llegó a empezar)");
     }
 
     /// <summary>Al pasar a moverlo aquí: si ya se ve con hilo, sus ataques de hilo empiezan aquí (en la marioneta no corrían).</summary>

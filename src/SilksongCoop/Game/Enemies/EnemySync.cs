@@ -124,6 +124,9 @@ internal sealed partial class EnemySync {
         /// <summary>Marioneta: lo último que dijo el dueño de su hilo (para transformarla una sola vez).</summary>
         public bool ThreadAsked;
 
+        /// <summary>Marioneta: ya se le puso el material sin hilo (lo que haría su BlackThreadState, que aquí no corre).</summary>
+        public bool ThreadVisualSet;
+
         /// <summary>Color del sprite (RGBA) y Z al registrarlo; si su FSM los cambió alguna vez, viajan en su estado.</summary>
         public uint InitialColor;
 
