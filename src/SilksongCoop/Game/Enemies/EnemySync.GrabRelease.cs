@@ -1,0 +1,87 @@
+using System;
+using SilksongCoop.Util;
+using UnityEngine;
+
+namespace SilksongCoop.Game.Enemies;
+
+/// <summary>
+/// Agarres sin nadie que suelte. Un enemigo que agarra a Hornet le manda «HERO GRAB» a su FSM «Roar and Wound States»
+/// (invisible, aturdida y sin mando) y la suelta él mismo al acabar. Solo, Hornet no puede pegarle mientras la tiene, pero
+/// en coop el compañero sí puede matarlo: Groal, muerto con ella en la boca, solo la escupe si ya había llegado a
+/// «Capture», y Hornet se quedaba invisible y sin mando para siempre.
+/// <para>
+/// Si la Hornet de aquí sigue en el estado de agarre sin ningún enemigo vivo cerca durante <see cref="OrphanGrabSeconds"/>,
+/// se le manda «HERO GRAB RELEASE FORCED», la transición global con la que el juego la suelta desde cualquier estado.
+/// La espera deja que el jefe haga su propia salida (Groal tarda 3,5 s en escupirla al morir).
+/// </para>
+/// </summary>
+internal sealed partial class EnemySync {
+    private const string HeroWoundFsm = "Roar and Wound States";
+    private const string ForcedRelease = "HERO GRAB RELEASE FORCED";
+    private const float OrphanGrabSeconds = 6f;
+
+    private PlayMakerFSM _heroWound;
+    private GameObject _heroWoundOwner;
+
+    /// <summary>Desde cuándo la Hornet de aquí está agarrada sin enemigo vivo cerca (negativo: no lo está).</summary>
+    private float _orphanGrabSince = -1f;
+
+    private int _grabsReleased;
+
+    private static bool IsGrabState(string state) => state is "Hero Grab" or "Hero Grab Invuln";
+
+    private void UpdateOrphanGrab(float now) {
+        var hero = HeroController.instance;
+        if (hero == null) {
+            _orphanGrabSince = -1f;
+            return;
+        }
+
+        if (_heroWound == null || _heroWoundOwner != hero.gameObject) {
+            _heroWoundOwner = hero.gameObject;
+            _heroWound = null;
+            foreach (var fsm in hero.GetComponents<PlayMakerFSM>()) {
+                if (fsm.FsmName == HeroWoundFsm) {
+                    _heroWound = fsm;
+                    break;
+                }
+            }
+        }
+
+        if (_heroWound == null || !_heroWound.enabled || !IsGrabState(_heroWound.ActiveStateName) || HolderNear(hero)) {
+            _orphanGrabSince = -1f;
+            return;
+        }
+
+        if (_orphanGrabSince < 0f) {
+            _orphanGrabSince = now;
+            return;
+        }
+
+        if (now - _orphanGrabSince < OrphanGrabSeconds) {
+            return;
+        }
+
+        _orphanGrabSince = -1f;
+        try {
+            Log.Warn($"Hornet seguía agarrada ({_heroWound.ActiveStateName}) sin ningún enemigo vivo cerca: se suelta");
+            _heroWound.SendEvent(ForcedRelease);
+            _grabsReleased++;
+        } catch (Exception e) {
+            Log.Error("Soltar a Hornet de un agarre sin enemigo", e);
+        }
+    }
+
+    /// <summary>Un enemigo vivo junto a Hornet que puede ser quien la tiene.</summary>
+    private static bool HolderNear(HeroController hero) {
+        Vector2 position = hero.transform.position;
+        foreach (var health in HealthManager.EnumerateActiveEnemies()) {
+            if (health != null && !health.isDead &&
+                Vector2.Distance(health.transform.position, position) < HoldRange) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

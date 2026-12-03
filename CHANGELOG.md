@@ -57,6 +57,8 @@
     created them. Before, they kept going forever on the partner's screen.
   - Hits landed from the PC that moves an enemy (or by a room hazard) show their effects (cogs, blood, flash, sound)
     on the other PCs too. Before, only hits on the puppet showed them.
+  - If a partner kills an enemy that is holding your Hornet (Groal with her in its mouth) and the enemy never lets go,
+    she is released after a few seconds. Before, she stayed invisible and without control.
 - **Slab gear:** when a captured player gets their gear back in the Slab, everyone else still without a cloak gets
   theirs back too (crest, tools and stored rosaries), with a notice. Anyone still cloakless once the cloak fight is
   done in the world gets it back on their own. Before, a partner who arrived after someone else finished that fight

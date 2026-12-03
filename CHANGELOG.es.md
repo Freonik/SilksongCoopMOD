@@ -57,6 +57,8 @@
     los PC cuando se apagan en el que los creó. Antes, en el compañero seguían saliendo sin fin.
   - Los golpes que da el PC que mueve a un enemigo (o un peligro de la sala) sacan sus efectos (engranajes, sangre,
     destello, sonido) también en los demás PC. Antes solo se veían los golpes a la marioneta.
+  - Si un compañero mata a un enemigo que tiene agarrada a tu Hornet (Groal con ella en la boca) y el enemigo no la
+    suelta, se suelta sola a los pocos segundos. Antes se quedaba invisible y sin control.
 - **Equipo de la Losa:** cuando un capturado recupera su equipo en la Losa, los demás que siguen sin capa recuperan el
   suyo (blasón, herramientas y rosarios guardados), con un aviso. Quien sigue sin capa con la pelea de la capa ya
   terminada en el mundo lo recupera solo. Antes, un compañero que llegaba después de que otro terminara esa pelea se
