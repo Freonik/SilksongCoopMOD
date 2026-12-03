@@ -82,6 +82,18 @@ public static partial class Program {
                kind == EnemyFrame.HealthKind.Died && health.Count == 1 && health[0].Id == 3 && health[0].Hp == -4 &&
                float.IsNaN(health[0].Direction) && health[0].AttackType == 2, "la muerte no llegó igual");
 
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteHealthHeader(writer, 77, EnemyFrame.HealthKind.Revived, 1);
+        EnemyFrame.WriteHealth(writer, EnemyFrame.HealthKind.Revived, new EnemyFrame.Health { Id = 5, Hp = 50 });
+        Assert(EnemyFrame.ReadHealth(NewReviveReader(buffer, writer.Length), out scene, out kind, health) &&
+               kind == EnemyFrame.HealthKind.Revived && health.Count == 1 && health[0].Id == 5 && health[0].Hp == 50,
+            "la vuelta a la vida no llegó igual");
+
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteHealthHeader(writer, 77, (EnemyFrame.HealthKind) 4, 0);
+        Assert(!EnemyFrame.ReadHealth(NewReviveReader(buffer, writer.Length), out scene, out kind, health),
+            "un tipo de vida desconocido no se rechazó");
+
         var handover = new EnemyFrame.Handover { SceneHash = 77, Id = 3, To = 2, VelocityX = -4f, VelocityY = 1f };
         handover.States.Add(new KeyValuePair<string, string>("Control", "Attack Antic"));
         handover.States.Add(new KeyValuePair<string, string>("Berry Sprite", ""));

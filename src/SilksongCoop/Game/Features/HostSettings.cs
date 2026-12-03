@@ -35,7 +35,7 @@ internal sealed class HostOption {
 
 /// <summary>
 /// Ajustes de la partida que decide el anfitrión y valen para todos: si la pausa para el juego, si se pueden regalar
-/// rosarios y si se puede ir con un compañero. Se guardan en el mundo del anfitrión (<see cref="CoopWorldInfo.HostOptions"/>),
+/// rosarios, si se puede ir con un compañero, revivir, captura en grupo y la vida extra de jefes y enemigos. Se guardan en el mundo del anfitrión (<see cref="CoopWorldInfo.HostOptions"/>),
 /// se envían a cada jugador al entrar y a todos al cambiarlos; los invitados solo los ven. Sin partida, los de por defecto.
 /// </summary>
 internal static class HostSettings {
@@ -88,9 +88,33 @@ internal static class HostSettings {
     public static readonly HostOption GroupCaptureOption = new("groupCapture", "Captura en grupo", "Group capture",
         YesNoEs, YesNoEn, 0);
 
+    private static readonly string[] BossHealthLabelsEs = { "1×", "1,25×", "1,5×", "2×", "2,5×", "3×" };
+    private static readonly string[] BossHealthLabelsEn = { "1×", "1.25×", "1.5×", "2×", "2.5×", "3×" };
+    private static readonly float[] BossHealthValues = { 1f, 1.25f, 1.5f, 2f, 2.5f, 3f };
+
+    /// <summary>
+    /// Cuánta vida tienen los jefes con un compañero (ver <see cref="Difficulty"/>): con más compañeros se suma lo mismo
+    /// otra vez por cada uno. Por defecto 1,5×.
+    /// </summary>
+    public static readonly HostOption BossHealthOption = new("bossHealth", "Vida de los jefes", "Boss health",
+        BossHealthLabelsEs, BossHealthLabelsEn, 2);
+
+    private static readonly float[] EnemyHealthValues = { 1f, 1.25f, 1.5f, 2f };
+
+    /// <summary>Lo mismo para los demás enemigos. Por defecto 1× (como jugando solo).</summary>
+    public static readonly HostOption EnemyHealthOption = new("enemyHealth", "Vida de los enemigos", "Enemy health",
+        new[] { "1×", "1,25×", "1,5×", "2×" }, new[] { "1×", "1.25×", "1.5×", "2×" }, 0);
+
+    /// <summary>
+    /// Si la vida extra cuenta a todos los de la partida (Sí, por defecto: no cambia a mitad de un combate aunque alguien
+    /// se vaya o caiga) o solo a los compañeros de la sala (los caídos también).
+    /// </summary>
+    public static readonly HostOption WholePartyOption = new("wholeParty", "Vida extra igual para toda la partida",
+        "Same extra health for the whole party", YesNoEs, YesNoEn, 0);
+
     public static readonly HostOption[] Options = {
         PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench,
-        RespawnWithHostOption, GroupCaptureOption
+        RespawnWithHostOption, GroupCaptureOption, BossHealthOption, EnemyHealthOption, WholePartyOption
     };
 
     private static readonly int[] ReviveSeconds = { 1, 2, 3, 5 };
@@ -139,6 +163,17 @@ internal static class HostSettings {
 
     /// <summary>Si al atrapar la Mosca de Losa a uno, los de su sala van también.</summary>
     public static bool GroupCapture => Values[IndexOf(GroupCaptureOption)] == 0;
+
+    /// <summary>Vida de los jefes con un compañero (1 = como solo).</summary>
+    public static float BossHealth => BossHealthValues[Clamp(Values[IndexOf(BossHealthOption)], BossHealthValues.Length)];
+
+    /// <summary>Vida de los demás enemigos con un compañero (1 = como solo).</summary>
+    public static float EnemyHealth => EnemyHealthValues[Clamp(Values[IndexOf(EnemyHealthOption)], EnemyHealthValues.Length)];
+
+    /// <summary>Si la vida extra cuenta a toda la partida (si no, a los compañeros de la sala).</summary>
+    public static bool WholeParty => Values[IndexOf(WholePartyOption)] == 0;
+
+    private static int Clamp(int value, int length) => Math.Max(0, Math.Min(length - 1, value));
 
     public static int Get(HostOption option)=> Values[IndexOf(option)];
 

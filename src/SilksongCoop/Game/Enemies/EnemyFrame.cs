@@ -37,6 +37,15 @@ internal static class EnemyFrame {
     public const byte FlipYBit = 8;
     public const byte NegativeScaleYBit = 16;
 
+    /// <summary>La caja de golpes del enemigo está encendida (el que revive espera escondido y sin ella).</summary>
+    public const byte ColliderBit = 32;
+
+    /// <summary>
+    /// El juego lo da por muerto (<c>isDead</c>) aunque el mod no: los que su FSM marca muertos y esconde para reciclarlos
+    /// (<c>SetIsDead</c>). En la marioneta igual, para que los golpes de aquí lo ignoren o le lleguen como en el dueño.
+    /// </summary>
+    public const byte IsDeadBit = 64;
+
     /// <summary>Sin animación (el enemigo no tiene animador o no tiene clip).</summary>
     public const ushort NoClip = ushort.MaxValue;
 
@@ -251,7 +260,13 @@ internal static class EnemyFrame {
         Died = 1,
 
         /// <summary>Ya estaba muerto cuando entró este jugador: se esconde sin botín.</summary>
-        AlreadyDead = 2
+        AlreadyDead = 2,
+
+        /// <summary>
+        /// Volvió a la vida en el PC donde corre su FSM (los que reviven solos o los hijos que su creador recicla): en
+        /// las copias deja de estar muerto, con esta vida.
+        /// </summary>
+        Revived = 3
     }
 
     public struct Health {
@@ -284,7 +299,7 @@ internal static class EnemyFrame {
         sceneHash = reader.ReadUShort();
         kind = (HealthKind) reader.ReadByte();
         var count = reader.ReadByte();
-        if (kind > HealthKind.AlreadyDead || count > MaxEntriesPerMessage) {
+        if (kind > HealthKind.Revived || count > MaxEntriesPerMessage) {
             return false;
         }
 

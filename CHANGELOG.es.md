@@ -12,6 +12,16 @@
 - **Los enemigos que invoca otro enemigo se ven y se golpean en todos los PC:** antes solo existían en el PC que movía
   al que los invocaba. Ahora se crean en todos, los mueve ese PC y sus golpes y su muerte se comparten como los de
   cualquier otro enemigo.
+- **Vida extra con compañeros** (ajustes del anfitrión en el panel «Multijugador» de la pausa): «Vida de los jefes»
+  (1,5× por defecto) y «Vida de los enemigos» (1× por defecto) son la vida con un compañero; cada compañero más suma lo
+  mismo otra vez. No se les sube la vida (las fases de los jefes dependen de ella): se divide el daño que reciben en el
+  PC que los mueve, guardando lo que sobra del redondeo para el golpe siguiente, así el total es justo el elegido. «Vida
+  extra igual para toda la partida» (activado por defecto) cuenta a todos los de la partida, estén donde estén;
+  desactivado, solo a los compañeros de la sala.
+- **Los enemigos que se esconden «muertos» y vuelven** (las moscas del Gloom Beast y las del Maestro) se ven y se
+  golpean igual en todos los PC: su caja de golpes y si el juego los da por muertos vienen del PC que los mueve. Antes
+  los compañeros no podían golpear a las moscas del Maestro. Los enemigos que recicla otro van siempre con el PC que
+  mueve a ese, y uno que vuelve a la vida tras morir de verdad vuelve en todos los PC.
 
 ## Sin publicar (0.9.0)
 

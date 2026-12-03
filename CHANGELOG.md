@@ -12,6 +12,15 @@
 - **Enemies summoned by another enemy can be seen and hit on every PC:** before, they only existed on the PC that moved
   their summoner. Now they're created on every PC, that PC moves them, and their hits and death are shared like any
   other enemy's.
+- **Extra health with partners** (host settings in the pause "Multiplayer" panel): "Boss health" (1.5× by default)
+  and "Enemy health" (1× by default) are the health with one partner; each extra partner adds the same again. Their
+  health doesn't go up (boss phases depend on it): the damage they take is divided on the PC that moves them, carrying
+  the rounding over to the next hit so the total is exactly the chosen one. "Same extra health for the whole party" (on
+  by default) counts everyone in the game, wherever they are; turned off, only the partners in the room count.
+- **Enemies that hide "dead" and come back** (the Gloom Beast's flies, the Maestro's flies) now look and take hits the
+  same on every PC: their hitbox and whether the game counts them as dead come from the PC that moves them. Before,
+  partners couldn't hit the Maestro's flies. The enemies that another one recycles always go with the PC that moves
+  that one, and an enemy that comes back to life after really dying comes back on every PC.
 
 ## Unreleased (0.9.0)
 

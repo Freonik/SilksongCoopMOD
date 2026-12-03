@@ -102,6 +102,18 @@ internal sealed partial class EnemySync {
         public Renderer Renderer;
         public Rigidbody2D Body;
 
+        /// <summary>Su caja de golpes: su FSM la apaga al esconderlo (muerto esperando volver), y la marioneta igual.</summary>
+        public Collider2D Collider;
+
+        /// <summary>
+        /// Enemigo cuya FSM lo maneja (lo creó, lo recicla o le manda órdenes): lo mueve siempre el mismo PC que a él. Ver
+        /// EnemySync.Followers.
+        /// </summary>
+        public Enemy Leader;
+
+        /// <summary>Reparto: a quién le toca en esta vuelta (para que sus seguidores vayan con él).</summary>
+        public ushort Planned;
+
         /// <summary>PC que lo mueve (0 = aún no se sabe).</summary>
         public ushort Controller;
 
@@ -343,6 +355,7 @@ internal sealed partial class EnemySync {
         UpdatePuppets();
         SweepLaunched(now);
         if (_session.CanSend) {
+            CheckRevived();
             SendStates(now);
             SendHealth(now);
             SendSpawns();
@@ -401,6 +414,12 @@ internal sealed partial class EnemySync {
             }
 
             try {
+                LinkFollowers();
+            } catch (Exception e) {
+                Log.Error($"Enemigos que maneja otro en {_scene}", e);
+            }
+
+            try {
                 RequestFightState();
             } catch (Exception e) {
                 Log.Error($"Preguntar cómo va la pelea de {_scene}", e);
@@ -419,6 +438,11 @@ internal sealed partial class EnemySync {
             if (found > 0) {
                 _fsmOwners.Clear();
                 Log.Info($"Enemigos nuevos en {_scene}: {found}");
+                try {
+                    LinkFollowers();
+                } catch (Exception e) {
+                    Log.Error($"Enemigos que maneja otro en {_scene}", e);
+                }
             }
         }
     }
@@ -462,6 +486,7 @@ internal sealed partial class EnemySync {
             Sprite = health.GetComponent<tk2dBaseSprite>(),
             Renderer = health.GetComponent<Renderer>(),
             Body = health.GetComponent<Rigidbody2D>(),
+            Collider = health.GetComponent<Collider2D>(),
             Controller = summonId != 0 ? summonController : OwnerOfScene()
         };
         _enemies[id] = enemy;
@@ -717,6 +742,14 @@ internal sealed partial class EnemySync {
             enemy.Renderer.enabled = (state.Extra & EnemyFrame.RendererBit) != 0;
         }
 
+        if (enemy.Collider != null) {
+            enemy.Collider.enabled = (state.Extra & EnemyFrame.ColliderBit) != 0;
+        }
+
+        if (enemy.Health != null) {
+            enemy.Health.isDead = (state.Extra & EnemyFrame.IsDeadBit) != 0;
+        }
+
         if (enemy.Sprite != null) {
             var flipX = (state.Extra & EnemyFrame.FlipXBit) != 0;
             var flipY = (state.Extra & EnemyFrame.FlipYBit) != 0;
@@ -852,6 +885,14 @@ internal sealed partial class EnemySync {
 
         if (scale.y < 0f) {
             extra |= EnemyFrame.NegativeScaleYBit;
+        }
+
+        if (enemy.Collider != null && enemy.Collider.enabled) {
+            extra |= EnemyFrame.ColliderBit;
+        }
+
+        if (enemy.Health != null && enemy.Health.isDead) {
+            extra |= EnemyFrame.IsDeadBit;
         }
 
         var clip = EnemyFrame.NoClip;
@@ -1126,12 +1167,8 @@ internal sealed partial class EnemySync {
 
         if (!_scanned) {
             // Llegó antes de buscar los enemigos de la sala: los muertos se esconden al encontrarlos
-            if (kind != EnemyFrame.HealthKind.Update) {
-                foreach (var health in _readHealth) {
-                    if (_pendingDead.Count < MaxPending) {
-                        _pendingDead.Add(health.Id);
-                    }
-                }
+            foreach (var health in _readHealth) {
+                NotePending(kind, health.Id);
             }
 
             return;
@@ -1139,10 +1176,7 @@ internal sealed partial class EnemySync {
 
         foreach (var health in _readHealth) {
             if (!_enemies.TryGetValue(health.Id, out var enemy)) {
-                if (kind != EnemyFrame.HealthKind.Update && _pendingDead.Count < MaxPending) {
-                    _pendingDead.Add(health.Id);
-                }
-
+                NotePending(kind, health.Id);
                 continue;
             }
 
@@ -1166,7 +1200,19 @@ internal sealed partial class EnemySync {
                     }
 
                     break;
+                case EnemyFrame.HealthKind.Revived:
+                    ReviveHere(from, enemy, health.Hp);
+                    break;
             }
+        }
+    }
+
+    /// <summary>Vida o muerte de un enemigo que aún no está registrado aquí: los muertos se esconden al encontrarlos.</summary>
+    private void NotePending(EnemyFrame.HealthKind kind, uint id) {
+        if (kind == EnemyFrame.HealthKind.Revived) {
+            _pendingDead.Remove(id);
+        } else if (kind != EnemyFrame.HealthKind.Update && _pendingDead.Count < MaxPending) {
+            _pendingDead.Add(id);
         }
     }
 
@@ -1303,8 +1349,18 @@ internal sealed partial class EnemySync {
             }
 
             var target = enemy.Alive && enemy.Root.activeInHierarchy ? Pick(enemy, now) : enemy.Controller;
+            enemy.Planned = target != 0 ? target : _session.LocalId;
+        }
+
+        foreach (var enemy in _enemies.Values) {
+            if (enemy.Root == null) {
+                continue;
+            }
+
+            // Los que maneja otro enemigo van con él (también muertos: vuelven a la vida en su PC)
+            var target = FollowTarget(enemy);
             if (target == 0) {
-                target = _session.LocalId;
+                target = enemy.Planned;
             }
 
             if (target != enemy.Controller) {
@@ -1417,7 +1473,7 @@ internal sealed partial class EnemySync {
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
                     $"aplicados {_hitsApplied}, muertes recibidas {_deathsReceived}, tomas {_takeovers}; sonidos enviados {_soundsSent}, " +
-                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}");
+                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {
                 continue;

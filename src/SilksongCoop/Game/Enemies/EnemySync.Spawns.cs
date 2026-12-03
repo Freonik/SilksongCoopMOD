@@ -128,7 +128,7 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            var summon = SummonOf(copy, created.Prefab);
+            var summon = SummonOf(copy, created.Prefab, enemy);
             if (summon == null && !ShouldCopy(copy, created.Prefab)) {
                 continue;
             }
@@ -173,7 +173,7 @@ internal sealed partial class EnemySync {
     /// Si lo creado es un enemigo (y no de Hornet), lo apunta aquí como invocación con una identidad nueva, movida por
     /// este PC; null si no lo es.
     /// </summary>
-    private HealthManager SummonOf(GameObject copy, string prefab) {
+    private HealthManager SummonOf(GameObject copy, string prefab, Enemy creator) {
         var health = copy.GetComponentInChildren<HealthManager>(true);
         // (sin mirar la sala: lo que sale de un pool puede colgar de un objeto de fuera de ella)
         if (health == null || HeroOwnership.IsOwned(copy.transform)) {
@@ -185,6 +185,7 @@ internal sealed partial class EnemySync {
             return null;
         }
 
+        Follow(_byHealth[health], creator);
         _summonsSent++;
         if (_copiedPrefabs.Add(prefab)) {
             Log.Info($"Lo que crean los enemigos: «{prefab}» es un enemigo, se crea en los otros PC como marioneta");
@@ -316,6 +317,7 @@ internal sealed partial class EnemySync {
         }
 
         if (Register(health, summonId, from.Id)) {
+            Follow(_byHealth[health], creator);
             _summonsMade++;
             Log.Info($"Invocación «{prefab}» de {creator.Root.name}, del PC de {from.Id}: creada aquí como marioneta");
         }
