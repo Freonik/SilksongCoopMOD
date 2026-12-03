@@ -27,6 +27,9 @@
   Ahora lo decide el PC que lo mueve, y en los demás se transforma con el mismo fundido cuando se transforma allí.
 - Los enemigos conservan en todos los PC el **color y la profundidad** que les dan sus acciones: las moscas del Maestro
   vuelven negras desde el fondo y se funden a su color mientras bajan. Antes los compañeros las veían negras.
+- **Los enemigos que coloca y despierta una pieza de la sala** (las trampillas de los autómatas de Cog_05) salen igual
+  aunque la active un compañero que no los mueve: el PC que los mueve hace con su propia pieza lo mismo, en el mismo
+  sitio, y no lo repite cuando llega él. Antes, en ese PC nacían fuera de la vista y se volvían a dormir.
 - **Lo que una sala elige al azar entre grupos de enemigos** (la oleada de autómatas de Cog_05 tras su arena) sale
   igual en todos los PC: manda la elección del dueño de la sala. Antes, cada PC encendía otra oleada y el compañero veía
   enemigos quietos mientras los que se movían eran invisibles.

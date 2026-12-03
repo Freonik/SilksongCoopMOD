@@ -234,6 +234,8 @@ internal sealed partial class EnemySync {
     private void ScanRoomFsms() {
         _roomEventRate.Clear();
         _roomFsms.Clear();
+        _roomPlacements.Clear();
+        _pendingPlacements.Clear();
         _roomFsmIds.Clear();
         _bossControls.Clear();
         _ledScenes.Clear();

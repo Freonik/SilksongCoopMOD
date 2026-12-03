@@ -222,6 +222,10 @@ internal sealed partial class EnemySync {
         public bool HasFinalTarget;
         public Vector2 FinalTarget;
 
+        /// <summary>Marioneta: dónde se dibujó por última vez con lo que llega del dueño (para ver si la sala la movió aquí).</summary>
+        public Vector2 Drawn;
+        public bool HasDrawn;
+
         public HashSet<string> CalmStates;
 
         /// <summary>Jefe a mitad de un ataque (lo dice el dueño): solo cambia de dueño en calma.</summary>
@@ -874,6 +878,8 @@ internal sealed partial class EnemySync {
 
         var t = enemy.Transform;
         t.position = new Vector3(state.X, state.Y, t.position.z);
+        enemy.Drawn = new Vector2(state.X, state.Y);
+        enemy.HasDrawn = true;
         var scale = t.localScale;
         var sx = Mathf.Abs(scale.x) * (state.FacingRight ? 1f : -1f);
         var sy = Mathf.Abs(scale.y) * ((state.Extra & EnemyFrame.NegativeScaleYBit) != 0 ? -1f : 1f);

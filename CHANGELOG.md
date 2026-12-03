@@ -26,6 +26,9 @@
   moves it decides, and the others turn it with the same fade when it turns there.
 - Enemies keep the **color and depth** their actions give them on every PC: the Maestro's flies come back black from
   the background and fade into their color while they come down. Before, partners saw them black.
+- **Enemies that a room piece places and wakes** (the automaton trapdoors in Cog_05) come out the same even when a
+  partner who doesn't move them sets it off: the PC that moves them does the same with its own piece, in the same spot,
+  and doesn't repeat it when that player arrives. Before, on that PC they spawned out of view and fell back asleep.
 - **What a room picks at random among groups of enemies** (the automaton wave in Cog_05 after its arena) is the same
   on every PC: the room owner's pick wins. Before, each PC turned on a different wave and the partner saw idle enemies
   while the ones that moved were invisible.
