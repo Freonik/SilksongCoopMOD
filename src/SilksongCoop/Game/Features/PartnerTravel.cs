@@ -115,7 +115,7 @@ internal sealed class PartnerTravel {
     }
 
     /// <summary>Lo que impide moverse a Hornet local ahora (null si nada).</summary>
-    private static string LocalBusy() {
+    internal static string LocalBusy() {
         var hero = HeroController.instance;
         var gm = GameManager.instance;
         var pd = PlayerData.instance;
@@ -137,6 +137,11 @@ internal sealed class PartnerTravel {
 
         if (gm.GameState == GlobalEnums.GameState.CUTSCENE) {
             return Lang.T("Ahora no se puede: hay una escena", "Not now: there's a cutscene");
+        }
+
+        // Colgada de algo y sin mando: una jaula (la de la Losa, la del banco trampa) o un agarre
+        if (hero.controlReqlinquished && hero.transform.parent != null) {
+            return Lang.T("Ahora no se puede: estás atrapada", "Not now: you're trapped");
         }
 
         return null;

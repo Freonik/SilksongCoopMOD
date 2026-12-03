@@ -73,6 +73,13 @@ internal sealed partial class EnemySync {
     /// <summary>Lo que espera el nuevo dueño el traspaso antes de seguir con lo que tiene.</summary>
     private const float HandoverWait = 1f;
 
+    /// <summary>
+    /// Hasta dónde un enemigo cuenta como «agarrando» a la Hornet de su dueño cuando ella está sin mando (agarres, la
+    /// Mosca de Losa con Hornet en la jaula). Mientras tanto no cambia de dueño: el PC nuevo seguiría la FSM a mitad del
+    /// agarre con su propia Hornet.
+    /// </summary>
+    private const float HoldRange = 8f;
+
     /// <summary>Lo que se guarda lo que llega antes de encontrar al enemigo (sala aún sin escanear).</summary>
     private const int MaxPending = 256;
 
@@ -119,6 +126,14 @@ internal sealed partial class EnemySync {
         public PlayerSnapshot LastSent;
         public ulong LastSentParts;
         public byte LastSentGuard;
+
+        /// <summary>Tiene agarrada a la Hornet de su dueño (lo dice el dueño): no cambia de dueño.</summary>
+        public bool Holding;
+
+        /// <summary>Vida y partes encendidas al encontrarlo en la sala, para dejarlo como al entrar.</summary>
+        public int InitialHp;
+
+        public ulong InitialParts;
 
         /// <summary>Marioneta: lo último que dijo el dueño de sus partes (solo se cambia lo que él cambió).</summary>
         public ulong KnownParts;
@@ -409,6 +424,8 @@ internal sealed partial class EnemySync {
             enemy.Parts.Add(part);
         }
 
+        enemy.InitialHp = health.hp;
+        enemy.InitialParts = ReadParts(enemy);
         if (_pendingControl.TryGetValue(id, out var controller)) {
             _pendingControl.Remove(id);
             enemy.Controller = controller;
@@ -519,6 +536,7 @@ internal sealed partial class EnemySync {
         }
 
         enemy.Puppet = false;
+        enemy.Holding = false;
         if (enemy.Root == null) {
             return;
         }
@@ -689,7 +707,8 @@ internal sealed partial class EnemySync {
             PollSources(enemy);
             var state = Read(enemy);
             var parts = ReadParts(enemy);
-            var guard = EnemyFrame.Guard(enemy.Health.IsInvincible, enemy.Health.InvincibleFromDirection);
+            enemy.Holding = HoldsLocalHero(enemy);
+            var guard = EnemyFrame.Guard(enemy.Health.IsInvincible, enemy.Health.InvincibleFromDirection, enemy.Holding);
             if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
                 guard == enemy.LastSentGuard && time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
@@ -716,6 +735,18 @@ internal sealed partial class EnemySync {
 
             _session.End();
         }
+    }
+
+    /// <summary>Si este enemigo (de este PC) tiene agarrada a Hornet local: ella sin mando y pegada a él.</summary>
+    private static bool HoldsLocalHero(Enemy enemy) {
+        var hero = HeroController.instance;
+        var pd = PlayerData.instance;
+        if (hero == null || pd == null || !hero.controlReqlinquished || pd.atBench || Features.Revive.LocalDowned ||
+            enemy.Transform == null) {
+            return false;
+        }
+
+        return Vector2.Distance(hero.transform.position, enemy.Transform.position) < HoldRange;
     }
 
     private static bool SameLook(in PlayerSnapshot a, in PlayerSnapshot b) =>
@@ -889,6 +920,7 @@ internal sealed partial class EnemySync {
                 // La guardia la pone la FSM del dueño: con ella, un golpe bloqueado tampoco quita vida aquí
                 enemy.Health.IsInvincible = EnemyFrame.GuardInvincible(entry.Guard);
                 enemy.Health.InvincibleFromDirection = EnemyFrame.GuardDirection(entry.Guard);
+                enemy.Holding = EnemyFrame.GuardHolding(entry.Guard);
             } catch (Exception e) {
                 Log.Warn($"Partes de {enemy.Path}: {e.Message}");
             }
@@ -935,11 +967,44 @@ internal sealed partial class EnemySync {
             var previousHere = _session.TryGetPlayer(previous, out var player) && player.Scene == _scene && previous != me;
             if (previousHere) {
                 enemy.TakeDeadline = Time.unscaledTime + HandoverWait;
+            } else if (enemy.Holding) {
+                // Se fue con el enemigo agarrándolo (la Mosca de Losa se lo llevó a la jaula): en su PC la sala se
+                // descargó; aquí el enemigo vuelve a como estaba al entrar, no a mitad del agarre
+                TakeControl(enemy, null, "el que lo movía se fue agarrado");
+                ResetAfterHold(enemy);
             } else {
                 TakeControl(enemy, null, "el que lo movía se fue");
             }
         } else if (controller != me && !enemy.Puppet) {
             MakePuppet(enemy);
+        }
+    }
+
+    /// <summary>El enemigo como al entrar en la sala: vida, partes, FSM en su estado inicial y su animación de siempre.</summary>
+    private void ResetAfterHold(Enemy enemy) {
+        try {
+            if (enemy.InitialHp > 0) {
+                enemy.Health.hp = enemy.InitialHp;
+                enemy.KnownHp = enemy.InitialHp;
+            }
+
+            enemy.Health.IsInvincible = false;
+            enemy.HasParts = false;
+            ApplyParts(enemy, enemy.InitialParts);
+            foreach (var fsm in enemy.Root.GetComponentsInChildren<PlayMakerFSM>(true)) {
+                var start = fsm.Fsm.StartState;
+                if (fsm.enabled && !string.IsNullOrEmpty(start)) {
+                    fsm.SetState(start);
+                }
+            }
+
+            if (enemy.Animator != null && enemy.Animator.DefaultClip != null) {
+                enemy.Animator.Play(enemy.Animator.DefaultClip);
+            }
+
+            Log.Info($"{enemy.Root.name} vuelve a como estaba al entrar (vida {enemy.Health.hp})");
+        } catch (Exception e) {
+            Log.Warn($"Reiniciar {enemy.Path} tras el agarre: {e.Message}");
         }
     }
 
@@ -1221,6 +1286,12 @@ internal sealed partial class EnemySync {
         if (currentDistance == float.MaxValue) {
             enemy.Candidate = 0;
             return best;
+        }
+
+        // Tiene agarrada a la Hornet de su dueño: sigue con él hasta soltarla
+        if (enemy.Holding) {
+            enemy.Candidate = 0;
+            return enemy.Controller;
         }
 
         if (best == enemy.Controller || currentDistance - bestDistance < SwitchMargin) {

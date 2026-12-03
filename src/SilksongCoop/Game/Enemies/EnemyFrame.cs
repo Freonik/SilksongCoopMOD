@@ -52,14 +52,17 @@ internal static class EnemyFrame {
     }
 
     /// <summary>
-    /// Guardia de un enemigo: bit 0, invencible (bloquea golpes); bits 4 a 7, desde qué dirección bloquea
+    /// Guardia de un enemigo: bit 0, invencible (bloquea golpes); bit 1, tiene agarrada a la Hornet de su dueño (no
+    /// cambia de dueño hasta soltarla); bits 4 a 7, desde qué dirección bloquea
     /// (<c>HealthManager.InvincibleFromDirection</c>, 0 = desde todas). La pone la FSM del dueño; la marioneta la copia
     /// para que un golpe bloqueado no le quite vida antes de que el dueño lo rechace.
     /// </summary>
-    public static byte Guard(bool invincible, int fromDirection) =>
-        (byte) ((invincible ? 1 : 0) | ((fromDirection & 0x0F) << 4));
+    public static byte Guard(bool invincible, int fromDirection, bool holding = false) =>
+        (byte) ((invincible ? 1 : 0) | (holding ? 2 : 0) | ((fromDirection & 0x0F) << 4));
 
     public static bool GuardInvincible(byte guard) => (guard & 1) != 0;
+
+    public static bool GuardHolding(byte guard) => (guard & 2) != 0;
 
     public static int GuardDirection(byte guard) => guard >> 4;
 
@@ -113,7 +116,7 @@ internal static class EnemyFrame {
             state.Rotation = reader.ReadUShort();
             entry.Parts = reader.ReadULong();
             if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000 || GuardDirection(entry.Guard) > 13 ||
-                (entry.Guard & 0x0E) != 0) {
+                (entry.Guard & 0x0C) != 0) {
                 return false;
             }
 

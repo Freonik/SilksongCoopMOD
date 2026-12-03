@@ -22,7 +22,7 @@ public static partial class Program {
             Collection = 3, Rotation = 9000
         };
         var b = new PlayerSnapshot { X = 1f, Y = 2f, SpriteId = EnemyFrame.NoClip };
-        EnemyFrame.WriteState(writer, 0xDEADBEEF, a, 0x8000000000000005UL, EnemyFrame.Guard(true, 13));
+        EnemyFrame.WriteState(writer, 0xDEADBEEF, a, 0x8000000000000005UL, EnemyFrame.Guard(true, 13, holding: true));
         EnemyFrame.WriteState(writer, 5, b, 0);
         var states = new List<EnemyFrame.Entry>();
         Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out var scene, states), "estados rechazados");
@@ -31,10 +31,11 @@ public static partial class Program {
         Assert(states[0].Id == 0xDEADBEEF && read.Tick == 1234 && read.X == 12.5f && read.Y == -3.25f && read.FacingRight &&
                read.Extra == a.Extra && read.SpriteId == 7 && read.Collection == 3 && read.Rotation == 9000 &&
                states[0].Parts == 0x8000000000000005UL && EnemyFrame.GuardInvincible(states[0].Guard) &&
-               EnemyFrame.GuardDirection(states[0].Guard) == 13,
+               EnemyFrame.GuardDirection(states[0].Guard) == 13 && EnemyFrame.GuardHolding(states[0].Guard),
             "el primer estado no llegó igual");
         Assert(states[1].Id == 5 && !states[1].State.FacingRight && states[1].State.SpriteId == EnemyFrame.NoClip &&
-               !EnemyFrame.GuardInvincible(states[1].Guard) && EnemyFrame.GuardDirection(states[1].Guard) == 0,
+               !EnemyFrame.GuardInvincible(states[1].Guard) && EnemyFrame.GuardDirection(states[1].Guard) == 0 &&
+               !EnemyFrame.GuardHolding(states[1].Guard),
             "el segundo estado no llegó igual");
 
         writer = NewReviveWriter(buffer);
@@ -115,7 +116,7 @@ public static partial class Program {
         }
 
         // Guardia imposible: dirección fuera de las 14 del juego o bits sin uso
-        foreach (var guard in new byte[] { 14 << 4, 2 }) {
+        foreach (var guard in new byte[] { 14 << 4, 4, 8 }) {
             writer = NewReviveWriter(buffer);
             EnemyFrame.WriteStatesHeader(writer, 1, 1, 1);
             EnemyFrame.WriteState(writer, 1, new PlayerSnapshot(), 0, guard);

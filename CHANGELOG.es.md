@@ -2,6 +2,19 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.7.0)
+
+- **Captura en grupo** (ajuste nuevo del host, activado por defecto): cuando la Mosca de Losa atrapa a un jugador, los
+  que están en la misma sala van también a la Losa, cada uno a su jaula y con lo que el juego le hace al capturado
+  (rosarios guardados aparte, el blasón sin capa y sin herramientas). Los compañeros caídos en esa sala se levantan
+  antes con la vida completa para ir con el grupo, y quien está en un banco o en una escena va en cuanto termina. Los
+  que están en otra sala no se mueven: a todos se les avisa «Se llevaron a X a la Losa».
+- Un enemigo que tiene agarrada a la Hornet de un compañero (un agarre, o la Mosca de Losa con ella en su jaula) sigue
+  en el juego de ese compañero hasta soltarla, así que no puede acabar haciéndole la captura a otro. Si el compañero
+  sale de la sala atrapado, el enemigo vuelve a como estaba al entrar.
+- «Ir con un compañero» avisa de que no se puede mientras estás atrapada en una jaula.
+- Cambia el protocolo de red (versión 6): la 0.7.0 no se conecta con versiones anteriores.
+
 ## Sin publicar (0.6.0)
 
 - **Enemigos compartidos**: cada enemigo lo mueve el juego de un jugador, el que está más cerca, y los demás lo ven en el

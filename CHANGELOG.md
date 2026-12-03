@@ -2,6 +2,19 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.7.0)
+
+- **Group capture** (new host setting, on by default): when the Slab Fly catches a player, everyone in the same room is
+  taken to the Slab too, each into their own cage and with what the game does to whoever is caught (rosaries stored
+  away, the cloakless crest and no tools). Partners who are down in that room get up first with full health so they
+  go with the group, and anyone at a bench or in a cutscene goes as soon as they're free. Partners in another room
+  aren't moved: everyone is told "X was taken to the Slab".
+- An enemy that is holding a partner's Hornet (a grab, or the Slab Fly with her in its cage) stays with that partner's
+  game until it lets go, so it can't end up carrying out the capture on someone else. If the partner leaves the room
+  while caught, the enemy goes back to how it was when you entered.
+- "Go to a partner" explains that it can't be done while you're trapped in a cage.
+- The network protocol changes (version 6): 0.7.0 doesn't connect to earlier versions.
+
 ## Unreleased (0.6.0)
 
 - **Shared enemies**: each enemy is moved by one player's game, the closest one, and everyone else sees it in the same

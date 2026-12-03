@@ -81,9 +81,16 @@ internal static class HostSettings {
     public static readonly HostOption RespawnWithHostOption = new("respawnWithHost", "Reaparecer con el host",
         "Respawn with the host", YesNoEs, YesNoEn, 0);
 
+    /// <summary>
+    /// Si cuando la Mosca de Losa atrapa a uno, los que están en su sala van también a la jaula (ver
+    /// <see cref="CaptureSync"/>), para que el grupo recorra la Losa junto.
+    /// </summary>
+    public static readonly HostOption GroupCaptureOption = new("groupCapture", "Captura en grupo", "Group capture",
+        YesNoEs, YesNoEn, 0);
+
     public static readonly HostOption[] Options = {
         PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench,
-        RespawnWithHostOption
+        RespawnWithHostOption, GroupCaptureOption
     };
 
     private static readonly int[] ReviveSeconds = { 1, 2, 3, 5 };
@@ -129,6 +136,9 @@ internal static class HostSettings {
 
     /// <summary>Si al caer todos los invitados vuelven al banco del host.</summary>
     public static bool RespawnWithHost => Values[IndexOf(RespawnWithHostOption)] == 0;
+
+    /// <summary>Si al atrapar la Mosca de Losa a uno, los de su sala van también.</summary>
+    public static bool GroupCapture => Values[IndexOf(GroupCaptureOption)] == 0;
 
     public static int Get(HostOption option)=> Values[IndexOf(option)];
 

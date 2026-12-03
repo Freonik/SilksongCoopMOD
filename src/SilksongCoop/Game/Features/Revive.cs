@@ -127,6 +127,9 @@ internal sealed partial class Revive {
     /// <summary>Cuándo termina la animación de levantarse (0: no hay).</summary>
     private float _wakeUntil;
 
+    /// <summary>Si Hornet local está con la animación de levantarse (el control vuelve al acabar).</summary>
+    public bool Waking => _wakeUntil > 0f;
+
     static Revive() {
         MessageRoutes.Register(Downed, Route.Server, reliable: true);
         MessageRoutes.Register(ReviveRequest, Route.Server, reliable: true);
@@ -721,6 +724,33 @@ internal sealed partial class Revive {
             _downed.Remove(id);
             Log.Info($"El banco de {from.Id} levanta a {id} con la vida completa");
             HostRevived(id, true, from.Id);
+        }
+    }
+
+    /// <summary>
+    /// Anfitrión: la Mosca de Losa atrapó a un jugador en esa sala y, con la captura en grupo, los de la sala van también.
+    /// Los caídos de esa sala se levantan antes con la vida completa (como el banco), para ir con el grupo.
+    /// </summary>
+    public void RaiseForCapture(string scene, ushort by) {
+        if (_session == null || !_session.IsHost || !HostSettings.GroupCapture || string.IsNullOrEmpty(scene)) {
+            return;
+        }
+
+        List<ushort> rise = null;
+        foreach (var id in _downed) {
+            if (id != by && _session.TryGetPlayer(id, out var fallen) && fallen.Scene == scene) {
+                (rise ??= new List<ushort>()).Add(id);
+            }
+        }
+
+        if (rise == null) {
+            return;
+        }
+
+        foreach (var id in rise) {
+            _downed.Remove(id);
+            Log.Info($"Captura en grupo en {scene}: se levanta a {id} con la vida completa para ir a la Losa");
+            HostRevived(id, true, by);
         }
     }
 
