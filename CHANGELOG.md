@@ -33,7 +33,8 @@
   and doesn't repeat it when that player arrives. Before, on that PC they spawned out of view and fell back asleep.
 - **What a room picks at random among groups of enemies** (the automaton wave in Cog_05 after its arena) is the same
   on every PC: the room owner's pick wins. Before, each PC turned on a different wave and the partner saw idle enemies
-  while the ones that moved were invisible.
+  while the ones that moved were invisible. Also when it picks several in a row and how many: the acolytes that show
+  up when you return to the library (Library_01) are the same for everyone and move the same.
 - **Bosses, co-op pass:**
   - Bosses that start when someone walks into an area (Tormented Trobbio) now start even if a partner walks in while
     another PC moves the boss. Before, the fight could never start.
