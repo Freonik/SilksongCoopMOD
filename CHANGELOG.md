@@ -26,6 +26,9 @@
   moves it decides, and the others turn it with the same fade when it turns there.
 - Enemies keep the **color and depth** their actions give them on every PC: the Maestro's flies come back black from
   the background and fade into their color while they come down. Before, partners saw them black.
+- **What a room picks at random among groups of enemies** (the automaton wave in Cog_05 after its arena) is the same
+  on every PC: the room owner's pick wins. Before, each PC turned on a different wave and the partner saw idle enemies
+  while the ones that moved were invisible.
 - **Bosses, co-op pass:**
   - Bosses that start when someone walks into an area (Tormented Trobbio) now start even if a partner walks in while
     another PC moves the boss. Before, the fight could never start.

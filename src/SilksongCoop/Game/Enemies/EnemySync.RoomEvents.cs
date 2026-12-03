@@ -512,7 +512,7 @@ internal sealed partial class EnemySync {
         _applyingRoomEvent = true;
         try {
             if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.Register) {
-                if (ApplyProgressFlag(from.Id, name)) {
+                if (ApplyProgressFlag(from.Id, name) || ApplyRoomChoice(from.Id, name)) {
                     return;
                 }
 

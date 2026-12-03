@@ -27,6 +27,9 @@
   Ahora lo decide el PC que lo mueve, y en los demás se transforma con el mismo fundido cuando se transforma allí.
 - Los enemigos conservan en todos los PC el **color y la profundidad** que les dan sus acciones: las moscas del Maestro
   vuelven negras desde el fondo y se funden a su color mientras bajan. Antes los compañeros las veían negras.
+- **Lo que una sala elige al azar entre grupos de enemigos** (la oleada de autómatas de Cog_05 tras su arena) sale
+  igual en todos los PC: manda la elección del dueño de la sala. Antes, cada PC encendía otra oleada y el compañero veía
+  enemigos quietos mientras los que se movían eran invisibles.
 - **Jefes, repaso en coop:**
   - Los jefes que empiezan cuando alguien entra en una zona (el Trobbio Atormentado) empiezan aunque entre un
     compañero y el jefe lo mueva otro PC. Antes, la pelea podía no empezar nunca.
