@@ -232,6 +232,7 @@ internal sealed partial class EnemySync {
 
     /// <summary>Las FSM de la sala que no son de un enemigo, y cuáles dirigen una pelea de jefe.</summary>
     private void ScanRoomFsms() {
+        _roomEventRate.Clear();
         _roomFsms.Clear();
         _roomFsmIds.Clear();
         _bossControls.Clear();
@@ -360,6 +361,16 @@ internal sealed partial class EnemySync {
                 return;
             }
 
+            // Un director lo lleva su propio aviso de estados: solo se avisa el disparador antes de que arranque
+            var director = sync.DirectorOf(__instance);
+            if (director != null && (sync.Leads(director) || director.Following)) {
+                return;
+            }
+
+            if (sync.Flooding(id, name)) {
+                return;
+            }
+
             sync.SendRoomEvent(EnemyFrame.RoomEventKind.Fsm, id, __instance.ActiveStateName ?? string.Empty, name);
             sync.MarkFightMoved(__instance);
         } catch (Exception e) {
@@ -384,6 +395,33 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>Avisos de un mismo evento de la misma FSM en el último segundo.</summary>
+    private readonly Dictionary<string, KeyValuePair<float, int>> _roomEventRate = new();
+
+    /// <summary>Más que esto por segundo es un bucle (una FSM que reintenta o dos PC que se rebotan el evento).</summary>
+    private const int MaxSameRoomEventPerSecond = 6;
+
+    /// <summary>
+    /// Si un evento de una FSM de la sala se repite tanto que no puede ser de la pelea: el Padre de la Llama, que corría
+    /// en los dos PC, se rebotaba «RETRY» al buscar dónde invocar y llenaba el registro y la red.
+    /// </summary>
+    private bool Flooding(uint id, string name) {
+        var key = id.ToString("x8") + "|" + name;
+        var now = Time.unscaledTime;
+        if (!_roomEventRate.TryGetValue(key, out var rate) || now - rate.Key > 1f) {
+            _roomEventRate[key] = new KeyValuePair<float, int>(now, 1);
+            return false;
+        }
+
+        var count = rate.Value + 1;
+        _roomEventRate[key] = new KeyValuePair<float, int>(rate.Key, count);
+        if (count == MaxSameRoomEventPerSecond + 1) {
+            Log.Warn($"Evento de sala {name} (FSM {id:x8}): más de {MaxSameRoomEventPerSecond} por segundo, no se avisa hasta que pare");
+        }
+
+        return count > MaxSameRoomEventPerSecond;
+    }
+
     private void SendRoomEvent(EnemyFrame.RoomEventKind kind, uint fsmId, string fromState, string name) {
         _roomEventsSent++;
         var what = kind switch {
@@ -394,6 +432,7 @@ internal sealed partial class EnemySync {
             EnemyFrame.RoomEventKind.FinalSequence => $"final propio del jefe desde {fromState}",
             EnemyFrame.RoomEventKind.SharedFinal => $"final compartido en {fromState}, fase {_writeRoomEvent.ActionIndex}",
             EnemyFrame.RoomEventKind.Director => $"el director pasa a {fromState}",
+            EnemyFrame.RoomEventKind.DirectorValue => $"valor al azar del director en {fromState}",
             _ => $"FSM {fsmId:x8} en {fromState}"
         };
         Log.Info($"Evento de sala {name} ({what}): se avisa a la sala");
@@ -479,7 +518,7 @@ internal sealed partial class EnemySync {
                 return;
             }
 
-            if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.Director) {
+            if (_readRoomEvent.Kind is EnemyFrame.RoomEventKind.Director or EnemyFrame.RoomEventKind.DirectorValue) {
                 ApplyDirector(from, _readRoomEvent);
                 return;
             }

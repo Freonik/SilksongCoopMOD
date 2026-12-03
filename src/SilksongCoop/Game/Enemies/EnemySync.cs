@@ -285,6 +285,7 @@ internal sealed partial class EnemySync {
         MessageRoutes.Register(BattleEvent, Route.SameScene, reliable: true);
         MessageRoutes.Register(RoomEventMessage, Route.SameScene, reliable: true);
         MessageRoutes.Register(FightSyncMessage, Route.SameScene, reliable: true);
+        MessageRoutes.Register(DirectorSpawnsMessage, Route.SameScene, reliable: false);
     }
 
     public void Attach(GameSession session, PlayerSync players, PartnerVitals vitals) {
@@ -302,6 +303,7 @@ internal sealed partial class EnemySync {
         session.On(LaunchedEvent, OnLaunched);
         session.On(BattleEvent, OnBattle);
         session.On(RoomEventMessage, OnRoomEvent);
+        session.On(DirectorSpawnsMessage, OnDirectorSpawns);
         session.On(FightSyncMessage, OnFightSync);
         session.PlayerSceneChanged += OnPlayerSceneChanged;
         session.PlayerLeft += OnPlayerLeft;
@@ -321,6 +323,7 @@ internal sealed partial class EnemySync {
             _session.On(BattleEvent, null);
             _session.On(RoomEventMessage, null);
             _session.On(FightSyncMessage, null);
+            _session.On(DirectorSpawnsMessage, null);
             _session.PlayerSceneChanged -= OnPlayerSceneChanged;
             _session.PlayerLeft -= OnPlayerLeft;
             _session = null;
@@ -359,6 +362,8 @@ internal sealed partial class EnemySync {
         _shared = null;
         _directors.Clear();
         _directorChoices.Clear();
+        _directorValues.Clear();
+        PuppetSpawnFsms.Clear();
         _sourceOwners.Clear();
         PendingSounds.Clear();
         PendingSpawns.Clear();
@@ -417,6 +422,7 @@ internal sealed partial class EnemySync {
         UpdatePuppets();
         UpdateSharedFinal();
         UpdateDirectors();
+        SendDirectorSpawns(now);
         SweepLaunched(now);
         UpdateLifetimes();
         if (_session.CanSend) {
@@ -1699,7 +1705,7 @@ internal sealed partial class EnemySync {
         }
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
-                    $"aplicados {_hitsApplied}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, muertes recibidas {_deathsReceived}, tomas {_takeovers}; sonidos enviados {_soundsSent}, " +
+                    $"aplicados {_hitsApplied}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, golpes pasados al director {_directorEventsForwarded}, creados por directores seguidos {_directorSpawnsShown}, sobrantes {_directorSpawnsHidden}, muertes recibidas {_deathsReceived}, tomas {_takeovers}; sonidos enviados {_soundsSent}, " +
                     $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}; de marionetas al dueño {_eventsToOwner}, recibidos {_eventsFromPuppets}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {

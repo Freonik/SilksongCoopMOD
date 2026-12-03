@@ -59,6 +59,11 @@
     on the other PCs too. Before, only hits on the puppet showed them.
   - If a partner kills an enemy that is holding your Hornet (Groal with her in its mouth) and the enemy never lets go,
     she is released after a few seconds. Before, she stayed invisible and without control.
+  - **Father of the Flame:** one PC runs the boss and its four arms and everyone else goes through the same states,
+    with the same random values; anyone's hits on the arms and the core count. Its flames appear on every PC in the
+    same place, with the same shape and the same explosion, and they burn each player's Hornet. Before, each PC ran its
+    own fight: the flames chased each player's own Hornet, partners' hits broke nothing and the opening roar could
+    leave a partner without control forever.
 - **Slab gear:** when a captured player gets their gear back in the Slab, everyone else still without a cloak gets
   theirs back too (crest, tools and stored rosaries), with a notice. Anyone still cloakless once the cloak fight is
   done in the world gets it back on their own. Before, a partner who arrived after someone else finished that fight

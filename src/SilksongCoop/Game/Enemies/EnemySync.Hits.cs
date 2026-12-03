@@ -47,19 +47,28 @@ internal sealed partial class EnemySync {
             }
         }
 
-        InstallSounds(harmony);
-        InstallSpawns(harmony);
-        InstallLaunched(harmony);
-        InstallStatus(harmony);
-        InstallBattles(harmony);
-        InstallRoomEvents(harmony);
-        InstallSharedFinals(harmony);
-        InstallDirectors(harmony);
-        InstallDifficulty(harmony);
-        InstallBlackThread(harmony);
-        InstallToOwner(harmony);
+        // Cada grupo por separado: si uno falla, los demás siguen instalándose
+        InstallPart(InstallSounds, harmony, "sonidos");
+        InstallPart(InstallSpawns, harmony, "lo que crean");
+        InstallPart(InstallLaunched, harmony, "lo lanzado");
+        InstallPart(InstallStatus, harmony, "efectos de estado");
+        InstallPart(InstallBattles, harmony, "arenas");
+        InstallPart(InstallRoomEvents, harmony, "eventos de sala");
+        InstallPart(InstallSharedFinals, harmony, "finales compartidos");
+        InstallPart(InstallDirectors, harmony, "directores de jefe");
+        InstallPart(InstallDifficulty, harmony, "vida extra");
+        InstallPart(InstallBlackThread, harmony, "hilo negro");
+        InstallPart(InstallToOwner, harmony, "eventos al dueño");
         if (silk == 0) {
             Log.Warn("No se encontraron HeroController.SilkGain/NailHitEnemy: un golpe de otro PC podría dar seda aquí");
+        }
+    }
+
+    private static void InstallPart(Action<Harmony> install, Harmony harmony, string what) {
+        try {
+            install(harmony);
+        } catch (Exception e) {
+            Log.Error($"Ganchos de los enemigos ({what}): no se instalaron", e);
         }
     }
 

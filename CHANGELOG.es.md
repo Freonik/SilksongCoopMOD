@@ -59,6 +59,11 @@
     destello, sonido) también en los demás PC. Antes solo se veían los golpes a la marioneta.
   - Si un compañero mata a un enemigo que tiene agarrada a tu Hornet (Groal con ella en la boca) y el enemigo no la
     suelta, se suelta sola a los pocos segundos. Antes se quedaba invisible y sin control.
+  - **Padre de la Llama:** el jefe y sus cuatro brazos los lleva un solo PC y los demás pasan por sus mismos estados,
+    con los mismos valores al azar; los golpes de cualquiera a los brazos y al núcleo cuentan. Sus llamas salen en todos
+    los PC en el mismo sitio, con la misma forma y la misma explosión, y la Hornet de cada uno se quema con ellas. Antes
+    cada PC llevaba su propia pelea: las llamas iban a por la Hornet de cada uno, los golpes de los compañeros no
+    rompían nada y el rugido del principio podía dejar a un compañero sin control para siempre.
 - **Equipo de la Losa:** cuando un capturado recupera su equipo en la Losa, los demás que siguen sin capa recuperan el
   suyo (blasón, herramientas y rosarios guardados), con un aviso. Quien sigue sin capa con la pelea de la capa ya
   terminada en el mundo lo recupera solo. Antes, un compañero que llegaba después de que otro terminara esa pelea se

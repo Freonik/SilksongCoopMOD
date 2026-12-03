@@ -85,7 +85,13 @@ internal sealed partial class EnemySync {
         }
     }
 
-    private static void SpawnPostfix(GameObject prefab, GameObject __result) => NoteCreated(prefab, __result, true);
+    private static void SpawnPostfix(GameObject prefab, GameObject __result) {
+        if (_spawningDirector != null) {
+            NoteDirectorSpawn(__result);
+        }
+
+        NoteCreated(prefab, __result, true);
+    }
 
     private static void InstantiatePostfix(Object original, Object __result) {
         if (_context == null || _spawningRemote) {

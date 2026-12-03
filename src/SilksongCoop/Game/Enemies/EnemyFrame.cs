@@ -620,7 +620,13 @@ internal static class EnemyFrame {
         /// Estado de una FSM que dirige a un jefe (EnemySync.Directors): <see cref="RoomEvent.FsmId"/> es el enemigo que
         /// la guía, <see cref="RoomEvent.Event"/> el nombre de la FSM y <see cref="RoomEvent.FromState"/> su estado.
         /// </summary>
-        Director = 7
+        Director = 7,
+
+        /// <summary>
+        /// Lo que salió al azar en una acción de un director de la sala (<c>RandomFloat</c>, <c>RandomInt</c>…):
+        /// <see cref="RoomEvent.ActionIndex"/> es la acción del estado y <see cref="RoomEvent.Text"/> el valor.
+        /// </summary>
+        DirectorValue = 8
     }
 
     /// <summary>Acciones como mucho en un estado de FSM (los del juego tienen unas decenas).</summary>
@@ -657,7 +663,7 @@ internal static class EnemyFrame {
                 writer.WriteByte(ActionIndex);
             }
 
-            if (Kind == RoomEventKind.Action) {
+            if (Kind is RoomEventKind.Action or RoomEventKind.DirectorValue) {
                 writer.WriteString(Handover.ClipName(Text));
             }
         }
@@ -669,7 +675,7 @@ internal static class EnemyFrame {
             FsmId = reader.ReadUInt();
             FromState = reader.ReadName(MaxNameBytes);
             Event = reader.ReadName(MaxNameBytes);
-            if (kind > (byte) RoomEventKind.Director || Event.Length == 0) {
+            if (kind > (byte) RoomEventKind.DirectorValue || Event.Length == 0) {
                 return false;
             }
 
@@ -677,7 +683,7 @@ internal static class EnemyFrame {
             var action = Kind >= RoomEventKind.Action;
             ActionIndex = action ? reader.ReadByte() : (byte) 0;
             // (ToOwner y FinalSequence llevan el byte de acción, sin uso, por tener el mismo formato que las acciones)
-            Text = Kind == RoomEventKind.Action ? reader.ReadName(MaxNameBytes) : string.Empty;
+            Text = Kind is RoomEventKind.Action or RoomEventKind.DirectorValue ? reader.ReadName(MaxNameBytes) : string.Empty;
             if (action && (FromState.Length == 0 || ActionIndex >= MaxStateActions) ||
                 Kind == RoomEventKind.SharedFinal && ActionIndex > 2) {
                 return false;

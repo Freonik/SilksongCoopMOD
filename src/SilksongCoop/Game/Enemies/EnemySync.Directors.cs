@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using HarmonyLib;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
@@ -25,6 +26,12 @@ namespace SilksongCoop.Game.Enemies;
 /// estado) y quien lo sigue toma ese. Lo demás al azar solo cambia variables de las marionetas, que no corren.</item>
 /// </list>
 /// Se reconocen por el nombre del objeto que lleva sus FSM, padre de los jefes que guía.
+/// <para>
+/// <b>Directores de la sala:</b> jefes que son solo FSM, sin HealthManager (el Padre de la Llama y sus cuatro brazos).
+/// No hay enemigo que los guíe: los corre el dueño de la sala. Lo que sale al azar en sus acciones (<c>RandomFloat</c>,
+/// <c>RandomInt</c>…, dónde invoca y hacia dónde dispara) también llega a quien los sigue. Los golpes que reciben en los
+/// demás PC (sus eventos de daño, que allí se descartan) se le pasan al que los corre.
+/// </para>
 /// </summary>
 internal sealed partial class EnemySync {
     private static readonly string[] DirectorObjects = {
@@ -32,12 +39,33 @@ internal sealed partial class EnemySync {
         "Dancer Control"
     };
 
+    /// <summary>Directores de la sala, sin enemigo: el nombre del objeto o su comienzo.</summary>
+    private static readonly string[] RoomDirectorObjects = {
+        // Padre de la Llama (Belltown_08): el jefe y sus cuatro brazos, solo FSM
+        "Wisp Pyre Effigy", "Brazier Arm "
+    };
+
+    /// <summary>Variable en la que <c>ReceivedDamage</c> guarda el daño del golpe: viaja con el golpe pasado.</summary>
+    private const string DamageVariable = "Damage Dealt";
+
+    /// <summary>Variable de las FSM de daño con quien golpeó (ReceivedDamage la llena con el golpe real).</summary>
+    private const string DamagerVariable = "Damager";
+
+    /// <summary>Marca de <see cref="EnemyFrame.RoomEvent.FromState"/> para un valor de variable (no de una acción).</summary>
+    private const char VariableMark = '=';
+
+    /// <summary>Acciones al azar cuyo resultado se pasa a quien sigue a un director (en su campo storeResult).</summary>
+    private static readonly string[] DirectorRandomActions = { "RandomFloat", "RandomFloatEither", "RandomInt" };
+
     private sealed class Director {
         public GameObject Go;
         public PlayMakerFSM[] Fsms;
 
-        /// <summary>El jefe que guía: lo mueve el mismo PC que corre el director.</summary>
+        /// <summary>El jefe que guía: lo mueve el mismo PC que corre el director. Nulo en uno de la sala.</summary>
         public Enemy Lead;
+
+        /// <summary>Con qué se le nombra en la red: el jefe que guía o la ruta del objeto.</summary>
+        public uint Id;
 
         /// <summary>El último estado avisado de cada FSM (en el PC que lo corre).</summary>
         public string[] Sent;
@@ -47,7 +75,39 @@ internal sealed partial class EnemySync {
 
         /// <summary>Si en el último frame este PC lo corría.</summary>
         public bool WasLeading;
+
+        /// <summary>
+        /// En uno de la sala, los estados por los que pasó cada FSM en este frame (en el PC que lo corre). Pasa por varios
+        /// en un frame (el Padre de la Llama invoca en «Summon» y acaba en «Wait»): quien lo sigue los recorre todos.
+        /// </summary>
+        public List<string>[] Entered;
+
+        /// <summary>
+        /// En uno de la sala, sus hijos (sin los de otro director): quien lo sigue los enciende y apaga igual que el PC
+        /// que lo corre. Allí sus estados se cortan antes de sus esperas, y lo que encienden después (el collider de un
+        /// brazo tras el retroceso) se quedaba apagado.
+        /// </summary>
+        public Transform[] Children;
+
+        /// <summary>Lo último avisado de <see cref="Children"/> (en el PC que lo corre).</summary>
+        public string ActiveSent;
+
+        public float NextActiveSend;
+
+        /// <summary>Lo que creó al entrar en sus estados (en todos los PC, con el mismo orden).</summary>
+        public List<DirectorSpawn> Spawns;
+
+        public ushort SpawnSeq;
     }
+
+    /// <summary>Hijos de un director de la sala que se siguen como mucho (4 bits por carácter en el aviso).</summary>
+    private const int MaxDirectorChildren = 4 * EnemyFrame.MaxNameBytes - 4;
+
+    /// <summary>Marca de <see cref="EnemyFrame.RoomEvent.FromState"/> para los hijos encendidos de un director.</summary>
+    private const string ActiveMark = "#active";
+
+    /// <summary>Cada cuánto se repite el aviso de los hijos encendidos aunque no cambie (por si se perdió uno).</summary>
+    private const float ActiveRefresh = 2f;
 
     private readonly List<Director> _directors = new();
 
@@ -60,6 +120,11 @@ internal sealed partial class EnemySync {
     /// <summary>Lo que eligió al azar quien corre el director: «FSM/estado» → número de hijo.</summary>
     private readonly Dictionary<string, int> _directorChoices = new();
 
+    /// <summary>Valores al azar de quien corre el director: «id/FSM/estado/acción» → valor.</summary>
+    private readonly Dictionary<string, float> _directorValues = new();
+
+    private int _directorEventsForwarded;
+
     private static void InstallDirectors(Harmony harmony) {
         var enter = AccessTools.Method(typeof(GetRandomChild), nameof(GetRandomChild.OnEnter));
         if (enter == null) {
@@ -69,6 +134,174 @@ internal sealed partial class EnemySync {
 
         harmony.Patch(enter, prefix: new HarmonyMethod(typeof(EnemySync), nameof(RandomChildPrefix)),
             postfix: new HarmonyMethod(typeof(EnemySync), nameof(RandomChildPostfix)));
+
+        var enterState = AccessTools.Method(typeof(Fsm), "EnterState", new[] { typeof(FsmState) });
+        if (enterState != null) {
+            harmony.Patch(enterState, prefix: new HarmonyMethod(typeof(EnemySync), nameof(DirectorEnterPrefix)),
+                postfix: new HarmonyMethod(typeof(EnemySync), nameof(DirectorEnterPostfix)));
+        } else {
+            Log.Warn("No se encontró Fsm.EnterState: los jefes de la sala que pasan por varios estados en un frame se saltarán alguno en los otros PC");
+        }
+
+        foreach (var name in DirectorRandomActions) {
+            var type = AccessTools.TypeByName("HutongGames.PlayMaker.Actions." + name);
+            var method = type != null ? AccessTools.DeclaredMethod(type, "OnEnter") : null;
+            if (method == null || AccessTools.Field(type, "storeResult") == null) {
+                Log.Warn($"No se encontró la acción {name}: lo que salga al azar en los directores de la sala puede ser distinto");
+                continue;
+            }
+
+            harmony.Patch(method, prefix: new HarmonyMethod(typeof(EnemySync), nameof(RandomValuePrefix)),
+                postfix: new HarmonyMethod(typeof(EnemySync), nameof(RandomValuePostfix)));
+        }
+    }
+
+    /// <summary>Quien corre un director de la sala apunta cada estado en el que entra.</summary>
+    private static void DirectorEnterPrefix(Fsm __instance, FsmState state) {
+        if (SpawningStack.Count < 64) {
+            SpawningStack.Push(_spawningDirector);
+        }
+
+        var sync = _current;
+        if (sync == null || sync._directors.Count == 0 || state == null) {
+            return;
+        }
+
+        try {
+            var director = sync.DirectorOf(__instance);
+            if (director?.Entered == null) {
+                return;
+            }
+
+            // Lo que se cree al entrar es suyo (en todos los PC: quien lo sigue también lo crea)
+            _spawningDirector = director;
+            _spawningState = state.Name;
+            if (_applyingDirector || !sync.Leads(director)) {
+                return;
+            }
+
+            for (var i = 0; i < director.Fsms.Length; i++) {
+                if (director.Fsms[i] != null && director.Fsms[i].Fsm == __instance) {
+                    var entered = director.Entered[i];
+                    // Un bucle (reintentos) se queda en su última vuelta: se quita lo que hubo desde la vez anterior
+                    var previous = entered.LastIndexOf(state.Name);
+                    if (previous >= 0) {
+                        entered.RemoveRange(previous, entered.Count - previous);
+                    }
+
+                    if (entered.Count < 32) {
+                        entered.Add(state.Name);
+                    }
+
+                    return;
+                }
+            }
+        } catch (Exception e) {
+            Log.Warn($"Estado del director: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Postfijo y no finalizador: Fsm.EnterState ya tiene el de los sonidos, y juntos con estado no compilan.
+    /// Si el estado lanzara una excepción, el siguiente frame lo deja limpio (<see cref="UpdateDirectors"/>).
+    /// </summary>
+    private static void DirectorEnterPostfix() =>
+        _spawningDirector = SpawningStack.Count > 0 ? SpawningStack.Pop() : null;
+
+    /// <summary>El director de fuera, para volver a él al salir de un estado anidado (sin __state: no compila junto al
+    /// finalizador de los sonidos).</summary>
+    private static readonly Stack<Director> SpawningStack = new();
+
+    private static string ValueKey(uint id, string fsmName, string state, int action) =>
+        id.ToString("x8") + "/" + fsmName + "/" + state + "/" + action;
+
+    /// <summary>El valor al azar de una acción de un director de la sala, guardado en su campo storeResult.</summary>
+    private static bool TryReadValue(FsmStateAction action, out float value) {
+        value = 0f;
+        switch (AccessTools.Field(action.GetType(), "storeResult")?.GetValue(action)) {
+            case FsmFloat f:
+                value = f.Value;
+                return true;
+            case FsmInt i:
+                value = i.Value;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryWriteValue(FsmStateAction action, float value) {
+        switch (AccessTools.Field(action.GetType(), "storeResult")?.GetValue(action)) {
+            case FsmFloat f:
+                f.Value = value;
+                return true;
+            case FsmInt i:
+                i.Value = Mathf.RoundToInt(value);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Quien sigue a un director de la sala: el valor que salió en el PC que lo corre.</summary>
+    private static bool RandomValuePrefix(FsmStateAction __instance) {
+        var sync = _current;
+        if (sync == null || sync._directors.Count == 0 || sync._directorValues.Count == 0) {
+            return true;
+        }
+
+        try {
+            var fsm = __instance.Fsm;
+            var director = sync.DirectorOf(fsm);
+            if (director == null || director.Lead != null || !director.Following || sync.Leads(director)) {
+                return true;
+            }
+
+            var state = __instance.State;
+            var index = state?.Actions != null ? Array.IndexOf(state.Actions, __instance) : -1;
+            if (index < 0 || !sync._directorValues.TryGetValue(ValueKey(director.Id, fsm.Name, state.Name, index), out var value) ||
+                !TryWriteValue(__instance, value)) {
+                return true;
+            }
+
+            __instance.Finish();
+            return false;
+        } catch (Exception e) {
+            Log.Warn($"Valor del director: {e.Message}");
+            return true;
+        }
+    }
+
+    /// <summary>Quien corre un director de la sala: avisa del valor que salió.</summary>
+    private static void RandomValuePostfix(FsmStateAction __instance) {
+        var sync = _current;
+        if (sync == null || sync._directors.Count == 0 || sync._session == null) {
+            return;
+        }
+
+        try {
+            var fsm = __instance.Fsm;
+            var director = sync.DirectorOf(fsm);
+            var state = __instance.State;
+            var index = state?.Actions != null ? Array.IndexOf(state.Actions, __instance) : -1;
+            if (director == null || director.Lead != null || !sync.Leads(director) || !sync._session.CanSend || index < 0 ||
+                index >= EnemyFrame.MaxStateActions || !TryReadValue(__instance, out var value)) {
+                return;
+            }
+
+            sync._writeRoomEvent.SceneHash = sync._sceneHash;
+            sync._writeRoomEvent.Kind = EnemyFrame.RoomEventKind.DirectorValue;
+            sync._writeRoomEvent.FsmId = director.Id;
+            sync._writeRoomEvent.FromState = state.Name;
+            sync._writeRoomEvent.Event = fsm.Name;
+            sync._writeRoomEvent.ActionIndex = (byte) index;
+            sync._writeRoomEvent.Text = value.ToString("R", CultureInfo.InvariantCulture);
+            sync._writeRoomEvent.Write(sync._session.Begin(RoomEventMessage));
+            sync._session.End();
+            sync._writeRoomEvent.Text = string.Empty;
+        } catch (Exception e) {
+            Log.Warn($"Avisar del valor del director: {e.Message}");
+        }
     }
 
     private Director DirectorOf(Fsm fsm) {
@@ -138,7 +371,7 @@ internal sealed partial class EnemySync {
 
             sync._writeRoomEvent.SceneHash = sync._sceneHash;
             sync._writeRoomEvent.Kind = EnemyFrame.RoomEventKind.Director;
-            sync._writeRoomEvent.FsmId = director.Lead.Id;
+            sync._writeRoomEvent.FsmId = director.Id;
             sync._writeRoomEvent.FromState = fsm.ActiveStateName;
             sync._writeRoomEvent.Event = fsm.Name;
             sync._writeRoomEvent.ActionIndex = (byte) (index + 1);
@@ -173,11 +406,137 @@ internal sealed partial class EnemySync {
                 }
 
                 _directors.Add(new Director {
-                    Go = t.gameObject, Fsms = fsms, Lead = enemy, Sent = sent, WasLeading = enemy.Controller == _session?.LocalId
+                    Go = t.gameObject, Fsms = fsms, Lead = enemy, Id = enemy.Id, Sent = sent,
+                    WasLeading = enemy.Controller == _session?.LocalId
                 });
                 Log.Info($"{t.name} dirige a {enemy.Root.name}: sus {fsms.Length} FSM corren solo en el PC que lo mueve");
             }
         }
+
+        foreach (var roomFsm in _roomFsms.Values) {
+            if (roomFsm == null || !IsRoomDirector(roomFsm.gameObject.name) || HasDirector(roomFsm.gameObject)) {
+                continue;
+            }
+
+            var go = roomFsm.gameObject;
+            var fsms = go.GetComponents<PlayMakerFSM>();
+            var sent = new string[fsms.Length];
+            for (var i = 0; i < fsms.Length; i++) {
+                sent[i] = fsms[i].ActiveStateName;
+            }
+
+            var entered = new List<string>[fsms.Length];
+            for (var i = 0; i < fsms.Length; i++) {
+                entered[i] = new List<string>();
+            }
+
+            _directors.Add(new Director {
+                Go = go, Fsms = fsms, Lead = null, Id = EnemyFrame.Hash("director:" + PathOf(go.transform)), Sent = sent,
+                WasLeading = _session != null && OwnerOfScene() == _session.LocalId, Entered = entered
+            });
+            Log.Info($"{go.name}: jefe de la sala sin enemigo; sus {fsms.Length} FSM corren solo en el PC del dueño de la sala");
+        }
+
+        // Los hijos de cada uno de la sala, sin los que son de otro director (los brazos van dentro del Padre de la Llama)
+        foreach (var director in _directors) {
+            if (director.Lead != null || director.Go == null) {
+                continue;
+            }
+
+            var children = new List<Transform>();
+            foreach (var child in director.Go.GetComponentsInChildren<Transform>(true)) {
+                if (child == director.Go.transform || UnderOtherDirector(child, director)) {
+                    continue;
+                }
+
+                if (children.Count >= MaxDirectorChildren) {
+                    Log.Warn($"{director.Go.name}: más de {MaxDirectorChildren} hijos; los demás no se encienden igual en los otros PC");
+                    break;
+                }
+
+                children.Add(child);
+            }
+
+            director.Children = children.ToArray();
+        }
+    }
+
+    private bool UnderOtherDirector(Transform child, Director owner) {
+        foreach (var other in _directors) {
+            if (other != owner && other.Go != null && other.Go.transform.IsChildOf(owner.Go.transform) &&
+                child.IsChildOf(other.Go.transform)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Los hijos encendidos, en hexadecimal (4 por carácter).</summary>
+    private static string ActiveMask(Transform[] children) {
+        var text = new char[(children.Length + 3) / 4];
+        for (var i = 0; i < text.Length; i++) {
+            var nibble = 0;
+            for (var bit = 0; bit < 4; bit++) {
+                var index = i * 4 + bit;
+                if (index < children.Length && children[index] != null && children[index].gameObject.activeSelf) {
+                    nibble |= 1 << bit;
+                }
+            }
+
+            text[i] = "0123456789abcdef"[nibble];
+        }
+
+        return new string(text);
+    }
+
+    private void SendActiveChildren(Director director, float now) {
+        if (director.Children == null || director.Children.Length == 0 || !_session.CanSend) {
+            return;
+        }
+
+        var mask = ActiveMask(director.Children);
+        if (mask == director.ActiveSent && now < director.NextActiveSend) {
+            return;
+        }
+
+        director.ActiveSent = mask;
+        director.NextActiveSend = now + ActiveRefresh;
+        _writeRoomEvent.SceneHash = _sceneHash;
+        _writeRoomEvent.Kind = EnemyFrame.RoomEventKind.DirectorValue;
+        _writeRoomEvent.FsmId = director.Id;
+        _writeRoomEvent.FromState = ActiveMark;
+        _writeRoomEvent.Event = "active";
+        _writeRoomEvent.ActionIndex = 0;
+        _writeRoomEvent.Text = mask;
+        _writeRoomEvent.Write(_session.Begin(RoomEventMessage));
+        _session.End();
+        _writeRoomEvent.Text = string.Empty;
+    }
+
+    private static void ApplyActiveChildren(Director director, string mask) {
+        if (director.Children == null) {
+            return;
+        }
+
+        for (var i = 0; i < director.Children.Length && i / 4 < mask.Length; i++) {
+            var nibble = Convert.ToInt32(mask[i / 4].ToString(), 16);
+            var on = (nibble & (1 << (i % 4))) != 0;
+            var child = director.Children[i];
+            if (child != null && child.gameObject.activeSelf != on) {
+                child.gameObject.SetActive(on);
+            }
+        }
+    }
+
+    private static bool IsRoomDirector(string name) {
+        foreach (var prefix in RoomDirectorObjects) {
+            if (name.StartsWith(prefix, StringComparison.Ordinal)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool HasDirector(GameObject go) {
@@ -191,10 +550,14 @@ internal sealed partial class EnemySync {
     }
 
     private bool Leads(Director director) =>
-        director.Lead.Root != null && !director.Lead.Puppet && director.Lead.Controller == _session.LocalId;
+        director.Lead == null
+            ? _session != null && OwnerOfScene() == _session.LocalId
+            : director.Lead.Root != null && !director.Lead.Puppet && director.Lead.Controller == _session.LocalId;
 
     /// <summary>Cada frame: quien lo corre avisa de sus cambios de estado; quien pasa a correrlo sigue desde ahí.</summary>
     private void UpdateDirectors() {
+        _spawningDirector = null;
+        SpawningStack.Clear();
         if (_session == null || _directors.Count == 0) {
             return;
         }
@@ -216,12 +579,35 @@ internal sealed partial class EnemySync {
 
             director.WasLeading = leading;
             if (!leading) {
+                if (director.Entered != null) {
+                    foreach (var entered in director.Entered) {
+                        entered.Clear();
+                    }
+                }
+
                 continue;
+            }
+
+            if (director.Lead == null) {
+                SendActiveChildren(director, Time.unscaledTime);
             }
 
             for (var i = 0; i < director.Fsms.Length; i++) {
                 var fsm = director.Fsms[i];
                 if (fsm == null || !fsm.enabled) {
+                    continue;
+                }
+
+                if (director.Entered != null && director.Entered[i].Count > 0) {
+                    // Todos los estados del frame, en orden
+                    var entered = director.Entered[i];
+                    foreach (var passed in entered) {
+                        _directorStatesSent++;
+                        SendDirectorState(director, fsm, passed);
+                    }
+
+                    director.Sent[i] = entered[entered.Count - 1];
+                    entered.Clear();
                     continue;
                 }
 
@@ -245,7 +631,7 @@ internal sealed partial class EnemySync {
         // Sin registro por estado: van varios por segundo
         _writeRoomEvent.SceneHash = _sceneHash;
         _writeRoomEvent.Kind = EnemyFrame.RoomEventKind.Director;
-        _writeRoomEvent.FsmId = director.Lead.Id;
+        _writeRoomEvent.FsmId = director.Id;
         _writeRoomEvent.FromState = state;
         _writeRoomEvent.Event = fsm.FsmName;
         _writeRoomEvent.ActionIndex = 0;
@@ -272,8 +658,40 @@ internal sealed partial class EnemySync {
     /// <summary>Un estado de un director que corre otro PC.</summary>
     private void ApplyDirector(SessionPlayer from, EnemyFrame.RoomEvent received) {
         foreach (var director in _directors) {
-            if (director.Lead.Id != received.FsmId || director.Go == null || Leads(director)) {
+            if (director.Id != received.FsmId || director.Go == null) {
                 continue;
+            }
+
+            if (received.Kind == EnemyFrame.RoomEventKind.DirectorValue && received.FromState == ActiveMark) {
+                if (!Leads(director) && director.Following && IsHex(received.Text)) {
+                    ApplyActiveChildren(director, received.Text);
+                }
+
+                return;
+            }
+
+            if (received.Kind == EnemyFrame.RoomEventKind.DirectorValue && received.FromState.Length > 1 &&
+                received.FromState[0] == VariableMark) {
+                // El daño de un golpe que llega detrás: lo usa quien lo corre
+                if (Leads(director)) {
+                    SetDirectorInt(director, received.Event, received.FromState.Substring(1), received.Text);
+                    SetDirectorDamager(director, received.Event, _players?.AvatarBody(from.Id));
+                }
+
+                return;
+            }
+
+            if (Leads(director)) {
+                return;
+            }
+
+            if (received.Kind == EnemyFrame.RoomEventKind.DirectorValue) {
+                if (float.TryParse(received.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) &&
+                    !float.IsNaN(value) && !float.IsInfinity(value)) {
+                    _directorValues[ValueKey(director.Id, received.Event, received.FromState, received.ActionIndex)] = value;
+                }
+
+                return;
             }
 
             if (received.ActionIndex > 0) {
@@ -302,8 +720,16 @@ internal sealed partial class EnemySync {
                         fsm.enabled = true;
                     }
 
+                    var leftRoar = HasRoar(fsm.Fsm.ActiveState);
+                    if (_directorStatesApplied < 80) {
+                        Log.Info($"{director.Go.name}/{fsm.FsmName}: de {fsm.ActiveStateName} a {received.FromState}, como en el otro PC");
+                    }
+
                     fsm.SetState(received.FromState);
                     _directorStatesApplied++;
+                    if (leftRoar) {
+                        StopRoarHere(director.Go.name, received.FromState);
+                    }
                 } catch (Exception e) {
                     Log.Warn($"{director.Go.name}/{fsm.FsmName} a {received.FromState}: {e.Message}");
                 } finally {
@@ -315,10 +741,59 @@ internal sealed partial class EnemySync {
         }
     }
 
-    /// <summary>En los PC que siguen a un director: sus FSM no avanzan con sus propios eventos.</summary>
-    private bool BlocksDirectorEvent(Fsm fsm) {
-        if (_applyingDirector) {
+    /// <summary>Si el estado arranca o para el rugido de un jefe (que aturde a Hornet).</summary>
+    private static bool HasRoar(FsmState state) {
+        if (state?.Actions == null) {
             return false;
+        }
+
+        foreach (var action in state.Actions) {
+            if (action != null && action.GetType().Name is "StartRoarEmitter" or "StopRoarEmitter") {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Quien sigue a un director sale de un estado con rugido antes de llegar a pararlo: allí sus esperas no avanzan
+    /// (sus eventos se descartan) y el PC que lo corre ya pasó al siguiente. El «Intro» del Padre de la Llama arranca el
+    /// rugido y lo para tras 6 s de esperas: la Hornet de aquí se quedaba aturdida para siempre, sin poder atacar. Se hace
+    /// lo de <c>StopRoarEmitter</c>: apagar los emisores y soltar a Hornet si sigue bloqueada.
+    /// </summary>
+    private void StopRoarHere(string director, string state) {
+        try {
+            foreach (var name in new[] { "Roar Wave Emitter", "Roar Wave Emitter Small" }) {
+                var emitter = GameObject.Find("_GameCameras/" + name);
+                if (emitter != null) {
+                    foreach (var fsm in emitter.GetComponents<PlayMakerFSM>()) {
+                        fsm.SendEvent("END");
+                    }
+                }
+            }
+
+            var wound = HeroWound();
+            if (wound != null && IsRoarLock(wound.ActiveStateName)) {
+                wound.SendEvent("ROAR EXIT");
+                Log.Info($"{director} pasó a {state} sin parar su rugido aquí: se para y Hornet se suelta");
+            }
+        } catch (Exception e) {
+            Log.Warn($"Parar el rugido de {director}: {e.Message}");
+        }
+    }
+
+    private static bool IsRoarLock(string state) =>
+        state is "Roar Lock Start" or "Lock Grounded" or "Lock Air" or "Burst Lock" or "Set Push Direction" ||
+        state != null && state.StartsWith("Check ", StringComparison.Ordinal);
+
+    /// <summary>
+    /// En los PC que siguen a un director: sus FSM no avanzan con sus propios eventos. Los de daño de uno de la sala (un
+    /// golpe de la Hornet de aquí) se le pasan al PC que lo corre.
+    /// </summary>
+    private bool BlocksDirectorEvent(Fsm fsm, string name) {
+        if (BlocksSpawnEvent(fsm)) {
+            return true;
         }
 
         foreach (var director in _directors) {
@@ -326,9 +801,96 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
+            if (_applyingDirector) {
+                // Al poner un director de la sala en el estado del otro PC, no sigue solo a los siguientes: «Get Summon
+                // Pos» pasaba aquí a «Summon» y creaba una llama de más (el otro PC manda cada estado por el que pasa).
+                return director.Lead == null;
+            }
+
+            if (director.Lead == null && IsDamageEvent(name)) {
+                ForwardDirectorEvent(director, fsm, name);
+            }
+
             return true;
         }
 
         return false;
+    }
+
+    private static bool IsDamageEvent(string name) =>
+        name != null && (name.Contains("DAMAGE") || name.Contains("HIT")) && !IsLocalOnly(name);
+
+    /// <summary>Un golpe a un director de la sala en un PC que lo sigue: al que lo corre, como evento de sala.</summary>
+    private void ForwardDirectorEvent(Director director, Fsm fsm, string name) {
+        if (_session == null || !_session.CanSend || !_roomFsmIds.TryGetValue(fsm, out var id) || Flooding(id, name)) {
+            return;
+        }
+
+        // Primero el daño que apuntó ReceivedDamage aquí: allí su variable tiene el del último golpe de allí
+        var damage = fsm.Variables?.FindFsmInt(DamageVariable);
+        if (damage != null) {
+            _writeRoomEvent.SceneHash = _sceneHash;
+            _writeRoomEvent.Kind = EnemyFrame.RoomEventKind.DirectorValue;
+            _writeRoomEvent.FsmId = director.Id;
+            _writeRoomEvent.FromState = VariableMark + DamageVariable;
+            _writeRoomEvent.Event = fsm.Name;
+            _writeRoomEvent.ActionIndex = 0;
+            _writeRoomEvent.Text = damage.Value.ToString(CultureInfo.InvariantCulture);
+            _writeRoomEvent.Write(_session.Begin(RoomEventMessage));
+            _session.End();
+            _writeRoomEvent.Text = string.Empty;
+        }
+
+        _directorEventsForwarded++;
+        SendRoomEvent(EnemyFrame.RoomEventKind.Fsm, id, fsm.ActiveStateName ?? string.Empty, name);
+    }
+
+    private static bool IsHex(string text) {
+        foreach (var c in text) {
+            if (!(c is >= '0' and <= '9' or >= 'a' and <= 'f')) {
+                return false;
+            }
+        }
+
+        return text.Length > 0;
+    }
+
+    /// <summary>
+    /// Quién golpeó, para el golpe que llega de otro PC: la marioneta de ese jugador. Sin él, el núcleo del Padre de la
+    /// Llama se quedaba en «Wobble Dir» (elige hacia dónde tambalearse según quién pegó) y no contaba más golpes.
+    /// </summary>
+    private static void SetDirectorDamager(Director director, string fsmName, GameObject damager) {
+        if (damager == null) {
+            return;
+        }
+
+        foreach (var fsm in director.Fsms) {
+            if (fsm != null && fsm.Fsm != null && fsm.Fsm.Name == fsmName) {
+                var target = fsm.FsmVariables.FindFsmGameObject(DamagerVariable);
+                if (target != null) {
+                    target.Value = damager;
+                }
+
+                return;
+            }
+        }
+    }
+
+    private static void SetDirectorInt(Director director, string fsmName, string variable, string text) {
+        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) || value < 0 ||
+            value > EnemyFrame.MaxDamage) {
+            return;
+        }
+
+        foreach (var fsm in director.Fsms) {
+            if (fsm != null && fsm.Fsm != null && fsm.Fsm.Name == fsmName) {
+                var target = fsm.FsmVariables.FindFsmInt(variable);
+                if (target != null) {
+                    target.Value = value;
+                }
+
+                return;
+            }
+        }
     }
 }

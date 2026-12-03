@@ -138,6 +138,10 @@ internal sealed partial class PlayerSync {
         return false;
     }
 
+    /// <summary>El cuerpo de la marioneta de un jugador remoto (para quien pregunte quién golpeó).</summary>
+    public GameObject AvatarBody(ushort id) =>
+        _remotes.TryGetValue(id, out var remote) && remote.Avatar?.Body != null ? remote.Avatar.Body.gameObject : null;
+
     /// <summary>La sala local cambió (vacía si no se está jugando).</summary>
     public void SetLocalScene(string scene) {
         if (scene == _localScene) {

@@ -37,17 +37,7 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        if (_heroWound == null || _heroWoundOwner != hero.gameObject) {
-            _heroWoundOwner = hero.gameObject;
-            _heroWound = null;
-            foreach (var fsm in hero.GetComponents<PlayMakerFSM>()) {
-                if (fsm.FsmName == HeroWoundFsm) {
-                    _heroWound = fsm;
-                    break;
-                }
-            }
-        }
-
+        HeroWound();
         if (_heroWound == null || !_heroWound.enabled || !IsGrabState(_heroWound.ActiveStateName) || HolderNear(hero)) {
             _orphanGrabSince = -1f;
             return;
@@ -70,6 +60,27 @@ internal sealed partial class EnemySync {
         } catch (Exception e) {
             Log.Error("Soltar a Hornet de un agarre sin enemigo", e);
         }
+    }
+
+    /// <summary>La FSM «Roar and Wound States» de la Hornet de aquí (agarres, rugidos).</summary>
+    private PlayMakerFSM HeroWound() {
+        var hero = HeroController.instance;
+        if (hero == null) {
+            return null;
+        }
+
+        if (_heroWound == null || _heroWoundOwner != hero.gameObject) {
+            _heroWoundOwner = hero.gameObject;
+            _heroWound = null;
+            foreach (var fsm in hero.GetComponents<PlayMakerFSM>()) {
+                if (fsm.FsmName == HeroWoundFsm) {
+                    _heroWound = fsm;
+                    break;
+                }
+            }
+        }
+
+        return _heroWound;
     }
 
     /// <summary>Un enemigo vivo junto a Hornet que puede ser quien la tiene.</summary>
