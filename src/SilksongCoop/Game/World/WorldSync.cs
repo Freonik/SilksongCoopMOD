@@ -62,8 +62,30 @@ internal sealed class WorldSync {
     private float _lastWorldSave;
     private bool _saveSoon;
 
+    /// <summary>Pasado este tiempo esperando el mundo, el menú dice por qué puede tardar.</summary>
+    private const float SlowWorldSeconds = 8f;
+
+    private string _joinStatus = string.Empty;
+
+    /// <summary>Desde cuándo espera el mundo del host (-1 si no espera).</summary>
+    private float _waitingWorldSince = -1f;
+
     /// <summary>Estado para el menú de unirse.</summary>
-    public string JoinStatus { get; private set; } = string.Empty;
+    public string JoinStatus {
+        get {
+            // El host no manda el mundo mientras está en una memoria o cargando una sala: sin esto parecía no conectar
+            if (_waitingWorldSince >= 0f && Time.unscaledTime - _waitingWorldSince > SlowWorldSeconds) {
+                return Lang.T("Conectado. Esperando el mundo del host: si está en una memoria, llega cuando salga...",
+                    "Connected. Waiting for the host's world: if they are in a memory, it arrives when they leave...");
+            }
+
+            return _joinStatus;
+        }
+        private set {
+            _joinStatus = value;
+            _waitingWorldSince = -1f;
+        }
+    }
 
     /// <summary>
     /// El mundo del host llegó pero no se pudo cargar: la conexión ya no sirve (el host solo lo envía una vez por
@@ -161,6 +183,7 @@ internal sealed class WorldSync {
         writer.WriteString(Settings.Current.PlayerKey);
         _session.End();
         JoinStatus = Lang.T("Conectado. Recibiendo el mundo del host...", "Connected. Receiving the host's world...");
+        _waitingWorldSince = Time.unscaledTime;
     }
 
     private void ReceiveWorld(byte[] data) {

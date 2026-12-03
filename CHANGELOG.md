@@ -74,6 +74,8 @@
     it went straight through the others.
   - **Widow:** when she is defeated, everyone in the room binds her with their own Hornet, gets the Needolin and
     enters her memory. Before, only the player on the PC moving her could: for the others she vanished with no ending.
+  - When joining while the host is in a memory, the join screen says the world arrives when they leave it. Before, it
+    stayed on "Receiving the host's world..." and looked like it was not connecting.
   - Large enemies with many pieces switch every piece that matters (hitboxes, damage, visuals) on and off on the
     partners' screens. Before, on a boss with more than 64 pieces, the last ones never turned on.
   - **The Unravelled (the Conductor):** the husks that fall when killed and come back out stay on every PC. Before, on

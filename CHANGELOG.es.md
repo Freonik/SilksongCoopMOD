@@ -74,6 +74,8 @@
     atravesaba a los demás.
   - **Hilandera:** al vencerla, todos los de la sala la enlazan con su Hornet, reciben la Agujolín y entran en su
     recuerdo. Antes solo podía el del PC que la movía: en los demás la jefa desaparecía sin final.
+  - Al unirse mientras el host está en una memoria, la pantalla de unirse dice que el mundo llega cuando salga. Antes
+    se quedaba en «Recibiendo el mundo del host...» y parecía que no conectaba.
   - Los enemigos grandes, con muchas piezas, encienden y apagan en los compañeros todas las que cuentan (golpes, daño,
     lo que se ve). Antes, en un jefe con más de 64 piezas, las últimas no se encendían nunca.
   - **Los Desentrañados (el Conductor):** los husks que caen al morir y vuelven a salir siguen en todos los PC. Antes,
