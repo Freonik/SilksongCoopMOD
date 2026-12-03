@@ -127,6 +127,18 @@ internal sealed partial class EnemySync {
         /// <summary>Marioneta: ya se le puso el material sin hilo (lo que haría su BlackThreadState, que aquí no corre).</summary>
         public bool ThreadVisualSet;
 
+        /// <summary>Veces que se encendieron las carpetas que lo contienen (ver ActivateAncestors).</summary>
+        public int AncestorActivations;
+
+        /// <summary>Desde cuándo el dueño lo tiene encendido y aquí está dentro de una carpeta apagada (0: no lo está).</summary>
+        public float ShownSince;
+
+        /// <summary>Desde cuándo el dueño no lo ve (una carpeta suya apagada) y aquí sí (0: no lo está).</summary>
+        public float HiddenSince;
+
+        /// <summary>Escondido aquí porque en el dueño no se ve (ver MatchOwnerPresence).</summary>
+        public bool HiddenByOwner;
+
         /// <summary>Color del sprite (RGBA) y Z al registrarlo; si su FSM los cambió alguna vez, viajan en su estado.</summary>
         public uint InitialColor;
 
@@ -871,6 +883,16 @@ internal sealed partial class EnemySync {
 
     private void Apply(Enemy enemy, in PlayerSnapshot state) {
         var active = (state.Extra & EnemyFrame.ActiveBit) != 0;
+        if (active) {
+            MatchOwnerPresence(enemy, state.Visible);
+        } else {
+            enemy.ShownSince = enemy.HiddenSince = 0f;
+        }
+
+        if (enemy.HiddenByOwner) {
+            active = false;
+        }
+
         if (enemy.Root.activeSelf != active) {
             enemy.Root.SetActive(active);
         }
@@ -1084,7 +1106,7 @@ internal sealed partial class EnemySync {
 
     private static bool SameLook(in PlayerSnapshot a, in PlayerSnapshot b) =>
         Mathf.Abs(a.X - b.X) < 0.001f && Mathf.Abs(a.Y - b.Y) < 0.001f && a.FacingRight == b.FacingRight &&
-        a.Extra == b.Extra && a.SpriteId == b.SpriteId && a.Collection == b.Collection && a.Rotation == b.Rotation;
+        a.Extra == b.Extra && a.Visible == b.Visible && a.SpriteId == b.SpriteId && a.Collection == b.Collection && a.Rotation == b.Rotation;
 
     private PlayerSnapshot Read(Enemy enemy) {
         var t = enemy.Transform;
@@ -1138,7 +1160,8 @@ internal sealed partial class EnemySync {
             X = position.x,
             Y = position.y,
             FacingRight = scale.x >= 0f,
-            Visible = true,
+            // En los enemigos: si en este PC se ve (encendido en la jerarquía, no solo él)
+            Visible = active,
             Extra = extra,
             SpriteId = clip,
             Collection = frame,
@@ -1821,7 +1844,7 @@ internal sealed partial class EnemySync {
         }
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
-                    $"aplicados {_hitsApplied}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, golpes pasados al director {_directorEventsForwarded}, creados por directores seguidos {_directorSpawnsShown}, sobrantes {_directorSpawnsHidden}, muertes recibidas {_deathsReceived}, tomas {_takeovers}, jefes empezados por zona {_rangeStarts}, FSM de marionetas reapagadas {_puppetFsmsStopped}, elecciones de la sala avisadas {_choicesSent}, tomadas {_choicesApplied}; sonidos enviados {_soundsSent}, " +
+                    $"aplicados {_hitsApplied}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, golpes pasados al director {_directorEventsForwarded}, creados por directores seguidos {_directorSpawnsShown}, sobrantes {_directorSpawnsHidden}, muertes recibidas {_deathsReceived}, tomas {_takeovers}, jefes empezados por zona {_rangeStarts}, FSM de marionetas reapagadas {_puppetFsmsStopped}, carpetas encendidas como en el dueño {_ancestorsActivated}, escondidos como en el dueño {_hiddenByOwner}, elecciones de la sala avisadas {_choicesSent}, tomadas {_choicesApplied}; sonidos enviados {_soundsSent}, " +
                     $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}; de marionetas al dueño {_eventsToOwner}, recibidos {_eventsFromPuppets}; reclamos enviados {_claimsSent}, recibidos {_claimsReceived}; marcas de jefe enviadas {_flagsSent}, puestas {_flagsApplied}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {

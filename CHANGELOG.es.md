@@ -32,6 +32,10 @@
 - **Los enemigos que coloca y despierta una pieza de la sala** (las trampillas de los autómatas de Cog_05) salen igual
   aunque la active un compañero que no los mueve: el PC que los mueve hace con su propia pieza lo mismo, en el mismo
   sitio, y no lo repite cuando llega él. Antes, en ese PC nacían fuera de la vista y se volvían a dormir.
+- **Los enemigos que una sala enciende según las habilidades del personaje** (los peregrinos de Bone_04 con el dash,
+  los autómatas de Under_18 con el arpón) los ve igual quien tiene menos habilidades: manda lo que ve el PC que los
+  mueve, que los enciende o los esconde en los demás. Antes, el invitado no los veía ni podía pegarles mientras el host
+  peleaba con ellos, o el host los veía quietos.
 - **Lo que una sala elige al azar entre grupos de enemigos** (la oleada de autómatas de Cog_05 tras su arena) sale
   igual en todos los PC: manda la elección del dueño de la sala. Antes, cada PC encendía otra oleada y el compañero veía
   enemigos quietos mientras los que se movían eran invisibles. También cuando elige varios seguidos y cuántos: los

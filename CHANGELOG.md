@@ -31,6 +31,10 @@
 - **Enemies that a room piece places and wakes** (the automaton trapdoors in Cog_05) come out the same even when a
   partner who doesn't move them sets it off: the PC that moves them does the same with its own piece, in the same spot,
   and doesn't repeat it when that player arrives. Before, on that PC they spawned out of view and fell back asleep.
+- **Enemies a room turns on based on the character's abilities** (the pilgrims in Bone_04 with dash, the automatons
+  in Under_18 with the harpoon) look the same to whoever has fewer abilities: the PC that moves them decides, turning
+  them on or hiding them for everyone else. Before, the guest couldn't see or hit them while the host fought them, or
+  the host saw them standing still.
 - **What a room picks at random among groups of enemies** (the automaton wave in Cog_05 after its arena) is the same
   on every PC: the room owner's pick wins. Before, each PC turned on a different wave and the partner saw idle enemies
   while the ones that moved were invisible. Also when it picks several in a row and how many: the acolytes that show

@@ -173,6 +173,9 @@ internal static class EnemyFrame {
     /// <summary>Bit del byte de orientación: detrás del armazón van los objetos sueltos (<see cref="WriteProps"/>).</summary>
     private const byte PropBit = 16;
 
+    /// <summary>Se ve en el PC que lo mueve: encendido en la jerarquía (<see cref="ActiveBit"/> es solo el suyo propio).</summary>
+    private const byte ShownBit = 32;
+
     /// <summary>Z más lejos de la que se acepta (las salas usan unas decenas).</summary>
     public const float MaxZ = 1000f;
 
@@ -184,7 +187,7 @@ internal static class EnemyFrame {
         writer.WriteFloat(state.X);
         writer.WriteFloat(state.Y);
         writer.WriteByte((byte) ((state.FacingRight ? 1 : 0) | (hasLook ? LookBit : 0) | (hasEmitting ? EmitBit : 0) | (hasRig ? RigBit : 0) |
-                                (hasProps ? PropBit : 0)));
+                                (hasProps ? PropBit : 0) | (state.Visible ? ShownBit : 0)));
         writer.WriteByte(guard);
         writer.WriteByte(state.Extra);
         writer.WriteUShort(state.SpriteId);
@@ -278,7 +281,7 @@ internal static class EnemyFrame {
             entry.HasRig = (facing & RigBit) != 0;
             entry.HasProps = (facing & PropBit) != 0;
             entry.Guard = reader.ReadByte();
-            state.Visible = true;
+            state.Visible = (facing & ShownBit) != 0;
             state.Extra = reader.ReadByte();
             state.SpriteId = reader.ReadUShort();
             state.Collection = reader.ReadByte();
@@ -332,7 +335,7 @@ internal static class EnemyFrame {
             }
 
             if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000 || GuardDirection(entry.Guard) > 13 ||
-                (entry.Guard & 0x08) != 0 || (facing & ~(1 | LookBit | EmitBit | RigBit | PropBit)) != 0 ||
+                (entry.Guard & 0x08) != 0 || (facing & ~(1 | LookBit | EmitBit | RigBit | PropBit | ShownBit)) != 0 ||
                 entry.HasLook && (!Finite(entry.Z) || Math.Abs(entry.Z) > MaxZ)) {
                 return false;
             }
