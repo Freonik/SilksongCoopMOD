@@ -91,6 +91,17 @@ internal sealed partial class EnemySync {
         "SilksongCoop"
     };
 
+    /// <summary>
+    /// FSM de un enemigo que siguen encendidas en su marioneta: las que hieren a la Hornet de cada PC con varios golpes
+    /// seguidos. La carga con garras de la Primera Pecadora activa su hijo «Slice Effect», cuya FSM «hornet_multi_wounder»
+    /// ve a Hornet por su collider, le manda «MULTI WOUND 3» y le avisa al jefe («MULTI HIT CONNECT») para que se pare a
+    /// acuchillarla. Apagada en la marioneta, la carga atravesaba a la Hornet de los demás PC. El aviso al jefe se le pasa
+    /// al PC que lo mueve (EnemySync.ToOwner).
+    /// </summary>
+    private static readonly string[] LocalOnPuppetFsms = { "hornet_multi_wounder", "cog_multihitter" };
+
+    private static bool IsLocalOnPuppet(PlayMakerFSM fsm) => Array.IndexOf(LocalOnPuppetFsms, fsm.FsmName) >= 0;
+
     private sealed class Enemy {
         public uint Id;
         public string Path;
@@ -147,6 +158,12 @@ internal sealed partial class EnemySync {
 
         /// <summary>Su jerarquía al registrarlo (índice = el que viaja como padre de lo que crea).</summary>
         public readonly List<Transform> Parts = new();
+
+        /// <summary>
+        /// Las partes que se encienden y apagan igual que en el dueño (bit = índice), como mucho
+        /// <see cref="EnemyFrame.MaxStateParts"/>: ver <see cref="ChooseMaskParts"/>.
+        /// </summary>
+        public Transform[] MaskParts = Array.Empty<Transform>();
         public RigidbodyType2D BodyType;
         public bool BodyChanged;
 
@@ -373,6 +390,7 @@ internal sealed partial class EnemySync {
         _shared = null;
         _directors.Clear();
         _directorChoices.Clear();
+        _directorChoiceNames.Clear();
         _directorValues.Clear();
         PuppetSpawnFsms.Clear();
         _sourceOwners.Clear();
@@ -603,6 +621,7 @@ internal sealed partial class EnemySync {
             enemy.Parts.Add(part);
         }
 
+        ChooseMaskParts(enemy);
         enemy.InitialHp = health.hp;
         enemy.InitialParts = ReadParts(enemy);
         FindParticles(enemy);
@@ -720,7 +739,7 @@ internal sealed partial class EnemySync {
     /// </summary>
     private void PauseFsms(Enemy enemy) {
         foreach (var fsm in FsmsOf(enemy)) {
-            if (!fsm.enabled) {
+            if (!fsm.enabled || IsLocalOnPuppet(fsm)) {
                 continue;
             }
 
@@ -1103,11 +1122,40 @@ internal sealed partial class EnemySync {
     }
 
     /// <summary>Qué partes hijas están encendidas (las que enciende y apaga su FSM: brillos, ondas, cajas de daño).</summary>
+    /// <summary>
+    /// Qué partes van en la máscara. Caben 64 y hay jefes con más (la Primera Pecadora tiene 98): con las 64 primeras de la
+    /// jerarquía, sus garras («Slice Effect», la 93) no se encendían nunca en la marioneta. Van primero las que cuentan
+    /// (con collider, daño, FSM o algo que se ve), en el orden de la jerarquía, y luego las demás hasta llenarla. Sale
+    /// de sus componentes y no de su estado: es la misma en todos los PC.
+    /// </summary>
+    private static void ChooseMaskParts(Enemy enemy) {
+        var important = new List<Transform>();
+        var rest = new List<Transform>();
+        for (var i = 1; i < enemy.Parts.Count; i++) {
+            var part = enemy.Parts[i];
+            if (part == null) {
+                continue;
+            }
+
+            var counts = part.GetComponent<Collider2D>() != null || part.GetComponent<DamageHero>() != null ||
+                         part.GetComponent<PlayMakerFSM>() != null || part.GetComponent<Renderer>() != null &&
+                         part.GetComponent<ParticleSystem>() == null;
+            (counts ? important : rest).Add(part);
+        }
+
+        important.AddRange(rest);
+        if (important.Count > EnemyFrame.MaxStateParts) {
+            important.RemoveRange(EnemyFrame.MaxStateParts, important.Count - EnemyFrame.MaxStateParts);
+        }
+
+        enemy.MaskParts = important.ToArray();
+    }
+
     private static ulong ReadParts(Enemy enemy) {
         ulong mask = 0;
-        var count = Math.Min(enemy.Parts.Count - 1, EnemyFrame.MaxStateParts);
+        var count = enemy.MaskParts.Length;
         for (var i = 0; i < count; i++) {
-            var part = enemy.Parts[i + 1];
+            var part = enemy.MaskParts[i];
             if (part != null && part.gameObject.activeSelf) {
                 mask |= 1UL << i;
             }
@@ -1132,13 +1180,13 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        var count = Math.Min(enemy.Parts.Count - 1, EnemyFrame.MaxStateParts);
+        var count = enemy.MaskParts.Length;
         for (var i = 0; i < count; i++) {
             if ((changed & (1UL << i)) == 0) {
                 continue;
             }
 
-            var part = enemy.Parts[i + 1];
+            var part = enemy.MaskParts[i];
             var on = (mask & (1UL << i)) != 0;
             if (part != null && part.gameObject.activeSelf != on && part.GetComponent<HealthManager>() == null) {
                 part.gameObject.SetActive(on);

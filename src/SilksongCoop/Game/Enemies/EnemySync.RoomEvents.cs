@@ -256,6 +256,10 @@ internal sealed partial class EnemySync {
             if (_roomFsms.ContainsKey(id)) {
                 // Dos con la misma ruta y nombre: no se sabe cuál es cuál en el otro PC
                 _roomFsms[id] = null;
+                if (GuideNameOf(fsm.gameObject.name) != null) {
+                    Log.Warn($"{PathOf(fsm.transform)}/{fsm.FsmName}: hay dos con la misma ruta; no se sigue en los otros PC");
+                }
+
                 continue;
             }
 

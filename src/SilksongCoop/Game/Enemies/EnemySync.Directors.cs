@@ -45,6 +45,30 @@ internal sealed partial class EnemySync {
         "Wisp Pyre Effigy", "Brazier Arm "
     };
 
+    /// <summary>
+    /// Directores de la sala que lleva el PC que mueve a un jefe: el comienzo del nombre del objeto y el nombre del jefe.
+    /// Las dagas de la Primera Pecadora (Slab_10b): la jefa manda ATTACK a «Pin Projectiles», que coloca sus proyectiles
+    /// («FW Pin Projectile») y les manda disparar; cada uno arrastra una aguja suelta («FW Loose Pin») hasta él y la clava
+    /// donde choca. Son FSM de la sala que solo arrancaban en el PC de la jefa: en los demás las dagas no salían. Los
+    /// patrones apuntan a la Hornet de ese PC, así que con cada estado va también dónde está el objeto y su giro.
+    /// «Pin Projectiles» no se sigue: solo coloca los proyectiles, y eso ya llega con los suyos.
+    /// También sus explosiones de la fase 2 («Blasts/First Weaver Blast»): la jefa les manda BLAST y cada una elige al
+    /// azar dónde sale, su tamaño y su giro, y crea tres círculos («First Weaver Bomb Blast») desplazados al azar. Cada PC
+    /// los ponía en otro sitio.
+    /// </summary>
+    private static readonly (string Prefix, string Boss)[] GuidedRoomDirectors = {
+        ("FW Pin Projectile", "First Weaver"), ("FW Loose Pin", "First Weaver"), ("First Weaver Blast", "First Weaver")
+    };
+
+    /// <summary>
+    /// Acciones al azar sin resultado que guardar que quien sigue a un director guiado no hace: lo que deciden ya llega
+    /// con la posición y el giro (<see cref="PoseMark"/>).
+    /// </summary>
+    private static readonly string[] GuidedSkippedActions = { "SetRandomRotation" };
+
+    /// <summary>Marca de <see cref="EnemyFrame.RoomEvent.FromState"/> para la posición y el giro de un director guiado.</summary>
+    private const string PoseMark = "#pose";
+
     /// <summary>Variable en la que <c>ReceivedDamage</c> guarda el daño del golpe: viaja con el golpe pasado.</summary>
     private const string DamageVariable = "Damage Dealt";
 
@@ -63,6 +87,14 @@ internal sealed partial class EnemySync {
 
         /// <summary>El jefe que guía: lo mueve el mismo PC que corre el director. Nulo en uno de la sala.</summary>
         public Enemy Lead;
+
+        /// <summary>
+        /// En uno de la sala guiado (<see cref="GuidedRoomDirectors"/>): el jefe cuyo PC lo corre, y su nombre para
+        /// buscarlo si aún no estaba. Sin él lo corre el dueño de la sala.
+        /// </summary>
+        public Enemy Guide;
+
+        public string GuideName;
 
         /// <summary>Con qué se le nombra en la red: el jefe que guía o la ruta del objeto.</summary>
         public uint Id;
@@ -120,6 +152,12 @@ internal sealed partial class EnemySync {
     /// <summary>Lo que eligió al azar quien corre el director: «FSM/estado» → número de hijo.</summary>
     private readonly Dictionary<string, int> _directorChoices = new();
 
+    /// <summary>El nombre del hijo que eligió quien corre el director: «id/FSM/estado» → nombre.</summary>
+    private readonly Dictionary<string, string> _directorChoiceNames = new();
+
+    /// <summary>Marca de <see cref="EnemyFrame.RoomEvent.FromState"/> (delante del estado) para el nombre del hijo elegido.</summary>
+    private const char ChildMark = '>';
+
     /// <summary>Valores al azar de quien corre el director: «id/FSM/estado/acción» → valor.</summary>
     private readonly Dictionary<string, float> _directorValues = new();
 
@@ -153,6 +191,38 @@ internal sealed partial class EnemySync {
 
             harmony.Patch(method, prefix: new HarmonyMethod(typeof(EnemySync), nameof(RandomValuePrefix)),
                 postfix: new HarmonyMethod(typeof(EnemySync), nameof(RandomValuePostfix)));
+        }
+
+        foreach (var name in GuidedSkippedActions) {
+            var type = AccessTools.TypeByName("HutongGames.PlayMaker.Actions." + name);
+            var method = type != null ? AccessTools.DeclaredMethod(type, "OnEnter") : null;
+            if (method == null) {
+                Log.Warn($"No se encontró la acción {name}: lo que salga al azar en los objetos que mueve un jefe puede ser distinto");
+                continue;
+            }
+
+            harmony.Patch(method, prefix: new HarmonyMethod(typeof(EnemySync), nameof(GuidedSkipPrefix)));
+        }
+    }
+
+    /// <summary>Quien sigue a un director guiado no hace la acción: el resultado del otro PC ya llegó con su posición.</summary>
+    private static bool GuidedSkipPrefix(FsmStateAction __instance) {
+        var sync = _current;
+        if (sync == null || sync._directors.Count == 0) {
+            return true;
+        }
+
+        try {
+            var director = sync.DirectorOf(__instance.Fsm);
+            if (director?.GuideName == null || !director.Following || sync.Leads(director)) {
+                return true;
+            }
+
+            __instance.Finish();
+            return false;
+        } catch (Exception e) {
+            Log.Warn($"Acción al azar de un objeto que mueve un jefe: {e.Message}");
+            return true;
         }
     }
 
@@ -318,7 +388,8 @@ internal sealed partial class EnemySync {
         return null;
     }
 
-    private static string ChoiceKey(string fsmName, string state) => fsmName + "/" + state;
+    /// <summary>Con el director: los proyectiles de la Primera Pecadora tienen todos «Control/Move Pin».</summary>
+    private static string ChoiceKey(uint id, string fsmName, string state) => id.ToString("x8") + "/" + fsmName + "/" + state;
 
     /// <summary>Quien sigue al director: el hijo que salió en el PC que lo corre.</summary>
     private static bool RandomChildPrefix(GetRandomChild __instance) {
@@ -331,16 +402,40 @@ internal sealed partial class EnemySync {
             var fsm = __instance.Fsm;
             var director = sync.DirectorOf(fsm);
             if (director == null || !director.Following || sync.Leads(director) ||
-                !sync._directorChoices.TryGetValue(ChoiceKey(fsm.Name, fsm.ActiveStateName), out var index)) {
+                !sync._directorChoices.TryGetValue(ChoiceKey(director.Id, fsm.Name, fsm.ActiveStateName), out var index)) {
                 return true;
             }
 
             var parent = fsm.GetOwnerDefaultTarget(__instance.gameObject);
-            if (parent == null || index >= parent.transform.childCount) {
+            if (parent == null) {
                 return true;
             }
 
-            __instance.storeResult.Value = parent.transform.GetChild(index).gameObject;
+            // Primero por el nombre: el orden de los hijos cambia al soltarlos y volver a colgarlos (las agujas de la
+            // Primera Pecadora), y no lo hace igual en cada PC
+            Transform chosen = null;
+            if (sync._directorChoiceNames.TryGetValue(ChoiceKey(director.Id, fsm.Name, fsm.ActiveStateName), out var name)) {
+                chosen = parent.transform.Find(name);
+                if (chosen == null) {
+                    // Aquí aún suelto (va por detrás del otro PC): es uno de los directores de la sala
+                    foreach (var other in sync._directors) {
+                        if (other.Go != null && other.Go.name == name) {
+                            chosen = other.Go.transform;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (chosen == null && index < parent.transform.childCount) {
+                chosen = parent.transform.GetChild(index);
+            }
+
+            if (chosen == null) {
+                return true;
+            }
+
+            __instance.storeResult.Value = chosen.gameObject;
             __instance.Finish();
             return false;
         } catch (Exception e) {
@@ -377,6 +472,17 @@ internal sealed partial class EnemySync {
             sync._writeRoomEvent.ActionIndex = (byte) (index + 1);
             sync._writeRoomEvent.Write(sync._session.Begin(RoomEventMessage));
             sync._session.End();
+
+            // Y su nombre, que no cambia (antes que el estado: quien lo sigue lo usa al entrar)
+            if (chosen.name.Length <= EnemyFrame.MaxNameBytes / 2) {
+                sync._writeRoomEvent.Kind = EnemyFrame.RoomEventKind.DirectorValue;
+                sync._writeRoomEvent.FromState = ChildMark + fsm.ActiveStateName;
+                sync._writeRoomEvent.ActionIndex = 0;
+                sync._writeRoomEvent.Text = chosen.name;
+                sync._writeRoomEvent.Write(sync._session.Begin(RoomEventMessage));
+                sync._session.End();
+                sync._writeRoomEvent.Text = string.Empty;
+            }
         } catch (Exception e) {
             Log.Warn($"Avisar de la elección del director: {e.Message}");
         }
@@ -413,8 +519,14 @@ internal sealed partial class EnemySync {
             }
         }
 
+        var guided = 0;
         foreach (var roomFsm in _roomFsms.Values) {
-            if (roomFsm == null || !IsRoomDirector(roomFsm.gameObject.name) || HasDirector(roomFsm.gameObject)) {
+            if (roomFsm == null || HasDirector(roomFsm.gameObject)) {
+                continue;
+            }
+
+            var guideName = GuideNameOf(roomFsm.gameObject.name);
+            if (guideName == null && !IsRoomDirector(roomFsm.gameObject.name)) {
                 continue;
             }
 
@@ -430,11 +542,25 @@ internal sealed partial class EnemySync {
                 entered[i] = new List<string>();
             }
 
-            _directors.Add(new Director {
+            var director = new Director {
                 Go = go, Fsms = fsms, Lead = null, Id = EnemyFrame.Hash("director:" + PathOf(go.transform)), Sent = sent,
-                WasLeading = _session != null && OwnerOfScene() == _session.LocalId, Entered = entered
-            });
-            Log.Info($"{go.name}: jefe de la sala sin enemigo; sus {fsms.Length} FSM corren solo en el PC del dueño de la sala");
+                Entered = entered, GuideName = guideName
+            };
+            if (guideName != null) {
+                director.Guide = FindGuide(guideName);
+                // Nada más los arranca: hasta que llegue un estado, sus FSM esperan aquí sin avanzar solas
+                director.Following = true;
+                guided++;
+            } else {
+                Log.Info($"{go.name}: jefe de la sala sin enemigo; sus {fsms.Length} FSM corren solo en el PC del dueño de la sala");
+            }
+
+            director.WasLeading = Leads(director);
+            _directors.Add(director);
+        }
+
+        if (guided > 0) {
+            Log.Info($"{guided} objetos de la sala que mueve la FSM de un jefe: corren solo en el PC que lo mueve");
         }
 
         // Los hijos de cada uno de la sala, sin los que son de otro director (los brazos van dentro del Padre de la Llama)
@@ -549,10 +675,46 @@ internal sealed partial class EnemySync {
         return false;
     }
 
-    private bool Leads(Director director) =>
-        director.Lead == null
-            ? _session != null && OwnerOfScene() == _session.LocalId
-            : director.Lead.Root != null && !director.Lead.Puppet && director.Lead.Controller == _session.LocalId;
+    /// <summary>El jefe que guía a un objeto de la sala de <see cref="GuidedRoomDirectors"/>, o nulo si no lo es.</summary>
+    private static string GuideNameOf(string name) {
+        foreach (var (prefix, boss) in GuidedRoomDirectors) {
+            if (name.StartsWith(prefix, StringComparison.Ordinal)) {
+                return boss;
+            }
+        }
+
+        return null;
+    }
+
+    private Enemy FindGuide(string name) {
+        foreach (var enemy in _enemies.Values) {
+            if (enemy.Root != null && enemy.Root.name == name) {
+                return enemy;
+            }
+        }
+
+        return null;
+    }
+
+    private bool Leads(Director director) {
+        if (_session == null) {
+            return false;
+        }
+
+        if (director.Lead != null) {
+            return director.Lead.Root != null && !director.Lead.Puppet && director.Lead.Controller == _session.LocalId;
+        }
+
+        if (director.GuideName != null && director.Guide == null) {
+            director.Guide = FindGuide(director.GuideName);
+        }
+
+        // Guiado: el PC que mueve a su jefe (sin el jefe, el dueño de la sala)
+        var guide = director.Guide;
+        return guide?.Root != null
+            ? !guide.Puppet && guide.Controller == _session.LocalId
+            : OwnerOfScene() == _session.LocalId;
+    }
 
     /// <summary>Cada frame: quien lo corre avisa de sus cambios de estado; quien pasa a correrlo sigue desde ahí.</summary>
     private void UpdateDirectors() {
@@ -592,10 +754,19 @@ internal sealed partial class EnemySync {
                 SendActiveChildren(director, Time.unscaledTime);
             }
 
+            var poseSent = director.GuideName == null;
             for (var i = 0; i < director.Fsms.Length; i++) {
                 var fsm = director.Fsms[i];
                 if (fsm == null || !fsm.enabled) {
                     continue;
+                }
+
+                var changed = director.Entered != null && director.Entered[i].Count > 0 ||
+                              !string.IsNullOrEmpty(fsm.ActiveStateName) && fsm.ActiveStateName != director.Sent[i];
+                if (changed && !poseSent) {
+                    // Antes que el estado: quien lo sigue lo pone ahí y luego entra (dispara con ese giro)
+                    poseSent = true;
+                    SendDirectorPose(director);
                 }
 
                 if (director.Entered != null && director.Entered[i].Count > 0) {
@@ -639,6 +810,52 @@ internal sealed partial class EnemySync {
         _session.End();
     }
 
+    /// <summary>Dónde está un director guiado y su giro (en el PC que lo corre).</summary>
+    private void SendDirectorPose(Director director) {
+        if (!_session.CanSend || director.Go == null) {
+            return;
+        }
+
+        var t = director.Go.transform;
+        var position = t.position;
+        _writeRoomEvent.SceneHash = _sceneHash;
+        _writeRoomEvent.Kind = EnemyFrame.RoomEventKind.DirectorValue;
+        _writeRoomEvent.FsmId = director.Id;
+        _writeRoomEvent.FromState = PoseMark;
+        _writeRoomEvent.Event = "pose";
+        _writeRoomEvent.ActionIndex = 0;
+        _writeRoomEvent.Text = string.Format(CultureInfo.InvariantCulture, "{0:F3};{1:F3};{2:F2}", position.x, position.y,
+            t.eulerAngles.z);
+        _writeRoomEvent.Write(_session.Begin(RoomEventMessage));
+        _session.End();
+        _writeRoomEvent.Text = string.Empty;
+    }
+
+    /// <summary>Quien sigue a un director guiado: lo pone donde está en el PC que lo corre.</summary>
+    private static void ApplyDirectorPose(Director director, string text) {
+        var parts = text.Split(';');
+        if (parts.Length != 3 ||
+            !float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ||
+            !float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var y) ||
+            !float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var angle) ||
+            !IsSane(x) || !IsSane(y) || !IsSane(angle)) {
+            return;
+        }
+
+        var t = director.Go.transform;
+        t.position = new Vector3(x, y, t.position.z);
+        var euler = t.eulerAngles;
+        t.eulerAngles = new Vector3(euler.x, euler.y, angle);
+        var body = director.Go.GetComponent<Rigidbody2D>();
+        if (body != null) {
+            body.position = new Vector2(x, y);
+            body.rotation = angle;
+        }
+    }
+
+    /// <summary>Un número de otro PC que se puede usar como posición o giro.</summary>
+    private static bool IsSane(float value) => !float.IsNaN(value) && !float.IsInfinity(value) && Mathf.Abs(value) < 100000f;
+
     private static void RestartState(PlayMakerFSM fsm) {
         if (fsm == null || !fsm.enabled || string.IsNullOrEmpty(fsm.ActiveStateName)) {
             return;
@@ -671,6 +888,23 @@ internal sealed partial class EnemySync {
             }
 
             if (received.Kind == EnemyFrame.RoomEventKind.DirectorValue && received.FromState.Length > 1 &&
+                received.FromState[0] == ChildMark) {
+                if (!Leads(director) && received.Text.Length > 0) {
+                    _directorChoiceNames[ChoiceKey(director.Id, received.Event, received.FromState.Substring(1))] = received.Text;
+                }
+
+                return;
+            }
+
+            if (received.Kind == EnemyFrame.RoomEventKind.DirectorValue && received.FromState == PoseMark) {
+                if (!Leads(director) && director.Following && director.GuideName != null) {
+                    ApplyDirectorPose(director, received.Text);
+                }
+
+                return;
+            }
+
+            if (received.Kind == EnemyFrame.RoomEventKind.DirectorValue && received.FromState.Length > 1 &&
                 received.FromState[0] == VariableMark) {
                 // El daño de un golpe que llega detrás: lo usa quien lo corre
                 if (Leads(director)) {
@@ -696,7 +930,7 @@ internal sealed partial class EnemySync {
 
             if (received.ActionIndex > 0) {
                 // Lo que salió al azar en ese estado: se usa al entrar en él
-                _directorChoices[ChoiceKey(received.Event, received.FromState)] = received.ActionIndex - 1;
+                _directorChoices[ChoiceKey(director.Id, received.Event, received.FromState)] = received.ActionIndex - 1;
                 return;
             }
 

@@ -67,6 +67,13 @@
     the memory on every PC and the PC that woke her moves her. Afterwards each player talks to her spirit and does
     their own memory for the ability. Before, if another PC moved her, the binding Hornet stayed kneeling forever; the
     partner did not see the dialogue, their room kept the statue and then their shrine started another fight on its own.
+  - **First Sinner, during the fight:** her daggers show on every screen, in the same place, and the needles stay
+    stuck where they land on every PC (before, they did not show for partners and the needles never moved). The
+    phase-two explosions and their circles appear in the same place for everyone (before, each PC put them somewhere
+    else). Her claw charge grabs and slashes any Hornet in front of her, not only the one on the PC moving her: before,
+    it went straight through the others.
+  - Large enemies with many pieces switch every piece that matters (hitboxes, damage, visuals) on and off on the
+    partners' screens. Before, on a boss with more than 64 pieces, the last ones never turned on.
   - **The Unravelled (the Conductor):** the husks that fall when killed and come back out stay on every PC. Before, on
     the partner's PC they died for good and vanished, so their corpses stayed on the floor and they never came back. And a partner without that fight's key entered the room with no boss: the key now belongs
     to the whole coop world, like doors.

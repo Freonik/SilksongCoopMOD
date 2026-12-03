@@ -42,8 +42,14 @@ internal sealed partial class EnemySync {
     private static void SendEventPrefix(Fsm __instance, FsmEventTarget eventTarget, FsmEvent fsmEvent) {
         var sync = _current;
         if (sync == null || _applyingRoomEvent || _context != null || __instance == null || eventTarget == null ||
-            fsmEvent == null || sync._roomFsmIds.Count == 0 || !sync._roomFsmIds.ContainsKey(__instance) ||
-            sync._bossControls.Contains(__instance) || IsLocalOnly(fsmEvent.Name ?? string.Empty)) {
+            fsmEvent == null || IsLocalOnly(fsmEvent.Name ?? string.Empty)) {
+            return;
+        }
+
+        // De una FSM de la sala, o de una que sigue encendida en una marioneta (el golpe de garras que tocó a la Hornet
+        // de aquí avisa a su jefe)
+        var fromRoom = sync._roomFsmIds.ContainsKey(__instance) && !sync._bossControls.Contains(__instance);
+        if (!fromRoom && !sync.IsLocalOnPuppetFsm(__instance)) {
             return;
         }
 
@@ -87,6 +93,16 @@ internal sealed partial class EnemySync {
         } catch (Exception e) {
             Log.Warn($"Mirar a quién va el evento {fsmEvent.Name} de {__instance.Name}: {e.Message}");
         }
+    }
+
+    /// <summary>Si es una FSM de <see cref="LocalOnPuppetFsms"/> corriendo en una marioneta de este PC.</summary>
+    private bool IsLocalOnPuppetFsm(Fsm fsm) {
+        if (Array.IndexOf(LocalOnPuppetFsms, fsm.Name) < 0) {
+            return false;
+        }
+
+        var enemy = EnemyOfFsm(fsm);
+        return enemy != null && enemy.Puppet && !enemy.Dead;
     }
 
     /// <summary>En el dueño: un evento le llega a la FSM de uno de sus enemigos (para no repetirlo si llega de otro PC).</summary>

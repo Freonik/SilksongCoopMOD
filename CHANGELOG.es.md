@@ -67,6 +67,13 @@
     la jefa la mueve quien la despertó. Después cada uno habla con su espíritu y hace su recuerdo para la habilidad.
     Antes, si la jefa la movía otro PC, la Hornet que enlazaba se quedaba arrodillada para siempre; el compañero no veía
     el diálogo, su sala seguía con la estatua y luego su santuario empezaba otra pelea por su cuenta.
+  - **Primera Pecadora, en pelea:** sus dagas salen en todas las pantallas, en el mismo sitio, y las agujas quedan
+    clavadas donde caen en todas (antes, en los compañeros no salían y las agujas se quedaban quietas). Las explosiones
+    de la segunda fase y sus círculos salen en el mismo sitio en todos (antes cada PC los ponía en otro lado). Y su
+    carga con garras atrapa y acuchilla a cualquier Hornet que tenga delante, no solo a la del PC que la mueve: antes
+    atravesaba a los demás.
+  - Los enemigos grandes, con muchas piezas, encienden y apagan en los compañeros todas las que cuentan (golpes, daño,
+    lo que se ve). Antes, en un jefe con más de 64 piezas, las últimas no se encendían nunca.
   - **Los Desentrañados (el Conductor):** los husks que caen al morir y vuelven a salir siguen en todos los PC. Antes,
     en el compañero, morían de verdad y desaparecían, así que se quedaban sus cadáveres en el suelo y ya no volvían. Y un compañero sin la llave de esa pelea entraba en la sala sin el jefe: la llave ahora es de
     todo el mundo coop, como las puertas.
