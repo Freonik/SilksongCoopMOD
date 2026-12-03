@@ -169,6 +169,44 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>
+    /// Enemigo sin dibujo propio (el núcleo de Voltvyrm: la vida en la raíz, el sprite en su hijo «Sprite», que su FSM
+    /// esconde con SetMeshRenderer y anima con tk2d): el sprite, el renderizador y el animador del hijo hacen de los suyos.
+    /// Sin esto la marioneta se quedaba con el hijo como lo dejó el estado inicial (apagado) y no se veía en toda la pelea.
+    /// </summary>
+    private static void AdoptChildSprite(Enemy enemy) {
+        if (enemy.Animator != null || enemy.Renderer != null) {
+            return;
+        }
+
+        // Primero los hijos directos; si no, el primero más abajo que no sea de otro enemigo
+        tk2dSpriteAnimator found = null;
+        foreach (Transform child in enemy.Transform) {
+            if (child.GetComponent<tk2dSpriteAnimator>() is { } direct && child.GetComponent<Renderer>() != null) {
+                found = direct;
+                break;
+            }
+        }
+
+        if (found == null) {
+            foreach (var candidate in enemy.Transform.GetComponentsInChildren<tk2dSpriteAnimator>(true)) {
+                if (candidate.GetComponent<Renderer>() != null && candidate.GetComponentInParent<HealthManager>(true) == enemy.Health) {
+                    found = candidate;
+                    break;
+                }
+            }
+        }
+
+        if (found == null) {
+            return;
+        }
+
+        enemy.Animator = found;
+        enemy.Renderer = found.GetComponent<Renderer>();
+        enemy.Sprite = found.GetComponent<tk2dBaseSprite>();
+        Log.Info($"{enemy.Root.name} se dibuja en su hijo {found.name}: su clip, su color y si se ve van con el enemigo");
+    }
+
     /// <summary>Evento que la pieza con la vida recibe al quedarse sin ella y le pasa al cuerpo.</summary>
     private const string ZeroHpEvent = "ZERO HP";
 

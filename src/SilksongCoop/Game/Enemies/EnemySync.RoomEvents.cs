@@ -44,14 +44,15 @@ internal sealed partial class EnemySync {
     /// <summary>Acciones de la FSM de un jefe que se repiten con su marioneta (por el nombre de su clase).</summary>
     private static readonly string[] MirroredActions = {
         "DisplayBossTitle", "StartRoarEmitter", "StopRoarEmitter", "ApplyMusicCue", "TransitionToAudioSnapshot",
-        "ActivateGameObject", "AnimatorPlay"
+        "ActivateGameObject", "AnimatorPlay", "Tk2dPlayAnimationChildren"
     };
 
     /// <summary>
     /// De esas, las que cambian un objeto: solo se repiten si es de la sala y no del jefe (el fondo que cambia de fase,
-    /// las olas, la cámara fija de un momento). Lo de dentro del jefe ya llega con sus partes.
+    /// las olas, la cámara fija de un momento, los tentáculos de Voltvyrm, que son de la sala y los anima su FSM). Lo de
+    /// dentro del jefe ya llega con sus partes.
     /// </summary>
-    private static readonly string[] SceneActions = { "ActivateGameObject", "AnimatorPlay" };
+    private static readonly string[] SceneActions = { "ActivateGameObject", "AnimatorPlay", "Tk2dPlayAnimationChildren" };
 
     private static readonly Dictionary<Type, System.Reflection.FieldInfo> TargetFields = new();
 

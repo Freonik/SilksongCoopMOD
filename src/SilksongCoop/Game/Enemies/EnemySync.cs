@@ -548,6 +548,7 @@ internal sealed partial class EnemySync {
             Thread = health.GetComponent<BlackThreadState>(),
             Controller = summonId != 0 ? summonController : OwnerOfScene()
         };
+        AdoptChildSprite(enemy);
         _enemies[id] = enemy;
         _byHealth[health] = enemy;
         RegisterSources(enemy);
