@@ -114,8 +114,11 @@ internal sealed class PartnerTravel {
         return null;
     }
 
-    /// <summary>Lo que impide moverse a Hornet local ahora (null si nada).</summary>
-    internal static string LocalBusy() {
+    /// <summary>
+    /// Lo que impide moverse a Hornet local ahora (null si nada). <paramref name="leavesScene"/>: si el movimiento cambia
+    /// de sala (viajar, recargar, la captura en grupo); «Desatascar» no, y sirve también dentro de una memoria.
+    /// </summary>
+    internal static string LocalBusy(bool leavesScene = true) {
         var hero = HeroController.instance;
         var gm = GameManager.instance;
         var pd = PlayerData.instance;
@@ -137,6 +140,11 @@ internal sealed class PartnerTravel {
 
         if (gm.GameState == GlobalEnums.GameState.CUTSCENE) {
             return Lang.T("Ahora no se puede: hay una escena", "Not now: there's a cutscene");
+        }
+
+        // Una memoria se deja por su final: salir viajando se saltaba la historia y dejaba su desenfoque en todas las salas
+        if (leavesScene && gm.IsMemoryScene()) {
+            return Lang.T("Ahora no se puede: estás en una memoria", "Not now: you're in a memory");
         }
 
         // Colgada de algo y sin mando: una jaula (la de la Losa, la del banco trampa) o un agarre
@@ -419,7 +427,7 @@ internal sealed class PartnerTravel {
 
     /// <summary>Volver al último sitio seguro (como tras pinchos). Devuelve el error para el panel, o null.</summary>
     public string RequestUnstuck() {
-        var busy = LocalBusy();
+        var busy = LocalBusy(false);
         if (busy != null) {
             return busy;
         }
@@ -460,7 +468,7 @@ internal sealed class PartnerTravel {
 
         var action = _pendingLocal;
         _pendingLocal = LocalAction.None;
-        if (LocalBusy() is { } busy) {
+        if (LocalBusy(action != LocalAction.Unstuck) is { } busy) {
             Notice.Show(busy);
             return;
         }

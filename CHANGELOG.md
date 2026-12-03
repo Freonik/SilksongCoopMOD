@@ -77,6 +77,8 @@
   - **Trobbio:** his final fall and his body end up in the same place on every screen. Before, each PC moved him its
     own way and he ended up somewhere else. The same goes for the defeated Widow and the other bosses that finish on
     their own.
+  - Inside a memory you can no longer "Go to a partner" or "Reload the room" ("Unstuck" still works): leaving that way
+    skipped the memory and left its blur on in every room until the game was restarted.
   - When joining while the host is in a memory, the join screen says the world arrives when they leave it. Before, it
     stayed on "Receiving the host's world..." and looked like it was not connecting.
   - Large enemies with many pieces switch every piece that matters (hitboxes, damage, visuals) on and off on the
