@@ -433,6 +433,7 @@ internal sealed partial class EnemySync {
         UpdatePuppets();
         UpdateSharedFinal();
         UpdateDirectors();
+        UpdateFollowedScenes();
         SendDirectorSpawns(now);
         SweepLaunched(now);
         UpdateLifetimes();

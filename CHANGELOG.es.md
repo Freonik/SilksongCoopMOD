@@ -62,10 +62,11 @@
   - Con muchos enemigos a la vez (las moscas de la Madre de moscas), el PC que los mueve dejaba de mandar sus
     posiciones a los demás por un error de tamaño, y en los compañeros se quedaban quietos. Ahora se reparten en varios
     mensajes según lo que ocupan.
-  - **Primera Pecadora:** al enlazar en su santuario, la escena (la jefa que sale de la jaula, la sala que pasa al
-    recuerdo, la cámara y las rejas) sigue en todos los PC desde ese momento, y la jefa la mueve quien la despertó.
-    Antes, si la movía otro PC, la Hornet que enlazaba se quedaba arrodillada para siempre, y en el compañero la sala
-    seguía con la estatua y luego su santuario empezaba otra pelea por su cuenta.
+  - **Primera Pecadora:** cuando uno interactúa con su santuario, la escena sale para todos los de la sala: cada uno ve
+    el diálogo y la visión del enlace a su ritmo (al que va detrás no se le corta), la sala pasa al recuerdo en todos y
+    la jefa la mueve quien la despertó. Después cada uno habla con su espíritu y hace su recuerdo para la habilidad.
+    Antes, si la jefa la movía otro PC, la Hornet que enlazaba se quedaba arrodillada para siempre; el compañero no veía
+    el diálogo, su sala seguía con la estatua y luego su santuario empezaba otra pelea por su cuenta.
   - **Los Desentrañados (el Conductor):** los husks que caen al morir y vuelven a salir siguen en todos los PC. Antes,
     en el compañero, morían de verdad y desaparecían, así que se quedaban sus cadáveres en el suelo y ya no volvían. Y un compañero sin la llave de esa pelea entraba en la sala sin el jefe: la llave ahora es de
     todo el mundo coop, como las puertas.

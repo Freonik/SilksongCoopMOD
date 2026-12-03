@@ -62,10 +62,11 @@
   - With many enemies at once (the Broodmother's flies), the PC moving them stopped sending their positions to the
     others because of a size error, and they froze on the partners' screens. They are now split across several
     messages by size.
-  - **First Sinner:** when you bind at her shrine, the scene (the boss breaking out of her cage, the room turning into
-    the memory, the camera and the gates) follows on every PC from that moment, and the PC that woke her moves her.
-    Before, if another PC moved her, the binding Hornet stayed kneeling forever, and on the partner's PC the room kept
-    the statue and then its shrine started another fight on its own.
+  - **First Sinner:** when someone interacts with her shrine, the scene plays for everyone in the room: each player
+    sees the dialogue and the binding vision at their own pace (whoever is behind is not cut off), the room turns into
+    the memory on every PC and the PC that woke her moves her. Afterwards each player talks to her spirit and does
+    their own memory for the ability. Before, if another PC moved her, the binding Hornet stayed kneeling forever; the
+    partner did not see the dialogue, their room kept the statue and then their shrine started another fight on its own.
   - **The Unravelled (the Conductor):** the husks that fall when killed and come back out stay on every PC. Before, on
     the partner's PC they died for good and vanished, so their corpses stayed on the floor and they never came back. And a partner without that fight's key entered the room with no boss: the key now belongs
     to the whole coop world, like doors.

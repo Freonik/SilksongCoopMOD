@@ -45,9 +45,33 @@ internal sealed partial class EnemySync {
 
     private static void ClaimEnterPrefix(Fsm __instance, FsmState state) {
         var sync = _current;
-        if (sync == null || state == null || _applyingRoomEvent || _applyingDirector || _context != null ||
-            sync._roomFsmIds.Count == 0 || !sync._roomFsmIds.ContainsKey(__instance)) {
+        if (sync == null || state == null || sync._roomFsmIds.Count == 0 || !sync._roomFsmIds.ContainsKey(__instance)) {
             return;
+        }
+
+        // De qué estado viene (al entrar, el activo ya es el nuevo)
+        sync._lastEntered.TryGetValue(__instance, out var previous);
+        sync._lastEntered[__instance] = state;
+
+        if (sync._followedByFsm.TryGetValue(__instance, out var followed)) {
+            // Lo que esta FSM ya recorrió aquí por su cuenta no se le vuelve a poner
+            if (followed.Visited.Count < 256) {
+                followed.Visited.Add(state.Name);
+            }
+
+            return;
+        }
+
+        if (_applyingRoomEvent || _applyingDirector || _context != null) {
+            return;
+        }
+
+        // Una interacción de aquí que lleva a una escena que mueve a un enemigo (el santuario de la Primera Pecadora): la
+        // escena entera (diálogo incluido) sale también en los demás PC, que la siguen desde este estado
+        if (!sync._ledScenes.Contains(__instance) && EnteredByInteract(__instance, previous, state) &&
+            sync.LeadsToEnemy(__instance, state)) {
+            sync._ledScenes.Add(__instance);
+            Log.Info($"La escena de {__instance.Name} empieza con una interacción de aquí: los demás la ven desde {state.Name}");
         }
 
         var hero = HeroController.instance;
@@ -93,32 +117,217 @@ internal sealed partial class EnemySync {
     }
 
     /// <summary>
-    /// En los demás PC: la escena que empezó otro jugador sigue aquí desde el mismo estado (la sala pasa al recuerdo,
-    /// cámara fija, rejas), sin la parte de antes, que era suya (diálogo, enlace).
+    /// En los demás PC: los estados de la escena que lleva otro jugador. Se recorren en orden y sin cortar al que va
+    /// detrás: quien lee el diálogo o tiene que enlazar sigue a su ritmo (su FSM avanza sola por los mismos estados) y
+    /// solo se le empuja al siguiente si se queda parado (ver <see cref="UpdateFollowedScenes"/>).
     /// </summary>
     private void ApplySceneState(SessionPlayer from, EnemyFrame.RoomEvent received) {
         if (!_roomFsms.TryGetValue(received.FsmId, out var fsm) || fsm == null || fsm.Fsm == null ||
-            _ledScenes.Contains(fsm.Fsm) || fsm.ActiveStateName == received.FromState) {
+            _ledScenes.Contains(fsm.Fsm)) {
             return;
         }
 
-        try {
-            var previous = fsm.ActiveStateName;
-            if (WaitsForInteract(fsm.Fsm.ActiveState)) {
-                // Allí empezó con una interacción con este objeto, y su escena apaga sus colisiones (el santuario en
-                // «Look Back»). Aquí no pasó por ese estado: si siguieran encendidas, tapaban la interacción del objeto
-                // de al lado (el espíritu que sale tras la pelea, en el mismo sitio) y el aviso no hacía nada
-                foreach (var collider in fsm.GetComponents<Collider2D>()) {
-                    collider.enabled = false;
-                }
+        if (!_followedByFsm.TryGetValue(fsm.Fsm, out var followed)) {
+            followed = new FollowedScene { Fsm = fsm, Leader = from.Id, LastState = fsm.ActiveStateName };
+            _followedByFsm[fsm.Fsm] = followed;
+            Log.Info($"{fsm.name}/{fsm.FsmName}: sigo la escena del PC de {from.Id} desde {received.FromState}");
+        }
+
+        if (followed.Queue.Count < 64) {
+            followed.Queue.Add(received.FromState);
+        }
+    }
+
+    /// <summary>Una escena de otro PC que esta FSM de la sala sigue aquí.</summary>
+    private sealed class FollowedScene {
+        public PlayMakerFSM Fsm;
+        public ushort Leader;
+
+        /// <summary>Estados por los que pasó allí y aquí aún no.</summary>
+        public readonly List<string> Queue = new();
+
+        /// <summary>Estados por los que pasó aquí desde que la sigue.</summary>
+        public readonly HashSet<string> Visited = new();
+
+        public string LastState;
+        public float Since;
+    }
+
+    /// <summary>FSM de la sala que siguen la escena de otro PC.</summary>
+    private readonly Dictionary<Fsm, FollowedScene> _followedByFsm = new();
+
+    /// <summary>Lo que espera al jugador (diálogo, enlazar) tiene este margen antes de empujarlo con los demás.</summary>
+    private const float FollowPlayerWaitSeconds = 45f;
+
+    /// <summary>Un estado que no espera al jugador y en el que esta copia se queda atrás.</summary>
+    private const float FollowStuckSeconds = 1.5f;
+
+    private void UpdateFollowedScenes() {
+        if (_followedByFsm.Count == 0) {
+            return;
+        }
+
+        var now = Time.unscaledTime;
+        foreach (var followed in _followedByFsm.Values) {
+            var fsm = followed.Fsm;
+            if (fsm == null || fsm.Fsm == null) {
+                continue;
             }
 
-            fsm.Fsm.SetState(received.FromState);
-            _roomEventsApplied++;
-            Log.Info($"{fsm.name}/{fsm.FsmName}: de {previous} a {received.FromState}, como en la escena del PC de {from.Id}");
-        } catch (Exception e) {
-            Log.Warn($"Seguir la escena {fsm.name}/{fsm.FsmName} en {received.FromState}: {e.Message}");
+            var current = fsm.ActiveStateName;
+            if (current != followed.LastState) {
+                followed.LastState = current;
+                followed.Since = now;
+            }
+
+            // Lo que ya hizo aquí por su cuenta sale de la cola
+            while (followed.Queue.Count > 0 && (followed.Queue[0] == current || followed.Visited.Contains(followed.Queue[0]))) {
+                followed.Queue.RemoveAt(0);
+            }
+
+            if (followed.Queue.Count == 0) {
+                continue;
+            }
+
+            var state = fsm.Fsm.ActiveState;
+            var waitsInteract = WaitsForInteract(state);
+            var limit = waitsInteract ? 0f : WaitsForPlayer(state) ? FollowPlayerWaitSeconds : FollowStuckSeconds;
+            if (now - followed.Since < limit) {
+                continue;
+            }
+
+            var next = followed.Queue[0];
+            followed.Queue.RemoveAt(0);
+            try {
+                if (waitsInteract) {
+                    // Allí empezó con una interacción con este objeto, y su escena apaga sus colisiones (el santuario en
+                    // «Look Back»). Si aquí siguieran encendidas, tapaban la interacción del objeto de al lado (el
+                    // espíritu que sale tras la pelea, en el mismo sitio) y el aviso no hacía nada
+                    foreach (var collider in fsm.GetComponents<Collider2D>()) {
+                        collider.enabled = false;
+                    }
+                }
+
+                _applyingRoomEvent = true;
+                fsm.Fsm.SetState(next);
+                _roomEventsApplied++;
+                Log.Info($"{fsm.name}/{fsm.FsmName}: de {current} a {next}, como en la escena del PC de {followed.Leader}");
+            } catch (Exception e) {
+                Log.Warn($"Seguir la escena {fsm.name}/{fsm.FsmName} en {next}: {e.Message}");
+            } finally {
+                _applyingRoomEvent = false;
+            }
         }
+    }
+
+    /// <summary>Si el estado espera al jugador: un diálogo o que enlace (o cualquier otra entrada).</summary>
+    private static bool WaitsForPlayer(FsmState state) {
+        if (state?.Actions == null) {
+            return false;
+        }
+
+        foreach (var action in state.Actions) {
+            var name = action?.GetType().Name;
+            if (name != null && (name.Contains("Dialogue") || name.StartsWith("ListenFor", StringComparison.Ordinal) ||
+                                 name.Contains("WaitForInput"))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Último estado en que entró cada FSM de la sala.</summary>
+    private readonly Dictionary<Fsm, FsmState> _lastEntered = new();
+
+    /// <summary>
+    /// Si se entra en este estado por el INTERACT del anterior. Si no se sabe el anterior (entró antes de revisar la
+    /// sala, como el «Idle» del santuario), basta con que algún estado lleve a este con INTERACT.
+    /// </summary>
+    private static bool EnteredByInteract(Fsm fsm, FsmState previous, FsmState state) {
+        if (previous != null) {
+            return InteractLeadsTo(previous, state.Name);
+        }
+
+        foreach (var candidate in fsm.States) {
+            if (InteractLeadsTo(candidate, state.Name)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool InteractLeadsTo(FsmState from, string to) {
+        if (from?.Transitions == null) {
+            return false;
+        }
+
+        foreach (var transition in from.Transitions) {
+            if (transition?.EventName == "INTERACT" && transition.ToState == to) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Si desde este estado, siguiendo sus transiciones, la FSM llega a mover a un enemigo de la sala.</summary>
+    private readonly Dictionary<Fsm, bool> _leadsToEnemy = new();
+
+    private bool LeadsToEnemy(Fsm fsm, FsmState start) {
+        if (_leadsToEnemy.TryGetValue(fsm, out var known)) {
+            return known;
+        }
+
+        var found = false;
+        try {
+            var seen = new HashSet<string>();
+            var pending = new Queue<FsmState>();
+            pending.Enqueue(start);
+            while (pending.Count > 0 && seen.Count < 64 && !found) {
+                var state = pending.Dequeue();
+                if (state == null || !seen.Add(state.Name)) {
+                    continue;
+                }
+
+                foreach (var action in state.Actions) {
+                    if (action == null || !action.Enabled) {
+                        continue;
+                    }
+
+                    foreach (var field in FieldsOf(action.GetType())) {
+                        var target = field.GetValue(action) switch {
+                            FsmOwnerDefault owner => fsm.GetOwnerDefaultTarget(owner),
+                            FsmGameObject gameObject => gameObject.Value,
+                            _ => null
+                        };
+
+                        var health = target != null ? target.GetComponentInParent<HealthManager>(true) : null;
+                        if (health != null && _byHealth.ContainsKey(health)) {
+                            found = true;
+                            break;
+                        }
+                    }
+
+                    if (found) {
+                        break;
+                    }
+                }
+
+                foreach (var transition in state.Transitions) {
+                    var next = transition?.ToFsmState ?? fsm.GetState(transition?.ToState);
+                    if (next != null) {
+                        pending.Enqueue(next);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.Warn($"Mirar si {fsm.Name} lleva a un enemigo: {e.Message}");
+        }
+
+        _leadsToEnemy[fsm] = found;
+        return found;
     }
 
     private static FieldInfo[] FieldsOf(Type type) {
@@ -143,6 +352,11 @@ internal sealed partial class EnemySync {
         // También si ya es de aquí: el reclamo evita que el reparto se lo lleve a mitad de la escena
         if (health == null || !_byHealth.TryGetValue(health, out var enemy) || enemy.Dead || _session == null ||
             !_session.CanSend) {
+            return;
+        }
+
+        if (_followedByFsm.ContainsKey(fsm)) {
+            // Esta escena la lleva otro PC: el enemigo es de quien la empezó
             return;
         }
 

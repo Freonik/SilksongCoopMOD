@@ -237,6 +237,9 @@ internal sealed partial class EnemySync {
         _roomFsmIds.Clear();
         _bossControls.Clear();
         _ledScenes.Clear();
+        _followedByFsm.Clear();
+        _leadsToEnemy.Clear();
+        _lastEntered.Clear();
         _bossRoom = false;
         foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
             if (fsm == null || !InRoom(fsm.gameObject.scene) || fsm.Fsm == null) {
