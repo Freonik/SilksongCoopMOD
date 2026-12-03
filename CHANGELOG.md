@@ -34,6 +34,10 @@
   - The boss title also shows for partners when the name depends on the save.
   - Scenery changes in a boss's phases (Lost Lace's background and waves) show on every PC.
   - Damage taken by your Hornet no longer triggers the damage effects (muffled sound, health) on partners.
+  - Bosses the game loads apart from their room (the Bell Beast, the Fourth Chorus, the Greymoor Gnat) are synced like
+    the rest. Before, each PC fought its own copy in a different spot.
+  - Enemy particles (dust, sparks, smoke) start and stop the same on every PC. Before, the Last Judge's dust never
+    stopped for partners.
 
 ## Unreleased (0.9.0)
 

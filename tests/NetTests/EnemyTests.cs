@@ -94,6 +94,18 @@ public static partial class Program {
                entries[0].State.Extra == EnemyFrame.ThreadedBit && !entries[1].HasLook && entries[1].State.FacingRight,
             "el color y la Z del enemigo no llegaron igual");
 
+        // Partículas que emiten, con y sin color, y un enemigo sin ellas en el mismo mensaje
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 3);
+        EnemyFrame.WriteState(writer, 11, looked, 3, 0, hasEmitting: true, emitting: 0x8000000000000002UL);
+        EnemyFrame.WriteState(writer, 12, looked, 3, 0, hasLook: true, color: 7, z: 2f, hasEmitting: true, emitting: 0);
+        EnemyFrame.WriteState(writer, 13, looked, 3);
+        Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries) && entries.Count == 3 &&
+               entries[0].HasEmitting && entries[0].Emitting == 0x8000000000000002UL && !entries[0].HasLook &&
+               entries[1].HasEmitting && entries[1].Emitting == 0 && entries[1].HasLook && entries[1].Z == 2f &&
+               !entries[2].HasEmitting && entries[2].Id == 13,
+            "las partículas que emiten no llegaron igual");
+
         writer = NewReviveWriter(buffer);
         EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
         EnemyFrame.WriteState(writer, 11, looked, 3, 0, hasLook: true, color: 1, z: float.NaN);

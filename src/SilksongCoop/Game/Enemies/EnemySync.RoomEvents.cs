@@ -208,7 +208,7 @@ internal sealed partial class EnemySync {
             var target = field?.GetValue(action) is FsmOwnerDefault owner && action.Fsm != null
                 ? action.Fsm.GetOwnerDefaultTarget(owner)
                 : null;
-            if (target == null || target.scene.name != _scene || enemy.Root == null ||
+            if (target == null || !InRoom(target.scene) || enemy.Root == null ||
                 target.transform.IsChildOf(enemy.Root.transform) || HeroOwnership.IsOwned(target.transform)) {
                 return false;
             }
@@ -228,7 +228,7 @@ internal sealed partial class EnemySync {
         _bossControls.Clear();
         _bossRoom = false;
         foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-            if (fsm == null || fsm.gameObject.scene.name != _scene || fsm.Fsm == null) {
+            if (fsm == null || !InRoom(fsm.gameObject.scene) || fsm.Fsm == null) {
                 continue;
             }
 

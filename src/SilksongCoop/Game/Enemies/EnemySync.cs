@@ -153,7 +153,15 @@ internal sealed partial class EnemySync {
         // Dueño: lo último enviado
         public PlayerSnapshot LastSent;
         public ulong LastSentParts;
+        public ulong LastSentEmitting;
         public byte LastSentGuard;
+
+        /// <summary>
+        /// Sus sistemas de partículas en el orden de su jerarquía (índice = bit de la máscara; los 64 primeros, aunque su
+        /// parte quede fuera de la máscara de partes) y la máscara de los que hay.
+        /// </summary>
+        public ParticleSystem[] PartParticles;
+        public ulong ParticleParts;
 
         /// <summary>Tiene agarrada a la Hornet de su dueño (lo dice el dueño): no cambia de dueño.</summary>
         public bool Holding;
@@ -181,6 +189,10 @@ internal sealed partial class EnemySync {
         public ulong KnownParts;
 
         public bool HasParts;
+
+        /// <summary>Marioneta: lo último que dijo el dueño de sus partículas (solo se cambia lo que él cambió).</summary>
+        public ulong KnownEmitting;
+        public bool HasEmitting;
         public bool HasSent;
         public double LastSentAt;
         public int LastSentHp = int.MinValue;
@@ -394,6 +406,16 @@ internal sealed partial class EnemySync {
     // =====================================================================================================
 
     /// <summary>
+    /// De la sala: su escena o una de las que el juego le carga encima con su nombre (<c>Bone_05_boss</c> con la Bestia
+    /// Campana, <c>Bone_East_08_boss_golem</c>, <c>Greymoor_05_boss</c>). Sin ellas, esos jefes iban por libre en cada PC.
+    /// </summary>
+    private bool InRoom(UnityEngine.SceneManagement.Scene scene) {
+        var name = scene.name;
+        return name != null && _scene.Length > 0 && (name == _scene ||
+               name.Length > _scene.Length + 1 && name[_scene.Length] == '_' && name.StartsWith(_scene, StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Busca los enemigos de la sala. La primera vez, todos (también los inactivos), con la ruta tal como está al cargar;
     /// después, solo los activos que aún no estaban.
     /// </summary>
@@ -402,7 +424,7 @@ internal sealed partial class EnemySync {
         if (full) {
             for (var i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++) {
                 var unityScene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
-                if (!unityScene.isLoaded || unityScene.name != _scene) {
+                if (!unityScene.isLoaded || !InRoom(unityScene)) {
                     continue;
                 }
 
@@ -454,7 +476,7 @@ internal sealed partial class EnemySync {
         } else {
             foreach (var health in HealthManager.EnumerateActiveEnemies()) {
                 // Una invocación recién creada la apunta su envío, con la identidad que llevará a los otros PC
-                if (health != null && !_byHealth.ContainsKey(health) && health.gameObject.scene.name == _scene &&
+                if (health != null && !_byHealth.ContainsKey(health) && InRoom(health.gameObject.scene) &&
                     !IsPendingSummon(health)) {
                     found += Register(health) ? 1 : 0;
                 }
@@ -528,6 +550,7 @@ internal sealed partial class EnemySync {
 
         enemy.InitialHp = health.hp;
         enemy.InitialParts = ReadParts(enemy);
+        FindParticles(enemy);
         enemy.InitialColor = ColorOf(enemy);
         enemy.InitialZ = enemy.Transform.position.z;
         if (_scanned) {
@@ -610,6 +633,7 @@ internal sealed partial class EnemySync {
         enemy.Puppet = true;
         enemy.HasState = false;
         enemy.HasParts = false;
+        enemy.HasEmitting = false;
         enemy.Buffer.Clear();
 
         PauseFsms(enemy);
@@ -842,6 +866,7 @@ internal sealed partial class EnemySync {
             PollSources(enemy);
             var state = Read(enemy);
             var parts = ReadParts(enemy);
+            var emitting = ReadEmitting(enemy);
             enemy.Holding = HoldsLocalHero(enemy);
             enemy.Busy = BossBusy(enemy);
             var guard = EnemyFrame.Guard(enemy.Health.IsInvincible, enemy.Health.InvincibleFromDirection, enemy.Holding,
@@ -854,7 +879,7 @@ internal sealed partial class EnemySync {
 
             var sameLook = !enemy.LookTouched || color == enemy.LastSentColor && Mathf.Abs(z - enemy.LastSentZ) < 0.001f;
             if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
-                guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
+                emitting == enemy.LastSentEmitting && guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
             }
 
@@ -862,6 +887,7 @@ internal sealed partial class EnemySync {
             enemy.LastSentZ = z;
             enemy.LastSent = state;
             enemy.LastSentParts = parts;
+            enemy.LastSentEmitting = emitting;
             enemy.LastSentGuard = guard;
             enemy.HasSent = true;
             enemy.LastSentAt = time;
@@ -877,7 +903,7 @@ internal sealed partial class EnemySync {
             for (var i = start; i < start + count; i++) {
                 var sent = _batch[i];
                 EnemyFrame.WriteState(writer, sent.Id, sent.LastSent, sent.LastSentParts, sent.LastSentGuard,
-                    sent.LookTouched, sent.LastSentColor, sent.LastSentZ);
+                    sent.LookTouched, sent.LastSentColor, sent.LastSentZ, sent.ParticleParts != 0, sent.LastSentEmitting);
             }
 
             _session.End();
@@ -1026,6 +1052,64 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>Sus sistemas de partículas, en el orden de su jerarquía (el mismo en todos los PC).</summary>
+    private static void FindParticles(Enemy enemy) {
+        var systems = enemy.Root.GetComponentsInChildren<ParticleSystem>(true);
+        var count = Math.Min(systems.Length, EnemyFrame.MaxStateParts);
+        enemy.PartParticles = new ParticleSystem[count];
+        Array.Copy(systems, enemy.PartParticles, count);
+        enemy.ParticleParts = count == 0 ? 0 : count >= 64 ? ulong.MaxValue : (1UL << count) - 1;
+    }
+
+    /// <summary>Cuáles de sus partículas emiten ahora (las enciende y apaga su FSM con Play/Stop).</summary>
+    private static ulong ReadEmitting(Enemy enemy) {
+        if (enemy.ParticleParts == 0) {
+            return 0;
+        }
+
+        ulong mask = 0;
+        for (var i = 0; i < enemy.PartParticles.Length; i++) {
+            var system = enemy.PartParticles[i];
+            if (system != null && system.isEmitting) {
+                mask |= 1UL << i;
+            }
+        }
+
+        return mask;
+    }
+
+    /// <summary>
+    /// En la marioneta, las partículas que el dueño encendió o apagó (solo esas: los efectos que la marioneta lanza por
+    /// su cuenta, como los de un golpe, no se pisan). Se paran sin borrar las que ya salieron, como hace el juego.
+    /// </summary>
+    private static void ApplyEmitting(Enemy enemy, ulong mask) {
+        if (enemy.Dead || enemy.Root == null || enemy.ParticleParts == 0) {
+            return;
+        }
+
+        var changed = (enemy.HasEmitting ? mask ^ enemy.KnownEmitting : ulong.MaxValue) & enemy.ParticleParts;
+        enemy.KnownEmitting = mask;
+        enemy.HasEmitting = true;
+        if (changed == 0) {
+            return;
+        }
+
+        for (var i = 0; i < enemy.PartParticles.Length; i++) {
+            var system = enemy.PartParticles[i];
+            if ((changed & (1UL << i)) == 0 || system == null) {
+                continue;
+            }
+
+            if ((mask & (1UL << i)) != 0) {
+                if (!system.isEmitting && system.gameObject.activeInHierarchy) {
+                    system.Play(false);
+                }
+            } else if (system.isEmitting) {
+                system.Stop(false, ParticleSystemStopBehavior.StopEmitting);
+            }
+        }
+    }
+
     private ushort ClipIndex(tk2dSpriteAnimation library, tk2dSpriteAnimationClip clip) {
         if (!_clipIndex.TryGetValue(library, out var map)) {
             map = new Dictionary<tk2dSpriteAnimationClip, ushort>();
@@ -1098,6 +1182,10 @@ internal sealed partial class EnemySync {
             enemy.HasState = true;
             try {
                 ApplyParts(enemy, entry.Parts);
+                if (entry.HasEmitting) {
+                    ApplyEmitting(enemy, entry.Emitting);
+                }
+
                 if (entry.HasLook) {
                     ApplyLook(enemy, entry.Color, entry.Z);
                 }

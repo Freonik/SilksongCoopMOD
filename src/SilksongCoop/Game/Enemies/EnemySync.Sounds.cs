@@ -159,7 +159,7 @@ internal sealed partial class EnemySync {
     /// <summary>Una FSM de Hornet o de fuera de la sala (cámara, música, HUD), que siempre es de cada PC.</summary>
     private static bool IsLocalFsm(Fsm fsm, EnemySync sync) {
         var owner = fsm.GameObject;
-        return owner == null || owner.scene.name != sync._scene || HeroOwnership.IsOwned(owner.transform);
+        return owner == null || !sync.InRoom(owner.scene) || HeroOwnership.IsOwned(owner.transform);
     }
 
     /// <summary>Mientras Hornet recibe un golpe no corre nada de un enemigo: lo que avise su daño es de este PC.</summary>

@@ -70,6 +70,15 @@ internal static class EnemyFrame {
 
         public uint Color;
         public float Z;
+
+        /// <summary>
+        /// Lleva qué partículas suyas emiten (bit i = su sistema i en el orden de la jerarquía): solo los que tienen alguna. Su FSM las
+        /// enciende y apaga con Play/Stop sin tocar el objeto, y en la marioneta, con la FSM apagada, se quedaban como
+        /// estaban (el polvo del amago del Último Juez no paraba nunca).
+        /// </summary>
+        public bool HasEmitting;
+
+        public ulong Emitting;
     }
 
     /// <summary>
@@ -102,16 +111,19 @@ internal static class EnemyFrame {
     /// <summary>Bit del byte de orientación: detrás del estado van el color del sprite y la Z (ver <see cref="Entry.HasLook"/>).</summary>
     private const byte LookBit = 2;
 
+    /// <summary>Bit del byte de orientación: detrás va la máscara de partículas que emiten (ver <see cref="Entry.HasEmitting"/>).</summary>
+    private const byte EmitBit = 4;
+
     /// <summary>Z más lejos de la que se acepta (las salas usan unas decenas).</summary>
     public const float MaxZ = 1000f;
 
     /// <param name="color">Color del sprite en RGBA, un byte cada uno (R en el más alto).</param>
     public static void WriteState(PacketWriter writer, uint id, in PlayerSnapshot state, ulong parts, byte guard = 0,
-        bool hasLook = false, uint color = 0, float z = 0f) {
+        bool hasLook = false, uint color = 0, float z = 0f, bool hasEmitting = false, ulong emitting = 0) {
         writer.WriteUInt(id);
         writer.WriteFloat(state.X);
         writer.WriteFloat(state.Y);
-        writer.WriteByte((byte) ((state.FacingRight ? 1 : 0) | (hasLook ? LookBit : 0)));
+        writer.WriteByte((byte) ((state.FacingRight ? 1 : 0) | (hasLook ? LookBit : 0) | (hasEmitting ? EmitBit : 0)));
         writer.WriteByte(guard);
         writer.WriteByte(state.Extra);
         writer.WriteUShort(state.SpriteId);
@@ -121,6 +133,10 @@ internal static class EnemyFrame {
         if (hasLook) {
             writer.WriteUInt(color);
             writer.WriteFloat(z);
+        }
+
+        if (hasEmitting) {
+            writer.WriteULong(emitting);
         }
     }
 
@@ -145,6 +161,7 @@ internal static class EnemyFrame {
             var facing = reader.ReadByte();
             state.FacingRight = (facing & 1) != 0;
             entry.HasLook = (facing & LookBit) != 0;
+            entry.HasEmitting = (facing & EmitBit) != 0;
             entry.Guard = reader.ReadByte();
             state.Visible = true;
             state.Extra = reader.ReadByte();
@@ -157,8 +174,12 @@ internal static class EnemyFrame {
                 entry.Z = reader.ReadFloat();
             }
 
+            if (entry.HasEmitting) {
+                entry.Emitting = reader.ReadULong();
+            }
+
             if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000 || GuardDirection(entry.Guard) > 13 ||
-                (entry.Guard & 0x08) != 0 || (facing & ~(1 | LookBit)) != 0 ||
+                (entry.Guard & 0x08) != 0 || (facing & ~(1 | LookBit | EmitBit)) != 0 ||
                 entry.HasLook && (!Finite(entry.Z) || Math.Abs(entry.Z) > MaxZ)) {
                 return false;
             }

@@ -35,6 +35,10 @@
   - El título del jefe sale también en los compañeros cuando el nombre depende de la partida.
   - Los cambios de escenario de las fases del jefe (el fondo y las olas de Lace Perdida) se ven en todos los PC.
   - El daño que recibe tu Hornet ya no hace saltar los efectos de daño (sonido apagado, vida) en los compañeros.
+  - Los jefes que el juego carga aparte de su sala (la Bestia Campana, el Cuarto Coro, el Gnat de Greymoor) se
+    sincronizan como los demás. Antes, cada PC peleaba con el suyo en un sitio distinto.
+  - Las partículas de los enemigos (polvo, chispas, humo) se encienden y apagan igual en todos los PC. Antes, el polvo
+    del Último Juez no dejaba de salir en los compañeros.
 
 ## Sin publicar (0.9.0)
 

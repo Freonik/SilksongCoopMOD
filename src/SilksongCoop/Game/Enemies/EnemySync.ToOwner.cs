@@ -11,9 +11,9 @@ namespace SilksongCoop.Game.Enemies;
 /// <summary>
 /// Eventos que una FSM de la sala de este PC le manda a un enemigo que aquí es marioneta (aceptar el reto de la Reina
 /// Cazadora, tocar un gong que despierta al jefe). La FSM de la marioneta está apagada y PlayMaker ni siquiera se lo
-/// entrega (una FSM desactivada sale de su lista), así que se mira al mandarlo y se le pasa al PC que lo mueve. Las FSM
-/// de sala que corren en todos los PC ya le mandan lo mismo al dueño desde su propia copia: el dueño no lo repite si ese
-/// evento ya le llegó hace poco.
+/// entrega (una FSM desactivada sale de su lista), así que se mira al mandarlo y se le pasa al PC que lo mueve. Los
+/// controles de pelea no: sus cambios ya se repiten en todos los PC y cada uno le manda lo suyo al dueño desde su copia.
+/// Con las demás, el dueño no lo repite si ese evento ya le llegó hace poco de su propia sala.
 /// </summary>
 internal sealed partial class EnemySync {
     /// <summary>Lo que el dueño recibió hace menos de esto, de su propia sala, no se repite.</summary>
@@ -43,7 +43,7 @@ internal sealed partial class EnemySync {
         var sync = _current;
         if (sync == null || _applyingRoomEvent || _context != null || __instance == null || eventTarget == null ||
             fsmEvent == null || sync._roomFsmIds.Count == 0 || !sync._roomFsmIds.ContainsKey(__instance) ||
-            IsLocalOnly(fsmEvent.Name ?? string.Empty)) {
+            sync._bossControls.Contains(__instance) || IsLocalOnly(fsmEvent.Name ?? string.Empty)) {
             return;
         }
 
@@ -81,7 +81,7 @@ internal sealed partial class EnemySync {
             foreach (var fsm in fsms) {
                 if (fsm != null && fsm.Fsm != null && (fsmName == null || fsm.FsmName == fsmName) &&
                     sync.EnemyOfFsm(fsm.Fsm) == enemy) {
-                    sync.ForwardToOwner(__instance, fsm.Fsm, enemy, fsmEvent.Name);
+                    sync.ForwardToOwner(fsm.Fsm, enemy, fsmEvent.Name);
                 }
             }
         } catch (Exception e) {
@@ -98,7 +98,7 @@ internal sealed partial class EnemySync {
         _localEvents[(fsm, name)] = Time.unscaledTime;
     }
 
-    private void ForwardToOwner(Fsm sender, Fsm fsm, Enemy enemy, string name) {
+    private void ForwardToOwner(Fsm fsm, Enemy enemy, string name) {
         if (_session == null || !_session.CanSend) {
             return;
         }
@@ -115,7 +115,6 @@ internal sealed partial class EnemySync {
         _forwarded[(fsm, name)] = now;
         _eventsToOwner++;
         _writeRoomEvent.ActionIndex = 0;
-        Log.Info($"Evento {name} de {sender.GameObjectName}/{sender.Name} a {enemy.Root.name}/{fsm.Name}, que aquí es marioneta: se le pasa a quien lo mueve");
         SendRoomEvent(EnemyFrame.RoomEventKind.ToOwner, enemy.Id, fsm.Name, name);
     }
 
