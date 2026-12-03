@@ -53,6 +53,7 @@ internal sealed partial class EnemySync {
         InstallStatus(harmony);
         InstallBattles(harmony);
         InstallRoomEvents(harmony);
+        InstallSharedFinals(harmony);
         InstallDifficulty(harmony);
         InstallBlackThread(harmony);
         InstallToOwner(harmony);

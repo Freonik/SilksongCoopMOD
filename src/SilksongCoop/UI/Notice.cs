@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace SilksongCoop.UI;
 
 /// <summary>
-/// Aviso corto arriba de la pantalla, con la letra del juego (un regalo recibido, por qué no se pudo ir con un compañero).
+/// Aviso corto abajo a la derecha de la pantalla, con la letra del juego (un regalo recibido, por qué no se pudo ir con un compañero).
 /// Un solo aviso a la vez: el nuevo sustituye al anterior. Se ve también con la pausa abierta y no toca el control.
 /// </summary>
 internal sealed class Notice : MonoBehaviour {
@@ -53,16 +53,17 @@ internal sealed class Notice : MonoBehaviour {
         var textObject = new GameObject("Text", typeof(RectTransform), typeof(Text), typeof(Outline));
         textObject.transform.SetParent(root.transform, false);
         var rect = (RectTransform) textObject.transform;
-        rect.anchorMin = new Vector2(0.15f, 1f);
-        rect.anchorMax = new Vector2(0.85f, 1f);
-        rect.pivot = new Vector2(0.5f, 1f);
-        rect.anchoredPosition = new Vector2(0f, -150f);
-        rect.sizeDelta = new Vector2(0f, 120f);
+        // Abajo a la derecha, donde el HUD del juego y el del compañero (arriba) no tienen nada
+        rect.anchorMin = new Vector2(0.45f, 0f);
+        rect.anchorMax = new Vector2(1f, 0f);
+        rect.pivot = new Vector2(1f, 0f);
+        rect.anchoredPosition = new Vector2(-60f, 50f);
+        rect.sizeDelta = new Vector2(0f, 140f);
         var text = textObject.GetComponent<Text>();
         text.font = Resources.FindObjectsOfTypeAll<Font>().FirstOrDefault(f => f.name.Contains("Perpetua")) ??
                     Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        text.fontSize = 40;
-        text.alignment = TextAnchor.MiddleCenter;
+        text.fontSize = 36;
+        text.alignment = TextAnchor.LowerRight;
         text.horizontalOverflow = HorizontalWrapMode.Wrap;
         text.color = new Color(1f, 1f, 1f, 0.95f);
         text.raycastTarget = false;

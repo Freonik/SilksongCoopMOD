@@ -43,7 +43,15 @@
     Antes, en el compañero el cuerpo atacaba por su cuenta y seguía en pie después de morir.
   - Voltvyrm se ve en todos los PC: antes, en el compañero su núcleo era invisible toda la pelea y sus tentáculos
     no se movían.
+  - El final del Fantasma (el choque de agujas) lo ven y lo juegan todos: cada uno hace la parada con su Hornet y el
+    remate sale cuando la hicieron todos. Quien ya la hizo espera a los demás aunque su tiempo se acabe, con un aviso de
+    a quién espera; a los demás les avisa que ya les toca. Si alguno no llega a tiempo, falla para todos y el jefe sigue
+    peleando en todos los PC. Antes solo lo vivía el PC que movía al jefe y en los demás seguía peleando.
+  - La aguja del Fantasma vuela, se clava y vuelve igual en todos los PC (los objetos sueltos que lanza un jefe van con
+    el PC que lo mueve). Antes, en el compañero se quedaba clavada donde estuviera y a veces salía otra un instante.
+  - El aviso de «Parada» solo le sale a cada uno en su pantalla, no repetido desde el PC que mueve al jefe.
 - **Registro depurado:** más limpio y fácil de compartir en un reporte.
+- **Los avisos del mod salen abajo a la derecha**, donde no tapan el HUD del juego ni el del compañero.
 
 ## Sin publicar (0.9.0)
 

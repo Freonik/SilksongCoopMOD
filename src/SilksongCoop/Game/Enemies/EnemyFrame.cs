@@ -84,7 +84,38 @@ internal static class EnemyFrame {
         public bool HasRig;
 
         public RigState Rig;
+
+        /// <summary>Lleva sus objetos sueltos (ver <see cref="PropState"/>): solo los jefes que tienen alguno.</summary>
+        public bool HasProps;
+
+        public PropState[] Props;
     }
+
+    /// <summary>Objetos sueltos de un jefe que viajan como mucho.</summary>
+    public const int MaxProps = 8;
+
+    /// <summary>
+    /// Un objeto suelto de un jefe: lo maneja su FSM pero no cuelga de él (la aguja del Fantasma nace en él, su FSM la
+    /// suelta al empezar y la lanza, la clava y la recoge). Dónde está, su giro en centésimas de grado, sus banderas
+    /// (<see cref="PropActive"/>, <see cref="PropFlipped"/>, <see cref="PropFree"/>) y su clip tk2d (<see cref="NoClip"/>
+    /// = ninguno).
+    /// </summary>
+    public struct PropState {
+        public float X;
+        public float Y;
+        public ushort Rotation;
+        public byte Flags;
+        public ushort Clip;
+    }
+
+    /// <summary>Encendido.</summary>
+    public const byte PropActive = 1;
+
+    /// <summary>Con la escala X negativa (mira al otro lado).</summary>
+    public const byte PropFlipped = 2;
+
+    /// <summary>Suelto del jefe (sin colgar de él): en la marioneta se suelta igual.</summary>
+    public const byte PropFree = 4;
 
     /// <summary>Piezas animadas del armazón que viajan como mucho.</summary>
     public const int MaxRigPieces = 16;
@@ -139,16 +170,21 @@ internal static class EnemyFrame {
     /// <summary>Bit del byte de orientación: detrás va el armazón (lo escribe <see cref="WriteRig"/> justo después).</summary>
     private const byte RigBit = 8;
 
+    /// <summary>Bit del byte de orientación: detrás del armazón van los objetos sueltos (<see cref="WriteProps"/>).</summary>
+    private const byte PropBit = 16;
+
     /// <summary>Z más lejos de la que se acepta (las salas usan unas decenas).</summary>
     public const float MaxZ = 1000f;
 
     /// <param name="color">Color del sprite en RGBA, un byte cada uno (R en el más alto).</param>
     public static void WriteState(PacketWriter writer, uint id, in PlayerSnapshot state, ulong parts, byte guard = 0,
-        bool hasLook = false, uint color = 0, float z = 0f, bool hasEmitting = false, ulong emitting = 0, bool hasRig = false) {
+        bool hasLook = false, uint color = 0, float z = 0f, bool hasEmitting = false, ulong emitting = 0, bool hasRig = false,
+        bool hasProps = false) {
         writer.WriteUInt(id);
         writer.WriteFloat(state.X);
         writer.WriteFloat(state.Y);
-        writer.WriteByte((byte) ((state.FacingRight ? 1 : 0) | (hasLook ? LookBit : 0) | (hasEmitting ? EmitBit : 0) | (hasRig ? RigBit : 0)));
+        writer.WriteByte((byte) ((state.FacingRight ? 1 : 0) | (hasLook ? LookBit : 0) | (hasEmitting ? EmitBit : 0) | (hasRig ? RigBit : 0) |
+                                (hasProps ? PropBit : 0)));
         writer.WriteByte(guard);
         writer.WriteByte(state.Extra);
         writer.WriteUShort(state.SpriteId);
@@ -178,6 +214,19 @@ internal static class EnemyFrame {
         }
     }
 
+    /// <summary>Los objetos sueltos, detrás del armazón (si lo hay) de un <see cref="WriteState"/> con <c>hasProps</c>.</summary>
+    public static void WriteProps(PacketWriter writer, PropState[] props) {
+        var count = Math.Min(MaxProps, props?.Length ?? 0);
+        writer.WriteByte((byte) count);
+        for (var i = 0; i < count; i++) {
+            writer.WriteFloat(props[i].X);
+            writer.WriteFloat(props[i].Y);
+            writer.WriteUShort(props[i].Rotation);
+            writer.WriteByte(props[i].Flags);
+            writer.WriteUShort(props[i].Clip);
+        }
+    }
+
     /// <summary>Lee un mensaje de estados en <paramref name="into"/>.</summary>
     /// <returns>false si viene mal formado (se descarta entero).</returns>
     public static bool ReadStates(PacketReader reader, out ushort sceneHash, List<Entry> into) {
@@ -201,6 +250,7 @@ internal static class EnemyFrame {
             entry.HasLook = (facing & LookBit) != 0;
             entry.HasEmitting = (facing & EmitBit) != 0;
             entry.HasRig = (facing & RigBit) != 0;
+            entry.HasProps = (facing & PropBit) != 0;
             entry.Guard = reader.ReadByte();
             state.Visible = true;
             state.Extra = reader.ReadByte();
@@ -234,8 +284,29 @@ internal static class EnemyFrame {
                 }
             }
 
+            if (entry.HasProps) {
+                var props = reader.ReadByte();
+                if (props > MaxProps) {
+                    return false;
+                }
+
+                entry.Props = new PropState[props];
+                for (var p = 0; p < props; p++) {
+                    ref var prop = ref entry.Props[p];
+                    prop.X = reader.ReadFloat();
+                    prop.Y = reader.ReadFloat();
+                    prop.Rotation = reader.ReadUShort();
+                    prop.Flags = reader.ReadByte();
+                    prop.Clip = reader.ReadUShort();
+                    if (!Finite(prop.X) || !Finite(prop.Y) || prop.Rotation >= 36000 ||
+                        (prop.Flags & ~(PropActive | PropFlipped | PropFree)) != 0) {
+                        return false;
+                    }
+                }
+            }
+
             if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000 || GuardDirection(entry.Guard) > 13 ||
-                (entry.Guard & 0x08) != 0 || (facing & ~(1 | LookBit | EmitBit | RigBit)) != 0 ||
+                (entry.Guard & 0x08) != 0 || (facing & ~(1 | LookBit | EmitBit | RigBit | PropBit)) != 0 ||
                 entry.HasLook && (!Finite(entry.Z) || Math.Abs(entry.Z) > MaxZ)) {
                 return false;
             }
@@ -528,7 +599,15 @@ internal static class EnemyFrame {
         /// mismo estado. <see cref="RoomEvent.FsmId"/> es el enemigo, <see cref="RoomEvent.Event"/> el nombre de su FSM
         /// principal y <see cref="RoomEvent.FromState"/>, el estado.
         /// </summary>
-        FinalSequence = 5
+        FinalSequence = 5,
+
+        /// <summary>
+        /// Final de jefe con una prueba de Hornet que hacen todos (el parry del Fantasma, ver EnemySync.SharedFinal).
+        /// <see cref="RoomEvent.FsmId"/> es el enemigo, <see cref="RoomEvent.Event"/> el nombre de su FSM principal,
+        /// <see cref="RoomEvent.FromState"/> el estado y <see cref="RoomEvent.ActionIndex"/> la fase (0 empieza, 1 hizo
+        /// el parry, 2 falló).
+        /// </summary>
+        SharedFinal = 6
     }
 
     /// <summary>Acciones como mucho en un estado de FSM (los del juego tienen unas decenas).</summary>
@@ -577,7 +656,7 @@ internal static class EnemyFrame {
             FsmId = reader.ReadUInt();
             FromState = reader.ReadName(MaxNameBytes);
             Event = reader.ReadName(MaxNameBytes);
-            if (kind > (byte) RoomEventKind.FinalSequence || Event.Length == 0) {
+            if (kind > (byte) RoomEventKind.SharedFinal || Event.Length == 0) {
                 return false;
             }
 
@@ -586,7 +665,8 @@ internal static class EnemyFrame {
             ActionIndex = action ? reader.ReadByte() : (byte) 0;
             // (ToOwner y FinalSequence llevan el byte de acción, sin uso, por tener el mismo formato que las acciones)
             Text = Kind == RoomEventKind.Action ? reader.ReadName(MaxNameBytes) : string.Empty;
-            if (action && (FromState.Length == 0 || ActionIndex >= MaxStateActions)) {
+            if (action && (FromState.Length == 0 || ActionIndex >= MaxStateActions) ||
+                Kind == RoomEventKind.SharedFinal && ActionIndex > 2) {
                 return false;
             }
 

@@ -131,7 +131,9 @@ internal sealed partial class EnemySync {
         __state = false;
         var sync = _current;
         var enemy = _context;
+        // Solo quien lo mueve: un PC que hace su propio final (FinalSequence, SharedFinal) no lo repite otra vez
         if (sync == null || _applyingRoomEvent || enemy == null || enemy.Puppet || enemy.Dead ||
+            sync._session == null || enemy.Controller != sync._session.LocalId ||
             (enemy.CalmStates == null && !sync._bossRoom)) {
             return;
         }
@@ -209,6 +211,12 @@ internal sealed partial class EnemySync {
             var target = field?.GetValue(action) is FsmOwnerDefault owner && action.Fsm != null
                 ? action.Fsm.GetOwnerDefaultTarget(owner)
                 : null;
+            // Sus objetos sueltos (la aguja del Fantasma) se encienden con su estado, junto con dónde están: repetir la
+            // acción los encendía un instante en su sitio viejo
+            if (target != null && enemy.Props != null && Array.IndexOf(enemy.Props, target.transform) >= 0) {
+                return false;
+            }
+
             if (target == null || !InRoom(target.scene) || enemy.Root == null ||
                 target.transform.IsChildOf(enemy.Root.transform) || HeroOwnership.IsOwned(target.transform)) {
                 return false;
@@ -286,9 +294,14 @@ internal sealed partial class EnemySync {
         return false;
     }
 
-    /// <summary>Eventos que no se repiten: los internos de cada FSM y los del héroe de cada PC.</summary>
+    /// <summary>
+    /// Eventos que no se repiten: los internos de cada FSM y los del héroe de cada PC. También el choque de agujas y sus
+    /// avisos (el final del Fantasma manda «PARRY REMINDER» y «DID PARRY»): son de la Hornet que choca, y en los demás
+    /// PC dejaban la ayuda del botón en pantalla para siempre.
+    /// </summary>
     private static bool IsLocalOnly(string name) =>
-        name.Length == 0 || name == "FINISHED" || name.Contains("HERO") || name.Contains("HORNET");
+        name.Length == 0 || name == "FINISHED" || name.Contains("HERO") || name.Contains("HORNET") ||
+        name.Contains("PARRY") || name.Contains("REMINDER");
 
     /// <summary>Si el evento saca a la FSM de su estado (una transición del estado actual o global).</summary>
     private static bool Moves(Fsm fsm, string name) {
@@ -359,6 +372,7 @@ internal sealed partial class EnemySync {
         // Solo los que manda la FSM de un enemigo que mueve este PC
         if (sync == null || _applyingRoomEvent || _inMirroredAction > 0 || _context == null || _context.Puppet || __args.Length == 0 ||
             __args[0] is not string name || IsLocalOnly(name) || _context.Dead ||
+            sync._session == null || _context.Controller != sync._session.LocalId ||
             (_context.CalmStates == null && !sync._bossRoom)) {
             return;
         }
@@ -378,6 +392,7 @@ internal sealed partial class EnemySync {
             EnemyFrame.RoomEventKind.ActionExit => $"salida de la acción {_writeRoomEvent.ActionIndex} de {fromState}",
             EnemyFrame.RoomEventKind.ToOwner => $"al dueño de la marioneta, FSM {fromState}",
             EnemyFrame.RoomEventKind.FinalSequence => $"final propio del jefe desde {fromState}",
+            EnemyFrame.RoomEventKind.SharedFinal => $"final compartido en {fromState}, fase {_writeRoomEvent.ActionIndex}",
             _ => $"FSM {fsmId:x8} en {fromState}"
         };
         Log.Info($"Evento de sala {name} ({what}): se avisa a la sala");
@@ -455,6 +470,11 @@ internal sealed partial class EnemySync {
 
             if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.FinalSequence) {
                 ApplyFinalSequence(from, _readRoomEvent);
+                return;
+            }
+
+            if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.SharedFinal) {
+                ApplySharedFinal(from, _readRoomEvent);
                 return;
             }
 

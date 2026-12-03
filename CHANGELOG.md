@@ -42,7 +42,16 @@
     Before, on the partner's screen the body attacked on its own and stayed standing after dying.
   - Voltvyrm shows on every PC: before, on the partner's screen its core stayed invisible for the whole fight and its
     tendrils did not move.
+  - The Phantom's ending (the needle clash) is seen and played by everyone: each player parries with their own Hornet
+    and the finishing blow comes once everyone has parried. Whoever already parried waits for the others even after
+    their own window runs out, with a notice saying who they are waiting for; the others are told it's their turn. If
+    someone misses it, it fails for everyone and the boss keeps fighting on every PC. Before, only the PC moving the
+    boss got the ending, and on the others it kept fighting.
+  - The Phantom's needle flies, sticks and comes back the same on every PC (loose objects a boss throws follow the PC
+    that moves it). Before, on the partner's screen it stayed stuck wherever it was, and a second one sometimes flashed.
+  - The "Parry" prompt only shows on each player's own screen, no longer repeated from the PC moving the boss.
 - **Cleaned-up log:** tidier and easier to share in a report.
+- **The mod's notices show at the bottom right**, clear of the game's HUD and the partner's.
 
 ## Unreleased (0.9.0)
 

@@ -142,6 +142,50 @@ public static partial class Program {
         Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries),
             "un armazón con demasiadas piezas no se rechazó");
 
+        // Objetos sueltos (la aguja del Fantasma) detrás del armazón, y otro enemigo sin ellos
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 2);
+        var props = new[] {
+            new EnemyFrame.PropState {
+                X = 74.5f, Y = 104.25f, Rotation = 18000,
+                Flags = EnemyFrame.PropActive | EnemyFrame.PropFlipped | EnemyFrame.PropFree, Clip = 2
+            },
+            new EnemyFrame.PropState { X = -1f, Y = 0f, Rotation = 0, Flags = 0, Clip = EnemyFrame.NoClip }
+        };
+        EnemyFrame.WriteState(writer, 31, looked, 3, 0, hasRig: true, hasProps: true);
+        EnemyFrame.WriteRig(writer, rig);
+        EnemyFrame.WriteProps(writer, props);
+        EnemyFrame.WriteState(writer, 32, looked, 3);
+        Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries) && entries.Count == 2 &&
+               entries[0].HasRig && entries[0].Rig.Count == 3 && entries[0].HasProps && entries[0].Props.Length == 2 &&
+               entries[0].Props[0].X == 74.5f && entries[0].Props[0].Y == 104.25f && entries[0].Props[0].Rotation == 18000 &&
+               entries[0].Props[0].Flags == (EnemyFrame.PropActive | EnemyFrame.PropFlipped | EnemyFrame.PropFree) &&
+               entries[0].Props[0].Clip == 2 && entries[0].Props[1].Clip == EnemyFrame.NoClip && entries[0].Props[1].Flags == 0 &&
+               !entries[1].HasProps && entries[1].Id == 32,
+            "los objetos sueltos del jefe no llegaron igual");
+
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
+        EnemyFrame.WriteState(writer, 31, looked, 3, 0, hasProps: true);
+        EnemyFrame.WriteProps(writer, new EnemyFrame.PropState[0]);
+        buffer[writer.Length - 1] = EnemyFrame.MaxProps + 1;
+        Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries),
+            "demasiados objetos sueltos no se rechazaron");
+
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
+        EnemyFrame.WriteState(writer, 31, looked, 3, 0, hasProps: true);
+        EnemyFrame.WriteProps(writer, new[] { new EnemyFrame.PropState { X = float.NaN, Clip = EnemyFrame.NoClip } });
+        Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries),
+            "un objeto suelto con una posición que no es un número no se rechazó");
+
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
+        EnemyFrame.WriteState(writer, 31, looked, 3, 0, hasProps: true);
+        EnemyFrame.WriteProps(writer, new[] { new EnemyFrame.PropState { Flags = 0x80, Clip = EnemyFrame.NoClip } });
+        Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries),
+            "un objeto suelto con banderas desconocidas no se rechazó");
+
         writer = NewReviveWriter(buffer);
         EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
         EnemyFrame.WriteState(writer, 11, looked, 3, 0, hasLook: true, color: 1, z: float.NaN);

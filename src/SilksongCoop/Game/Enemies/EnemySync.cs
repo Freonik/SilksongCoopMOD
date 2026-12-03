@@ -173,6 +173,15 @@ internal sealed partial class EnemySync {
         public int RigAppliedHash;
         public float RigAppliedAt = -10f;
 
+        /// <summary>Sus objetos sueltos (ver EnemySync.Props; null si no tiene), con su animador, su cuerpo y su tipo.</summary>
+        public Transform[] Props;
+        public tk2dSpriteAnimator[] PropAnimators;
+        public Rigidbody2D[] PropBodies;
+        public RigidbodyType2D[] PropBodyTypes;
+
+        /// <summary>Dueño: lo último que se vio de sus objetos sueltos.</summary>
+        public EnemyFrame.PropState[] PropsSent;
+
         /// <summary>Tiene agarrada a la Hornet de su dueño (lo dice el dueño): no cambia de dueño.</summary>
         public bool Holding;
 
@@ -345,6 +354,7 @@ internal sealed partial class EnemySync {
         _clipIndex.Clear();
         _fsmOwners.Clear();
         _rigs.Clear();
+        _shared = null;
         _sourceOwners.Clear();
         PendingSounds.Clear();
         PendingSpawns.Clear();
@@ -400,6 +410,7 @@ internal sealed partial class EnemySync {
 
         UpdateTakeovers(now);
         UpdatePuppets();
+        UpdateSharedFinal();
         SweepLaunched(now);
         if (_session.CanSend) {
             CheckRevived();
@@ -564,6 +575,7 @@ internal sealed partial class EnemySync {
         enemy.InitialParts = ReadParts(enemy);
         FindParticles(enemy);
         RegisterRig(enemy);
+        RegisterProps(enemy);
         enemy.InitialColor = ColorOf(enemy);
         enemy.InitialZ = enemy.Transform.position.z;
         if (_scanned) {
@@ -717,6 +729,7 @@ internal sealed partial class EnemySync {
         }
 
         enemy.Disabled.Clear();
+        RestorePropBodies(enemy);
         var setStates = 0;
         foreach (var pair in enemy.Paused) {
             var fsm = pair.Key;
@@ -731,7 +744,7 @@ internal sealed partial class EnemySync {
             }
 
             foreach (var state in handover.States) {
-                if (state.Key == fsm.FsmName && state.Value.Length > 0 && state.Value != fsm.ActiveStateName) {
+                if (state.Key == HandoverKey(fsm) && state.Value.Length > 0 && state.Value != fsm.ActiveStateName) {
                     try {
                         fsm.SetState(state.Value);
                         setStates++;
@@ -755,7 +768,10 @@ internal sealed partial class EnemySync {
         enemy.HasSent = false;
         enemy.LastSentHp = int.MinValue;
         _takeovers++;
-        Log.Info($"Muevo {enemy.Root.name} ({why}{(handover != null ? $", {setStates} FSM en su estado" : string.Empty)})");
+        var states = handover != null && handover.States.Count > 0
+            ? ": " + string.Join(", ", handover.States.ConvertAll(s => $"{s.Key}={s.Value}"))
+            : string.Empty;
+        Log.Info($"Muevo {enemy.Root.name} ({why}{(handover != null ? $", {setStates} FSM cambiadas{states}" : string.Empty)})");
     }
 
     /// <summary>Dibuja cada marioneta donde dice su dueño, un poco en el pasado para que el movimiento sea continuo.</summary>
@@ -881,6 +897,7 @@ internal sealed partial class EnemySync {
             var parts = ReadParts(enemy);
             var emitting = ReadEmitting(enemy);
             var rigChanged = enemy.Rig != null && ReadRig(enemy);
+            var propsChanged = enemy.Props != null && ReadProps(enemy);
             enemy.Holding = HoldsLocalHero(enemy);
             enemy.Busy = BossBusy(enemy);
             var guard = EnemyFrame.Guard(enemy.Health.IsInvincible, enemy.Health.InvincibleFromDirection, enemy.Holding,
@@ -893,7 +910,7 @@ internal sealed partial class EnemySync {
 
             var sameLook = !enemy.LookTouched || color == enemy.LastSentColor && Mathf.Abs(z - enemy.LastSentZ) < 0.001f;
             if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
-                emitting == enemy.LastSentEmitting && !rigChanged && guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
+                emitting == enemy.LastSentEmitting && !rigChanged && !propsChanged && guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
             }
 
@@ -918,9 +935,13 @@ internal sealed partial class EnemySync {
                 var sent = _batch[i];
                 EnemyFrame.WriteState(writer, sent.Id, sent.LastSent, sent.LastSentParts, sent.LastSentGuard,
                     sent.LookTouched, sent.LastSentColor, sent.LastSentZ, sent.ParticleParts != 0, sent.LastSentEmitting,
-                    sent.Rig != null);
+                    sent.Rig != null, sent.Props != null);
                 if (sent.Rig != null) {
                     EnemyFrame.WriteRig(writer, sent.RigSent);
+                }
+
+                if (sent.Props != null) {
+                    EnemyFrame.WriteProps(writer, sent.PropsSent);
                 }
             }
 
@@ -1208,6 +1229,10 @@ internal sealed partial class EnemySync {
                     ApplyRig(enemy, entry.Rig);
                 }
 
+                if (entry.HasProps) {
+                    ApplyProps(enemy, entry.Props);
+                }
+
                 if (entry.HasLook) {
                     ApplyLook(enemy, entry.Color, entry.Z);
                 }
@@ -1312,6 +1337,12 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>
+    /// Cómo se nombra una FSM en el traspaso: objeto y FSM, porque un jefe puede tener dos «Control» (el suyo y el de
+    /// una pieza o de su armazón).
+    /// </summary>
+    private static string HandoverKey(PlayMakerFSM fsm) => fsm.name + "/" + fsm.FsmName;
+
     private void SendHandoverTo(Enemy enemy, ushort to) {
         var handover = new EnemyFrame.Handover { SceneHash = _sceneHash, Id = enemy.Id, To = to };
         if (enemy.Body != null) {
@@ -1321,7 +1352,7 @@ internal sealed partial class EnemySync {
 
         foreach (var fsm in FsmsOf(enemy)) {
             if (fsm.enabled && handover.States.Count < EnemyFrame.MaxHandoverFsms) {
-                handover.States.Add(new KeyValuePair<string, string>(fsm.FsmName, fsm.ActiveStateName ?? string.Empty));
+                handover.States.Add(new KeyValuePair<string, string>(HandoverKey(fsm), fsm.ActiveStateName ?? string.Empty));
             }
         }
 
