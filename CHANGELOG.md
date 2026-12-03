@@ -9,6 +9,9 @@
   arena that already started starts for you too and moves on by itself to the wave everyone else is on, without the
   enemies that already died, and a finished one stays open. Before, a late player saw the room as if the fight hadn't
   started, and their arena never ended.
+- **Enemies summoned by another enemy can be seen and hit on every PC:** before, they only existed on the PC that moved
+  their summoner. Now they're created on every PC, that PC moves them, and their hits and death are shared like any
+  other enemy's.
 
 ## Unreleased (0.9.0)
 

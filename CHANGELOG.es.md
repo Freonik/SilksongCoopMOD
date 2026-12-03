@@ -9,6 +9,9 @@
   arena ya empezada arranca también para él y avanza sola hasta la oleada en la que van los demás, sin los enemigos que ya
   murieron, y una ya terminada queda abierta. Antes, quien llegaba tarde veía la sala como si la pelea no hubiera
   empezado y, al acabar, su arena no terminaba nunca.
+- **Los enemigos que invoca otro enemigo se ven y se golpean en todos los PC:** antes solo existían en el PC que movía
+  al que los invocaba. Ahora se crean en todos, los mueve ese PC y sus golpes y su muerte se comparten como los de
+  cualquier otro enemigo.
 
 ## Sin publicar (0.9.0)
 

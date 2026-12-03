@@ -409,7 +409,9 @@ internal sealed partial class EnemySync {
             Log.Info($"Enemigos de {_scene}: {found}; los mueve {Describe(OwnerOfScene())}");
         } else {
             foreach (var health in HealthManager.EnumerateActiveEnemies()) {
-                if (health != null && !_byHealth.ContainsKey(health) && health.gameObject.scene.name == _scene) {
+                // Una invocación recién creada la apunta su envío, con la identidad que llevará a los otros PC
+                if (health != null && !_byHealth.ContainsKey(health) && health.gameObject.scene.name == _scene &&
+                    !IsPendingSummon(health)) {
                     found += Register(health) ? 1 : 0;
                 }
             }
@@ -421,9 +423,20 @@ internal sealed partial class EnemySync {
         }
     }
 
-    private bool Register(HealthManager health) {
-        if (_byHealth.ContainsKey(health)) {
-            return false;
+    /// <param name="summonId">Una invocación: su identidad (la misma en todos los PC); 0 si no lo es.</param>
+    /// <param name="summonController">Una invocación: quién la mueve (el PC que la creó).</param>
+    private bool Register(HealthManager health, uint summonId = 0, ushort summonController = 0) {
+        if (_byHealth.TryGetValue(health, out var old)) {
+            // Una invocación que sale otra vez del pool con el mismo objeto es otra: la anterior se olvida
+            if (summonId == 0) {
+                return false;
+            }
+
+            Forget(old);
+        }
+
+        if (summonId != 0 && _enemies.TryGetValue(summonId, out var clash)) {
+            Forget(clash);
         }
 
         // Un segundo HealthManager en el mismo objeto no es otro enemigo
@@ -433,8 +446,8 @@ internal sealed partial class EnemySync {
         }
 
         var path = PathOf(health.transform);
-        var id = EnemyFrame.Hash(path);
-        while (_enemies.ContainsKey(id)) {
+        var id = summonId != 0 ? summonId : EnemyFrame.Hash(path);
+        while (summonId == 0 && _enemies.ContainsKey(id)) {
             // Dos con la misma ruta (clones con el mismo nombre): el orden de búsqueda es el mismo en todos los PC
             id = EnemyFrame.Hash(path + "#" + id);
         }
@@ -449,7 +462,7 @@ internal sealed partial class EnemySync {
             Sprite = health.GetComponent<tk2dBaseSprite>(),
             Renderer = health.GetComponent<Renderer>(),
             Body = health.GetComponent<Rigidbody2D>(),
-            Controller = OwnerOfScene()
+            Controller = summonId != 0 ? summonController : OwnerOfScene()
         };
         _enemies[id] = enemy;
         _byHealth[health] = enemy;
@@ -468,7 +481,7 @@ internal sealed partial class EnemySync {
             // Uno que aparece después del escaneo (los demás se clasifican al terminar, con la sala ya mirada)
             ClassifyBoss(enemy);
         }
-        if (_pendingControl.TryGetValue(id, out var controller)) {
+        if (summonId == 0 && _pendingControl.TryGetValue(id, out var controller)) {
             _pendingControl.Remove(id);
             enemy.Controller = controller;
         }
@@ -483,6 +496,22 @@ internal sealed partial class EnemySync {
         }
 
         return true;
+    }
+
+    /// <summary>Deja de seguir a un enemigo (una invocación cuyo objeto se reutiliza para otra).</summary>
+    private void Forget(Enemy enemy) {
+        _enemies.Remove(enemy.Id);
+        if (enemy.Health != null) {
+            _byHealth.Remove(enemy.Health);
+        }
+
+        foreach (var source in enemy.Sources) {
+            if (source.Key != null) {
+                _sourceOwners.Remove(source.Key);
+            }
+        }
+
+        _fsmOwners.Clear();
     }
 
     /// <summary>Sala + jerarquía con el índice entre hermanos: la misma en todos los PC para el mismo enemigo.</summary>
@@ -1388,7 +1417,7 @@ internal sealed partial class EnemySync {
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
                     $"aplicados {_hitsApplied}, muertes recibidas {_deathsReceived}, tomas {_takeovers}; sonidos enviados {_soundsSent}, " +
-                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}");
+                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {
                 continue;

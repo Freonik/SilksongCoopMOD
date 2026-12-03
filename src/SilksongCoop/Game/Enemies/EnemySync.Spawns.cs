@@ -17,8 +17,9 @@ namespace SilksongCoop.Game.Enemies;
 /// frame (cuando la acción ya le dio velocidad, tamaño y giro) se manda. Los demás PC crean lo mismo, del mismo prefab, y
 /// desde ahí vuela solo con su propia lógica: un disparo que se ve también daña a la Hornet de ese PC.
 /// <para>
-/// No se copia lo que es un enemigo (invocaciones con <see cref="HealthManager"/>: tendrían IA en cada PC) ni lo que se
-/// cuelga de Hornet.
+/// Lo que es un enemigo (invocaciones con <see cref="HealthManager"/>) se crea igual en todos los PC, pero como un
+/// enemigo más con identidad propia (<see cref="SummonFlag"/>): lo mueve el PC que lo creó y en los demás es su
+/// marioneta, así nunca tiene IA en dos PC. No se copia lo que se cuelga de Hornet.
 /// </para>
 /// </summary>
 internal sealed partial class EnemySync {
@@ -34,6 +35,15 @@ internal sealed partial class EnemySync {
     private const int MaxParts = 250;
 
     private const byte NoParent = byte.MaxValue;
+
+    /// <summary>Bit de lo creado que es un enemigo (una invocación): detrás va su identidad.</summary>
+    private const byte SummonFlag = 4;
+
+    /// <summary>Invocaciones creadas en este PC, para darles una identidad que no se repita.</summary>
+    private uint _summonCount;
+
+    private int _summonsSent;
+    private int _summonsMade;
 
     private struct Created {
         public Enemy Creator;
@@ -114,8 +124,12 @@ internal sealed partial class EnemySync {
         foreach (var created in PendingSpawns) {
             var copy = created.Copy;
             var enemy = created.Creator;
-            if (copy == null || enemy.Root == null || enemy.Puppet || enemy.Controller != _session.LocalId ||
-                !ShouldCopy(copy, created.Prefab)) {
+            if (copy == null || enemy.Root == null || enemy.Puppet || enemy.Controller != _session.LocalId) {
+                continue;
+            }
+
+            var summon = SummonOf(copy, created.Prefab);
+            if (summon == null && !ShouldCopy(copy, created.Prefab)) {
                 continue;
             }
 
@@ -128,7 +142,7 @@ internal sealed partial class EnemySync {
                 writer.WriteByte(0);
             }
 
-            WriteSpawn(writer, enemy, created, copy);
+            WriteSpawn(writer, enemy, created, copy, summon);
             inMessage++;
             sent++;
             if (inMessage == MaxSpawnsPerMessage) {
@@ -154,6 +168,41 @@ internal sealed partial class EnemySync {
     }
 
     private int _spawnCountAt;
+
+    /// <summary>
+    /// Si lo creado es un enemigo (y no de Hornet), lo apunta aquí como invocación con una identidad nueva, movida por
+    /// este PC; null si no lo es.
+    /// </summary>
+    private HealthManager SummonOf(GameObject copy, string prefab) {
+        var health = copy.GetComponentInChildren<HealthManager>(true);
+        // (sin mirar la sala: lo que sale de un pool puede colgar de un objeto de fuera de ella)
+        if (health == null || HeroOwnership.IsOwned(copy.transform)) {
+            return null;
+        }
+
+        var id = EnemyFrame.Hash($"summon:{_session.LocalId}:{++_summonCount}");
+        if (!Register(health, id, _session.LocalId)) {
+            return null;
+        }
+
+        _summonsSent++;
+        if (_copiedPrefabs.Add(prefab)) {
+            Log.Info($"Lo que crean los enemigos: «{prefab}» es un enemigo, se crea en los otros PC como marioneta");
+        }
+
+        return health;
+    }
+
+    /// <summary>Si es (o cuelga de) algo que acaba de crear un enemigo de este PC y aún no se mandó.</summary>
+    private static bool IsPendingSummon(HealthManager health) {
+        foreach (var created in PendingSpawns) {
+            if (created.Copy != null && health.transform.IsChildOf(created.Copy.transform)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private bool ShouldCopy(GameObject copy, string prefab) {
         // Un enemigo creado tendría IA en cada PC; lo de Hornet ya lo copia su espejo
@@ -184,7 +233,7 @@ internal sealed partial class EnemySync {
 
     private readonly HashSet<string> _copiedPrefabs = new();
 
-    private void WriteSpawn(PacketWriter writer, Enemy enemy, in Created created, GameObject copy) {
+    private void WriteSpawn(PacketWriter writer, Enemy enemy, in Created created, GameObject copy, HealthManager summon) {
         var t = copy.transform;
         var parent = NoParent;
         if (t.parent != null) {
@@ -199,9 +248,10 @@ internal sealed partial class EnemySync {
         var position = parent != NoParent ? t.localPosition : t.position;
         var scale = t.localScale;
         writer.WriteUInt(enemy.Id);
-        writer.WriteUShort(TrackLaunchedLocal(copy));
+        // Una invocación no es algo lanzado que haya que seguir: va como enemigo
+        writer.WriteUShort(summon != null ? (ushort) 0 : TrackLaunchedLocal(copy));
         writer.WriteString(created.Prefab.Length > 60 ? created.Prefab.Substring(0, 60) : created.Prefab);
-        writer.WriteByte((byte) ((created.Pooled ? 1 : 0) | (copy.activeSelf ? 2 : 0)));
+        writer.WriteByte((byte) ((created.Pooled ? 1 : 0) | (copy.activeSelf ? 2 : 0) | (summon != null ? SummonFlag : 0)));
         writer.WriteByte(parent);
         writer.WriteFloat(position.x);
         writer.WriteFloat(position.y);
@@ -211,6 +261,9 @@ internal sealed partial class EnemySync {
         writer.WriteFloat(scale.y);
         writer.WriteFloat(velocity.x);
         writer.WriteFloat(velocity.y);
+        if (summon != null) {
+            writer.WriteUInt(_byHealth[summon].Id);
+        }
     }
 
     private void OnSpawns(SessionPlayer from, PacketReader reader) {
@@ -230,6 +283,7 @@ internal sealed partial class EnemySync {
             var rotation = reader.ReadFloat();
             var scale = new Vector2(reader.ReadFloat(), reader.ReadFloat());
             var velocity = new Vector2(reader.ReadFloat(), reader.ReadFloat());
+            var summonId = (flags & SummonFlag) != 0 ? reader.ReadUInt() : 0u;
             if (!Sane(position.x) || !Sane(position.y) || !Sane(position.z) || !Sane(rotation) || !Sane(scale.x) ||
                 !Sane(scale.y) || !Sane(velocity.x) || !Sane(velocity.y) || prefab.Length == 0) {
                 return;
@@ -242,10 +296,28 @@ internal sealed partial class EnemySync {
             try {
                 var copy = SpawnCopy(enemy, prefab, (flags & 1) != 0, (flags & 2) != 0, parent, position, rotation, scale,
                     velocity);
-                TrackLaunched(LaunchedKey(from.Id, seq), copy);
+                if (summonId != 0) {
+                    AdoptSummon(from, enemy, copy, prefab, summonId);
+                } else {
+                    TrackLaunched(LaunchedKey(from.Id, seq), copy);
+                }
             } catch (Exception e) {
                 Log.Warn($"Crear «{prefab}» de {enemy.Path}: {e.Message}");
             }
+        }
+    }
+
+    /// <summary>La copia de una invocación de otro PC: un enemigo más con su identidad, marioneta de quien la creó.</summary>
+    private void AdoptSummon(SessionPlayer from, Enemy creator, GameObject copy, string prefab, uint summonId) {
+        var health = copy != null ? copy.GetComponentInChildren<HealthManager>(true) : null;
+        if (health == null) {
+            Log.Warn($"La invocación «{prefab}» de {creator.Root.name} no es un enemigo en este PC");
+            return;
+        }
+
+        if (Register(health, summonId, from.Id)) {
+            _summonsMade++;
+            Log.Info($"Invocación «{prefab}» de {creator.Root.name}, del PC de {from.Id}: creada aquí como marioneta");
         }
     }
 
