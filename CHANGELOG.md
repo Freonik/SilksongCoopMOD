@@ -55,6 +55,8 @@
     pattern. Their aiming lines point where they will charge on every PC (before, they pointed elsewhere).
   - Self-running effects a boss creates (the Dancers' extra roar wave) end on every PC when they end on the one that
     created them. Before, they kept going forever on the partner's screen.
+  - Hits landed from the PC that moves an enemy (or by a room hazard) show their effects (cogs, blood, flash, sound)
+    on the other PCs too. Before, only hits on the puppet showed them.
 - **Slab gear:** when a captured player gets their gear back in the Slab, everyone else still without a cloak gets
   theirs back too (crest, tools and stored rosaries), with a notice. Anyone still cloakless once the cloak fight is
   done in the world gets it back on their own. Before, a partner who arrived after someone else finished that fight

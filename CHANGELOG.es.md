@@ -55,6 +55,8 @@
     propio patrón. Sus líneas de apuntado señalan en todos los PC hacia donde van a cargar (antes apuntaban a otro lado).
   - Los efectos que lanza un jefe y que se manejan solos (la onda extra del rugido de los Bailarines) se apagan en todos
     los PC cuando se apagan en el que los creó. Antes, en el compañero seguían saliendo sin fin.
+  - Los golpes que da el PC que mueve a un enemigo (o un peligro de la sala) sacan sus efectos (engranajes, sangre,
+    destello, sonido) también en los demás PC. Antes solo se veían los golpes a la marioneta.
 - **Equipo de la Losa:** cuando un capturado recupera su equipo en la Losa, los demás que siguen sin capa recuperan el
   suyo (blasón, herramientas y rosarios guardados), con un aviso. Quien sigue sin capa con la pelea de la capa ya
   terminada en el mundo lo recupera solo. Antes, un compañero que llegaba después de que otro terminara esa pelea se

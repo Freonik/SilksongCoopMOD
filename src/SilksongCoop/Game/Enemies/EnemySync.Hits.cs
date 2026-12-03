@@ -82,10 +82,31 @@ internal sealed partial class EnemySync {
     /// Golpe a un enemigo. En una marioneta corre entero (efectos, seda para quien pega) apuntando la vida de antes; los
     /// golpes que no son de la Hornet de aquí (peligros de la sala) no le hacen nada: ya los vive el dueño.
     /// </summary>
-    private static bool HitPrefix(HealthManager __instance, HitInstance hitInstance, out int __state) {
-        __state = int.MinValue;
+    /// <summary>Lo que el prefijo de un golpe le pasa al postfijo.</summary>
+    private struct HitState {
+        /// <summary>Vida antes del golpe; <see cref="int.MinValue"/> si no hay nada que hacer después.</summary>
+        public int Hp;
+
+        /// <summary>El enemigo lo mueve este PC (si no, es una marioneta).</summary>
+        public bool Owner;
+
+        /// <summary>Quien pegó: ya vio los efectos en su PC (0 si fue un peligro de la sala).</summary>
+        public ushort Hitter;
+    }
+
+    /// <summary>Quien mandó el golpe que se está aplicando (<see cref="_applyingRemote"/>).</summary>
+    private static ushort _remoteHitter;
+
+    private static bool HitPrefix(HealthManager __instance, HitInstance hitInstance, out HitState __state) {
+        __state = new HitState { Hp = int.MinValue };
         var sync = _current;
-        if (sync == null || _applyingRemote || !sync._byHealth.TryGetValue(__instance, out var enemy)) {
+        if (sync == null || !sync._byHealth.TryGetValue(__instance, out var enemy)) {
+            return true;
+        }
+
+        if (_applyingRemote) {
+            // Golpe de otro PC en un enemigo que muevo: los demás también ven sus efectos
+            __state = new HitState { Hp = __instance.hp, Owner = true, Hitter = _remoteHitter };
             return true;
         }
 
@@ -96,6 +117,7 @@ internal sealed partial class EnemySync {
                 enemy.LastHitAt = Time.unscaledTime;
             }
 
+            __state = new HitState { Hp = __instance.hp, Owner = true, Hitter = local ? sync._session.LocalId : (ushort) 0 };
             return true;
         }
 
@@ -105,14 +127,14 @@ internal sealed partial class EnemySync {
 
         // Lo que el juego descarta al empezar (ya muerto, ventana tras otro golpe): no viaja
         if (!__instance.isDead && EvasionByHit(__instance) <= 0f) {
-            __state = __instance.hp;
+            __state.Hp = __instance.hp;
         }
 
         return true;
     }
 
-    private static void HitPostfix(HealthManager __instance, HitInstance hitInstance, int __state) {
-        if (__state == int.MinValue) {
+    private static void HitPostfix(HealthManager __instance, HitInstance hitInstance, HitState __state) {
+        if (__state.Hp == int.MinValue) {
             return;
         }
 
@@ -121,8 +143,20 @@ internal sealed partial class EnemySync {
             return;
         }
 
+        var damage = __state.Hp - __instance.hp;
+        if (__state.Owner) {
+            if (damage > 0 && !enemy.Puppet) {
+                try {
+                    sync.SendHitEffect(enemy, hitInstance, damage, __state.Hitter);
+                } catch (Exception e) {
+                    Log.Warn($"Avisar de los efectos del golpe a {enemy.Path}: {e.Message}");
+                }
+            }
+
+            return;
+        }
+
         try {
-            var damage = __state - __instance.hp;
             // En la marioneta no se muere: la vida la manda el dueño
             __instance.hp = Math.Max(1, __instance.hp);
             sync.SendHit(enemy, hitInstance, damage);
@@ -204,9 +238,74 @@ internal sealed partial class EnemySync {
         enemy.LastHitAt = Time.unscaledTime;
     }
 
+    /// <summary>
+    /// El dueño avisa a la sala de un golpe que hizo daño: sin esto, en los otros PC un golpe del PC que mueve al jefe
+    /// (o de un peligro de la sala) no sacaba engranajes, sangre, destello ni sonido.
+    /// </summary>
+    private void SendHitEffect(Enemy enemy, in HitInstance hit, int damage, ushort hitter) {
+        if (_session == null || !_session.CanSend || hit.AttackType == AttackTypes.RuinsWater) {
+            return;
+        }
+
+        var frame = new EnemyFrame.Hit {
+            SceneHash = _sceneHash,
+            Id = enemy.Id,
+            Controller = hitter,
+            Damage = Mathf.Clamp(damage, 1, EnemyFrame.MaxDamage),
+            AttackType = (byte) hit.AttackType,
+            NailElement = (byte) hit.NailElement,
+            SpecialType = (byte) hit.SpecialType,
+            Direction = Finite(hit.Direction) ? Mathf.Clamp(hit.Direction, -3600f, 3600f) : 0f,
+            Magnitude = Mathf.Clamp(hit.MagnitudeMultiplier, 0f, 100f),
+            Kind = EnemyFrame.HitKind.Effect
+        };
+        frame.Write(_session.Begin(HitMessage));
+        _session.End();
+        _hitEffectsSent++;
+    }
+
+    /// <summary>Los efectos de un golpe que vivió el dueño, en la marioneta de aquí (la vida no se toca).</summary>
+    private void ApplyHitEffect(Enemy enemy) {
+        if (_readHit.Controller == _session.LocalId || !enemy.Puppet || !enemy.Alive || enemy.Health == null ||
+            !Enum.IsDefined(typeof(AttackTypes), (int) _readHit.AttackType) ||
+            !Enum.IsDefined(typeof(NailElements), (int) _readHit.NailElement)) {
+            return;
+        }
+
+        var receiver = enemy.Health.GetComponent<IHitEffectReciever>();
+        if (receiver == null) {
+            return;
+        }
+
+        var hit = new HitInstance {
+            AttackType = (AttackTypes) _readHit.AttackType,
+            NailElement = (NailElements) _readHit.NailElement,
+            SpecialType = (SpecialTypes) _readHit.SpecialType,
+            DamageDealt = Math.Max(1, _readHit.Damage),
+            Direction = _readHit.Direction,
+            MagnitudeMultiplier = _readHit.Magnitude,
+            Multiplier = 1f,
+            IsFirstHit = true
+        };
+
+        try {
+            receiver.ReceiveHitEffect(hit);
+            _hitEffectsShown++;
+        } catch (Exception e) {
+            Log.Warn($"Efectos del golpe en {enemy.Path}: {e.Message}");
+        }
+    }
+
+    private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+
     private void OnHit(SessionPlayer from, PacketReader reader) {
         if (!_readHit.Read(reader) || !InMyScene(from, _readHit.SceneHash) ||
             !_enemies.TryGetValue(_readHit.Id, out var enemy)) {
+            return;
+        }
+
+        if (_readHit.Kind == EnemyFrame.HitKind.Effect) {
+            ApplyHitEffect(enemy);
             return;
         }
 
@@ -256,6 +355,7 @@ internal sealed partial class EnemySync {
         // La ventana tras un golpe ya la pasó la marioneta del que pegó: aquí no lo descarta
         EvasionByHit(enemy.Health) = 0f;
         _applyingRemote = true;
+        _remoteHitter = from.Id;
         try {
             enemy.Health.Hit(hit);
             _hitsApplied++;
@@ -263,6 +363,7 @@ internal sealed partial class EnemySync {
             Log.Error($"Golpe de {from.Id} a {enemy.Path}", e);
         } finally {
             _applyingRemote = false;
+            _remoteHitter = 0;
         }
     }
 

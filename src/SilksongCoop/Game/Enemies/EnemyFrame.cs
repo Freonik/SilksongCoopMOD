@@ -352,7 +352,14 @@ internal static class EnemyFrame {
         Extra = 1,
 
         /// <summary>Hornet chocó su aguja con un ataque del enemigo: el dueño manda «PARRIED» a esa parte.</summary>
-        Parried = 2
+        Parried = 2,
+
+        /// <summary>
+        /// Al revés: el dueño avisa a la sala de un golpe que hizo daño, para que las marionetas muestren sus efectos
+        /// (engranajes, sangre, destello, sonido) sin tocar la vida. <see cref="Hit.Controller"/> es quien pegó, que ya
+        /// los vio en su PC (0 si fue un peligro de la sala).
+        /// </summary>
+        Effect = 3
     }
 
     public sealed class Hit {
@@ -421,7 +428,7 @@ internal static class EnemyFrame {
             Blocked = (flags & BlockedBit) != 0;
             Kind = (HitKind) reader.ReadByte();
             Part = reader.ReadByte();
-            return (Kind is HitKind.Hit or HitKind.Extra or HitKind.Parried) && Damage >= 0 && Damage <= MaxDamage &&
+            return (Kind is HitKind.Hit or HitKind.Extra or HitKind.Parried or HitKind.Effect) && Damage >= 0 && Damage <= MaxDamage &&
                    Finite(Direction) && Math.Abs(Direction) <= 3600f &&
                    Finite(Magnitude) && Magnitude >= 0f && Magnitude <= 100f && Finite(StunDamage) &&
                    StunDamage >= 0f && StunDamage <= MaxDamage;
