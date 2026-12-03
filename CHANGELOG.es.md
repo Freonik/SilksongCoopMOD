@@ -21,6 +21,9 @@
   tick le quita vida para todos.
 - Cuando tu aguja choca con el ataque de un enemigo que mueve un compañero, el enemigo reacciona a la parada igual que
   si la hubiera hecho él. Un enemigo que se cubre bloquea tus golpes también en tu pantalla.
+- **Arenas compartidas**: cuando una arena empieza para un jugador, empieza para todos los que están en la sala, y las
+  oleadas avanzan a la vez con las muertes de cualquiera.
+- Los jefes con una muerte especial (por fases) mueren de verdad en todas las pantallas.
 - Cambia el protocolo de red (versión 5): la 0.6.0 no se conecta con versiones anteriores.
 
 ## Sin publicar (0.5.0)

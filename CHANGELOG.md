@@ -21,6 +21,9 @@
   everyone.
 - When your needle clashes with the attack of an enemy moved by a partner, the enemy reacts to the parry just as if
   their own Hornet had done it. An enemy that guards blocks your hits on your screen too.
+- **Shared arenas**: when an arena starts for one player, it starts for everyone in the room, and the waves move on
+  together with anyone's kills.
+- Bosses with a special (phased) death really die on every screen.
 - The network protocol changes (version 5): 0.6.0 doesn't connect to earlier versions.
 
 ## Unreleased (0.5.0)
