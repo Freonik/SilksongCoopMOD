@@ -40,6 +40,8 @@
     stopped for partners.
   - The Fourth Chorus fights and dies the same on every PC: its body, hands and slams follow the PC that moves it.
     Before, on the partner's screen the body attacked on its own and stayed standing after dying.
+  - Voltvyrm shows on every PC: before, on the partner's screen its core stayed invisible for the whole fight and its
+    tendrils did not move.
 - **Cleaned-up log:** tidier and easier to share in a report.
 
 ## Unreleased (0.9.0)

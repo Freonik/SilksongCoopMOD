@@ -41,6 +41,8 @@
     del Último Juez no dejaba de salir en los compañeros.
   - El Cuarto Coro pelea y muere igual en todos los PC: su cuerpo, sus manos y sus golpes siguen al PC que lo mueve.
     Antes, en el compañero el cuerpo atacaba por su cuenta y seguía en pie después de morir.
+  - Voltvyrm se ve en todos los PC: antes, en el compañero su núcleo era invisible toda la pelea y sus tentáculos
+    no se movían.
 - **Registro depurado:** más limpio y fácil de compartir en un reporte.
 
 ## Sin publicar (0.9.0)
