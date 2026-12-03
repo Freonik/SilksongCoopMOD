@@ -62,6 +62,9 @@
   - With many enemies at once (the Broodmother's flies), the PC moving them stopped sending their positions to the
     others because of a size error, and they froze on the partners' screens. They are now split across several
     messages by size.
+  - **The Unravelled (the Conductor):** the husks that fall when killed and come back out stay on every PC. Before, on
+    the partner's PC they died for good and vanished, so their corpses stayed on the floor and they never came back. And a partner without that fight's key entered the room with no boss: the key now belongs
+    to the whole coop world, like doors.
   - **Slab flies' goop:** when a mid fly's goop catches your Hornet, your partners see her covered in goop and shaking
     (before, she vanished), and if the goop ends without catching anyone on the PC that moves the fly, yours no longer
     switches off with your Hornet inside (she stayed invisible and without control forever).

@@ -222,6 +222,12 @@ internal sealed partial class EnemySync {
         /// <summary>Murió en esta visita (por mensaje o aquí).</summary>
         public bool Dead;
 
+        /// <summary>
+        /// En el dueño: está en la muerte especial que lleva su FSM (como los husks de la pelea del Conductor, que caen y
+        /// vuelven a su carpeta). No se avisa como muerte: la marioneta copia la caída con el estado de cada frame.
+        /// </summary>
+        public bool SpecialDying;
+
         // Nuevo dueño esperando el traspaso
         public float TakeDeadline = -1f;
 
@@ -427,6 +433,7 @@ internal sealed partial class EnemySync {
         UpdateLifetimes();
         if (_session.CanSend) {
             CheckRevived();
+            CheckSpecialDeaths();
             CheckFinalSequences();
             SendStates(now);
             SendHealth(now);

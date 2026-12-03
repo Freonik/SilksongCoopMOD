@@ -174,18 +174,32 @@ internal sealed partial class EnemySync {
         }
     }
 
-    private static bool DiePrefix(HealthManager __instance) {
+    private static bool DiePrefix(HealthManager __instance, bool overrideSpecialDeath, out bool __state) {
+        // Muerte especial: Die solo avisa a la FSM (ZERO HP) y no mata; la FSM decide (caer, volver, quedarse)
+        __state = !__instance.isDead && __instance.hasSpecialDeath && !overrideSpecialDeath;
         var sync = _current;
         return sync == null || _allowDie || !sync._byHealth.TryGetValue(__instance, out var enemy) || !enemy.Puppet;
     }
 
-    private static void DiePostfix(HealthManager __instance, float? attackDirection, AttackTypes attackType) {
+    private static void DiePostfix(HealthManager __instance, float? attackDirection, AttackTypes attackType, bool __state) {
         var sync = _current;
         if (sync == null || _allowDie || !__instance.isDead || !sync._byHealth.TryGetValue(__instance, out var enemy) ||
             enemy.Puppet || enemy.Dead) {
             return;
         }
 
+        if (__state && enemy.MainFsm == null) {
+            // Su FSM lleva la muerte y puede devolverlo a la vida: en los otros PC la marioneta la copia con el estado
+            // (isDead incluido). Matarla allí la destruía y, al volver aquí, allí ya no existía
+            if (!enemy.SpecialDying) {
+                enemy.SpecialDying = true;
+                Log.Info($"{enemy.Root.name} cae con la muerte de su FSM: los demás la copian con su estado");
+            }
+
+            return;
+        }
+
+        enemy.SpecialDying = false;
         enemy.Dead = true;
         try {
             sync.SendDied(enemy, attackDirection, attackType);

@@ -62,6 +62,9 @@
   - Con muchos enemigos a la vez (las moscas de la Madre de moscas), el PC que los mueve dejaba de mandar sus
     posiciones a los demás por un error de tamaño, y en los compañeros se quedaban quietos. Ahora se reparten en varios
     mensajes según lo que ocupan.
+  - **Los Desentrañados (el Conductor):** los husks que caen al morir y vuelven a salir siguen en todos los PC. Antes,
+    en el compañero, morían de verdad y desaparecían, así que se quedaban sus cadáveres en el suelo y ya no volvían. Y un compañero sin la llave de esa pelea entraba en la sala sin el jefe: la llave ahora es de
+    todo el mundo coop, como las puertas.
   - **Baba de las moscas de la Losa:** cuando la baba de una mosca mediana pilla a tu Hornet, tus compañeros la ven
     cubierta de baba y sacudiéndose (antes desaparecía), y si en el PC que mueve a la mosca la baba acaba sin pillar a
     nadie, la tuya ya no se apaga con tu Hornet dentro (se quedaba invisible y sin control para siempre).

@@ -166,6 +166,53 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>
+    /// En el dueño: los que están en la muerte de su FSM. Si vuelven (vida y sin isDead), siguen sin más; si su objeto se
+    /// apaga o se destruye aún muertos, ahí sí murieron: se avisa para que los demás los escondan.
+    /// </summary>
+    private void CheckSpecialDeaths() {
+        _batch.Clear();
+        foreach (var enemy in _enemies.Values) {
+            if (!enemy.SpecialDying) {
+                continue;
+            }
+
+            if (enemy.Puppet || enemy.Dead) {
+                enemy.SpecialDying = false;
+                continue;
+            }
+
+            var health = enemy.Health;
+            if (enemy.Root != null && health != null && !health.isDead && health.hp > 0) {
+                enemy.SpecialDying = false;
+                continue;
+            }
+
+            if (enemy.Root == null || health == null || !enemy.Root.activeInHierarchy) {
+                _batch.Add(enemy);
+            }
+        }
+
+        if (_batch.Count == 0) {
+            return;
+        }
+
+        var writer = _session.Begin(Health);
+        var count = Math.Min(_batch.Count, EnemyFrame.MaxEntriesPerMessage);
+        EnemyFrame.WriteHealthHeader(writer, _sceneHash, EnemyFrame.HealthKind.AlreadyDead, count);
+        for (var i = 0; i < count; i++) {
+            EnemyFrame.WriteHealth(writer, EnemyFrame.HealthKind.AlreadyDead, new EnemyFrame.Health { Id = _batch[i].Id });
+        }
+
+        _session.End();
+        for (var i = 0; i < count; i++) {
+            var enemy = _batch[i];
+            enemy.SpecialDying = false;
+            enemy.Dead = true;
+            Util.Log.Info($"{(enemy.Root != null ? enemy.Root.name : enemy.Path)} terminó su muerte de FSM sin volver: se esconde en los demás");
+        }
+    }
+
     /// <summary>Volvió a la vida en el PC donde corre su FSM: aquí deja de estar muerto y vuelve a seguir su estado.</summary>
     private void ReviveHere(Session.SessionPlayer from, Enemy enemy, int hp) {
         if (!enemy.Dead || enemy.Root == null || enemy.Health == null) {

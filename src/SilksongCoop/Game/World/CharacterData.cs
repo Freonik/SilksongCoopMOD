@@ -64,10 +64,12 @@ internal static class CharacterData {
         "completedMemory_shaman"
     };
 
+    // collectedWardBossKey no va aquí: solo decide si Ward_02 carga la pelea del Conductor (WillLoadWardBoss) y la sala
+    // tiene que ser la misma para todos; con él por jugador, el invitado sin él entraba a una sala sin jefe
     private static readonly string[] InventoryFields = {
         "Collectables", "Relics", "MateriumCollected", "EnemyJournalKillData", "hasJournal", "hasQuill", "QuillState",
         "hasGodfinder", "HasSlabKeyA", "HasSlabKeyB", "HasSlabKeyC", "CollectedDustCageKey", "collectedWardKey",
-        "collectedWardBossKey", "CollectedHeartFlower", "CollectedHeartCoral", "CollectedHeartHunter",
+        "CollectedHeartFlower", "CollectedHeartCoral", "CollectedHeartHunter",
         "CollectedHeartClover", "CollectedMementoGrey", "CollectedMementoSprintmaster", "gotPickledRoachEgg",
         "GotGourmandReward", "tookRestroomRosaries", "tookGreymoor17Spool", "pilgrimQuestSpoolCollected",
         "CollectedToolMetal"
