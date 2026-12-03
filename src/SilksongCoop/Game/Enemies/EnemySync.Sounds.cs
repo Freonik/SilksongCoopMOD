@@ -179,6 +179,10 @@ internal sealed partial class EnemySync {
         // Una vez por FSM: la suya, la de un hijo o ninguna (null también se guarda)
         var owner = fsm.Owner as Component;
         for (var t = owner != null ? owner.transform : null; t != null && enemy == null; t = t.parent) {
+            if (_rigs.Count > 0 && _rigs.TryGetValue(t, out enemy)) {
+                break;
+            }
+
             var health = t.GetComponent<HealthManager>();
             if (health != null) {
                 _byHealth.TryGetValue(health, out enemy);

@@ -79,6 +79,28 @@ internal static class EnemyFrame {
         public bool HasEmitting;
 
         public ulong Emitting;
+
+        /// <summary>Lleva el armazón del enemigo (ver <see cref="RigState"/>): solo los jefes que cuelgan de uno.</summary>
+        public bool HasRig;
+
+        public RigState Rig;
+    }
+
+    /// <summary>Piezas animadas del armazón que viajan como mucho.</summary>
+    public const int MaxRigPieces = 16;
+
+    /// <summary>
+    /// El armazón de un jefe cuya vida está en una pieza de un cuerpo con su propio Animator y su FSM (la cabeza del Cuarto
+    /// Coro cuelga de <c>song_golem</c>): dónde está, en qué estado de su Animator (capa 0, con el tiempo en 1/255) y qué
+    /// clip tk2d lleva cada pieza (en el orden de su jerarquía; <see cref="NoClip"/> = ninguno).
+    /// </summary>
+    public struct RigState {
+        public float X;
+        public float Y;
+        public int Hash;
+        public byte Time;
+        public byte Count;
+        public ushort[] Clips;
     }
 
     /// <summary>
@@ -114,16 +136,19 @@ internal static class EnemyFrame {
     /// <summary>Bit del byte de orientación: detrás va la máscara de partículas que emiten (ver <see cref="Entry.HasEmitting"/>).</summary>
     private const byte EmitBit = 4;
 
+    /// <summary>Bit del byte de orientación: detrás va el armazón (lo escribe <see cref="WriteRig"/> justo después).</summary>
+    private const byte RigBit = 8;
+
     /// <summary>Z más lejos de la que se acepta (las salas usan unas decenas).</summary>
     public const float MaxZ = 1000f;
 
     /// <param name="color">Color del sprite en RGBA, un byte cada uno (R en el más alto).</param>
     public static void WriteState(PacketWriter writer, uint id, in PlayerSnapshot state, ulong parts, byte guard = 0,
-        bool hasLook = false, uint color = 0, float z = 0f, bool hasEmitting = false, ulong emitting = 0) {
+        bool hasLook = false, uint color = 0, float z = 0f, bool hasEmitting = false, ulong emitting = 0, bool hasRig = false) {
         writer.WriteUInt(id);
         writer.WriteFloat(state.X);
         writer.WriteFloat(state.Y);
-        writer.WriteByte((byte) ((state.FacingRight ? 1 : 0) | (hasLook ? LookBit : 0) | (hasEmitting ? EmitBit : 0)));
+        writer.WriteByte((byte) ((state.FacingRight ? 1 : 0) | (hasLook ? LookBit : 0) | (hasEmitting ? EmitBit : 0) | (hasRig ? RigBit : 0)));
         writer.WriteByte(guard);
         writer.WriteByte(state.Extra);
         writer.WriteUShort(state.SpriteId);
@@ -137,6 +162,19 @@ internal static class EnemyFrame {
 
         if (hasEmitting) {
             writer.WriteULong(emitting);
+        }
+    }
+
+    /// <summary>El armazón, justo detrás de un <see cref="WriteState"/> con <c>hasRig</c>.</summary>
+    public static void WriteRig(PacketWriter writer, in RigState rig) {
+        writer.WriteFloat(rig.X);
+        writer.WriteFloat(rig.Y);
+        writer.WriteInt(rig.Hash);
+        writer.WriteByte(rig.Time);
+        var count = Math.Min((int) rig.Count, Math.Min(MaxRigPieces, rig.Clips?.Length ?? 0));
+        writer.WriteByte((byte) count);
+        for (var i = 0; i < count; i++) {
+            writer.WriteUShort(rig.Clips[i]);
         }
     }
 
@@ -162,6 +200,7 @@ internal static class EnemyFrame {
             state.FacingRight = (facing & 1) != 0;
             entry.HasLook = (facing & LookBit) != 0;
             entry.HasEmitting = (facing & EmitBit) != 0;
+            entry.HasRig = (facing & RigBit) != 0;
             entry.Guard = reader.ReadByte();
             state.Visible = true;
             state.Extra = reader.ReadByte();
@@ -178,8 +217,25 @@ internal static class EnemyFrame {
                 entry.Emitting = reader.ReadULong();
             }
 
+            if (entry.HasRig) {
+                ref var rig = ref entry.Rig;
+                rig.X = reader.ReadFloat();
+                rig.Y = reader.ReadFloat();
+                rig.Hash = reader.ReadInt();
+                rig.Time = reader.ReadByte();
+                rig.Count = reader.ReadByte();
+                if (rig.Count > MaxRigPieces || !Finite(rig.X) || !Finite(rig.Y)) {
+                    return false;
+                }
+
+                rig.Clips = new ushort[rig.Count];
+                for (var c = 0; c < rig.Count; c++) {
+                    rig.Clips[c] = reader.ReadUShort();
+                }
+            }
+
             if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000 || GuardDirection(entry.Guard) > 13 ||
-                (entry.Guard & 0x08) != 0 || (facing & ~(1 | LookBit | EmitBit)) != 0 ||
+                (entry.Guard & 0x08) != 0 || (facing & ~(1 | LookBit | EmitBit | RigBit)) != 0 ||
                 entry.HasLook && (!Finite(entry.Z) || Math.Abs(entry.Z) > MaxZ)) {
                 return false;
             }

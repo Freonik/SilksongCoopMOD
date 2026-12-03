@@ -399,7 +399,7 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        foreach (var fsm in enemy.Root.GetComponentsInChildren<PlayMakerFSM>(true)) {
+        foreach (var fsm in FsmsOf(enemy)) {
             if (fsm.Fsm == null || fsm.FsmName != received.Event) {
                 continue;
             }

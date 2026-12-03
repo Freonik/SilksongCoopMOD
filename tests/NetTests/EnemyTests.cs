@@ -106,6 +106,42 @@ public static partial class Program {
                !entries[2].HasEmitting && entries[2].Id == 13,
             "las partículas que emiten no llegaron igual");
 
+        // Armazón (cuerpo del Cuarto Coro) detrás de las partículas, y otro enemigo sin él
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 2);
+        var rig = new EnemyFrame.RigState {
+            X = 80.5f, Y = -7.25f, Hash = -123456789, Time = 200, Count = 3,
+            Clips = new ushort[] { 4, EnemyFrame.NoClip, 0 }
+        };
+        EnemyFrame.WriteState(writer, 21, looked, 3, 0, hasEmitting: true, emitting: 5, hasRig: true);
+        EnemyFrame.WriteRig(writer, rig);
+        EnemyFrame.WriteState(writer, 22, looked, 3);
+        Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries) && entries.Count == 2 &&
+               entries[0].HasRig && entries[0].Emitting == 5 && entries[0].Rig.X == 80.5f && entries[0].Rig.Y == -7.25f &&
+               entries[0].Rig.Hash == -123456789 && entries[0].Rig.Time == 200 && entries[0].Rig.Count == 3 &&
+               entries[0].Rig.Clips[0] == 4 && entries[0].Rig.Clips[1] == EnemyFrame.NoClip && entries[0].Rig.Clips[2] == 0 &&
+               !entries[1].HasRig && entries[1].Id == 22,
+            "el armazón del enemigo no llegó igual");
+
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
+        EnemyFrame.WriteState(writer, 21, looked, 3, 0, hasRig: true);
+        writer.WriteFloat(1f);
+        writer.WriteFloat(float.PositiveInfinity);
+        writer.WriteInt(1);
+        writer.WriteByte(0);
+        writer.WriteByte(0);
+        Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries),
+            "un armazón con una posición que no es un número no se rechazó");
+
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
+        EnemyFrame.WriteState(writer, 21, looked, 3, 0, hasRig: true);
+        EnemyFrame.WriteRig(writer, new EnemyFrame.RigState { Count = 0, Clips = new ushort[0] });
+        buffer[writer.Length - 1] = EnemyFrame.MaxRigPieces + 1;
+        Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries),
+            "un armazón con demasiadas piezas no se rechazó");
+
         writer = NewReviveWriter(buffer);
         EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
         EnemyFrame.WriteState(writer, 11, looked, 3, 0, hasLook: true, color: 1, z: float.NaN);

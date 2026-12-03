@@ -47,7 +47,8 @@ internal sealed partial class EnemySync {
 
         PlayMakerFSM main = null;
         var mostStates = 0;
-        foreach (var fsm in enemy.Root.GetComponents<PlayMakerFSM>()) {
+        var candidates = enemy.Rig != null ? enemy.Rig.GetComponents<PlayMakerFSM>() : enemy.Root.GetComponents<PlayMakerFSM>();
+        foreach (var fsm in candidates) {
             var count = fsm.FsmStates?.Length ?? 0;
             if (count > mostStates) {
                 mostStates = count;

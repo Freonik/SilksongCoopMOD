@@ -38,6 +38,8 @@
     the rest. Before, each PC fought its own copy in a different spot.
   - Enemy particles (dust, sparks, smoke) start and stop the same on every PC. Before, the Last Judge's dust never
     stopped for partners.
+  - The Fourth Chorus fights and dies the same on every PC: its body, hands and slams follow the PC that moves it.
+    Before, on the partner's screen the body attacked on its own and stayed standing after dying.
 
 ## Unreleased (0.9.0)
 

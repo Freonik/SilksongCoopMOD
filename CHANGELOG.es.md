@@ -39,6 +39,8 @@
     sincronizan como los demás. Antes, cada PC peleaba con el suyo en un sitio distinto.
   - Las partículas de los enemigos (polvo, chispas, humo) se encienden y apagan igual en todos los PC. Antes, el polvo
     del Último Juez no dejaba de salir en los compañeros.
+  - El Cuarto Coro pelea y muere igual en todos los PC: su cuerpo, sus manos y sus golpes siguen al PC que lo mueve.
+    Antes, en el compañero el cuerpo atacaba por su cuenta y seguía en pie después de morir.
 
 ## Sin publicar (0.9.0)
 

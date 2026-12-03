@@ -163,6 +163,16 @@ internal sealed partial class EnemySync {
         public ParticleSystem[] PartParticles;
         public ulong ParticleParts;
 
+        /// <summary>Armazón del que cuelga (ver EnemySync.Rigs; null si no tiene), su Animator y sus piezas animadas.</summary>
+        public Transform Rig;
+        public Animator RigAnimator;
+        public tk2dSpriteAnimator[] RigPieces;
+
+        /// <summary>Dueño: lo último que se vio del armazón. Marioneta: el último estado del Animator que puso el dueño.</summary>
+        public EnemyFrame.RigState RigSent;
+        public int RigAppliedHash;
+        public float RigAppliedAt = -10f;
+
         /// <summary>Tiene agarrada a la Hornet de su dueño (lo dice el dueño): no cambia de dueño.</summary>
         public bool Holding;
 
@@ -334,6 +344,7 @@ internal sealed partial class EnemySync {
         _pendingDead.Clear();
         _clipIndex.Clear();
         _fsmOwners.Clear();
+        _rigs.Clear();
         _sourceOwners.Clear();
         PendingSounds.Clear();
         PendingSpawns.Clear();
@@ -551,6 +562,7 @@ internal sealed partial class EnemySync {
         enemy.InitialHp = health.hp;
         enemy.InitialParts = ReadParts(enemy);
         FindParticles(enemy);
+        RegisterRig(enemy);
         enemy.InitialColor = ColorOf(enemy);
         enemy.InitialZ = enemy.Transform.position.z;
         if (_scanned) {
@@ -662,7 +674,7 @@ internal sealed partial class EnemySync {
     /// seguir). Se puede repetir: lo que ya estaba apagado por el mod no se apunta dos veces.
     /// </summary>
     private void PauseFsms(Enemy enemy) {
-        foreach (var fsm in enemy.Root.GetComponentsInChildren<PlayMakerFSM>(true)) {
+        foreach (var fsm in FsmsOf(enemy)) {
             if (!fsm.enabled) {
                 continue;
             }
@@ -867,6 +879,7 @@ internal sealed partial class EnemySync {
             var state = Read(enemy);
             var parts = ReadParts(enemy);
             var emitting = ReadEmitting(enemy);
+            var rigChanged = enemy.Rig != null && ReadRig(enemy);
             enemy.Holding = HoldsLocalHero(enemy);
             enemy.Busy = BossBusy(enemy);
             var guard = EnemyFrame.Guard(enemy.Health.IsInvincible, enemy.Health.InvincibleFromDirection, enemy.Holding,
@@ -879,7 +892,7 @@ internal sealed partial class EnemySync {
 
             var sameLook = !enemy.LookTouched || color == enemy.LastSentColor && Mathf.Abs(z - enemy.LastSentZ) < 0.001f;
             if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
-                emitting == enemy.LastSentEmitting && guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
+                emitting == enemy.LastSentEmitting && !rigChanged && guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
             }
 
@@ -903,7 +916,11 @@ internal sealed partial class EnemySync {
             for (var i = start; i < start + count; i++) {
                 var sent = _batch[i];
                 EnemyFrame.WriteState(writer, sent.Id, sent.LastSent, sent.LastSentParts, sent.LastSentGuard,
-                    sent.LookTouched, sent.LastSentColor, sent.LastSentZ, sent.ParticleParts != 0, sent.LastSentEmitting);
+                    sent.LookTouched, sent.LastSentColor, sent.LastSentZ, sent.ParticleParts != 0, sent.LastSentEmitting,
+                    sent.Rig != null);
+                if (sent.Rig != null) {
+                    EnemyFrame.WriteRig(writer, sent.RigSent);
+                }
             }
 
             _session.End();
@@ -1186,6 +1203,10 @@ internal sealed partial class EnemySync {
                     ApplyEmitting(enemy, entry.Emitting);
                 }
 
+                if (entry.HasRig) {
+                    ApplyRig(enemy, entry.Rig);
+                }
+
                 if (entry.HasLook) {
                     ApplyLook(enemy, entry.Color, entry.Z);
                 }
@@ -1297,7 +1318,7 @@ internal sealed partial class EnemySync {
             handover.VelocityY = enemy.Body.linearVelocity.y;
         }
 
-        foreach (var fsm in enemy.Root.GetComponentsInChildren<PlayMakerFSM>(true)) {
+        foreach (var fsm in FsmsOf(enemy)) {
             if (fsm.enabled && handover.States.Count < EnemyFrame.MaxHandoverFsms) {
                 handover.States.Add(new KeyValuePair<string, string>(fsm.FsmName, fsm.ActiveStateName ?? string.Empty));
             }
@@ -1406,6 +1427,7 @@ internal sealed partial class EnemySync {
             }
         }
 
+        WakeRigForDeath(enemy);
         _allowDie = true;
         try {
             // Con la muerte especial de un jefe, el dueño ya pasó su secuencia: aquí es la muerte de verdad
@@ -1414,6 +1436,7 @@ internal sealed partial class EnemySync {
             _allowDie = false;
         }
 
+        RigZeroHp(enemy);
         Log.Info($"Murió {enemy.Root.name} (lo movía {enemy.Controller})");
     }
 
