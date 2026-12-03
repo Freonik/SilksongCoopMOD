@@ -17,6 +17,10 @@
 - Los sonidos de un enemigo (pasos, gritos, ataques) se oyen igual en todas las pantallas, aunque lo mueva otro.
 - Lo que lanzan los enemigos (bombas, proyectiles, ondas) sale en todas las pantallas a la vez, y explota en el mismo
   momento y sitio para todos. Los destellos y efectos de sus ataques también se ven igual.
+- El veneno, las descargas y las nubes que dañan que le pones a un enemigo que mueve un compañero también cuentan: cada
+  tick le quita vida para todos.
+- Cuando tu aguja choca con el ataque de un enemigo que mueve un compañero, el enemigo reacciona a la parada igual que
+  si la hubiera hecho él. Un enemigo que se cubre bloquea tus golpes también en tu pantalla.
 - Cambia el protocolo de red (versión 5): la 0.6.0 no se conecta con versiones anteriores.
 
 ## Sin publicar (0.5.0)

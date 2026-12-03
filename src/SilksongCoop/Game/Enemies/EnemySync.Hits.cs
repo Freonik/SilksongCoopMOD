@@ -50,6 +50,7 @@ internal sealed partial class EnemySync {
         InstallSounds(harmony);
         InstallSpawns(harmony);
         InstallLaunched(harmony);
+        InstallStatus(harmony);
         if (silk == 0) {
             Log.Warn("No se encontraron HeroController.SilkGain/NailHitEnemy: un golpe de otro PC podría dar seda aquí");
         }
@@ -209,8 +210,23 @@ internal sealed partial class EnemySync {
             return;
         }
 
+        if (_readHit.Kind == EnemyFrame.HitKind.Parried) {
+            try {
+                ApplyParried(enemy);
+            } catch (Exception e) {
+                Log.Error($"Parada de {from.Id} contra {enemy.Path}", e);
+            }
+
+            return;
+        }
+
         if (!Enum.IsDefined(typeof(AttackTypes), (int) _readHit.AttackType) ||
             !Enum.IsDefined(typeof(NailElements), (int) _readHit.NailElement)) {
+            return;
+        }
+
+        if (_readHit.Kind == EnemyFrame.HitKind.Extra) {
+            ApplyExtra(enemy, from.Id);
             return;
         }
 

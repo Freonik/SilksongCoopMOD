@@ -22,7 +22,7 @@ public static partial class Program {
             Collection = 3, Rotation = 9000
         };
         var b = new PlayerSnapshot { X = 1f, Y = 2f, SpriteId = EnemyFrame.NoClip };
-        EnemyFrame.WriteState(writer, 0xDEADBEEF, a, 0x8000000000000005UL);
+        EnemyFrame.WriteState(writer, 0xDEADBEEF, a, 0x8000000000000005UL, EnemyFrame.Guard(true, 13));
         EnemyFrame.WriteState(writer, 5, b, 0);
         var states = new List<EnemyFrame.Entry>();
         Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out var scene, states), "estados rechazados");
@@ -30,9 +30,11 @@ public static partial class Program {
         var read = states[0].State;
         Assert(states[0].Id == 0xDEADBEEF && read.Tick == 1234 && read.X == 12.5f && read.Y == -3.25f && read.FacingRight &&
                read.Extra == a.Extra && read.SpriteId == 7 && read.Collection == 3 && read.Rotation == 9000 &&
-               states[0].Parts == 0x8000000000000005UL,
+               states[0].Parts == 0x8000000000000005UL && EnemyFrame.GuardInvincible(states[0].Guard) &&
+               EnemyFrame.GuardDirection(states[0].Guard) == 13,
             "el primer estado no llegó igual");
-        Assert(states[1].Id == 5 && !states[1].State.FacingRight && states[1].State.SpriteId == EnemyFrame.NoClip,
+        Assert(states[1].Id == 5 && !states[1].State.FacingRight && states[1].State.SpriteId == EnemyFrame.NoClip &&
+               !EnemyFrame.GuardInvincible(states[1].Guard) && EnemyFrame.GuardDirection(states[1].Guard) == 0,
             "el segundo estado no llegó igual");
 
         writer = NewReviveWriter(buffer);
@@ -56,7 +58,17 @@ public static partial class Program {
         Assert(hitRead.Read(NewReviveReader(buffer, writer.Length)), "golpe rechazado");
         Assert(hitRead.Id == 9 && hitRead.Controller == 2 && hitRead.Damage == 13 && hitRead.AttackType == 4 &&
                hitRead.NailElement == 1 && hitRead.SpecialType == 2 && hitRead.Direction == 180f && hitRead.Magnitude == 1.5f &&
-               hitRead.IgnoreInvulnerable && !hitRead.NonLethal && hitRead.Blocked, "el golpe no llegó igual");
+               hitRead.IgnoreInvulnerable && !hitRead.NonLethal && hitRead.Blocked && hitRead.Kind == EnemyFrame.HitKind.Hit,
+            "el golpe no llegó igual");
+
+        foreach (var hitKind in new[] { EnemyFrame.HitKind.Extra, EnemyFrame.HitKind.Parried }) {
+            var other = new EnemyFrame.Hit { SceneHash = 77, Id = 9, Controller = 2, Damage = 3, Kind = hitKind, Part = 41 };
+            writer = NewReviveWriter(buffer);
+            other.Write(writer);
+            var otherRead = new EnemyFrame.Hit();
+            Assert(otherRead.Read(NewReviveReader(buffer, writer.Length)) && otherRead.Kind == hitKind && otherRead.Part == 41 &&
+                   otherRead.Damage == 3, $"el golpe de tipo {hitKind} no llegó igual");
+        }
 
         writer = NewReviveWriter(buffer);
         EnemyFrame.WriteHealthHeader(writer, 77, EnemyFrame.HealthKind.Died, 1);
@@ -102,8 +114,17 @@ public static partial class Program {
                 $"aceptó un estado roto ({bad.X}, {bad.Y}, {bad.Rotation})");
         }
 
+        // Guardia imposible: dirección fuera de las 14 del juego o bits sin uso
+        foreach (var guard in new byte[] { 14 << 4, 2 }) {
+            writer = NewReviveWriter(buffer);
+            EnemyFrame.WriteStatesHeader(writer, 1, 1, 1);
+            EnemyFrame.WriteState(writer, 1, new PlayerSnapshot(), 0, guard);
+            Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out _, states), $"aceptó la guardia {guard}");
+        }
+
         // Golpes imposibles
         foreach (var bad in new[] {
+                     new EnemyFrame.Hit { Kind = (EnemyFrame.HitKind) 7 },
                      new EnemyFrame.Hit { Damage = -1 },
                      new EnemyFrame.Hit { Damage = EnemyFrame.MaxDamage + 1 },
                      new EnemyFrame.Hit { Direction = float.NaN },

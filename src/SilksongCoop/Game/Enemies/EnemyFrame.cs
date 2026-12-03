@@ -46,10 +46,25 @@ internal static class EnemyFrame {
 
         /// <summary>Qué partes hijas están encendidas (bit i = parte i + 1 de su jerarquía).</summary>
         public ulong Parts;
+
+        /// <summary>Si bloquea golpes y desde dónde (<see cref="Guard"/>).</summary>
+        public byte Guard;
     }
 
+    /// <summary>
+    /// Guardia de un enemigo: bit 0, invencible (bloquea golpes); bits 4 a 7, desde qué dirección bloquea
+    /// (<c>HealthManager.InvincibleFromDirection</c>, 0 = desde todas). La pone la FSM del dueño; la marioneta la copia
+    /// para que un golpe bloqueado no le quite vida antes de que el dueño lo rechace.
+    /// </summary>
+    public static byte Guard(bool invincible, int fromDirection) =>
+        (byte) ((invincible ? 1 : 0) | ((fromDirection & 0x0F) << 4));
+
+    public static bool GuardInvincible(byte guard) => (guard & 1) != 0;
+
+    public static int GuardDirection(byte guard) => guard >> 4;
+
     // =====================================================================================================
-    // Estado continuo: sceneHash, tick, n × (id, x, y, flags, extra, clip, fotograma, rotación, partes)
+    // Estado continuo: sceneHash, tick, n × (id, x, y, flags, guardia, extra, clip, fotograma, rotación, partes)
     // =====================================================================================================
 
     public static void WriteStatesHeader(PacketWriter writer, ushort sceneHash, uint tick, int count) {
@@ -58,11 +73,12 @@ internal static class EnemyFrame {
         writer.WriteByte((byte) count);
     }
 
-    public static void WriteState(PacketWriter writer, uint id, in PlayerSnapshot state, ulong parts) {
+    public static void WriteState(PacketWriter writer, uint id, in PlayerSnapshot state, ulong parts, byte guard = 0) {
         writer.WriteUInt(id);
         writer.WriteFloat(state.X);
         writer.WriteFloat(state.Y);
         writer.WriteByte((byte) (state.FacingRight ? 1 : 0));
+        writer.WriteByte(guard);
         writer.WriteByte(state.Extra);
         writer.WriteUShort(state.SpriteId);
         writer.WriteByte((byte) state.Collection);
@@ -89,13 +105,15 @@ internal static class EnemyFrame {
             state.X = reader.ReadFloat();
             state.Y = reader.ReadFloat();
             state.FacingRight = reader.ReadByte() != 0;
+            entry.Guard = reader.ReadByte();
             state.Visible = true;
             state.Extra = reader.ReadByte();
             state.SpriteId = reader.ReadUShort();
             state.Collection = reader.ReadByte();
             state.Rotation = reader.ReadUShort();
             entry.Parts = reader.ReadULong();
-            if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000) {
+            if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000 || GuardDirection(entry.Guard) > 13 ||
+                (entry.Guard & 0x0E) != 0) {
                 return false;
             }
 
@@ -128,6 +146,21 @@ internal static class EnemyFrame {
     // Golpe a una marioneta, para su dueño
     // =====================================================================================================
 
+    /// <summary>Qué le pasó a la marioneta en el PC de quien manda el golpe.</summary>
+    public enum HitKind : byte {
+        /// <summary>Golpe normal: el dueño lo aplica con <c>HealthManager.Hit</c>.</summary>
+        Hit = 0,
+
+        /// <summary>
+        /// Daño sin golpe (veneno, descargas, golpes retardados de herramientas): el dueño lo resta con
+        /// <c>ApplyExtraDamage</c>, sin bloqueo ni invencibilidad, igual que en el juego.
+        /// </summary>
+        Extra = 1,
+
+        /// <summary>Hornet chocó su aguja con un ataque del enemigo: el dueño manda «PARRIED» a esa parte.</summary>
+        Parried = 2
+    }
+
     public sealed class Hit {
         public ushort SceneHash;
         public uint Id;
@@ -150,6 +183,11 @@ internal static class EnemyFrame {
         /// <summary>En la marioneta el golpe no hizo daño (lo paró su invencibilidad); el dueño decide igual.</summary>
         public bool Blocked;
 
+        public HitKind Kind;
+
+        /// <summary>En una parada: la parte del enemigo con la que chocó (0 = el enemigo, i = su parte i).</summary>
+        public byte Part;
+
         private const byte IgnoreInvulnerableBit = 1;
         private const byte NonLethalBit = 2;
         private const byte BlockedBit = 4;
@@ -167,6 +205,8 @@ internal static class EnemyFrame {
             writer.WriteFloat(StunDamage);
             writer.WriteByte((byte) ((IgnoreInvulnerable ? IgnoreInvulnerableBit : 0) | (NonLethal ? NonLethalBit : 0) |
                                      (Blocked ? BlockedBit : 0)));
+            writer.WriteByte((byte) Kind);
+            writer.WriteByte(Part);
         }
 
         /// <returns>false si los valores no son de un golpe del juego.</returns>
@@ -185,7 +225,10 @@ internal static class EnemyFrame {
             IgnoreInvulnerable = (flags & IgnoreInvulnerableBit) != 0;
             NonLethal = (flags & NonLethalBit) != 0;
             Blocked = (flags & BlockedBit) != 0;
-            return Damage >= 0 && Damage <= MaxDamage && Finite(Direction) && Math.Abs(Direction) <= 3600f &&
+            Kind = (HitKind) reader.ReadByte();
+            Part = reader.ReadByte();
+            return (Kind is HitKind.Hit or HitKind.Extra or HitKind.Parried) && Damage >= 0 && Damage <= MaxDamage &&
+                   Finite(Direction) && Math.Abs(Direction) <= 3600f &&
                    Finite(Magnitude) && Magnitude >= 0f && Magnitude <= 100f && Finite(StunDamage) &&
                    StunDamage >= 0f && StunDamage <= MaxDamage;
         }

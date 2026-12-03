@@ -17,6 +17,10 @@
 - An enemy's sounds (steps, cries, attacks) sound the same on every screen, even when a partner is moving it.
 - What enemies throw (bombs, projectiles, shockwaves) appears on every screen at once, and explodes at the same moment
   and place for everyone. The flashes and effects of their attacks look the same too.
+- Poison, shocks and damaging clouds you put on an enemy moved by a partner count too: each tick takes health away for
+  everyone.
+- When your needle clashes with the attack of an enemy moved by a partner, the enemy reacts to the parry just as if
+  their own Hornet had done it. An enemy that guards blocks your hits on your screen too.
 - The network protocol changes (version 5): 0.6.0 doesn't connect to earlier versions.
 
 ## Unreleased (0.5.0)

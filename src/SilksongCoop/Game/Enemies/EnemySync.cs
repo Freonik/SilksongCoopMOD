@@ -118,6 +118,7 @@ internal sealed partial class EnemySync {
         // Dueño: lo último enviado
         public PlayerSnapshot LastSent;
         public ulong LastSentParts;
+        public byte LastSentGuard;
 
         /// <summary>Marioneta: lo último que dijo el dueño de sus partes (solo se cambia lo que él cambió).</summary>
         public ulong KnownParts;
@@ -667,13 +668,15 @@ internal sealed partial class EnemySync {
             PollSources(enemy);
             var state = Read(enemy);
             var parts = ReadParts(enemy);
+            var guard = EnemyFrame.Guard(enemy.Health.IsInvincible, enemy.Health.InvincibleFromDirection);
             if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
-                time - enemy.LastSentAt < KeepAliveSeconds) {
+                guard == enemy.LastSentGuard && time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
             }
 
             enemy.LastSent = state;
             enemy.LastSentParts = parts;
+            enemy.LastSentGuard = guard;
             enemy.HasSent = true;
             enemy.LastSentAt = time;
             _batch.Add(enemy);
@@ -686,7 +689,8 @@ internal sealed partial class EnemySync {
             var writer = _session.Begin(States);
             EnemyFrame.WriteStatesHeader(writer, _sceneHash, tick, count);
             for (var i = start; i < start + count; i++) {
-                EnemyFrame.WriteState(writer, _batch[i].Id, _batch[i].LastSent, _batch[i].LastSentParts);
+                EnemyFrame.WriteState(writer, _batch[i].Id, _batch[i].LastSent, _batch[i].LastSentParts,
+                    _batch[i].LastSentGuard);
             }
 
             _session.End();
@@ -861,6 +865,9 @@ internal sealed partial class EnemySync {
             enemy.HasState = true;
             try {
                 ApplyParts(enemy, entry.Parts);
+                // La guardia la pone la FSM del dueño: con ella, un golpe bloqueado tampoco quita vida aquí
+                enemy.Health.IsInvincible = EnemyFrame.GuardInvincible(entry.Guard);
+                enemy.Health.InvincibleFromDirection = EnemyFrame.GuardDirection(entry.Guard);
             } catch (Exception e) {
                 Log.Warn($"Partes de {enemy.Path}: {e.Message}");
             }
@@ -1227,7 +1234,7 @@ internal sealed partial class EnemySync {
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
                     $"aplicados {_hitsApplied}, muertes recibidas {_deathsReceived}, tomas {_takeovers}; sonidos enviados {_soundsSent}, " +
-                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}");
+                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {
                 continue;
