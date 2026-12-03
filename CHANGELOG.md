@@ -72,6 +72,8 @@
     phase-two explosions and their circles appear in the same place for everyone (before, each PC put them somewhere
     else). Her claw charge grabs and slashes any Hornet in front of her, not only the one on the PC moving her: before,
     it went straight through the others.
+  - **Widow:** when she is defeated, everyone in the room binds her with their own Hornet, gets the Needolin and
+    enters her memory. Before, only the player on the PC moving her could: for the others she vanished with no ending.
   - Large enemies with many pieces switch every piece that matters (hitboxes, damage, visuals) on and off on the
     partners' screens. Before, on a boss with more than 64 pieces, the last ones never turned on.
   - **The Unravelled (the Conductor):** the husks that fall when killed and come back out stay on every PC. Before, on

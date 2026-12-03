@@ -175,21 +175,38 @@ internal sealed partial class EnemySync {
         }
     }
 
-    private static bool DiePrefix(HealthManager __instance, bool overrideSpecialDeath, out bool __state) {
-        // Muerte especial: Die solo avisa a la FSM (ZERO HP) y no mata; la FSM decide (caer, volver, quedarse)
-        __state = !__instance.isDead && __instance.hasSpecialDeath && !overrideSpecialDeath;
-        var sync = _current;
-        return sync == null || _allowDie || !sync._byHealth.TryGetValue(__instance, out var enemy) || !enemy.Puppet;
+    /// <summary>Lo que <see cref="DiePrefix"/> le pasa a <see cref="DiePostfix"/>.</summary>
+    private struct DieState {
+        /// <summary>Muerte especial: Die solo avisa a la FSM (ZERO HP) y no mata.</summary>
+        public bool Special;
+
+        /// <summary>Estado de la FSM principal antes de morir (para ver si Die la llevó a su propia muerte).</summary>
+        public string FsmState;
     }
 
-    private static void DiePostfix(HealthManager __instance, float? attackDirection, AttackTypes attackType, bool __state) {
+    private static bool DiePrefix(HealthManager __instance, bool overrideSpecialDeath, out DieState __state) {
+        // Muerte especial: Die solo avisa a la FSM (ZERO HP) y no mata; la FSM decide (caer, volver, quedarse)
+        __state = new DieState { Special = !__instance.isDead && __instance.hasSpecialDeath && !overrideSpecialDeath };
+        var sync = _current;
+        if (sync == null || _allowDie || !sync._byHealth.TryGetValue(__instance, out var enemy)) {
+            return true;
+        }
+
+        if (!enemy.Puppet && enemy.MainFsm != null) {
+            __state.FsmState = enemy.MainFsm.ActiveStateName;
+        }
+
+        return !enemy.Puppet;
+    }
+
+    private static void DiePostfix(HealthManager __instance, float? attackDirection, AttackTypes attackType, DieState __state) {
         var sync = _current;
         if (sync == null || _allowDie || !__instance.isDead || !sync._byHealth.TryGetValue(__instance, out var enemy) ||
             enemy.Puppet || enemy.Dead) {
             return;
         }
 
-        if (__state && enemy.MainFsm == null) {
+        if (__state.Special && enemy.MainFsm == null) {
             // Su FSM lleva la muerte y puede devolverlo a la vida: en los otros PC la marioneta la copia con el estado
             // (isDead incluido). Matarla allí la destruía y, al volver aquí, allí ya no existía
             if (!enemy.SpecialDying) {
@@ -201,6 +218,13 @@ internal sealed partial class EnemySync {
         }
 
         enemy.SpecialDying = false;
+        if (sync.EnteredOwnDeath(enemy, __state.FsmState)) {
+            // Su FSM lleva el final (la Hilandera: Hornet la enlaza y va a la memoria): matar la marioneta con Die la
+            // quitaba en los otros PC sin final. Cada uno sigue esa FSM con su Hornet
+            sync.SendFinalSequence(enemy, enemy.MainFsm.ActiveStateName);
+            return;
+        }
+
         enemy.Dead = true;
         try {
             sync.SendDied(enemy, attackDirection, attackType);

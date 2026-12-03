@@ -28,14 +28,34 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            enemy.Released = true;
-            enemy.Dead = true;
-            _finalsSent++;
-            Log.Info($"{enemy.Root.name} sin vida entra en {enemy.MainFsm.FsmName}/{state}: cada PC sigue su final por su cuenta");
-            if (_session != null && _session.CanSend) {
-                _writeRoomEvent.ActionIndex = 0;
-                SendRoomEvent(EnemyFrame.RoomEventKind.FinalSequence, enemy.Id, state, enemy.MainFsm.FsmName);
-            }
+            SendFinalSequence(enemy, state);
+        }
+    }
+
+    /// <summary>
+    /// En el dueño, al morir con <c>HealthManager.Die</c>: un jefe cuya FSM principal pasó en ese momento a un estado de
+    /// muerte (ZERO HP → «Death Stagger» en la Hilandera) termina por su FSM, no con el cadáver de Die.
+    /// </summary>
+    private bool EnteredOwnDeath(Enemy enemy, string before) {
+        if (enemy.CalmStates == null || enemy.MainFsm == null || !enemy.MainFsm.enabled || enemy.Root == null ||
+            !enemy.Root.activeInHierarchy) {
+            return false;
+        }
+
+        var state = enemy.MainFsm.ActiveStateName;
+        return !string.IsNullOrEmpty(state) && state != before &&
+               state.IndexOf("Death", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    /// <summary>Avisa a la sala de que el jefe sigue el final de su FSM desde <paramref name="state"/>.</summary>
+    private void SendFinalSequence(Enemy enemy, string state) {
+        enemy.Released = true;
+        enemy.Dead = true;
+        _finalsSent++;
+        Log.Info($"{enemy.Root.name} sin vida entra en {enemy.MainFsm.FsmName}/{state}: cada PC sigue su final por su cuenta");
+        if (_session != null && _session.CanSend) {
+            _writeRoomEvent.ActionIndex = 0;
+            SendRoomEvent(EnemyFrame.RoomEventKind.FinalSequence, enemy.Id, state, enemy.MainFsm.FsmName);
         }
     }
 
