@@ -177,17 +177,19 @@ internal sealed partial class PlayerSync {
         }
 
         var position = _hero.transform.position;
+        var visible = _heroRenderer == null || _heroRenderer.enabled && !_heroRenderer.forceRenderingOff;
+        var drawn = visible ? _heroSprite : StandInSprite(position);
         var state = new PlayerSnapshot {
             Tick = _tick,
             SceneHash = _localSceneHash,
             X = position.x,
             Y = position.y,
             FacingRight = _hero.transform.localScale.x < 0f,
-            Visible = _heroRenderer == null || _heroRenderer.enabled && !_heroRenderer.forceRenderingOff,
+            Visible = drawn != null,
             Invulnerable = _hero.cState.invulnerable,
             AtBench = PlayerData.instance is { atBench: true } && _hero.controlReqlinquished,
-            Collection = VisualAssets.HashOf(_heroSprite.Collection),
-            SpriteId = (ushort) _heroSprite.spriteId
+            Collection = VisualAssets.HashOf((drawn ?? _heroSprite).Collection),
+            SpriteId = (ushort) (drawn ?? _heroSprite).spriteId
         };
 
         if (!_hasLastSent || !state.SameLook(_lastSent) || _tick - _lastSentTick >= IdleResendTicks) {
@@ -225,6 +227,55 @@ internal sealed partial class PlayerSync {
         }
 
         return _heroSprite != null;
+    }
+
+    /// <summary>Nombre del dibujo que pone en su lugar quien esconde a Hornet (la baba de las moscas de la Losa).</summary>
+    private const string StandInName = "Hero Sprite";
+
+    /// <summary>Lo lejos de Hornet que puede estar ese dibujo (lo pegan a ella cada frame).</summary>
+    private const float StandInRange = 1.5f;
+
+    /// <summary>Cada cuánto se busca el dibujo de reemplazo mientras Hornet está escondida.</summary>
+    private const float StandInSearchSeconds = 0.25f;
+
+    private tk2dSprite _standIn;
+    private float _nextStandInSearch;
+
+    /// <summary>
+    /// Con la Hornet de aquí escondida, el dibujo que la sustituye: la baba de la mosca mediana de la Losa apaga el
+    /// MeshRenderer de Hornet y enciende su propio «Hero Sprite» (Hornet cubierta de baba, sacudiéndose). En los demás PC
+    /// solo llegaba «invisible» y Hornet desaparecía. Null si no hay ninguno (escondida de verdad).
+    /// </summary>
+    private tk2dSprite StandInSprite(Vector3 heroPosition) {
+        if (_standIn != null && IsStandIn(_standIn, heroPosition)) {
+            return _standIn;
+        }
+
+        _standIn = null;
+        var now = Time.unscaledTime;
+        if (now < _nextStandInSearch) {
+            return null;
+        }
+
+        _nextStandInSearch = now + StandInSearchSeconds;
+        foreach (var sprite in Object.FindObjectsByType<tk2dSprite>(FindObjectsSortMode.None)) {
+            if (sprite != null && sprite.name == StandInName && IsStandIn(sprite, heroPosition)) {
+                _standIn = sprite;
+                return sprite;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsStandIn(tk2dSprite sprite, Vector3 heroPosition) {
+        if (!sprite.gameObject.activeInHierarchy || sprite.Collection == null) {
+            return false;
+        }
+
+        var renderer = sprite.GetComponent<MeshRenderer>();
+        return renderer != null && renderer.enabled &&
+               Vector2.Distance(sprite.transform.position, heroPosition) < StandInRange;
     }
 
     // =====================================================================================================

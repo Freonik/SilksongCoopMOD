@@ -274,6 +274,18 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>Lo lejos de la Hornet de aquí que está lo lanzado que la tiene agarrada (la baba la sigue cada frame).</summary>
+    private const float HoldingCopyRange = 2f;
+
+    private int _launchedKeptHolding;
+
+    /// <summary>Lo lanzado tiene a la Hornet de aquí: ella sin mando y eso pegado a ella.</summary>
+    private static bool HoldsLocalHeroHere(GameObject go) {
+        var hero = HeroController.instance;
+        return hero != null && hero.controlReqlinquished &&
+               Vector2.Distance(go.transform.position, hero.transform.position) < HoldingCopyRange;
+    }
+
     private void OnLaunched(SessionPlayer from, PacketReader reader) {
         var sceneHash = reader.ReadUShort();
         var key = reader.ReadUInt();
@@ -285,6 +297,19 @@ internal sealed partial class EnemySync {
         if (!InMyScene(from, sceneHash) || kind is not (LaunchedKind.End or LaunchedKind.Redirect) || !Sane(x) || !Sane(y) ||
             !Sane(vx) || !Sane(vy) || !_launched.TryGetValue(key, out var launched) || launched.Ended ||
             launched.Go == null || !launched.Go.activeInHierarchy) {
+            return;
+        }
+
+        if (HoldsLocalHeroHere(launched.Go)) {
+            // Tiene a la Hornet de aquí (la baba de la mosca mediana de la Losa: le apaga el dibujo y el mando hasta que se
+            // sacude). Si se apagara porque en el otro PC acabó sin pillar a nadie, Hornet se quedaba invisible y sin mando
+            // para siempre: termina aquí por su cuenta
+            if (kind == LaunchedKind.End && !launched.Ended) {
+                launched.Ended = true;
+                _launchedKeptHolding++;
+                Log.Info($"«{launched.Go.name}» acabó en el PC de {from.Id}, pero aquí tiene a Hornet: termina por su cuenta");
+            }
+
             return;
         }
 

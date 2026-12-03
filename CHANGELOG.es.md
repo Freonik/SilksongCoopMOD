@@ -62,6 +62,9 @@
   - Con muchos enemigos a la vez (las moscas de la Madre de moscas), el PC que los mueve dejaba de mandar sus
     posiciones a los demás por un error de tamaño, y en los compañeros se quedaban quietos. Ahora se reparten en varios
     mensajes según lo que ocupan.
+  - **Baba de las moscas de la Losa:** cuando la baba de una mosca mediana pilla a tu Hornet, tus compañeros la ven
+    cubierta de baba y sacudiéndose (antes desaparecía), y si en el PC que mueve a la mosca la baba acaba sin pillar a
+    nadie, la tuya ya no se apaga con tu Hornet dentro (se quedaba invisible y sin control para siempre).
   - **Padre de la Llama:** el jefe y sus cuatro brazos los lleva un solo PC y los demás pasan por sus mismos estados,
     con los mismos valores al azar; los golpes de cualquiera a los brazos y al núcleo cuentan. Sus llamas salen en todos
     los PC en el mismo sitio, con la misma forma y la misma explosión, y la Hornet de cada uno se quema con ellas. Antes

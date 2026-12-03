@@ -62,6 +62,9 @@
   - With many enemies at once (the Broodmother's flies), the PC moving them stopped sending their positions to the
     others because of a size error, and they froze on the partners' screens. They are now split across several
     messages by size.
+  - **Slab flies' goop:** when a mid fly's goop catches your Hornet, your partners see her covered in goop and shaking
+    (before, she vanished), and if the goop ends without catching anyone on the PC that moves the fly, yours no longer
+    switches off with your Hornet inside (she stayed invisible and without control forever).
   - **Father of the Flame:** one PC runs the boss and its four arms and everyone else goes through the same states,
     with the same random values; anyone's hits on the arms and the core count. Its flames appear on every PC in the
     same place, with the same shape and the same explosion, and they burn each player's Hornet. Before, each PC ran its
