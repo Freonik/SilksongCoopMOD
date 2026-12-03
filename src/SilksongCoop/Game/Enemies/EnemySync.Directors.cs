@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
 using HutongGames.PlayMaker;
+using HutongGames.PlayMaker.Actions;
 using SilksongCoop.Session;
 using SilksongCoop.Util;
 using UnityEngine;
@@ -18,6 +20,9 @@ namespace SilksongCoop.Game.Enemies;
 /// y van al estado que les llega. Hasta ese aviso corren como siempre, así el disparador de la pelea vale en cualquier
 /// PC.</item>
 /// <item>Si el jefe cambia de PC, el nuevo vuelve a entrar en el estado de ahora y sigue desde ahí.</item>
+/// <item>Al seguir un estado se repiten sus acciones, también las de azar. La que cuenta es la que elige un peligro
+/// (<c>GetRandomChild</c> de «Dive Patterns», que recibe ATTACK): quien lo corre avisa de qué hijo salió (antes que del
+/// estado) y quien lo sigue toma ese. Lo demás al azar solo cambia variables de las marionetas, que no corren.</item>
 /// </list>
 /// Se reconocen por el nombre del objeto que lleva sus FSM, padre de los jefes que guía.
 /// </summary>
@@ -51,6 +56,98 @@ internal sealed partial class EnemySync {
 
     private int _directorStatesSent;
     private int _directorStatesApplied;
+
+    /// <summary>Lo que eligió al azar quien corre el director: «FSM/estado» → número de hijo.</summary>
+    private readonly Dictionary<string, int> _directorChoices = new();
+
+    private static void InstallDirectors(Harmony harmony) {
+        var enter = AccessTools.Method(typeof(GetRandomChild), nameof(GetRandomChild.OnEnter));
+        if (enter == null) {
+            Log.Warn("No se encontró GetRandomChild.OnEnter: los peligros que eligen los directores de jefe pueden salir distintos");
+            return;
+        }
+
+        harmony.Patch(enter, prefix: new HarmonyMethod(typeof(EnemySync), nameof(RandomChildPrefix)),
+            postfix: new HarmonyMethod(typeof(EnemySync), nameof(RandomChildPostfix)));
+    }
+
+    private Director DirectorOf(Fsm fsm) {
+        if (fsm == null || _directors.Count == 0) {
+            return null;
+        }
+
+        foreach (var director in _directors) {
+            if (director.Go != null && fsm.GameObject == director.Go) {
+                return director;
+            }
+        }
+
+        return null;
+    }
+
+    private static string ChoiceKey(string fsmName, string state) => fsmName + "/" + state;
+
+    /// <summary>Quien sigue al director: el hijo que salió en el PC que lo corre.</summary>
+    private static bool RandomChildPrefix(GetRandomChild __instance) {
+        var sync = _current;
+        if (sync == null || sync._directors.Count == 0) {
+            return true;
+        }
+
+        try {
+            var fsm = __instance.Fsm;
+            var director = sync.DirectorOf(fsm);
+            if (director == null || !director.Following || sync.Leads(director) ||
+                !sync._directorChoices.TryGetValue(ChoiceKey(fsm.Name, fsm.ActiveStateName), out var index)) {
+                return true;
+            }
+
+            var parent = fsm.GetOwnerDefaultTarget(__instance.gameObject);
+            if (parent == null || index >= parent.transform.childCount) {
+                return true;
+            }
+
+            __instance.storeResult.Value = parent.transform.GetChild(index).gameObject;
+            __instance.Finish();
+            return false;
+        } catch (Exception e) {
+            Log.Warn($"Elección del director: {e.Message}");
+            return true;
+        }
+    }
+
+    /// <summary>Quien corre el director: avisa del hijo que salió.</summary>
+    private static void RandomChildPostfix(GetRandomChild __instance) {
+        var sync = _current;
+        if (sync == null || sync._directors.Count == 0 || sync._session == null) {
+            return;
+        }
+
+        try {
+            var fsm = __instance.Fsm;
+            var director = sync.DirectorOf(fsm);
+            var chosen = __instance.storeResult.Value;
+            if (director == null || !sync.Leads(director) || chosen == null || !sync._session.CanSend) {
+                return;
+            }
+
+            var index = chosen.transform.GetSiblingIndex();
+            if (index + 1 >= EnemyFrame.MaxStateActions) {
+                return;
+            }
+
+            sync._writeRoomEvent.SceneHash = sync._sceneHash;
+            sync._writeRoomEvent.Kind = EnemyFrame.RoomEventKind.Director;
+            sync._writeRoomEvent.FsmId = director.Lead.Id;
+            sync._writeRoomEvent.FromState = fsm.ActiveStateName;
+            sync._writeRoomEvent.Event = fsm.Name;
+            sync._writeRoomEvent.ActionIndex = (byte) (index + 1);
+            sync._writeRoomEvent.Write(sync._session.Begin(RoomEventMessage));
+            sync._session.End();
+        } catch (Exception e) {
+            Log.Warn($"Avisar de la elección del director: {e.Message}");
+        }
+    }
 
     private void ScanDirectors() {
         _directors.Clear();
@@ -177,6 +274,12 @@ internal sealed partial class EnemySync {
         foreach (var director in _directors) {
             if (director.Lead.Id != received.FsmId || director.Go == null || Leads(director)) {
                 continue;
+            }
+
+            if (received.ActionIndex > 0) {
+                // Lo que salió al azar en ese estado: se usa al entrar en él
+                _directorChoices[ChoiceKey(received.Event, received.FromState)] = received.ActionIndex - 1;
+                return;
             }
 
             foreach (var fsm in director.Fsms) {

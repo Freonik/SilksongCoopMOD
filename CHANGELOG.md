@@ -51,7 +51,8 @@
     that moves it). Before, on the partner's screen it stayed stuck wherever it was, and a second one sometimes flashed.
   - The "Parry" prompt only shows on each player's own screen, no longer repeated from the PC moving the boss.
   - Cogwork Dancers: the dance director (which randomly picks patterns, positions and hazards) runs only on the PC that
-    moves the dancers, and the others follow its steps. Before, each PC danced its own pattern.
+    moves the dancers, and the others follow its steps, with the same hazard picked. Before, each PC danced its own
+    pattern. Their aiming lines point where they will charge on every PC (before, they pointed elsewhere).
   - Self-running effects a boss creates (the Dancers' extra roar wave) end on every PC when they end on the one that
     created them. Before, they kept going forever on the partner's screen.
 - **Slab gear:** when a captured player gets their gear back in the Slab, everyone else still without a cloak gets

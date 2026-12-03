@@ -356,6 +356,7 @@ internal sealed partial class EnemySync {
         _rigs.Clear();
         _shared = null;
         _directors.Clear();
+        _directorChoices.Clear();
         _sourceOwners.Clear();
         PendingSounds.Clear();
         PendingSpawns.Clear();

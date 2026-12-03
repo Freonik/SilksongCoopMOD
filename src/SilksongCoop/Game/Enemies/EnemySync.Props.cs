@@ -15,6 +15,9 @@ namespace SilksongCoop.Game.Enemies;
 /// cada PC), sin ser de otro enemigo ni de Hornet, y con algo que se vea.</item>
 /// <item>El dueño manda de cada uno si está encendido, si está suelto, dónde, su giro, a qué lado mira y su clip tk2d; la
 /// marioneta lo suelta igual, lo pone ahí con el cuerpo quieto y le pone el clip.</item>
+/// <item>También las piezas suyas sin cuerpo que su FSM gira o mueve: la línea de apuntado de los Bailarines de Engranaje
+/// («Eye Beam») la gira la FSM del bailarín hacia donde va a cargar; en la marioneta se quedaba con el giro de antes. De
+/// esas va su posición y su giro respecto de su padre.</item>
 /// </list>
 /// </summary>
 internal sealed partial class EnemySync {
@@ -31,7 +34,7 @@ internal sealed partial class EnemySync {
 
             foreach (var variable in variables) {
                 var go = variable?.Value;
-                if (go == null || !seen.Add(go) || found.Count >= EnemyFrame.MaxProps || !IsProp(enemy, go)) {
+                if (go == null || !seen.Add(go) || !IsProp(enemy, go)) {
                     continue;
                 }
 
@@ -41,6 +44,13 @@ internal sealed partial class EnemySync {
 
         if (found.Count == 0) {
             return;
+        }
+
+        // Si no caben todos, primero los que tienen cuerpo (lo que lanza: se ve volar en otro sitio si falta)
+        if (found.Count > EnemyFrame.MaxProps) {
+            found.Sort((a, b) => (b.GetComponent<Rigidbody2D>() != null ? 1 : 0) - (a.GetComponent<Rigidbody2D>() != null ? 1 : 0));
+            Log.Info($"{enemy.Root.name}: {found.Count} objetos que maneja su FSM; van los {EnemyFrame.MaxProps} primeros");
+            found.RemoveRange(EnemyFrame.MaxProps, found.Count - EnemyFrame.MaxProps);
         }
 
         enemy.Props = found.ToArray();
@@ -74,18 +84,15 @@ internal sealed partial class EnemySync {
             }
         }
 
-        // Con cuerpo físico, como un proyectil (los efectos y partículas del jefe van con sus partes)
-        if (go.GetComponent<Rigidbody2D>() == null) {
-            return false;
-        }
-
         if (go.transform.IsChildOf(enemy.Transform)) {
-            // Suyo: solo se manda cuando su FSM lo suelta (hasta entonces va con sus partes)
-            return go.GetComponentInParent<HealthManager>(true) == enemy.Health;
+            // Suyo: con cuerpo, se suelta cuando su FSM lo lanza; sin cuerpo, una pieza que su FSM gira o coloca. Las
+            // partículas van con sus partes
+            return go.GetComponentInParent<HealthManager>(true) == enemy.Health &&
+                   (go.GetComponent<Rigidbody2D>() != null || go.GetComponent<ParticleSystem>() == null);
         }
 
-        // Ya suelto (la FSM corrió antes de registrarlo): en la raíz de la escena
-        return go.transform.parent == null;
+        // Ya suelto (la FSM corrió antes de registrarlo): en la raíz de la escena, con cuerpo físico, como un proyectil
+        return go.transform.parent == null && go.GetComponent<Rigidbody2D>() != null;
     }
 
     /// <summary>En el dueño: sus objetos sueltos ahora. Devuelve si cambió algo que la marioneta tenga que saber ya.</summary>
@@ -118,10 +125,12 @@ internal sealed partial class EnemySync {
                 clip = ClipIndex(animator.Library, animator.CurrentClip);
             }
 
-            var rotation = (ushort) Mathf.Min(35999, Mathf.RoundToInt(Mathf.Repeat(t.eulerAngles.z, 360f) * 100f));
-            var position = t.position;
+            // Suelto, en el mundo; colgado, respecto de su padre
+            var rotation = (ushort) Mathf.Min(35999,
+                Mathf.RoundToInt(Mathf.Repeat(free ? t.eulerAngles.z : t.localEulerAngles.z, 360f) * 100f));
+            var position = free ? t.position : t.localPosition;
             if (flags != sent.Flags || clip != sent.Clip || rotation != sent.Rotation ||
-                free && (Mathf.Abs(position.x - sent.X) > 0.01f || Mathf.Abs(position.y - sent.Y) > 0.01f)) {
+                Mathf.Abs(position.x - sent.X) > 0.01f || Mathf.Abs(position.y - sent.Y) > 0.01f) {
                 changed = true;
             }
 
@@ -154,7 +163,25 @@ internal sealed partial class EnemySync {
                 t.gameObject.SetActive(active);
             }
 
-            if (!active || (prop.Flags & EnemyFrame.PropFree) == 0) {
+            if (!active) {
+                continue;
+            }
+
+            if ((prop.Flags & EnemyFrame.PropFree) == 0) {
+                // Colgado de su padre: su sitio y su giro respecto de él (si sigue colgado aquí)
+                if (t.IsChildOf(enemy.Transform)) {
+                    t.localPosition = new Vector3(prop.X, prop.Y, t.localPosition.z);
+                    var local = t.localEulerAngles;
+                    t.localEulerAngles = new Vector3(local.x, local.y, prop.Rotation / 100f);
+                    var localScale = t.localScale;
+                    var lx = Mathf.Abs(localScale.x) * ((prop.Flags & EnemyFrame.PropFlipped) != 0 ? -1f : 1f);
+                    if (lx != localScale.x) {
+                        t.localScale = new Vector3(lx, localScale.y, localScale.z);
+                    }
+
+                    _propsApplied++;
+                }
+
                 continue;
             }
 

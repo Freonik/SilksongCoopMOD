@@ -51,7 +51,8 @@
     el PC que lo mueve). Antes, en el compañero se quedaba clavada donde estuviera y a veces salía otra un instante.
   - El aviso de «Parada» solo le sale a cada uno en su pantalla, no repetido desde el PC que mueve al jefe.
   - Bailarines de Engranaje: el director del baile (que elige al azar patrones, posiciones y peligros) corre solo en el PC
-    que mueve a los bailarines y los demás siguen sus pasos. Antes cada PC bailaba su propio patrón.
+    que mueve a los bailarines y los demás siguen sus pasos, con el mismo peligro elegido. Antes cada PC bailaba su
+    propio patrón. Sus líneas de apuntado señalan en todos los PC hacia donde van a cargar (antes apuntaban a otro lado).
   - Los efectos que lanza un jefe y que se manejan solos (la onda extra del rugido de los Bailarines) se apagan en todos
     los PC cuando se apagan en el que los creó. Antes, en el compañero seguían saliendo sin fin.
 - **Equipo de la Losa:** cuando un capturado recupera su equipo en la Losa, los demás que siguen sin capa recuperan el
