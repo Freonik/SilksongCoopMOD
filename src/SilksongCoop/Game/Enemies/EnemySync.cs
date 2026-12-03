@@ -217,6 +217,7 @@ internal sealed partial class EnemySync {
         MessageRoutes.Register(LaunchedEvent, Route.SameScene, reliable: true);
         MessageRoutes.Register(BattleEvent, Route.SameScene, reliable: true);
         MessageRoutes.Register(RoomEventMessage, Route.SameScene, reliable: true);
+        MessageRoutes.Register(FightSyncMessage, Route.SameScene, reliable: true);
     }
 
     public void Attach(GameSession session, PlayerSync players, PartnerVitals vitals) {
@@ -234,6 +235,7 @@ internal sealed partial class EnemySync {
         session.On(LaunchedEvent, OnLaunched);
         session.On(BattleEvent, OnBattle);
         session.On(RoomEventMessage, OnRoomEvent);
+        session.On(FightSyncMessage, OnFightSync);
         session.PlayerSceneChanged += OnPlayerSceneChanged;
         session.PlayerLeft += OnPlayerLeft;
         _scene = string.Empty;
@@ -251,6 +253,7 @@ internal sealed partial class EnemySync {
             _session.On(LaunchedEvent, null);
             _session.On(BattleEvent, null);
             _session.On(RoomEventMessage, null);
+            _session.On(FightSyncMessage, null);
             _session.PlayerSceneChanged -= OnPlayerSceneChanged;
             _session.PlayerLeft -= OnPlayerLeft;
             _session = null;
@@ -291,6 +294,8 @@ internal sealed partial class EnemySync {
         ClearLaunched();
         _battles.Clear();
         _battleIds.Clear();
+        _fightMoved.Clear();
+        _stickyAudio.Clear();
         _prefabs.Clear();
         _context = null;
         _contextDepth = 0;
@@ -393,6 +398,12 @@ internal sealed partial class EnemySync {
                 }
             } catch (Exception e) {
                 Log.Error($"Peleas de jefe de {_scene}", e);
+            }
+
+            try {
+                RequestFightState();
+            } catch (Exception e) {
+                Log.Error($"Preguntar cómo va la pelea de {_scene}", e);
             }
 
             Log.Info($"Enemigos de {_scene}: {found}; los mueve {Describe(OwnerOfScene())}");

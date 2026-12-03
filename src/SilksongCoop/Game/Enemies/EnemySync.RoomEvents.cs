@@ -137,6 +137,7 @@ internal sealed partial class EnemySync {
 
             sync._writeRoomEvent.ActionIndex = (byte) index;
             sync.SendRoomEvent(kind, enemy.Id, state.Name, fsm.Name);
+            sync.RememberAudio(__instance, kind, enemy.Id, state.Name, fsm.Name, (byte) index);
         } catch (Exception e) {
             Log.Warn($"Repetir la acción {__instance.GetType().Name}: {e.Message}");
         }
@@ -267,6 +268,7 @@ internal sealed partial class EnemySync {
             }
 
             sync.SendRoomEvent(EnemyFrame.RoomEventKind.Fsm, id, __instance.ActiveStateName ?? string.Empty, name);
+            sync.MarkFightMoved(__instance);
         } catch (Exception e) {
             Log.Warn($"Evento de sala {__instance.Name}: {e.Message}");
         }
@@ -340,6 +342,7 @@ internal sealed partial class EnemySync {
                 action.OnEnter();
             }
 
+            RememberAudio(action, received.Kind, enemy.Id, received.FromState, received.Event, received.ActionIndex);
             _roomEventsApplied++;
             Log.Info($"{action.GetType().Name}{(exit ? " (salida)" : string.Empty)} de {enemy.Root.name} ({received.FromState}), del PC de {from.Id}: se hace aquí también");
             return;
@@ -377,6 +380,7 @@ internal sealed partial class EnemySync {
             }
 
             fsm.SendEvent(name);
+            MarkFightMoved(fsm.Fsm);
             _roomEventsApplied++;
             Log.Info($"Evento {name} de {fsm.name}/{fsm.FsmName} en {_readRoomEvent.FromState}, del PC de {from.Id}: se repite aquí");
         } catch (Exception e) {

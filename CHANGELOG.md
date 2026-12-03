@@ -2,6 +2,14 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.10.0)
+
+- **Joining a boss fight or an arena late now catches you up:** when you enter the room, the fight's controller moves
+  to where it is for everyone else (camera lock, gates and the boss's ending included) and the boss music plays; an
+  arena that already started starts for you too and moves on by itself to the wave everyone else is on, without the
+  enemies that already died, and a finished one stays open. Before, a late player saw the room as if the fight hadn't
+  started, and their arena never ended.
+
 ## Unreleased (0.9.0)
 
 - **Bug reports go to the Discord server** ([discord.gg/xAa9xr9P8h](https://discord.gg/xAa9xr9P8h), in English):
