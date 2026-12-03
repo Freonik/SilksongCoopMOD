@@ -76,6 +76,8 @@
     recuerdo. Antes solo podía el del PC que la movía: en los demás la jefa desaparecía sin final.
   - **Trobbio:** su caída final y su cuerpo quedan en el mismo sitio en todas las pantallas. Antes cada PC lo movía a
     su manera y acababa en otro lado. Lo mismo con la Hilandera vencida y los demás jefes que terminan por su cuenta.
+  - Lo que un jefe deja marcado en la historia desde su propia pelea (como la Madre Musgosa vencida) queda marcado
+    para todos los de la sala. Antes solo para el del PC que la movía.
   - Dentro de una memoria ya no se puede «Ir con un compañero» ni «Recargar la sala» (sí «Desatascar»): salir así se
     saltaba la memoria y dejaba su desenfoque puesto en todas las salas hasta reiniciar el juego.
   - Al unirse mientras el host está en una memoria, la pantalla de unirse dice que el mundo llega cuando salga. Antes

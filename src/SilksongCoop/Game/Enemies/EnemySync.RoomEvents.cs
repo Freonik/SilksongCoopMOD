@@ -512,6 +512,10 @@ internal sealed partial class EnemySync {
         _applyingRoomEvent = true;
         try {
             if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.Register) {
+                if (ApplyProgressFlag(from.Id, name)) {
+                    return;
+                }
+
                 EventRegister.SendEvent(name);
                 _roomEventsApplied++;
                 Log.Info($"Registro {name} del PC de {from.Id}: se repite aquí");

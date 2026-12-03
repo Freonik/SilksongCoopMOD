@@ -77,6 +77,8 @@
   - **Trobbio:** his final fall and his body end up in the same place on every screen. Before, each PC moved him its
     own way and he ended up somewhere else. The same goes for the defeated Widow and the other bosses that finish on
     their own.
+  - What a boss marks in the story from its own fight (like the defeated Moss Mother) is marked for everyone in the
+    room. Before, only for the player on the PC moving it.
   - Inside a memory you can no longer "Go to a partner" or "Reload the room" ("Unstuck" still works): leaving that way
     skipped the memory and left its blur on in every room until the game was restarted.
   - When joining while the host is in a memory, the join screen says the world arrives when they leave it. Before, it
