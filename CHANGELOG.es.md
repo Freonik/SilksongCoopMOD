@@ -9,6 +9,8 @@
   (rosarios guardados aparte, el blasón sin capa y sin herramientas). Los compañeros caídos en esa sala se levantan
   antes con la vida completa para ir con el grupo, y quien está en un banco o en una escena va en cuanto termina. Los
   que están en otra sala no se mueven: a todos se les avisa «Se llevaron a X a la Losa».
+- La captura en grupo sigue las mismas reglas que la mosca: no se lleva a quien aún no tiene el salto de pared (de la
+  Losa no se sale sin él), ni a quien lleva el blasón maldito. En el acto 3 la mosca ya no aparece.
 - Un enemigo que tiene agarrada a la Hornet de un compañero (un agarre, o la Mosca de Losa con ella en su jaula) sigue
   en el juego de ese compañero hasta soltarla, así que no puede acabar haciéndole la captura a otro. Si el compañero
   sale de la sala atrapado, el enemigo vuelve a como estaba al entrar.

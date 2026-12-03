@@ -9,6 +9,8 @@
   away, the cloakless crest and no tools). Partners who are down in that room get up first with full health so they
   go with the group, and anyone at a bench or in a cutscene goes as soon as they're free. Partners in another room
   aren't moved: everyone is told "X was taken to the Slab".
+- Group capture follows the same rules as the fly: it doesn't take anyone who doesn't have the wall jump yet (there's
+  no way out of the Slab without it), nor anyone wearing the cursed crest. In act 3 the fly no longer appears.
 - An enemy that is holding a partner's Hornet (a grab, or the Slab Fly with her in its cage) stays with that partner's
   game until it lets go, so it can't end up carrying out the capture on someone else. If the partner leaves the room
   while caught, the enemy goes back to how it was when you entered.

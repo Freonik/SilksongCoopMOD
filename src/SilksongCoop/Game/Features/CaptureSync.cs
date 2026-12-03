@@ -128,9 +128,9 @@ internal sealed class CaptureSync {
             return;
         }
 
-        if (PlayerData.instance != null && PlayerData.instance.IsAnyCursed) {
-            // Con el blasón maldito el juego no la encierra: tampoco se la lleva el grupo
-            Log.Info($"Atraparon a {from.Id} en {scene}: con el blasón maldito no se va");
+        var why = WhyNotCatchable(PlayerData.instance);
+        if (why != null) {
+            Log.Info($"Atraparon a {from.Id} en {scene}: {why}, no se va");
             Notice.Show(Lang.F("Se llevaron a {0} a la Losa", "{0} was taken to the Slab", name), 6f);
             return;
         }
@@ -140,6 +140,31 @@ internal sealed class CaptureSync {
         _pendingUntil = UnityEngine.Time.unscaledTime + PendingSeconds;
         Log.Info($"Atraparon a {from.Id} en {scene}: captura en grupo, Hornet va también");
         Notice.Show(Lang.F("Se llevaron a {0} a la Losa: tú también vas", "{0} was taken to the Slab: you're going too", name), 6f);
+    }
+
+    /// <summary>
+    /// Por qué a Hornet local no la atraparía la mosca en su propio juego, o null si sí. Son las condiciones de la mosca:
+    /// <list type="bullet">
+    /// <item>sin el salto de pared no aparece: de la Losa no se sale sin él, y la reaparición queda allí. Es del
+    /// personaje, así que un compañero que entró tarde puede no tenerlo aunque el capturado sí;</item>
+    /// <item>en el mundo de hilo negro (acto 3) no aparece;</item>
+    /// <item>con el blasón maldito no encierra: la mosca muere.</item>
+    /// </list>
+    /// </summary>
+    private static string WhyNotCatchable(PlayerData pd) {
+        if (pd == null) {
+            return "sin datos del jugador";
+        }
+
+        if (!pd.hasWalljump) {
+            return "sin el salto de pared";
+        }
+
+        if (pd.blackThreadWorld) {
+            return "en el mundo de hilo negro";
+        }
+
+        return pd.IsAnyCursed ? "con el blasón maldito" : null;
     }
 
     /// <summary>Si una mosca ya atrapó a Hornet local (va camino de la jaula por su cuenta).</summary>
