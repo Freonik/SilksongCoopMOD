@@ -55,7 +55,7 @@ internal static class Log {
                 FilePath = path;
             } catch (Exception e) {
                 writer = null;
-                mirror?.Invoke(1, $"No se pudo abrir {FileName}: {e.GetType().Name}: {e.Message}");
+                mirror?.Invoke(1, LogSummary.SanitizeLine($"No se pudo abrir {FileName}: {e.GetType().Name}: {e.Message}"));
             }
         }
     }
@@ -70,6 +70,8 @@ internal static class Log {
     public static void Error(string context, Exception e) => Write(2, $"{context}: {e}");
 
     private static void Write(int level, string message) {
+        // Limpio al escribirlo: ni el registro propio ni el de BepInEx reciben datos personales
+        message = LogSummary.SanitizeLine(message);
         string line;
         try {
             line = Format(DateTime.Now, level, SessionClock?.Invoke(), message);

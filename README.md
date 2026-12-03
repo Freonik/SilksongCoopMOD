@@ -49,11 +49,10 @@ same thing at the same time:
 
 ## Log
 
-The mod writes its own log to `<game folder>\BepInEx\SilksongCoop.log` (the previous run is kept as
-`SilksongCoop.prev.log`). If something goes wrong, report it on the [Discord server](https://discord.gg/xAa9xr9P8h):
-in `#bug-reports`, press "Report a bug", fill in the form and attach the log. From the game, "Report a problem" (in the
-"Multiplayer" menu of the title screen and of the pause menu) opens the server and a folder with a clean copy of the log.
-It contains no personal data: no PC or user names, no paths with your user folder, no IP addresses, no room codes.
+If something goes wrong, use "Report a problem" in the game (in the "Multiplayer" menu of the title screen and of the
+pause menu): it opens the [Discord server](https://discord.gg/xAa9xr9P8h) and a folder with a copy of the log. There, in
+`#bug-reports`, press "Report a bug", fill in the form and attach it. If the game doesn't open, the mod writes its own
+log to `<game folder>\BepInEx\SilksongCoop.log` (the previous run is kept as `SilksongCoop.prev.log`): attach that one.
 
 ## Building
 

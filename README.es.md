@@ -49,12 +49,11 @@ mismo a la vez:
 
 ## Registro
 
-El mod escribe su propio registro en `<carpeta del juego>\BepInEx\SilksongCoop.log` (el de la vez anterior queda como
-`SilksongCoop.prev.log`). Si algo falla, repórtalo en el [servidor de Discord](https://discord.gg/xAa9xr9P8h) (está en
-inglés): en `#bug-reports`, pulsa «Report a bug», rellena el formulario y adjunta el registro. Desde el juego, «Reportar un
-problema» (en el menú «Multijugador» del título y de la pausa) abre el servidor y una carpeta con una copia limpia del
-registro. No lleva datos personales: ni nombres del PC o del usuario, ni rutas con tu carpeta de usuario, ni direcciones
-IP, ni códigos de partida.
+Si algo falla, usa «Reportar un problema» en el juego (en el menú «Multijugador» del título y de la pausa): abre el
+[servidor de Discord](https://discord.gg/xAa9xr9P8h) (está en inglés) y una carpeta con una copia del registro. Allí, en
+`#bug-reports`, pulsa «Report a bug», rellena el formulario y adjúntala. Si el juego no abre, el mod escribe su propio
+registro en `<carpeta del juego>\BepInEx\SilksongCoop.log` (el de la vez anterior queda como `SilksongCoop.prev.log`):
+adjunta ese.
 
 ## Compilar
 
