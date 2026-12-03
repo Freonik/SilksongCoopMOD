@@ -165,8 +165,24 @@ internal sealed partial class EnemySync {
             return false;
         }
 
+        // Un objeto que solo suena (Audio Player Actor): el sonido ya viaja por su canal
+        if (copy.GetComponentInChildren<Renderer>(true) == null && copy.GetComponentInChildren<Collider2D>(true) == null &&
+            copy.GetComponentInChildren<AudioSource>(true) != null) {
+            if (_skippedPrefabs.Add(prefab)) {
+                Log.Info($"Lo que crean los enemigos: «{prefab}» no se copia (solo suena: va por el canal de sonidos)");
+            }
+
+            return false;
+        }
+
+        if (_copiedPrefabs.Add(prefab)) {
+            Log.Info($"Lo que crean los enemigos: «{prefab}» se copia en los otros PC");
+        }
+
         return true;
     }
+
+    private readonly HashSet<string> _copiedPrefabs = new();
 
     private void WriteSpawn(PacketWriter writer, Enemy enemy, in Created created, GameObject copy) {
         var t = copy.transform;
@@ -183,6 +199,7 @@ internal sealed partial class EnemySync {
         var position = parent != NoParent ? t.localPosition : t.position;
         var scale = t.localScale;
         writer.WriteUInt(enemy.Id);
+        writer.WriteUShort(TrackLaunchedLocal(copy));
         writer.WriteString(created.Prefab.Length > 60 ? created.Prefab.Substring(0, 60) : created.Prefab);
         writer.WriteByte((byte) ((created.Pooled ? 1 : 0) | (copy.activeSelf ? 2 : 0)));
         writer.WriteByte(parent);
@@ -205,6 +222,7 @@ internal sealed partial class EnemySync {
 
         for (var i = 0; i < count; i++) {
             var id = reader.ReadUInt();
+            var seq = reader.ReadUShort();
             var prefab = reader.ReadString(EnemyFrame.MaxNameBytes);
             var flags = reader.ReadByte();
             var parent = reader.ReadByte();
@@ -222,7 +240,9 @@ internal sealed partial class EnemySync {
             }
 
             try {
-                SpawnCopy(enemy, prefab, (flags & 1) != 0, (flags & 2) != 0, parent, position, rotation, scale, velocity);
+                var copy = SpawnCopy(enemy, prefab, (flags & 1) != 0, (flags & 2) != 0, parent, position, rotation, scale,
+                    velocity);
+                TrackLaunched(LaunchedKey(from.Id, seq), copy);
             } catch (Exception e) {
                 Log.Warn($"Crear «{prefab}» de {enemy.Path}: {e.Message}");
             }
@@ -232,11 +252,11 @@ internal sealed partial class EnemySync {
     private static bool Sane(float value) =>
         !float.IsNaN(value) && !float.IsInfinity(value) && Math.Abs(value) <= EnemyFrame.MaxCoordinate;
 
-    private void SpawnCopy(Enemy enemy, string name, bool pooled, bool active, byte parentIndex, Vector3 position,
+    private GameObject SpawnCopy(Enemy enemy, string name, bool pooled, bool active, byte parentIndex, Vector3 position,
         float rotation, Vector2 scale, Vector2 velocity) {
         var prefab = PrefabNamed(name);
         if (prefab == null) {
-            return;
+            return null;
         }
 
         var parent = parentIndex < enemy.Parts.Count ? enemy.Parts[parentIndex] : null;
@@ -251,7 +271,7 @@ internal sealed partial class EnemySync {
         }
 
         if (copy == null) {
-            return;
+            return null;
         }
 
         var t = copy.transform;
@@ -268,6 +288,7 @@ internal sealed partial class EnemySync {
         }
 
         _spawnsMade++;
+        return copy;
     }
 
     /// <summary>El prefab con ese nombre cargado en este PC (la marioneta tiene en memoria lo mismo que el original).</summary>

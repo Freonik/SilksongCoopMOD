@@ -117,6 +117,12 @@ internal sealed partial class EnemySync {
 
         // Dueño: lo último enviado
         public PlayerSnapshot LastSent;
+        public ulong LastSentParts;
+
+        /// <summary>Marioneta: lo último que dijo el dueño de sus partes (solo se cambia lo que él cambió).</summary>
+        public ulong KnownParts;
+
+        public bool HasParts;
         public bool HasSent;
         public double LastSentAt;
         public int LastSentHp = int.MinValue;
@@ -184,6 +190,7 @@ internal sealed partial class EnemySync {
         MessageRoutes.Register(Handover, Route.SameScene, reliable: true);
         MessageRoutes.Register(Sounds, Route.SameScene, reliable: true);
         MessageRoutes.Register(Spawns, Route.SameScene, reliable: true);
+        MessageRoutes.Register(LaunchedEvent, Route.SameScene, reliable: true);
     }
 
     public void Attach(GameSession session, PlayerSync players, PartnerVitals vitals) {
@@ -198,6 +205,7 @@ internal sealed partial class EnemySync {
         session.On(Handover, OnHandover);
         session.On(Sounds, OnSounds);
         session.On(Spawns, OnSpawns);
+        session.On(LaunchedEvent, OnLaunched);
         session.PlayerSceneChanged += OnPlayerSceneChanged;
         session.PlayerLeft += OnPlayerLeft;
         _scene = string.Empty;
@@ -212,6 +220,7 @@ internal sealed partial class EnemySync {
             _session.On(Handover, null);
             _session.On(Sounds, null);
             _session.On(Spawns, null);
+            _session.On(LaunchedEvent, null);
             _session.PlayerSceneChanged -= OnPlayerSceneChanged;
             _session.PlayerLeft -= OnPlayerLeft;
             _session = null;
@@ -249,6 +258,7 @@ internal sealed partial class EnemySync {
         _sourceOwners.Clear();
         PendingSounds.Clear();
         PendingSpawns.Clear();
+        ClearLaunched();
         _prefabs.Clear();
         _context = null;
         _contextDepth = 0;
@@ -294,6 +304,7 @@ internal sealed partial class EnemySync {
 
         UpdateTakeovers(now);
         UpdatePuppets();
+        SweepLaunched(now);
         if (_session.CanSend) {
             SendStates(now);
             SendHealth(now);
@@ -445,6 +456,7 @@ internal sealed partial class EnemySync {
 
         enemy.Puppet = true;
         enemy.HasState = false;
+        enemy.HasParts = false;
         enemy.Buffer.Clear();
 
         // Las FSM se paran sin volver a su estado inicial al encenderlas (el traspaso dice desde dónde seguir)
@@ -654,11 +666,14 @@ internal sealed partial class EnemySync {
 
             PollSources(enemy);
             var state = Read(enemy);
-            if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && time - enemy.LastSentAt < KeepAliveSeconds) {
+            var parts = ReadParts(enemy);
+            if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
+                time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
             }
 
             enemy.LastSent = state;
+            enemy.LastSentParts = parts;
             enemy.HasSent = true;
             enemy.LastSentAt = time;
             _batch.Add(enemy);
@@ -671,7 +686,7 @@ internal sealed partial class EnemySync {
             var writer = _session.Begin(States);
             EnemyFrame.WriteStatesHeader(writer, _sceneHash, tick, count);
             for (var i = start; i < start + count; i++) {
-                EnemyFrame.WriteState(writer, _batch[i].Id, _batch[i].LastSent);
+                EnemyFrame.WriteState(writer, _batch[i].Id, _batch[i].LastSent, _batch[i].LastSentParts);
             }
 
             _session.End();
@@ -728,6 +743,50 @@ internal sealed partial class EnemySync {
             Collection = frame,
             Rotation = (ushort) Mathf.Min(35999, Mathf.RoundToInt(rotation * 100f))
         };
+    }
+
+    /// <summary>Qué partes hijas están encendidas (las que enciende y apaga su FSM: brillos, ondas, cajas de daño).</summary>
+    private static ulong ReadParts(Enemy enemy) {
+        ulong mask = 0;
+        var count = Math.Min(enemy.Parts.Count - 1, EnemyFrame.MaxStateParts);
+        for (var i = 0; i < count; i++) {
+            var part = enemy.Parts[i + 1];
+            if (part != null && part.gameObject.activeSelf) {
+                mask |= 1UL << i;
+            }
+        }
+
+        return mask;
+    }
+
+    /// <summary>
+    /// En la marioneta se cambia solo lo que cambió en el dueño: lo que la marioneta enciende o apaga por su cuenta (sus
+    /// efectos de golpe, su cadáver) no se pisa en cada estado.
+    /// </summary>
+    private static void ApplyParts(Enemy enemy, ulong mask) {
+        if (enemy.Dead || enemy.Root == null) {
+            return;
+        }
+
+        var changed = enemy.HasParts ? mask ^ enemy.KnownParts : ulong.MaxValue;
+        enemy.KnownParts = mask;
+        enemy.HasParts = true;
+        if (changed == 0) {
+            return;
+        }
+
+        var count = Math.Min(enemy.Parts.Count - 1, EnemyFrame.MaxStateParts);
+        for (var i = 0; i < count; i++) {
+            if ((changed & (1UL << i)) == 0) {
+                continue;
+            }
+
+            var part = enemy.Parts[i + 1];
+            var on = (mask & (1UL << i)) != 0;
+            if (part != null && part.gameObject.activeSelf != on && part.GetComponent<HealthManager>() == null) {
+                part.gameObject.SetActive(on);
+            }
+        }
     }
 
     private ushort ClipIndex(tk2dSpriteAnimation library, tk2dSpriteAnimationClip clip) {
@@ -800,6 +859,11 @@ internal sealed partial class EnemySync {
 
             enemy.Buffer.Add(entry.State, time);
             enemy.HasState = true;
+            try {
+                ApplyParts(enemy, entry.Parts);
+            } catch (Exception e) {
+                Log.Warn($"Partes de {enemy.Path}: {e.Message}");
+            }
         }
     }
 
@@ -1163,7 +1227,7 @@ internal sealed partial class EnemySync {
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
                     $"aplicados {_hitsApplied}, muertes recibidas {_deathsReceived}, tomas {_takeovers}; sonidos enviados {_soundsSent}, " +
-                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}");
+                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {
                 continue;

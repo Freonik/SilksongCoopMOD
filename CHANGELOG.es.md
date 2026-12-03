@@ -14,6 +14,9 @@
   antes de que entraras en la sala sigue muerto para ti.
 - Si un compañero se acerca más a un enemigo, o le pega, el enemigo pasa a su juego sin saltos: sigue con lo que estaba
   haciendo.
+- Los sonidos de un enemigo (pasos, gritos, ataques) se oyen igual en todas las pantallas, aunque lo mueva otro.
+- Lo que lanzan los enemigos (bombas, proyectiles, ondas) sale en todas las pantallas a la vez, y explota en el mismo
+  momento y sitio para todos. Los destellos y efectos de sus ataques también se ven igual.
 - Cambia el protocolo de red (versión 5): la 0.6.0 no se conecta con versiones anteriores.
 
 ## Sin publicar (0.5.0)

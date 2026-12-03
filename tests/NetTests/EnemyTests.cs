@@ -22,14 +22,15 @@ public static partial class Program {
             Collection = 3, Rotation = 9000
         };
         var b = new PlayerSnapshot { X = 1f, Y = 2f, SpriteId = EnemyFrame.NoClip };
-        EnemyFrame.WriteState(writer, 0xDEADBEEF, a);
-        EnemyFrame.WriteState(writer, 5, b);
+        EnemyFrame.WriteState(writer, 0xDEADBEEF, a, 0x8000000000000005UL);
+        EnemyFrame.WriteState(writer, 5, b, 0);
         var states = new List<EnemyFrame.Entry>();
         Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out var scene, states), "estados rechazados");
         Assert(scene == 77 && states.Count == 2, $"llegaron {states.Count} estados de la sala {scene}");
         var read = states[0].State;
         Assert(states[0].Id == 0xDEADBEEF && read.Tick == 1234 && read.X == 12.5f && read.Y == -3.25f && read.FacingRight &&
-               read.Extra == a.Extra && read.SpriteId == 7 && read.Collection == 3 && read.Rotation == 9000,
+               read.Extra == a.Extra && read.SpriteId == 7 && read.Collection == 3 && read.Rotation == 9000 &&
+               states[0].Parts == 0x8000000000000005UL,
             "el primer estado no llegó igual");
         Assert(states[1].Id == 5 && !states[1].State.FacingRight && states[1].State.SpriteId == EnemyFrame.NoClip,
             "el segundo estado no llegó igual");
@@ -96,7 +97,7 @@ public static partial class Program {
                  }) {
             writer = NewReviveWriter(buffer);
             EnemyFrame.WriteStatesHeader(writer, 1, 1, 1);
-            EnemyFrame.WriteState(writer, 1, bad);
+            EnemyFrame.WriteState(writer, 1, bad, 0);
             Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out _, states),
                 $"aceptó un estado roto ({bad.X}, {bad.Y}, {bad.Rotation})");
         }
@@ -143,7 +144,7 @@ public static partial class Program {
         // Un mensaje cortado lanza en vez de leer basura
         writer = NewReviveWriter(buffer);
         EnemyFrame.WriteStatesHeader(writer, 1, 1, 1);
-        EnemyFrame.WriteState(writer, 1, new PlayerSnapshot());
+        EnemyFrame.WriteState(writer, 1, new PlayerSnapshot(), 0);
         var threw = false;
         try {
             EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length - 3), out _, states);

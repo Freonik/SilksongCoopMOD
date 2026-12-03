@@ -10,8 +10,11 @@ namespace SilksongCoop.Game.Enemies;
 /// enemigos, que las posiciones sean números razonables, el daño acotado y los textos cortos.
 /// </summary>
 internal static class EnemyFrame {
-    /// <summary>Enemigos como mucho en un mensaje de estado (unos 19 bytes cada uno, dentro de un datagrama).</summary>
-    public const int MaxStatesPerMessage = 48;
+    /// <summary>Enemigos como mucho en un mensaje de estado (27 bytes cada uno, dentro de los 1.000 de un mensaje).</summary>
+    public const int MaxStatesPerMessage = 32;
+
+    /// <summary>Partes hijas de un enemigo cuyo encendido viaja con su estado (las primeras de su jerarquía).</summary>
+    public const int MaxStateParts = 64;
 
     /// <summary>Entradas como mucho en un mensaje de dueños o de vidas (8 bytes cada una, dentro de los 1.000 de un mensaje).</summary>
     public const int MaxEntriesPerMessage = 100;
@@ -40,10 +43,13 @@ internal static class EnemyFrame {
     public struct Entry {
         public uint Id;
         public PlayerSnapshot State;
+
+        /// <summary>Qué partes hijas están encendidas (bit i = parte i + 1 de su jerarquía).</summary>
+        public ulong Parts;
     }
 
     // =====================================================================================================
-    // Estado continuo: sceneHash, tick, n × (id, x, y, flags, extra, clip, fotograma, rotación)
+    // Estado continuo: sceneHash, tick, n × (id, x, y, flags, extra, clip, fotograma, rotación, partes)
     // =====================================================================================================
 
     public static void WriteStatesHeader(PacketWriter writer, ushort sceneHash, uint tick, int count) {
@@ -52,7 +58,7 @@ internal static class EnemyFrame {
         writer.WriteByte((byte) count);
     }
 
-    public static void WriteState(PacketWriter writer, uint id, in PlayerSnapshot state) {
+    public static void WriteState(PacketWriter writer, uint id, in PlayerSnapshot state, ulong parts) {
         writer.WriteUInt(id);
         writer.WriteFloat(state.X);
         writer.WriteFloat(state.Y);
@@ -61,6 +67,7 @@ internal static class EnemyFrame {
         writer.WriteUShort(state.SpriteId);
         writer.WriteByte((byte) state.Collection);
         writer.WriteUShort(state.Rotation);
+        writer.WriteULong(parts);
     }
 
     /// <summary>Lee un mensaje de estados en <paramref name="into"/>.</summary>
@@ -87,6 +94,7 @@ internal static class EnemyFrame {
             state.SpriteId = reader.ReadUShort();
             state.Collection = reader.ReadByte();
             state.Rotation = reader.ReadUShort();
+            entry.Parts = reader.ReadULong();
             if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000) {
                 return false;
             }

@@ -14,6 +14,9 @@
   entered the room stays dead for you.
 - If a partner gets closer to an enemy, or hits it, it switches to their game without jumping: it carries on from what
   it was doing.
+- An enemy's sounds (steps, cries, attacks) sound the same on every screen, even when a partner is moving it.
+- What enemies throw (bombs, projectiles, shockwaves) appears on every screen at once, and explodes at the same moment
+  and place for everyone. The flashes and effects of their attacks look the same too.
 - The network protocol changes (version 5): 0.6.0 doesn't connect to earlier versions.
 
 ## Unreleased (0.5.0)
