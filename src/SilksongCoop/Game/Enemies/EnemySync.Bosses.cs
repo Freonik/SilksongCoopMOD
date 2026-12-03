@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace SilksongCoop.Game.Enemies;
+
+/// <summary>
+/// Jefes: cambian de dueño solo en calma. El juego no marca a los jefes, así que se reconocen así:
+/// <list type="bullet">
+/// <item>tienen mucha vida (<see cref="BossMinHp"/>), o son el enemigo con más vida de una sala con pelea de jefe (una
+/// FSM con <c>DisplayBossTitle</c> o que le manda «BATTLE START» a alguien). Así en la sala de la Reina Astilla cuenta
+/// ella y no sus púas ni sus invocaciones;</item>
+/// <item>y su FSM principal (la de más estados en el objeto con <c>HealthManager</c>) tiene algún estado de calma.</item>
+/// </list>
+/// Estados de calma: en reposo (<c>Idle</c>) o eligiendo el siguiente ataque (<c>Choice</c>, <c>Move Choice</c>,
+/// <c>Range Check</c>...). Las elecciones dentro de un ataque (<c>Ptn Choice</c>, <c>L Choice</c>) no cuentan. El dueño
+/// avisa en la guardia (bit 2) de que el jefe está a mitad de un ataque; mientras tanto no cambia de dueño, salvo que
+/// el dueño se vaya o lleve demasiado tiempo así (<see cref="BossMaxWait"/>).
+/// </summary>
+internal sealed partial class EnemySync {
+    /// <summary>Vida a partir de la cual un enemigo con estados de calma cuenta como jefe aunque su sala no tenga título.</summary>
+    private const int BossMinHp = 200;
+
+    /// <summary>Lo que tiene que estar otro más cerca para quitarle un jefe al dueño (más que un enemigo normal).</summary>
+    private const float BossSwitchSeconds = 8f;
+
+    /// <summary>Si en todo este tiempo no llega un momento de calma, cambia igual (un jefe que nunca para).</summary>
+    private const float BossMaxWait = 15f;
+
+    /// <summary>Hay alguna FSM que dirige una pelea de jefe en la sala (se mira al escanear, <see cref="ScanRoomFsms"/>).</summary>
+    private bool _bossRoom;
+
+    /// <summary>La mayor vida de los enemigos de la sala al escanearla.</summary>
+    private int _roomMaxHp;
+
+    /// <summary>En una sala de jefe, lo menos que tiene que tener el de más vida para ser el jefe.</summary>
+    private const int BossRoomMinHp = 50;
+
+    /// <summary>Si es jefe, cuál es su FSM principal y cuáles de sus estados son de calma.</summary>
+    private void ClassifyBoss(Enemy enemy) {
+        enemy.MainFsm = null;
+        enemy.CalmStates = null;
+        var strongest = _bossRoom && enemy.InitialHp >= _roomMaxHp && enemy.InitialHp >= BossRoomMinHp;
+        if (enemy.InitialHp < BossMinHp && !strongest) {
+            return;
+        }
+
+        PlayMakerFSM main = null;
+        var mostStates = 0;
+        foreach (var fsm in enemy.Root.GetComponents<PlayMakerFSM>()) {
+            var count = fsm.FsmStates?.Length ?? 0;
+            if (count > mostStates) {
+                mostStates = count;
+                main = fsm;
+            }
+        }
+
+        if (main == null) {
+            return;
+        }
+
+        HashSet<string> calm = null;
+        foreach (var state in main.FsmStates) {
+            if (IsCalmState(state.Name)) {
+                (calm ??= new HashSet<string>()).Add(state.Name);
+            }
+        }
+
+        if (calm == null) {
+            return;
+        }
+
+        enemy.MainFsm = main;
+        enemy.CalmStates = calm;
+        Util.Log.Info($"Jefe {enemy.Root.name} (vida {enemy.InitialHp}): FSM {main.FsmName}, calma en {string.Join(", ", calm)}");
+    }
+
+    /// <summary>
+    /// Si un estado de la FSM de un jefe es de calma por su nombre: reposo o elección del siguiente ataque. Sale de los
+    /// jefes del juego: <c>Idle</c>, <c>Choice</c>, <c>Move Choice P1</c>, <c>Range Check</c>, <c>Distance Check</c>,
+    /// <c>Close Range</c>, <c>Far Range</c>, <c>Near</c>/<c>Mid</c>/<c>Far</c>, <c>P1</c>, <c>Tele Or Idle</c>.
+    /// </summary>
+    internal static bool IsCalmState(string name) {
+        if (string.IsNullOrEmpty(name)) {
+            return false;
+        }
+
+        var lower = name.ToLowerInvariant();
+        if (lower.Contains("idle")) {
+            return !lower.Contains("stun");
+        }
+
+        if (lower == "choice" || lower.StartsWith("choice ", StringComparison.Ordinal) ||
+            lower.StartsWith("move choice", StringComparison.Ordinal)) {
+            return true;
+        }
+
+        if (lower.EndsWith("range check", StringComparison.Ordinal) || lower == "distance check" ||
+            lower == "phase check" || lower == "range out") {
+            return true;
+        }
+
+        if (lower is "near" or "mid" or "far") {
+            return true;
+        }
+
+        if (lower.StartsWith("close range", StringComparison.Ordinal) || lower.StartsWith("far range", StringComparison.Ordinal)) {
+            return lower.Length <= "close range f".Length;
+        }
+
+        return lower.Length == 2 && lower[0] == 'p' && char.IsDigit(lower[1]);
+    }
+
+    /// <summary>En el dueño: jefe a mitad de un ataque (no se traspasa ahora).</summary>
+    private static bool BossBusy(Enemy enemy) {
+        if (enemy.CalmStates == null || enemy.MainFsm == null || !enemy.MainFsm.enabled) {
+            return false;
+        }
+
+        var state = enemy.MainFsm.ActiveStateName;
+        return !string.IsNullOrEmpty(state) && !enemy.CalmStates.Contains(state);
+    }
+}

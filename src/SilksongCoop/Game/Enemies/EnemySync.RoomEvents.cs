@@ -1,0 +1,388 @@
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using HutongGames.PlayMaker;
+using SilksongCoop.Net;
+using SilksongCoop.Session;
+using SilksongCoop.Util;
+using UnityEngine;
+
+namespace SilksongCoop.Game.Enemies;
+
+/// <summary>
+/// Eventos de sala de las peleas de jefe. Cada PC corre su copia de la sala, pero el jefe solo lo mueve un PC, y en
+/// los demás su FSM está apagada. Muchas peleas dependen de lo que esa FSM manda a la sala (puertas que se cierran y se
+/// abren, el aviso de que el jefe murió al control de la sala, registros de eventos, cambios de fase), y su arranque
+/// depende de que cada Hornet toque el disparador. Para que la pelea sea la misma en todos los PC:
+/// <list type="bullet">
+/// <item><b>Lo que manda un jefe a la sala</b>: si una FSM de un enemigo que mueve este PC manda un evento a una FSM que
+/// no es de un enemigo, o a un registro, se repite en los demás PC;</item>
+/// <item><b>Control de la sala</b>: las FSM que dirigen una pelea de jefe (las que muestran su título, cierran las
+/// puertas o le mandan «BATTLE START» al jefe) repiten en los demás PC cada evento que las saca de un estado, como el
+/// disparador de entrada o el fin de un diálogo.</item>
+/// <item><b>Lo que se ve y se oye</b>: el título del jefe, su rugido (que aturde a cada Hornet de la sala) y su música
+/// los lanza la FSM del jefe; se hacen también con su marioneta en los demás PC.</item>
+/// </list>
+/// Quien lo recibe lo aplica solo si su FSM está en el mismo estado, así un evento atrasado o repetido no la mueve
+/// dos veces. No se repiten los eventos internos (<c>FINISHED</c>) ni los del héroe, que son de cada PC.
+/// </summary>
+internal sealed partial class EnemySync {
+    /// <summary>Un evento de sala de una pelea de jefe (de quien lo recibió a los demás de la sala).</summary>
+    public const MessageType RoomEventMessage = (MessageType) 73;
+
+    /// <summary>Eventos que reconocen el control de una pelea de jefe cuando una FSM los manda.</summary>
+    private static readonly HashSet<string> BossControlEvents = new(StringComparer.Ordinal) {
+        "BATTLE START", "BG CLOSE", "BOSS GATES CLOSE"
+    };
+
+    /// <summary>Acciones que solo usan las peleas de jefe.</summary>
+    private static readonly HashSet<string> BossControlActions = new(StringComparer.Ordinal) {
+        "DisplayBossTitle", "StartRoarEmitter"
+    };
+
+    /// <summary>Acciones de la FSM de un jefe que se repiten con su marioneta (por el nombre de su clase).</summary>
+    private static readonly string[] MirroredActions = {
+        "DisplayBossTitle", "StartRoarEmitter", "StopRoarEmitter", "ApplyMusicCue", "TransitionToAudioSnapshot"
+    };
+
+    /// <summary>Dentro de una de esas acciones en el dueño: lo que mande a los registros ya lo hará la marioneta.</summary>
+    private static int _inMirroredAction;
+
+    /// <summary>Se está aplicando un evento que llegó de otro PC: no se vuelve a avisar.</summary>
+    private static bool _applyingRoomEvent;
+
+    private readonly EnemyFrame.RoomEvent _readRoomEvent = new();
+    private readonly EnemyFrame.RoomEvent _writeRoomEvent = new();
+
+    /// <summary>FSM de la sala que no son de enemigos, por su huella (ruta y nombre), en los dos sentidos.</summary>
+    private readonly Dictionary<uint, PlayMakerFSM> _roomFsms = new();
+
+    private readonly Dictionary<Fsm, uint> _roomFsmIds = new();
+
+    /// <summary>De esas, las que dirigen una pelea de jefe.</summary>
+    private readonly HashSet<Fsm> _bossControls = new();
+
+    private int _roomEventsSent;
+    private int _roomEventsApplied;
+
+    private static void InstallRoomEvents(Harmony harmony) {
+        var prefix = new HarmonyMethod(typeof(EnemySync), nameof(FsmEventPrefix));
+        var process = AccessTools.Method(typeof(Fsm), "ProcessEvent");
+        var single = AccessTools.Method(typeof(Fsm), nameof(Fsm.Event), new[] { typeof(FsmEvent) });
+        var hooked = process ?? single;
+        if (hooked != null) {
+            harmony.Patch(hooked, prefix: prefix);
+            Log.Info($"Gancho de eventos de FSM: Fsm.{hooked.Name} (peleas de jefe en todos los PC)");
+        } else {
+            Log.Error("No se encontró Fsm.ProcessEvent ni Fsm.Event: las peleas de jefe no se repetirán en los otros PC");
+        }
+
+        var registers = 0;
+        foreach (var method in AccessTools.GetDeclaredMethods(typeof(EventRegister))) {
+            var parameters = method.GetParameters();
+            if (method.IsStatic && method.Name == nameof(EventRegister.SendEvent) && parameters.Length >= 1 &&
+                parameters[0].ParameterType == typeof(string)) {
+                harmony.Patch(method, prefix: new HarmonyMethod(typeof(EnemySync), nameof(RegisterEventPrefix)));
+                registers++;
+            }
+        }
+
+        if (registers == 0) {
+            Log.Error("No se encontró EventRegister.SendEvent: los registros de los jefes no llegarán a los otros PC");
+        }
+
+        foreach (var name in MirroredActions) {
+            var type = AccessTools.TypeByName("HutongGames.PlayMaker.Actions." + name);
+            var enter = type != null ? AccessTools.DeclaredMethod(type, "OnEnter") : null;
+            if (enter == null) {
+                Log.Warn($"No se encontró la acción {name}: no se repetirá en los otros PC");
+                continue;
+            }
+
+            harmony.Patch(enter, prefix: new HarmonyMethod(typeof(EnemySync), nameof(MirroredActionPrefix)),
+                finalizer: new HarmonyMethod(typeof(EnemySync), nameof(MirroredActionFinalizer)));
+            // Lo que hace al salir del estado (el rugido se apaga ahí), si la acción hace algo
+            var exit = AccessTools.DeclaredMethod(type, "OnExit");
+            if (exit != null) {
+                harmony.Patch(exit, prefix: new HarmonyMethod(typeof(EnemySync), nameof(MirroredExitPrefix)),
+                    finalizer: new HarmonyMethod(typeof(EnemySync), nameof(MirroredActionFinalizer)));
+            }
+        }
+    }
+
+    private static void MirroredExitPrefix(FsmStateAction __instance, out bool __state) =>
+        MirrorAction(__instance, EnemyFrame.RoomEventKind.ActionExit, out __state);
+
+    private static void MirroredActionPrefix(FsmStateAction __instance, out bool __state) =>
+        MirrorAction(__instance, EnemyFrame.RoomEventKind.Action, out __state);
+
+    private static void MirrorAction(FsmStateAction __instance, EnemyFrame.RoomEventKind kind, out bool __state) {
+        __state = false;
+        var sync = _current;
+        var enemy = _context;
+        if (sync == null || _applyingRoomEvent || enemy == null || enemy.Puppet || enemy.Dead ||
+            (enemy.CalmStates == null && !sync._bossRoom)) {
+            return;
+        }
+
+        __state = true;
+        _inMirroredAction++;
+        try {
+            var state = __instance.State;
+            var fsm = __instance.Fsm;
+            var index = state?.Actions != null ? Array.IndexOf(state.Actions, __instance) : -1;
+            if (fsm == null || index < 0 || index >= EnemyFrame.MaxStateActions) {
+                return;
+            }
+
+            sync._writeRoomEvent.ActionIndex = (byte) index;
+            sync.SendRoomEvent(kind, enemy.Id, state.Name, fsm.Name);
+        } catch (Exception e) {
+            Log.Warn($"Repetir la acción {__instance.GetType().Name}: {e.Message}");
+        }
+    }
+
+    private static Exception MirroredActionFinalizer(Exception __exception, bool __state) {
+        if (__state && --_inMirroredAction < 0) {
+            _inMirroredAction = 0;
+        }
+
+        return __exception;
+    }
+
+    /// <summary>Las FSM de la sala que no son de un enemigo, y cuáles dirigen una pelea de jefe.</summary>
+    private void ScanRoomFsms() {
+        _roomFsms.Clear();
+        _roomFsmIds.Clear();
+        _bossControls.Clear();
+        _bossRoom = false;
+        foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+            if (fsm == null || fsm.gameObject.scene.name != _scene || fsm.Fsm == null) {
+                continue;
+            }
+
+            var bossControl = IsBossControl(fsm);
+            _bossRoom |= bossControl;
+            if (EnemyOfFsm(fsm.Fsm) != null) {
+                continue;
+            }
+
+            var id = EnemyFrame.Hash("fsm:" + PathOf(fsm.transform) + "|" + fsm.FsmName);
+            if (_roomFsms.ContainsKey(id)) {
+                // Dos con la misma ruta y nombre: no se sabe cuál es cuál en el otro PC
+                _roomFsms[id] = null;
+                continue;
+            }
+
+            _roomFsms[id] = fsm;
+            _roomFsmIds[fsm.Fsm] = id;
+            if (bossControl) {
+                _bossControls.Add(fsm.Fsm);
+            }
+        }
+
+        if (_bossControls.Count > 0 || _bossRoom) {
+            Log.Info($"Pelea de jefe en {_scene}: {_bossControls.Count} FSM de control de la sala");
+        }
+    }
+
+    /// <summary>Si una FSM muestra un título de jefe, ruge como un jefe o le manda empezar la pelea.</summary>
+    private static bool IsBossControl(PlayMakerFSM fsm) {
+        try {
+            foreach (var state in fsm.FsmStates) {
+                foreach (var action in state.Actions) {
+                    if (action == null) {
+                        continue;
+                    }
+
+                    var type = action.GetType();
+                    if (BossControlActions.Contains(type.Name)) {
+                        return true;
+                    }
+
+                    if (type.Name.StartsWith("SendEventByName", StringComparison.Ordinal) &&
+                        AccessTools.Field(type, "sendEvent")?.GetValue(action) is FsmString sent &&
+                        sent.Value != null && BossControlEvents.Contains(sent.Value)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.Warn($"Revisar la FSM {fsm.FsmName} de {fsm.name}: {e.Message}");
+        }
+
+        return false;
+    }
+
+    /// <summary>Eventos que no se repiten: los internos de cada FSM y los del héroe de cada PC.</summary>
+    private static bool IsLocalOnly(string name) =>
+        name.Length == 0 || name == "FINISHED" || name.Contains("HERO") || name.Contains("HORNET");
+
+    /// <summary>Si el evento saca a la FSM de su estado (una transición del estado actual o global).</summary>
+    private static bool Moves(Fsm fsm, string name) {
+        var state = fsm.ActiveState;
+        if (state?.Transitions != null) {
+            foreach (var transition in state.Transitions) {
+                if (transition.EventName == name) {
+                    return true;
+                }
+            }
+        }
+
+        if (fsm.GlobalTransitions != null) {
+            foreach (var transition in fsm.GlobalTransitions) {
+                if (transition.EventName == name) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static void FsmEventPrefix(Fsm __instance, object[] __args) {
+        var sync = _current;
+        if (sync == null || _applyingRoomEvent || __instance == null || __args.Length == 0 ||
+            __args[0] is not FsmEvent fsmEvent || sync._roomFsmIds.Count == 0) {
+            return;
+        }
+
+        try {
+            if (!sync._roomFsmIds.TryGetValue(__instance, out var id)) {
+                return;
+            }
+
+            // Lo manda un enemigo de este PC (su FSM corre aquí), o es el control de una pelea de jefe
+            // (solo jefes o salas de jefe: los enemigos normales no mandan nada a la sala que haga falta repetir)
+            // (ya muerto no: su cadáver corre en cada PC y hace lo suyo en cada uno)
+            var fromMyEnemy = _context != null && !_context.Puppet && !_context.Dead &&
+                              (_context.CalmStates != null || sync._bossRoom);
+            if (!fromMyEnemy && !sync._bossControls.Contains(__instance)) {
+                return;
+            }
+
+            var name = fsmEvent.Name ?? string.Empty;
+            if (IsLocalOnly(name) || !Moves(__instance, name)) {
+                return;
+            }
+
+            sync.SendRoomEvent(EnemyFrame.RoomEventKind.Fsm, id, __instance.ActiveStateName ?? string.Empty, name);
+        } catch (Exception e) {
+            Log.Warn($"Evento de sala {__instance.Name}: {e.Message}");
+        }
+    }
+
+    private static void RegisterEventPrefix(object[] __args) {
+        var sync = _current;
+        // Solo los que manda la FSM de un enemigo que mueve este PC
+        if (sync == null || _applyingRoomEvent || _inMirroredAction > 0 || _context == null || _context.Puppet || __args.Length == 0 ||
+            __args[0] is not string name || IsLocalOnly(name) || _context.Dead ||
+            (_context.CalmStates == null && !sync._bossRoom)) {
+            return;
+        }
+
+        try {
+            sync.SendRoomEvent(EnemyFrame.RoomEventKind.Register, 0, string.Empty, name);
+        } catch (Exception e) {
+            Log.Warn($"Registro {name}: {e.Message}");
+        }
+    }
+
+    private void SendRoomEvent(EnemyFrame.RoomEventKind kind, uint fsmId, string fromState, string name) {
+        _roomEventsSent++;
+        var what = kind switch {
+            EnemyFrame.RoomEventKind.Register => "registro",
+            EnemyFrame.RoomEventKind.Action => $"acción {_writeRoomEvent.ActionIndex} de {fromState}",
+            EnemyFrame.RoomEventKind.ActionExit => $"salida de la acción {_writeRoomEvent.ActionIndex} de {fromState}",
+            _ => $"FSM {fsmId:x8} en {fromState}"
+        };
+        Log.Info($"Evento de sala {name} ({what}): se avisa a la sala");
+        if (_session == null || !_session.CanSend) {
+            return;
+        }
+
+        _writeRoomEvent.SceneHash = _sceneHash;
+        _writeRoomEvent.Kind = kind;
+        _writeRoomEvent.FsmId = fsmId;
+        _writeRoomEvent.FromState = fromState;
+        _writeRoomEvent.Event = name;
+        _writeRoomEvent.Write(_session.Begin(RoomEventMessage));
+        _session.End();
+    }
+
+    /// <summary>Hace con la marioneta la acción que hizo el jefe en el PC que lo mueve (título, rugido, música).</summary>
+    private void ApplyAction(SessionPlayer from, EnemyFrame.RoomEvent received) {
+        if (!_enemies.TryGetValue(received.FsmId, out var enemy) || !enemy.Puppet || enemy.Dead || enemy.Root == null) {
+            return;
+        }
+
+        foreach (var fsm in enemy.Root.GetComponentsInChildren<PlayMakerFSM>(true)) {
+            if (fsm.Fsm == null || fsm.FsmName != received.Event) {
+                continue;
+            }
+
+            var state = fsm.Fsm.GetState(received.FromState);
+            var actions = state?.Actions;
+            if (actions == null || received.ActionIndex >= actions.Length || actions[received.ActionIndex] == null) {
+                return;
+            }
+
+            var action = actions[received.ActionIndex];
+            if (Array.IndexOf(MirroredActions, action.GetType().Name) < 0) {
+                Log.Warn($"La acción {received.ActionIndex} de {received.FromState} en {enemy.Root.name} no es de las que se repiten");
+                return;
+            }
+
+            var exit = received.Kind == EnemyFrame.RoomEventKind.ActionExit;
+            if (exit) {
+                action.OnExit();
+            } else {
+                action.OnEnter();
+            }
+
+            _roomEventsApplied++;
+            Log.Info($"{action.GetType().Name}{(exit ? " (salida)" : string.Empty)} de {enemy.Root.name} ({received.FromState}), del PC de {from.Id}: se hace aquí también");
+            return;
+        }
+    }
+
+    private void OnRoomEvent(SessionPlayer from, PacketReader reader) {
+        if (from == null || !_readRoomEvent.Read(reader) || !InMyScene(from, _readRoomEvent.SceneHash) ||
+            IsLocalOnly(_readRoomEvent.Event)) {
+            return;
+        }
+
+        var name = _readRoomEvent.Event;
+        _applyingRoomEvent = true;
+        try {
+            if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.Register) {
+                EventRegister.SendEvent(name);
+                _roomEventsApplied++;
+                Log.Info($"Registro {name} del PC de {from.Id}: se repite aquí");
+                return;
+            }
+
+            if (_readRoomEvent.Kind >= EnemyFrame.RoomEventKind.Action) {
+                ApplyAction(from, _readRoomEvent);
+                return;
+            }
+
+            if (!_roomFsms.TryGetValue(_readRoomEvent.FsmId, out var fsm) || fsm == null || fsm.Fsm == null) {
+                return;
+            }
+
+            // Solo desde el mismo estado: si ya pasó (lo hizo aquí también) o va por otro lado, no se mueve
+            if (fsm.ActiveStateName != _readRoomEvent.FromState || !Moves(fsm.Fsm, name)) {
+                return;
+            }
+
+            fsm.SendEvent(name);
+            _roomEventsApplied++;
+            Log.Info($"Evento {name} de {fsm.name}/{fsm.FsmName} en {_readRoomEvent.FromState}, del PC de {from.Id}: se repite aquí");
+        } catch (Exception e) {
+            Log.Error($"Repetir el evento de sala {name}", e);
+        } finally {
+            _applyingRoomEvent = false;
+        }
+    }
+}

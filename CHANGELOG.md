@@ -2,6 +2,15 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.8.0)
+
+- **Boss fights for everyone:** when a player walks into a boss arena, the fight starts on the screens of everyone in
+  the room, and everyone sees the boss title, hears its music and feels its roar. When the boss dies, the fight ends
+  for everyone: each player sees its corpse and the room opens the same way on every screen.
+- A boss only switches to another player while it's calm (idle or choosing its next attack), never in the middle of
+  an attack, and it takes a little longer to switch than a regular enemy.
+- The network protocol changes (version 7): 0.8.0 doesn't connect with earlier versions.
+
 ## Unreleased (0.7.0)
 
 - **Group capture** (new host setting, on by default): when the Slab Fly catches a player, everyone in the same room is

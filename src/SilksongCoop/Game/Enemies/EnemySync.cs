@@ -130,6 +130,14 @@ internal sealed partial class EnemySync {
         /// <summary>Tiene agarrada a la Hornet de su dueño (lo dice el dueño): no cambia de dueño.</summary>
         public bool Holding;
 
+        /// <summary>Jefe: su FSM principal y sus estados de calma (null si no es jefe). Ver EnemySync.Bosses.</summary>
+        public PlayMakerFSM MainFsm;
+
+        public HashSet<string> CalmStates;
+
+        /// <summary>Jefe a mitad de un ataque (lo dice el dueño): solo cambia de dueño en calma.</summary>
+        public bool Busy;
+
         /// <summary>Vida y partes encendidas al encontrarlo en la sala, para dejarlo como al entrar.</summary>
         public int InitialHp;
 
@@ -208,6 +216,7 @@ internal sealed partial class EnemySync {
         MessageRoutes.Register(Spawns, Route.SameScene, reliable: true);
         MessageRoutes.Register(LaunchedEvent, Route.SameScene, reliable: true);
         MessageRoutes.Register(BattleEvent, Route.SameScene, reliable: true);
+        MessageRoutes.Register(RoomEventMessage, Route.SameScene, reliable: true);
     }
 
     public void Attach(GameSession session, PlayerSync players, PartnerVitals vitals) {
@@ -224,6 +233,7 @@ internal sealed partial class EnemySync {
         session.On(Spawns, OnSpawns);
         session.On(LaunchedEvent, OnLaunched);
         session.On(BattleEvent, OnBattle);
+        session.On(RoomEventMessage, OnRoomEvent);
         session.PlayerSceneChanged += OnPlayerSceneChanged;
         session.PlayerLeft += OnPlayerLeft;
         _scene = string.Empty;
@@ -240,6 +250,7 @@ internal sealed partial class EnemySync {
             _session.On(Spawns, null);
             _session.On(LaunchedEvent, null);
             _session.On(BattleEvent, null);
+            _session.On(RoomEventMessage, null);
             _session.PlayerSceneChanged -= OnPlayerSceneChanged;
             _session.PlayerLeft -= OnPlayerLeft;
             _session = null;
@@ -368,6 +379,22 @@ internal sealed partial class EnemySync {
                 Log.Error($"Arenas de {_scene}", e);
             }
 
+            try {
+                ScanRoomFsms();
+                _roomMaxHp = 0;
+                foreach (var enemy in _enemies.Values) {
+                    _roomMaxHp = Math.Max(_roomMaxHp, enemy.InitialHp);
+                }
+
+                foreach (var enemy in _enemies.Values) {
+                    if (enemy.Root != null) {
+                        ClassifyBoss(enemy);
+                    }
+                }
+            } catch (Exception e) {
+                Log.Error($"Peleas de jefe de {_scene}", e);
+            }
+
             Log.Info($"Enemigos de {_scene}: {found}; los mueve {Describe(OwnerOfScene())}");
         } else {
             foreach (var health in HealthManager.EnumerateActiveEnemies()) {
@@ -426,6 +453,10 @@ internal sealed partial class EnemySync {
 
         enemy.InitialHp = health.hp;
         enemy.InitialParts = ReadParts(enemy);
+        if (_scanned) {
+            // Uno que aparece después del escaneo (los demás se clasifican al terminar, con la sala ya mirada)
+            ClassifyBoss(enemy);
+        }
         if (_pendingControl.TryGetValue(id, out var controller)) {
             _pendingControl.Remove(id);
             enemy.Controller = controller;
@@ -708,7 +739,9 @@ internal sealed partial class EnemySync {
             var state = Read(enemy);
             var parts = ReadParts(enemy);
             enemy.Holding = HoldsLocalHero(enemy);
-            var guard = EnemyFrame.Guard(enemy.Health.IsInvincible, enemy.Health.InvincibleFromDirection, enemy.Holding);
+            enemy.Busy = BossBusy(enemy);
+            var guard = EnemyFrame.Guard(enemy.Health.IsInvincible, enemy.Health.InvincibleFromDirection, enemy.Holding,
+                enemy.Busy);
             if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
                 guard == enemy.LastSentGuard && time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
@@ -921,6 +954,7 @@ internal sealed partial class EnemySync {
                 enemy.Health.IsInvincible = EnemyFrame.GuardInvincible(entry.Guard);
                 enemy.Health.InvincibleFromDirection = EnemyFrame.GuardDirection(entry.Guard);
                 enemy.Holding = EnemyFrame.GuardHolding(entry.Guard);
+                enemy.Busy = EnemyFrame.GuardBusy(entry.Guard);
             } catch (Exception e) {
                 Log.Warn($"Partes de {enemy.Path}: {e.Message}");
             }
@@ -1117,6 +1151,16 @@ internal sealed partial class EnemySync {
         var attack = Enum.IsDefined(typeof(AttackTypes), (int) health.AttackType)
             ? (AttackTypes) health.AttackType
             : AttackTypes.Generic;
+        // Las piezas apagadas (como la plantilla del cadáver de un jefe) recuperan sus FSM antes de morir: lo que el juego
+        // copie de ellas al morir (Instantiate copia también la FSM apagada) tiene que funcionar como en el dueño
+        foreach (var paused in enemy.Paused) {
+            var fsm = paused.Key;
+            if (fsm != null && !fsm.gameObject.activeInHierarchy) {
+                fsm.Fsm.RestartOnEnable = paused.Value;
+                fsm.enabled = true;
+            }
+        }
+
         _allowDie = true;
         try {
             // Con la muerte especial de un jefe, el dueño ya pasó su secuencia: aquí es la muerte de verdad
@@ -1304,7 +1348,13 @@ internal sealed partial class EnemySync {
             enemy.CandidateSince = now;
         }
 
-        return now - enemy.CandidateSince >= SwitchSeconds ? best : enemy.Controller;
+        // Un jefe tarda más en cambiar, y solo en calma (o si lleva demasiado sin parar)
+        var waited = now - enemy.CandidateSince;
+        if (enemy.CalmStates == null) {
+            return waited >= SwitchSeconds ? best : enemy.Controller;
+        }
+
+        return waited >= BossSwitchSeconds && (!enemy.Busy || waited >= BossMaxWait) ? best : enemy.Controller;
     }
 
     // =====================================================================================================
@@ -1327,7 +1377,7 @@ internal sealed partial class EnemySync {
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
                     $"aplicados {_hitsApplied}, muertes recibidas {_deathsReceived}, tomas {_takeovers}; sonidos enviados {_soundsSent}, " +
-                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}");
+                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {
                 continue;

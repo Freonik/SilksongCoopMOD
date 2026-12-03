@@ -11,6 +11,7 @@ public static partial class Program {
         Run("Enemigos: estados, dueños, golpe, vida y traspaso de ida y vuelta", EnemyRoundTrip);
         Run("Enemigos: demasiados, posiciones imposibles, daño fuera de rango y mensajes cortados", EnemyRejectsBadData);
         Run("Enemigos: la huella de la ruta es la misma siempre y distingue rutas", EnemyIdStable);
+        Run("Enemigos: eventos de sala de ida y vuelta, y los imposibles se rechazan", EnemyRoomEvents);
     }
 
     private static void EnemyRoundTrip() {
@@ -23,7 +24,7 @@ public static partial class Program {
         };
         var b = new PlayerSnapshot { X = 1f, Y = 2f, SpriteId = EnemyFrame.NoClip };
         EnemyFrame.WriteState(writer, 0xDEADBEEF, a, 0x8000000000000005UL, EnemyFrame.Guard(true, 13, holding: true));
-        EnemyFrame.WriteState(writer, 5, b, 0);
+        EnemyFrame.WriteState(writer, 5, b, 0, EnemyFrame.Guard(false, 0, busy: true));
         var states = new List<EnemyFrame.Entry>();
         Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out var scene, states), "estados rechazados");
         Assert(scene == 77 && states.Count == 2, $"llegaron {states.Count} estados de la sala {scene}");
@@ -31,11 +32,12 @@ public static partial class Program {
         Assert(states[0].Id == 0xDEADBEEF && read.Tick == 1234 && read.X == 12.5f && read.Y == -3.25f && read.FacingRight &&
                read.Extra == a.Extra && read.SpriteId == 7 && read.Collection == 3 && read.Rotation == 9000 &&
                states[0].Parts == 0x8000000000000005UL && EnemyFrame.GuardInvincible(states[0].Guard) &&
-               EnemyFrame.GuardDirection(states[0].Guard) == 13 && EnemyFrame.GuardHolding(states[0].Guard),
+               EnemyFrame.GuardDirection(states[0].Guard) == 13 && EnemyFrame.GuardHolding(states[0].Guard) &&
+               !EnemyFrame.GuardBusy(states[0].Guard),
             "el primer estado no llegó igual");
         Assert(states[1].Id == 5 && !states[1].State.FacingRight && states[1].State.SpriteId == EnemyFrame.NoClip &&
                !EnemyFrame.GuardInvincible(states[1].Guard) && EnemyFrame.GuardDirection(states[1].Guard) == 0 &&
-               !EnemyFrame.GuardHolding(states[1].Guard),
+               !EnemyFrame.GuardHolding(states[1].Guard) && EnemyFrame.GuardBusy(states[1].Guard),
             "el segundo estado no llegó igual");
 
         writer = NewReviveWriter(buffer);
@@ -116,7 +118,7 @@ public static partial class Program {
         }
 
         // Guardia imposible: dirección fuera de las 14 del juego o bits sin uso
-        foreach (var guard in new byte[] { 14 << 4, 4, 8 }) {
+        foreach (var guard in new byte[] { 14 << 4, 8, 8 | 4 }) {
             writer = NewReviveWriter(buffer);
             EnemyFrame.WriteStatesHeader(writer, 1, 1, 1);
             EnemyFrame.WriteState(writer, 1, new PlayerSnapshot(), 0, guard);
@@ -175,6 +177,73 @@ public static partial class Program {
         }
 
         Assert(threw, "leyó un estado cortado");
+    }
+
+    private static void EnemyRoomEvents() {
+        var buffer = new byte[512];
+        var sent = new EnemyFrame.RoomEvent {
+            SceneHash = 77, Kind = EnemyFrame.RoomEventKind.Fsm, FsmId = 0xABCD, FromState = "Idle", Event = "BATTLE START"
+        };
+        var writer = NewReviveWriter(buffer);
+        sent.Write(writer);
+        var read = new EnemyFrame.RoomEvent();
+        Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.SceneHash == 77 &&
+               read.Kind == EnemyFrame.RoomEventKind.Fsm && read.FsmId == 0xABCD && read.FromState == "Idle" &&
+               read.Event == "BATTLE START", "el evento de FSM no llegó igual");
+
+        sent = new EnemyFrame.RoomEvent { SceneHash = 77, Kind = EnemyFrame.RoomEventKind.Register, Event = "BEAST DEFEATED" };
+        writer = NewReviveWriter(buffer);
+        sent.Write(writer);
+        Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.Register &&
+               read.FsmId == 0 && read.Event == "BEAST DEFEATED", "el registro no llegó igual");
+
+        sent = new EnemyFrame.RoomEvent {
+            SceneHash = 77, Kind = EnemyFrame.RoomEventKind.Action, FsmId = 0x1234, FromState = "Roar 4", Event = "Control",
+            ActionIndex = 5
+        };
+        writer = NewReviveWriter(buffer);
+        sent.Write(writer);
+        Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.Action &&
+               read.FsmId == 0x1234 && read.FromState == "Roar 4" && read.Event == "Control" && read.ActionIndex == 5,
+            "la acción no llegó igual");
+        sent.Kind = EnemyFrame.RoomEventKind.ActionExit;
+        writer = NewReviveWriter(buffer);
+        sent.Write(writer);
+        Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.ActionExit &&
+               read.ActionIndex == 5, "la salida de la acción no llegó igual");
+
+        // Sin evento, tipo desconocido, registro con FSM, FSM sin huella, acción sin estado o fuera de rango
+        foreach (var bad in new[] {
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Fsm, FsmId = 1 },
+                     new EnemyFrame.RoomEvent { Kind = (EnemyFrame.RoomEventKind) 4, FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Action, FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent {
+                         Kind = EnemyFrame.RoomEventKind.Action, FsmId = 1, FromState = "S", Event = "X",
+                         ActionIndex = EnemyFrame.MaxStateActions
+                     },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Register, FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Fsm, FsmId = 0, Event = "X" }
+                 }) {
+            writer = NewReviveWriter(buffer);
+            bad.Write(writer);
+            Assert(!read.Read(NewReviveReader(buffer, writer.Length)), $"aceptó el evento de sala {bad.Kind} {bad.FsmId} «{bad.Event}»");
+        }
+
+        // Nombres más largos de lo que cabe: se rechazan
+        writer = NewReviveWriter(buffer);
+        writer.WriteUShort(77);
+        writer.WriteByte(0);
+        writer.WriteUInt(1);
+        writer.WriteString(new string('a', 200));
+        writer.WriteString("X");
+        var cut = false;
+        try {
+            cut = !read.Read(NewReviveReader(buffer, writer.Length));
+        } catch (Net.PacketException) {
+            cut = true;
+        }
+
+        Assert(cut, "aceptó un estado de 200 letras");
     }
 
     private static void EnemyIdStable() {

@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.8.0)
+
+- **Peleas de jefe para todos:** cuando un jugador entra en la arena de un jefe, la pelea empieza en las pantallas de
+  todos los que están en la sala, y todos ven el título del jefe, oyen su música y sienten su rugido. Cuando el jefe
+  muere, la pelea termina para todos: cada uno ve su cadáver y la sala se abre igual en todas las pantallas.
+- Un jefe solo cambia de jugador cuando está en calma (en reposo o eligiendo su siguiente ataque), nunca a mitad de
+  un ataque, y tarda algo más que un enemigo normal en cambiar.
+- Cambia el protocolo de red (versión 7): la 0.8.0 no se conecta con versiones anteriores.
+
 ## Sin publicar (0.7.0)
 
 - **Captura en grupo** (ajuste nuevo del host, activado por defecto): cuando la Mosca de Losa atrapa a un jugador, los

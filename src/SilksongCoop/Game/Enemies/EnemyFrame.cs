@@ -53,16 +53,18 @@ internal static class EnemyFrame {
 
     /// <summary>
     /// Guardia de un enemigo: bit 0, invencible (bloquea golpes); bit 1, tiene agarrada a la Hornet de su dueño (no
-    /// cambia de dueño hasta soltarla); bits 4 a 7, desde qué dirección bloquea
-    /// (<c>HealthManager.InvincibleFromDirection</c>, 0 = desde todas). La pone la FSM del dueño; la marioneta la copia
-    /// para que un golpe bloqueado no le quite vida antes de que el dueño lo rechace.
+    /// cambia de dueño hasta soltarla); bit 2, jefe a mitad de un ataque (cambia de dueño solo en calma); bits 4 a 7,
+    /// desde qué dirección bloquea (<c>HealthManager.InvincibleFromDirection</c>, 0 = desde todas). La pone la FSM del
+    /// dueño; la marioneta la copia para que un golpe bloqueado no le quite vida antes de que el dueño lo rechace.
     /// </summary>
-    public static byte Guard(bool invincible, int fromDirection, bool holding = false) =>
-        (byte) ((invincible ? 1 : 0) | (holding ? 2 : 0) | ((fromDirection & 0x0F) << 4));
+    public static byte Guard(bool invincible, int fromDirection, bool holding = false, bool busy = false) =>
+        (byte) ((invincible ? 1 : 0) | (holding ? 2 : 0) | (busy ? 4 : 0) | ((fromDirection & 0x0F) << 4));
 
     public static bool GuardInvincible(byte guard) => (guard & 1) != 0;
 
     public static bool GuardHolding(byte guard) => (guard & 2) != 0;
+
+    public static bool GuardBusy(byte guard) => (guard & 4) != 0;
 
     public static int GuardDirection(byte guard) => guard >> 4;
 
@@ -116,7 +118,7 @@ internal static class EnemyFrame {
             state.Rotation = reader.ReadUShort();
             entry.Parts = reader.ReadULong();
             if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000 || GuardDirection(entry.Guard) > 13 ||
-                (entry.Guard & 0x0C) != 0) {
+                (entry.Guard & 0x08) != 0) {
                 return false;
             }
 
@@ -332,8 +334,8 @@ internal static class EnemyFrame {
             var count = Math.Min(States.Count, MaxHandoverFsms);
             writer.WriteByte((byte) count);
             for (var i = 0; i < count; i++) {
-                writer.WriteString(Clip(States[i].Key));
-                writer.WriteString(Clip(States[i].Value));
+                writer.WriteString(ClipName(States[i].Key));
+                writer.WriteString(ClipName(States[i].Value));
             }
         }
 
@@ -359,13 +361,86 @@ internal static class EnemyFrame {
             return true;
         }
 
-        private static string Clip(string text) {
+        internal static string ClipName(string text) {
             if (text == null) {
                 return string.Empty;
             }
 
             // Por bytes en UTF-8: nombres de estado del juego, casi siempre ASCII
             return text.Length > MaxNameBytes / 3 ? text.Substring(0, MaxNameBytes / 3) : text;
+        }
+    }
+
+    // =====================================================================================================
+    // Eventos de sala: lo que una FSM de jefe o de control de la sala recibió en un PC, para repetirlo en los demás
+    // =====================================================================================================
+
+    /// <summary>A quién va el evento de sala.</summary>
+    public enum RoomEventKind : byte {
+        /// <summary>A una FSM de la sala (por su ruta y su nombre), si está en el mismo estado.</summary>
+        Fsm = 0,
+
+        /// <summary>A un registro de eventos del juego (<c>EventRegister.SendEvent</c>).</summary>
+        Register = 1,
+
+        /// <summary>
+        /// Una acción de la FSM de un jefe que se ve u oye en toda la sala (título, rugido, música): se hace también con
+        /// su marioneta. <see cref="RoomEvent.FsmId"/> es el enemigo y <see cref="RoomEvent.Event"/>, el nombre de su FSM.
+        /// </summary>
+        Action = 2,
+
+        /// <summary>Como <see cref="Action"/>, al salir de su estado (el rugido se apaga ahí).</summary>
+        ActionExit = 3
+    }
+
+    /// <summary>Acciones como mucho en un estado de FSM (los del juego tienen unas decenas).</summary>
+    public const int MaxStateActions = 128;
+
+    public sealed class RoomEvent {
+        public ushort SceneHash;
+        public RoomEventKind Kind;
+
+        /// <summary>Huella de la ruta del objeto y el nombre de la FSM (0 en un registro).</summary>
+        public uint FsmId;
+
+        /// <summary>Estado en que estaba la FSM al recibirlo (vacío en un registro).</summary>
+        public string FromState = string.Empty;
+
+        public string Event = string.Empty;
+
+        /// <summary>Solo en <see cref="RoomEventKind.Action"/>: qué acción del estado.</summary>
+        public byte ActionIndex;
+
+        public void Write(PacketWriter writer) {
+            writer.WriteUShort(SceneHash);
+            writer.WriteByte((byte) Kind);
+            writer.WriteUInt(FsmId);
+            writer.WriteString(Handover.ClipName(FromState));
+            writer.WriteString(Handover.ClipName(Event));
+            if (Kind >= RoomEventKind.Action) {
+                writer.WriteByte(ActionIndex);
+            }
+        }
+
+        /// <returns>false si viene mal formado.</returns>
+        public bool Read(PacketReader reader) {
+            SceneHash = reader.ReadUShort();
+            var kind = reader.ReadByte();
+            FsmId = reader.ReadUInt();
+            FromState = reader.ReadName(MaxNameBytes);
+            Event = reader.ReadName(MaxNameBytes);
+            if (kind > (byte) RoomEventKind.ActionExit || Event.Length == 0) {
+                return false;
+            }
+
+            Kind = (RoomEventKind) kind;
+            var action = Kind >= RoomEventKind.Action;
+            ActionIndex = action ? reader.ReadByte() : (byte) 0;
+            if (action && (FromState.Length == 0 || ActionIndex >= MaxStateActions)) {
+                return false;
+            }
+
+            return Kind == RoomEventKind.Register ? FsmId == 0 : FsmId != 0;
         }
     }
 
