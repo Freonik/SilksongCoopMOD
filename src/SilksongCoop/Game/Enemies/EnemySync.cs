@@ -211,6 +211,17 @@ internal sealed partial class EnemySync {
         /// </summary>
         public bool Released;
 
+        /// <summary>
+        /// Final propio: en el PC que lo movía, hasta cuándo manda dónde está (-1 si no); en los demás, adónde lo lleva
+        /// (EnemySync.FinalSequence). Cada FSM hace su final, pero el cuerpo queda donde en ese PC.
+        /// </summary>
+        public float FinalLeadUntil = -1f;
+        public float FinalPoseAt;
+        public Vector2 FinalPoseSent;
+        public bool FinalFollow;
+        public bool HasFinalTarget;
+        public Vector2 FinalTarget;
+
         public HashSet<string> CalmStates;
 
         /// <summary>Jefe a mitad de un ataque (lo dice el dueño): solo cambia de dueño en calma.</summary>
@@ -449,6 +460,7 @@ internal sealed partial class EnemySync {
 
         UpdateTakeovers(now);
         UpdatePuppets();
+        UpdateFinalFollow();
         UpdateSharedFinal();
         UpdateDirectors();
         UpdateFollowedScenes();
@@ -459,6 +471,7 @@ internal sealed partial class EnemySync {
             CheckRevived();
             CheckSpecialDeaths();
             CheckFinalSequences();
+            SendFinalPoses(now);
             SendStates(now);
             SendHealth(now);
             SendSpawns();
