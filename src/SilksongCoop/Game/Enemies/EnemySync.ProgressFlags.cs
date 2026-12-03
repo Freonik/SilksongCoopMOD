@@ -72,6 +72,17 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>Para el registro: lo que llega de otro PC, corto y solo con letras, cifras y «_».</summary>
+    private static string Clip(string text) {
+        var clean = Regex.Replace(text, "[^A-Za-z0-9_]", "?");
+        return clean.Length > 48 ? clean.Substring(0, 48) : clean;
+    }
+
+    /// <summary>Si PlayerData tiene un bool con ese nombre (campo o propiedad).</summary>
+    private static bool IsBoolOfPlayerData(string name) =>
+        AccessTools.Field(typeof(PlayerData), name)?.FieldType == typeof(bool) ||
+        AccessTools.Property(typeof(PlayerData), name)?.PropertyType == typeof(bool);
+
     /// <summary>En los demás: la marca que puso la FSM del jefe en el PC que lo mueve. False si no es una marca.</summary>
     private bool ApplyProgressFlag(int from, string name) {
         if (!name.StartsWith(ProgressMark, StringComparison.Ordinal)) {
@@ -81,8 +92,8 @@ internal sealed partial class EnemySync {
         var flag = name.Substring(ProgressMark.Length);
         var pd = PlayerData.instance;
         // Solo un bool de historia que exista: lo que llega de otro PC no puede tocar cualquier campo
-        if (pd == null || !ProgressFlag.IsMatch(flag) || AccessTools.Field(typeof(PlayerData), flag)?.FieldType != typeof(bool)) {
-            Log.Warn($"Marca de progreso no válida del PC de {from}: se ignora");
+        if (pd == null || !ProgressFlag.IsMatch(flag) || !IsBoolOfPlayerData(flag)) {
+            Log.Warn($"Marca de progreso no válida del PC de {from} ({Clip(flag)}): se ignora");
             return true;
         }
 

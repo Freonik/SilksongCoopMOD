@@ -589,6 +589,10 @@ internal static class EnemyFrame {
             return true;
         }
 
+        /// <summary>
+        /// Nombre para un mensaje con muchos (el traspaso lleva hasta <see cref="MaxHandoverFsms"/> pares): 32 letras,
+        /// que en el peor caso de UTF-8 son <see cref="MaxNameBytes"/> bytes, para no pasar del tamaño de un mensaje.
+        /// </summary>
         internal static string ClipName(string text) {
             if (text == null) {
                 return string.Empty;
@@ -596,6 +600,32 @@ internal static class EnemyFrame {
 
             // Por bytes en UTF-8: nombres de estado del juego, casi siempre ASCII
             return text.Length > MaxNameBytes / 3 ? text.Substring(0, MaxNameBytes / 3) : text;
+        }
+
+        /// <summary>
+        /// Nombre para un evento de sala (lleva solo tres): entero hasta <see cref="MaxNameBytes"/> bytes en UTF-8. Con el
+        /// corte de 32 letras, una marca larga («BlueAssistantEnemyEncountered») llegaba mutilada.
+        /// </summary>
+        internal static string ClipEventName(string text) {
+            if (text == null) {
+                return string.Empty;
+            }
+
+            if (System.Text.Encoding.UTF8.GetByteCount(text) <= MaxNameBytes) {
+                return text;
+            }
+
+            var length = Math.Min(text.Length, MaxNameBytes);
+            while (length > 0 && System.Text.Encoding.UTF8.GetByteCount(text.Substring(0, length)) > MaxNameBytes) {
+                length--;
+            }
+
+            // Sin partir un par sustituto por la mitad
+            if (length > 0 && char.IsHighSurrogate(text[length - 1])) {
+                length--;
+            }
+
+            return text.Substring(0, length);
         }
     }
 
@@ -697,14 +727,14 @@ internal static class EnemyFrame {
             writer.WriteUShort(SceneHash);
             writer.WriteByte((byte) Kind);
             writer.WriteUInt(FsmId);
-            writer.WriteString(Handover.ClipName(FromState));
-            writer.WriteString(Handover.ClipName(Event));
+            writer.WriteString(Handover.ClipEventName(FromState));
+            writer.WriteString(Handover.ClipEventName(Event));
             if (Kind >= RoomEventKind.Action) {
                 writer.WriteByte(ActionIndex);
             }
 
             if (Kind is RoomEventKind.Action or RoomEventKind.DirectorValue) {
-                writer.WriteString(Handover.ClipName(Text));
+                writer.WriteString(Handover.ClipEventName(Text));
             }
         }
 

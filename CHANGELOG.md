@@ -79,6 +79,8 @@
     their own.
   - What a boss marks in the story from its own fight (like the defeated Moss Mother) is marked for everyone in the
     room. Before, only for the player on the PC moving it.
+  - Fight events with long names (over 32 letters) reached partners cut short and did nothing there. Now they arrive
+    whole.
   - Inside a memory you can no longer "Go to a partner" or "Reload the room" ("Unstuck" still works): leaving that way
     skipped the memory and left its blur on in every room until the game was restarted.
   - When joining while the host is in a memory, the join screen says the world arrives when they leave it. Before, it

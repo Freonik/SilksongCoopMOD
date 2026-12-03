@@ -78,6 +78,8 @@
     su manera y acababa en otro lado. Lo mismo con la Hilandera vencida y los demás jefes que terminan por su cuenta.
   - Lo que un jefe deja marcado en la historia desde su propia pelea (como la Madre Musgosa vencida) queda marcado
     para todos los de la sala. Antes solo para el del PC que la movía.
+  - Los eventos de una pelea con nombres largos (más de 32 letras) llegaban cortados a los compañeros y no hacían nada
+    allí. Ahora llegan enteros.
   - Dentro de una memoria ya no se puede «Ir con un compañero» ni «Recargar la sala» (sí «Desatascar»): salir así se
     saltaba la memoria y dejaba su desenfoque puesto en todas las salas hasta reiniciar el juego.
   - Al unirse mientras el host está en una memoria, la pantalla de unirse dice que el mundo llega cuando salga. Antes
