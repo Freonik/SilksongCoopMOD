@@ -54,6 +54,7 @@ internal sealed partial class EnemySync {
         InstallBattles(harmony);
         InstallRoomEvents(harmony);
         InstallDifficulty(harmony);
+        InstallBlackThread(harmony);
         if (silk == 0) {
             Log.Warn("No se encontraron HeroController.SilkGain/NailHitEnemy: un golpe de otro PC podría dar seda aquí");
         }

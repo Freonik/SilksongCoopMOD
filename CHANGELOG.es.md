@@ -22,6 +22,11 @@
   golpean igual en todos los PC: su caja de golpes y si el juego los da por muertos vienen del PC que los mueve. Antes
   los compañeros no podían golpear a las moscas del Maestro. Los enemigos que recicla otro van siempre con el PC que
   mueve a ese, y uno que vuelve a la vida tras morir de verdad vuelve en todos los PC.
+- **El hilo negro (acto 3) es el mismo en todos los PC:** cada PC sorteaba por su cuenta si un enemigo tenía hilo
+  negro, así que el mismo enemigo podía verse negro, con el doble de vida y ataques de hilo en uno y normal en otro.
+  Ahora lo decide el PC que lo mueve, y en los demás se transforma con el mismo fundido cuando se transforma allí.
+- Los enemigos conservan en todos los PC el **color y la profundidad** que les dan sus acciones: las moscas del Maestro
+  vuelven negras desde el fondo y se funden a su color mientras bajan. Antes los compañeros las veían negras.
 
 ## Sin publicar (0.9.0)
 

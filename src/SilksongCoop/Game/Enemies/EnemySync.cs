@@ -105,6 +105,22 @@ internal sealed partial class EnemySync {
         /// <summary>Su caja de golpes: su FSM la apaga al esconderlo (muerto esperando volver), y la marioneta igual.</summary>
         public Collider2D Collider;
 
+        /// <summary>Su hilo negro, si puede tenerlo (acto 3), y cuántas veces se le quitó en la marioneta.</summary>
+        public BlackThreadState Thread;
+
+        public int ThreadResets;
+
+        /// <summary>Marioneta: lo último que dijo el dueño de su hilo (para transformarla una sola vez).</summary>
+        public bool ThreadAsked;
+
+        /// <summary>Color del sprite (RGBA) y Z al registrarlo; si su FSM los cambió alguna vez, viajan en su estado.</summary>
+        public uint InitialColor;
+
+        public float InitialZ;
+        public bool LookTouched;
+        public uint LastSentColor;
+        public float LastSentZ;
+
         /// <summary>
         /// Enemigo cuya FSM lo maneja (lo creó, lo recicla o le manda órdenes): lo mueve siempre el mismo PC que a él. Ver
         /// EnemySync.Followers.
@@ -487,6 +503,7 @@ internal sealed partial class EnemySync {
             Renderer = health.GetComponent<Renderer>(),
             Body = health.GetComponent<Rigidbody2D>(),
             Collider = health.GetComponent<Collider2D>(),
+            Thread = health.GetComponent<BlackThreadState>(),
             Controller = summonId != 0 ? summonController : OwnerOfScene()
         };
         _enemies[id] = enemy;
@@ -502,6 +519,8 @@ internal sealed partial class EnemySync {
 
         enemy.InitialHp = health.hp;
         enemy.InitialParts = ReadParts(enemy);
+        enemy.InitialColor = ColorOf(enemy);
+        enemy.InitialZ = enemy.Transform.position.z;
         if (_scanned) {
             // Uno que aparece después del escaneo (los demás se clasifican al terminar, con la sala ya mirada)
             ClassifyBoss(enemy);
@@ -680,6 +699,7 @@ internal sealed partial class EnemySync {
         }
 
         enemy.Paused.Clear();
+        ResumeThreadAttacks(enemy);
         // Lo que ya suena no se vuelve a anunciar: los demás lo oyen igual desde que era suyo
         foreach (var source in enemy.Sources) {
             source.Value.Playing = source.Key != null && source.Key.isPlaying && source.Key.clip != null;
@@ -750,6 +770,8 @@ internal sealed partial class EnemySync {
             enemy.Health.isDead = (state.Extra & EnemyFrame.IsDeadBit) != 0;
         }
 
+        SyncThread(enemy, (state.Extra & EnemyFrame.ThreadedBit) != 0);
+
         if (enemy.Sprite != null) {
             var flipX = (state.Extra & EnemyFrame.FlipXBit) != 0;
             var flipY = (state.Extra & EnemyFrame.FlipYBit) != 0;
@@ -815,11 +837,20 @@ internal sealed partial class EnemySync {
             enemy.Busy = BossBusy(enemy);
             var guard = EnemyFrame.Guard(enemy.Health.IsInvincible, enemy.Health.InvincibleFromDirection, enemy.Holding,
                 enemy.Busy);
+            var color = ColorOf(enemy);
+            var z = enemy.Transform.position.z;
+            if (!enemy.LookTouched && (color != enemy.InitialColor || Mathf.Abs(z - enemy.InitialZ) > 0.001f)) {
+                enemy.LookTouched = true;
+            }
+
+            var sameLook = !enemy.LookTouched || color == enemy.LastSentColor && Mathf.Abs(z - enemy.LastSentZ) < 0.001f;
             if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
-                guard == enemy.LastSentGuard && time - enemy.LastSentAt < KeepAliveSeconds) {
+                guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
             }
 
+            enemy.LastSentColor = color;
+            enemy.LastSentZ = z;
             enemy.LastSent = state;
             enemy.LastSentParts = parts;
             enemy.LastSentGuard = guard;
@@ -835,8 +866,9 @@ internal sealed partial class EnemySync {
             var writer = _session.Begin(States);
             EnemyFrame.WriteStatesHeader(writer, _sceneHash, tick, count);
             for (var i = start; i < start + count; i++) {
-                EnemyFrame.WriteState(writer, _batch[i].Id, _batch[i].LastSent, _batch[i].LastSentParts,
-                    _batch[i].LastSentGuard);
+                var sent = _batch[i];
+                EnemyFrame.WriteState(writer, sent.Id, sent.LastSent, sent.LastSentParts, sent.LastSentGuard,
+                    sent.LookTouched, sent.LastSentColor, sent.LastSentZ);
             }
 
             _session.End();
@@ -853,6 +885,28 @@ internal sealed partial class EnemySync {
         }
 
         return Vector2.Distance(hero.transform.position, enemy.Transform.position) < HoldRange;
+    }
+
+    /// <summary>Color del sprite en RGBA, un byte cada uno (blanco si no tiene sprite).</summary>
+    private static uint ColorOf(Enemy enemy) {
+        if (enemy.Sprite == null) {
+            return uint.MaxValue;
+        }
+
+        Color32 c = enemy.Sprite.color;
+        return (uint) c.r << 24 | (uint) c.g << 16 | (uint) c.b << 8 | c.a;
+    }
+
+    /// <summary>Marioneta: el color y la Z que le puso su FSM en el dueño.</summary>
+    private static void ApplyLook(Enemy enemy, uint color, float z) {
+        if (enemy.Sprite != null && ColorOf(enemy) != color) {
+            enemy.Sprite.color = new Color32((byte) (color >> 24), (byte) (color >> 16), (byte) (color >> 8), (byte) color);
+        }
+
+        var position = enemy.Transform.position;
+        if (Mathf.Abs(position.z - z) > 0.0001f) {
+            enemy.Transform.position = new Vector3(position.x, position.y, z);
+        }
     }
 
     private static bool SameLook(in PlayerSnapshot a, in PlayerSnapshot b) =>
@@ -893,6 +947,10 @@ internal sealed partial class EnemySync {
 
         if (enemy.Health != null && enemy.Health.isDead) {
             extra |= EnemyFrame.IsDeadBit;
+        }
+
+        if (enemy.Thread != null && enemy.Thread.IsVisiblyThreaded) {
+            extra |= EnemyFrame.ThreadedBit;
         }
 
         var clip = EnemyFrame.NoClip;
@@ -1031,6 +1089,10 @@ internal sealed partial class EnemySync {
             enemy.HasState = true;
             try {
                 ApplyParts(enemy, entry.Parts);
+                if (entry.HasLook) {
+                    ApplyLook(enemy, entry.Color, entry.Z);
+                }
+
                 // La guardia la pone la FSM del dueño: con ella, un golpe bloqueado tampoco quita vida aquí
                 enemy.Health.IsInvincible = EnemyFrame.GuardInvincible(entry.Guard);
                 enemy.Health.InvincibleFromDirection = EnemyFrame.GuardDirection(entry.Guard);
@@ -1473,7 +1535,7 @@ internal sealed partial class EnemySync {
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
                     $"aplicados {_hitsApplied}, muertes recibidas {_deathsReceived}, tomas {_takeovers}; sonidos enviados {_soundsSent}, " +
-                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}");
+                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {
                 continue;

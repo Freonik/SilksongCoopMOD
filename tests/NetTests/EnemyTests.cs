@@ -82,6 +82,24 @@ public static partial class Program {
                kind == EnemyFrame.HealthKind.Died && health.Count == 1 && health[0].Id == 3 && health[0].Hp == -4 &&
                float.IsNaN(health[0].Direction) && health[0].AttackType == 2, "la muerte no llegó igual");
 
+        // Estado con color y Z (lo que la FSM cambió) y sin ellos, en el mismo mensaje
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 2);
+        var looked = new PlayerSnapshot { X = 1f, Y = 2f, FacingRight = true, Extra = EnemyFrame.ThreadedBit };
+        EnemyFrame.WriteState(writer, 11, looked, 3, 0, hasLook: true, color: 0x000000FF, z: -25f);
+        EnemyFrame.WriteState(writer, 12, looked, 3);
+        var entries = new List<EnemyFrame.Entry>();
+        Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries) && entries.Count == 2 &&
+               entries[0].HasLook && entries[0].Color == 0x000000FF && entries[0].Z == -25f && entries[0].State.FacingRight &&
+               entries[0].State.Extra == EnemyFrame.ThreadedBit && !entries[1].HasLook && entries[1].State.FacingRight,
+            "el color y la Z del enemigo no llegaron igual");
+
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
+        EnemyFrame.WriteState(writer, 11, looked, 3, 0, hasLook: true, color: 1, z: float.NaN);
+        Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries),
+            "una Z que no es un número no se rechazó");
+
         writer = NewReviveWriter(buffer);
         EnemyFrame.WriteHealthHeader(writer, 77, EnemyFrame.HealthKind.Revived, 1);
         EnemyFrame.WriteHealth(writer, EnemyFrame.HealthKind.Revived, new EnemyFrame.Health { Id = 5, Hp = 50 });

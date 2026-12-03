@@ -21,6 +21,11 @@
   same on every PC: their hitbox and whether the game counts them as dead come from the PC that moves them. Before,
   partners couldn't hit the Maestro's flies. The enemies that another one recycles always go with the PC that moves
   that one, and an enemy that comes back to life after really dying comes back on every PC.
+- **Black thread (act 3) is the same on every PC:** each PC rolled on its own whether an enemy had black thread, so
+  the same enemy could be black, with double health and thread attacks on one PC and normal on another. Now the PC that
+  moves it decides, and the others turn it with the same fade when it turns there.
+- Enemies keep the **color and depth** their actions give them on every PC: the Maestro's flies come back black from
+  the background and fade into their color while they come down. Before, partners saw them black.
 
 ## Unreleased (0.9.0)
 

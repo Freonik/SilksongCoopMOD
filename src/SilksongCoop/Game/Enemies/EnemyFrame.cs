@@ -46,6 +46,9 @@ internal static class EnemyFrame {
     /// </summary>
     public const byte IsDeadBit = 64;
 
+    /// <summary>Se ve con hilo negro (acto 3): lo decide el dueño, que es quien lo sorteó (ver EnemySync.BlackThread).</summary>
+    public const byte ThreadedBit = 128;
+
     /// <summary>Sin animación (el enemigo no tiene animador o no tiene clip).</summary>
     public const ushort NoClip = ushort.MaxValue;
 
@@ -58,6 +61,15 @@ internal static class EnemyFrame {
 
         /// <summary>Si bloquea golpes y desde dónde (<see cref="Guard"/>).</summary>
         public byte Guard;
+
+        /// <summary>
+        /// Lleva color del sprite y Z: solo los enemigos a los que su FSM se los cambió alguna vez (las moscas del Maestro
+        /// vuelven negras y desde el fondo y se funden a su color mientras bajan a su plano).
+        /// </summary>
+        public bool HasLook;
+
+        public uint Color;
+        public float Z;
     }
 
     /// <summary>
@@ -87,17 +99,29 @@ internal static class EnemyFrame {
         writer.WriteByte((byte) count);
     }
 
-    public static void WriteState(PacketWriter writer, uint id, in PlayerSnapshot state, ulong parts, byte guard = 0) {
+    /// <summary>Bit del byte de orientación: detrás del estado van el color del sprite y la Z (ver <see cref="Entry.HasLook"/>).</summary>
+    private const byte LookBit = 2;
+
+    /// <summary>Z más lejos de la que se acepta (las salas usan unas decenas).</summary>
+    public const float MaxZ = 1000f;
+
+    /// <param name="color">Color del sprite en RGBA, un byte cada uno (R en el más alto).</param>
+    public static void WriteState(PacketWriter writer, uint id, in PlayerSnapshot state, ulong parts, byte guard = 0,
+        bool hasLook = false, uint color = 0, float z = 0f) {
         writer.WriteUInt(id);
         writer.WriteFloat(state.X);
         writer.WriteFloat(state.Y);
-        writer.WriteByte((byte) (state.FacingRight ? 1 : 0));
+        writer.WriteByte((byte) ((state.FacingRight ? 1 : 0) | (hasLook ? LookBit : 0)));
         writer.WriteByte(guard);
         writer.WriteByte(state.Extra);
         writer.WriteUShort(state.SpriteId);
         writer.WriteByte((byte) state.Collection);
         writer.WriteUShort(state.Rotation);
         writer.WriteULong(parts);
+        if (hasLook) {
+            writer.WriteUInt(color);
+            writer.WriteFloat(z);
+        }
     }
 
     /// <summary>Lee un mensaje de estados en <paramref name="into"/>.</summary>
@@ -118,7 +142,9 @@ internal static class EnemyFrame {
             state.SceneHash = sceneHash;
             state.X = reader.ReadFloat();
             state.Y = reader.ReadFloat();
-            state.FacingRight = reader.ReadByte() != 0;
+            var facing = reader.ReadByte();
+            state.FacingRight = (facing & 1) != 0;
+            entry.HasLook = (facing & LookBit) != 0;
             entry.Guard = reader.ReadByte();
             state.Visible = true;
             state.Extra = reader.ReadByte();
@@ -126,8 +152,14 @@ internal static class EnemyFrame {
             state.Collection = reader.ReadByte();
             state.Rotation = reader.ReadUShort();
             entry.Parts = reader.ReadULong();
+            if (entry.HasLook) {
+                entry.Color = reader.ReadUInt();
+                entry.Z = reader.ReadFloat();
+            }
+
             if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000 || GuardDirection(entry.Guard) > 13 ||
-                (entry.Guard & 0x08) != 0) {
+                (entry.Guard & 0x08) != 0 || (facing & ~(1 | LookBit)) != 0 ||
+                entry.HasLook && (!Finite(entry.Z) || Math.Abs(entry.Z) > MaxZ)) {
                 return false;
             }
 
