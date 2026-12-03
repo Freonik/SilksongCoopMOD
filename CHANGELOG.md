@@ -27,6 +27,10 @@
 - Enemies keep the **color and depth** their actions give them on every PC: the Maestro's flies come back black from
   the background and fade into their color while they come down. Before, partners saw them black.
 - **Bosses, co-op pass:**
+  - Bosses that start when someone walks into an area (Tormented Trobbio) now start even if a partner walks in while
+    another PC moves the boss. Before, the fight could never start.
+  - A boss puppet can no longer keep running its own AI on a PC that doesn't move it (different states and extra
+    attacks): if something turns it on, the mod turns it off again.
   - Accepting the challenge or waking a boss that another PC moves (the Hunter Queen, the Coral King) starts the fight
     for everyone. Before, if the player who accepted wasn't the one moving it, the fight never started.
   - Bosses that die through their own sequence (the Coral King's heart) play it on every PC, with their last words and

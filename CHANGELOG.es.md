@@ -28,6 +28,10 @@
 - Los enemigos conservan en todos los PC el **color y la profundidad** que les dan sus acciones: las moscas del Maestro
   vuelven negras desde el fondo y se funden a su color mientras bajan. Antes los compañeros las veían negras.
 - **Jefes, repaso en coop:**
+  - Los jefes que empiezan cuando alguien entra en una zona (el Trobbio Atormentado) empiezan aunque entre un
+    compañero y el jefe lo mueva otro PC. Antes, la pelea podía no empezar nunca.
+  - Una marioneta de jefe ya no puede quedarse corriendo su propia IA en un PC que no la mueve (estados distintos y
+    ataques de más): si algo la enciende, el mod la vuelve a apagar.
   - Aceptar el reto o despertar a un jefe que mueve otro PC (la Reina Cazadora, el Rey de Coral) arranca la pelea en
     todos. Antes, si quien aceptaba no era quien lo movía, la pelea no empezaba.
   - Los jefes que mueren con su propia secuencia (el corazón del Rey de Coral) la hacen en todos los PC, con su diálogo
