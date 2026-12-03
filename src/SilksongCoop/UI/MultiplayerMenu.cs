@@ -40,6 +40,12 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private InputField _joinPort;
     private InputField _joinCode;
     private Text _startStatus;
+
+    /// <summary>Aviso que tapa un momento el estado de la conexión en la página de inicio.</summary>
+    private string _startNotice;
+
+    private float _startNoticeUntil;
+    private const float StartNoticeSeconds = 6f;
     private Text _hostStatus;
     private Text _joinStatus;
     private GameObject _worldList;
@@ -131,8 +137,19 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         AddButton(start, Lang.T("Hostear una partida", "Host a game"), () => ShowPage(HostPage));
         AddButton(start, Lang.T("Unirse a una partida", "Join a game"), () => ShowPage(JoinPage));
         _leaveButton = AddButton(start, Lang.T("Salir de la partida", "Leave the game"), LeaveGame);
-        // Los pasos para abrir un issue en GitHub con el registro ya preparado (ver BugReport)
+        // Los pasos para reportarlo en Discord con el registro ya limpio (ver BugReport), y la invitación al servidor
         AddButton(start, Lang.T("Reportar un problema", "Report a problem"), () => ShowReportPage(ReportPage), 32);
+        AddSpace(start, 8);
+        AddDiscordBanner(start, Lang.T("Únete al Discord", "Join the Discord"),
+            Lang.T("Ayuda, gente con quien jugar y un aviso con cada versión nueva",
+                "Help, people to play with and a ping for every new version"), () => {
+            if (!Game.Features.BugReport.OpenDiscord()) {
+                // El estado de la conexión se repinta en cada frame: el aviso se queda unos segundos por encima
+                _startNotice = Lang.T("No se pudo abrir Discord. La invitación está en el README.",
+                    "Couldn't open Discord. The invite link is in the README.");
+                _startNoticeUntil = Time.unscaledTime + StartNoticeSeconds;
+            }
+        });
         AddSpace(start, 10);
         _startStatus = AddText(start, string.Empty, 36);
         // El código del host: oculto por defecto, con su botón para mostrarlo y otro para copiarlo
@@ -538,7 +555,7 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         var session = runner?.Session;
         var status = runner != null ? runner.Status : string.Empty;
         if (CurrentPage == StartPage) {
-            SetText(_startStatus, status);
+            SetText(_startStatus, Time.unscaledTime < _startNoticeUntil ? _startNotice : status);
             _leaveButton.gameObject.SetActive(session != null);
             var hosting = session != null && session.IsHost;
             _codeRow.SetActive(hosting);

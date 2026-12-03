@@ -2,6 +2,19 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.9.0)
+
+- **Los fallos se reportan en el servidor de Discord** ([discord.gg/xAa9xr9P8h](https://discord.gg/xAa9xr9P8h), en
+  inglés): «Reportar un problema» explica los pasos y tiene un cartel de Discord, «Reportar en Discord», que abre el
+  servidor y la carpeta con una copia limpia del `SilksongCoop.log`, lista para adjuntarla al formulario de
+  `#bug-reports`; «Abrir carpeta del registro» vuelve a abrir esa carpeta. El mod ya no abre issues de GitHub ni copia el
+  registro al portapapeles.
+- Cartel **«Únete al Discord»**, con el logo de Discord, en la pantalla «Multijugador» del menú del título. Los dos
+  carteles se eligen con el mando como cualquier otro botón.
+- El mod no manda nada a Discord por su cuenta: solo abre el enlace y la carpeta.
+- El estado de la conexión en la pantalla «Multijugador» («Sin partida», «Conectando con el host...», por qué terminó la
+  partida) sale en el idioma del juego; antes salía siempre en español.
+
 ## Sin publicar (0.8.0)
 
 - **Peleas de jefe para todos:** cuando un jugador entra en la arena de un jefe, la pelea empieza en las pantallas de

@@ -9,8 +9,9 @@ are closed automatically when opened.
 
 What does help a lot:
 
-- **Reporting bugs** in an *issue* ("Bug" template): what happened, how to reproduce it, the mod version and, if you
-  can, a screenshot and your `SilksongCoop.log` (`<game folder>\BepInEx\SilksongCoop.log`).
+- **Reporting bugs** on the [Discord server](https://discord.gg/xAa9xr9P8h) (`#bug-reports`, "Report a bug" button):
+  what happened, how to reproduce it, the mod version and your `SilksongCoop.log`. In the game, "Report a problem" (in
+  the "Multiplayer" menu) opens the server and a folder with a clean copy of the log.
 - **Suggesting ideas** in an *issue*.
 - **Security problems**: not in an *issue*; see [SECURITY.md](SECURITY.md).
 
@@ -23,8 +24,9 @@ automáticamente al abrirlos.
 
 Lo que sí ayuda mucho:
 
-- **Avisar de errores** en un *issue* (plantilla "Error"): qué pasó, cómo repetirlo, la versión del mod y, si puedes,
-  una captura y tu `SilksongCoop.log` (`<carpeta del juego>\BepInEx\SilksongCoop.log`).
+- **Avisar de errores** en el [servidor de Discord](https://discord.gg/xAa9xr9P8h) (`#bug-reports`, botón «Report a
+  bug»; el servidor está en inglés): qué pasó, cómo repetirlo, la versión del mod y tu `SilksongCoop.log`. En el juego,
+  «Reportar un problema» (en el menú «Multijugador») abre el servidor y una carpeta con una copia limpia del registro.
 - **Proponer ideas** en un *issue*.
 - **Problemas de seguridad**: no en un *issue*; mira [SECURITY.md](SECURITY.md).
 

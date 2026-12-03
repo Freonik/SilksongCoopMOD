@@ -10,6 +10,15 @@ distribuye con su propia licencia.
 Hollow Knight: Silksong is (c) Team Cherry. The SilksongCoop repository
 contains no game files. SilksongCoop is not affiliated with Team Cherry.
 
+The Discord logo is a trademark of Discord Inc., used only to link to the
+project's Discord server, following Discord's brand guidelines. It is the
+official white symbol from Discord's brand kit, unmodified
+(src/SilksongCoop/Assets/Discord-Symbol-White.png).
+
+El logo de Discord es una marca de Discord Inc. y se usa solo para enlazar
+al servidor de Discord del proyecto, según las normas de marca de Discord.
+Es el símbolo blanco oficial de su kit de marca, sin modificar.
+
 
 Component                   Version    License       Source
 --------------------------  ---------  ------------  -------------------------------------------

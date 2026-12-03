@@ -2,6 +2,18 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.9.0)
+
+- **Bug reports go to the Discord server** ([discord.gg/xAa9xr9P8h](https://discord.gg/xAa9xr9P8h), in English):
+  "Report a problem" now explains the steps and has a Discord banner, "Report on Discord", that opens the server and the
+  folder with a clean copy of `SilksongCoop.log`, ready to attach to the form in `#bug-reports`; "Open log folder" opens
+  that folder again. The mod no longer opens GitHub issues or copies the log to the clipboard.
+- **"Join the Discord"** banner, with the Discord logo, on the "Multiplayer" screen of the title menu. Both banners can be
+  picked with a controller like any other button.
+- The mod sends nothing to Discord on its own: it only opens the link and the folder.
+- The connection status on the "Multiplayer" screen ("No game", "Connecting to the host...", why the game ended) now
+  follows the game's language; before, it was always in Spanish.
+
 ## Unreleased (0.8.0)
 
 - **Boss fights for everyone:** when a player walks into a boss arena, the fight starts on the screens of everyone in

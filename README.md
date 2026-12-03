@@ -5,12 +5,13 @@
 **A co-op mod for Hollow Knight: Silksong: play the whole world with your friends, on your local network or over the
 internet.**
 
-![Version](https://img.shields.io/badge/version-0.8.0-7fb2ff)
+![Version](https://img.shields.io/badge/version-0.9.0-7fb2ff)
 ![Status](https://img.shields.io/badge/status-in%20development-f0a86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Platform](https://img.shields.io/badge/platform-Windows-2f5fb3)
 ![Loader](https://img.shields.io/badge/BepInEx-5.4.23.6-8c8c8c)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support%20the%20project-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/yesidrobayo)
+[![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/xAa9xr9P8h)
 
 **English** · [Español](README.es.md) · [Changelog](CHANGELOG.md)
 
@@ -49,8 +50,10 @@ same thing at the same time:
 ## Log
 
 The mod writes its own log to `<game folder>\BepInEx\SilksongCoop.log` (the previous run is kept as
-`SilksongCoop.prev.log`). If something goes wrong, attach it to an *issue*. It contains no personal data: no PC or user
-names, no paths with your user folder, no room codes.
+`SilksongCoop.prev.log`). If something goes wrong, report it on the [Discord server](https://discord.gg/xAa9xr9P8h):
+in `#bug-reports`, press "Report a bug", fill in the form and attach the log. From the game, "Report a problem" (in the
+"Multiplayer" menu of the title screen and of the pause menu) opens the server and a folder with a clean copy of the log.
+It contains no personal data: no PC or user names, no paths with your user folder, no IP addresses, no room codes.
 
 ## Building
 
@@ -73,5 +76,12 @@ You need the .NET SDK and the game installed.
 - Third-party components and their licenses: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 - **AI disclosure:** this mod is developed with the help of AI tools.
 - License: [MIT](LICENSE).
+
+## Community
+
+Join the **[Discord server](https://discord.gg/xAa9xr9P8h)** to ask for help, report bugs with a form, find someone to
+play with and get a ping when a new version is out.
+
+## Support the project
 
 If you'd like to support the project: **[Ko-fi](https://ko-fi.com/yesidrobayo)**.

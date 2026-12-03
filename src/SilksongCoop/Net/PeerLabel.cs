@@ -5,7 +5,7 @@ namespace SilksongCoop.Net;
 
 /// <summary>
 /// Nombre de un par para el log en lugar de su IP: el log no debe llevar direcciones (el jugador lo adjunta a los
-/// issues). La etiqueta es la misma para la misma dirección durante toda la sesión del juego, así que se puede seguir a
+/// reportes). La etiqueta es la misma para la misma dirección durante toda la sesión del juego, así que se puede seguir a
 /// un par por el log, pero cambia en cada arranque y no permite recuperar la IP.
 /// </summary>
 internal static class PeerLabel {

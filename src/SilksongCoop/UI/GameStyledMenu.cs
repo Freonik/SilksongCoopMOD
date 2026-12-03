@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using SilksongCoop.Util;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -266,6 +267,127 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         return button;
     }
 
+    // =====================================================================================================
+    // Cartel de Discord
+    // =====================================================================================================
+
+    private const float BannerWidth = 1200f;
+    private const float BannerHeight = 150f;
+    private const float BannerLogoHeight = 70f;
+
+    /// <summary>Color de la marca de Discord (#5865F2), casi opaco.</summary>
+    private static readonly Color BannerColor = new(0x58 / 255f, 0x65 / 255f, 0xF2 / 255f, 0.92f);
+
+    /// <summary>Recurso incrustado con el símbolo oficial de Discord (blanco, 528×400, sin modificar).</summary>
+    private const string DiscordLogoResource = "SilksongCoop.Assets.Discord-Symbol-White.png";
+
+    private static Sprite _discordLogo;
+
+    /// <summary>
+    /// Cartel de Discord: una franja del color de la marca con su logo blanco a la izquierda, el título y una línea más
+    /// pequeña debajo. Es un botón del juego por dentro (se elige con el mando y lleva sus adornos a los lados del título)
+    /// y se pulsa entero.
+    /// </summary>
+    protected MenuButton AddDiscordBanner(GameObject parent, string title, string subtitle, Action action) {
+        // En una fila propia: la página estira a todo el ancho lo que va suelto
+        var row = AddRow(parent, "DiscordBanner", BannerHeight + 16f, 0f);
+        var button = AddButton(row, title, action, 36, BannerWidth);
+        button.GetComponent<LayoutElement>().preferredHeight = BannerHeight;
+        var root = (RectTransform) button.transform;
+
+        var background = new GameObject("Background", typeof(RectTransform), typeof(Image));
+        background.transform.SetParent(root, false);
+        background.transform.SetAsFirstSibling();
+        Stretch((RectTransform) background.transform, 0f, 1f);
+        background.GetComponent<Image>().color = BannerColor;
+
+        var logo = DiscordLogo();
+        if (logo != null) {
+            var logoObject = new GameObject("Logo", typeof(RectTransform), typeof(Image));
+            logoObject.transform.SetParent(root, false);
+            var logoRect = (RectTransform) logoObject.transform;
+            logoRect.anchorMin = logoRect.anchorMax = new Vector2(0f, 0.5f);
+            var width = BannerLogoHeight * logo.rect.width / logo.rect.height;
+            logoRect.sizeDelta = new Vector2(width, BannerLogoHeight);
+            logoRect.anchoredPosition = new Vector2(48f + width / 2f, 0f);
+            var image = logoObject.GetComponent<Image>();
+            image.sprite = logo;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+        }
+
+        // El título es el texto del propio botón, en la mitad de arriba
+        var label = button.GetComponentInChildren<Text>(true);
+        label.fontStyle = FontStyle.Bold;
+        var labelRect = label.rectTransform;
+        labelRect.anchorMin = new Vector2(labelRect.anchorMin.x, 0.42f);
+        labelRect.anchorMax = new Vector2(labelRect.anchorMax.x, 0.98f);
+
+        var line = new GameObject("Subtitle", typeof(RectTransform), typeof(Text));
+        line.transform.SetParent(root, false);
+        Stretch((RectTransform) line.transform, 0.06f, 0.44f);
+        var text = line.GetComponent<Text>();
+        text.font = BodyFont;
+        text.fontSize = Mathf.RoundToInt(26 * BodyScale);
+        text.alignment = TextAnchor.MiddleCenter;
+        text.color = new Color(1f, 1f, 1f, 0.92f);
+        text.text = subtitle;
+        text.raycastTarget = false;
+        text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        return button;
+    }
+
+    /// <summary>Ocupa todo el ancho del padre, entre las alturas relativas dadas.</summary>
+    private static void Stretch(RectTransform rect, float bottom, float top) {
+        rect.anchorMin = new Vector2(0f, bottom);
+        rect.anchorMax = new Vector2(1f, top);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+    }
+
+    /// <summary>El logo, cargado una vez del recurso incrustado (null si no se pudo: el cartel queda sin él).</summary>
+    private static Sprite DiscordLogo() {
+        if (_discordLogo != null) {
+            return _discordLogo;
+        }
+
+        try {
+            using var stream = typeof(GameStyledMenu).Assembly.GetManifestResourceStream(DiscordLogoResource);
+            if (stream == null) {
+                Log.Warn($"Cartel de Discord: no está el recurso {DiscordLogoResource}");
+                return null;
+            }
+
+            var bytes = new byte[stream.Length];
+            var read = 0;
+            while (read < bytes.Length) {
+                var count = stream.Read(bytes, read, bytes.Length - read);
+                if (count <= 0) {
+                    break;
+                }
+
+                read += count;
+            }
+
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) {
+                name = "DiscordSymbolWhite", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp,
+                // Que no lo descargue el juego al cambiar de escena
+                hideFlags = HideFlags.DontUnloadUnusedAsset
+            };
+            if (!texture.LoadImage(bytes)) {
+                Log.Warn("Cartel de Discord: no se pudo leer el logo");
+                return null;
+            }
+
+            _discordLogo = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f));
+            _discordLogo.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            return _discordLogo;
+        } catch (Exception e) {
+            Log.Warn($"Cartel de Discord: no se pudo cargar el logo: {e.Message}");
+            return null;
+        }
+    }
+
     /// <summary>Cambia el texto de un botón ya creado.</summary>
     protected static void SetButtonText(MenuButton button, string text) {
         var label = button.GetComponentInChildren<Text>(true);
@@ -303,7 +425,7 @@ internal abstract class GameStyledMenu : MonoBehaviour {
     // =====================================================================================================
 
     private Text _reportIntro;
-    private readonly Text[] _reportSteps = new Text[5];
+    private readonly Text[] _reportSteps = new Text[4];
     private Text _reportStatus;
     private Text _reportPrivacy;
 
@@ -318,55 +440,50 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         }
 
         AddSpace(report, 14);
-        var buttons = AddRow(report, "Botones", 84, 24);
-        AddButton(buttons, Lang.T("Copiar registro", "Copy log"), () => SetReportStatus(Game.Features.BugReport.CopyLog()
-            ? Lang.T("¡Copiado! Ahora pégalo en GitHub (Ctrl+V).", "Copied! Now paste it on GitHub (Ctrl+V).")
-            : Lang.T("No se pudo copiar el registro: arrastra el SilksongCoop.log desde «Abrir carpeta».",
-                "Couldn't copy the log: drag SilksongCoop.log from \"Open folder\"."), true), 34, 400);
-        AddButton(buttons, Lang.T("Abrir GitHub", "Open GitHub"), () => {
-            if (!Game.Features.BugReport.OpenGitHub()) {
-                SetReportStatus(Lang.T("No se pudo abrir GitHub. Adjunta a mano el SilksongCoop.log (mira el README).",
-                    "Couldn't open GitHub. Attach SilksongCoop.log by hand (see the README)."), false);
+        // Solo Discord (ver BugReport): el cartel abre el servidor y la carpeta con el registro limpio; debajo, la carpeta sola
+        AddDiscordBanner(report, Lang.T("Reportar en Discord", "Report on Discord"),
+            Lang.T("Abre el servidor y tu registro limpio", "Opens the server and your clean log"), () => {
+            if (!Game.Features.BugReport.ReportOnDiscord()) {
+                SetReportStatus(Lang.T("No se pudo abrir Discord. La invitación está en el README.",
+                    "Couldn't open Discord. The invite link is in the README."), false);
             }
-        }, 34, 360);
-        AddButton(buttons, Lang.T("Abrir carpeta", "Open folder"), () => {
+        });
+        AddButton(report, Lang.T("Abrir carpeta del registro", "Open log folder"), () => {
             if (!Game.Features.BugReport.OpenFolder()) {
                 SetReportStatus(Lang.T("No se pudo abrir la carpeta. El README dice dónde está el SilksongCoop.log.",
                     "Couldn't open the folder. The README says where SilksongCoop.log is."), false);
             }
-        }, 34, 400);
+        }, 34);
         _reportStatus = AddText(report, string.Empty, 34);
         _reportPrivacy = AddParagraph(report, 28);
         _reportPrivacy.color = new Color(1f, 1f, 1f, 0.6f);
     }
 
-    /// <summary>Prepara el informe (copia limpia, portapapeles y dirección del issue) y enseña la página.</summary>
+    /// <summary>Prepara la copia limpia del registro y enseña la página.</summary>
     protected void ShowReportPage(int page) {
         // Los textos se ponen al abrirla, en el idioma de ahora
-        _reportIntro.text = Lang.T("Gracias por avisar. Con el registro se puede ver qué pasó; sin él casi nunca. Sigue estos pasos:",
-            "Thanks for letting us know. With the log we can see what happened; without it we almost never can. Follow these steps:");
+        _reportIntro.text = Lang.T("Gracias por avisar. Con el registro se puede ver qué pasó; sin él casi nunca. Repórtalo en el servidor de Discord:",
+            "Thanks for letting us know. With the log we can see what happened; without it we almost never can. Report it on the Discord server:");
         var steps = new[] {
-            Lang.T("Pulsa «Abrir GitHub»: se abre en el navegador el formulario con la versión y un resumen ya puestos (hace falta una cuenta de GitHub, que es gratis).",
-                "Press \"Open GitHub\": the form opens in your browser with the version and a summary already filled in (you need a GitHub account, which is free)."),
-            Lang.T("Rellena si eras el host o el invitado, cómo te conectaste, qué pasó y cómo repetirlo.",
-                "Fill in whether you were the host or the guest, how you connected, what happened and how to reproduce it."),
-            Lang.T("En «SilksongCoop.log y capturas», debajo del resumen, pega el registro (Ctrl+V): ya está copiado.",
-                "In \"SilksongCoop.log and screenshots\", below the summary, paste the log (Ctrl+V): it's already copied."),
-            Lang.T("Si GitHub dice que el texto es demasiado largo, pulsa «Abrir carpeta» y arrastra el SilksongCoop.log a ese campo.",
-                "If GitHub says the text is too long, press \"Open folder\" and drag SilksongCoop.log into that field."),
-            Lang.T("Añade capturas o un vídeo si ayudan y pulsa «Create».",
-                "Add screenshots or a video if they help and press \"Create\".")
+            Lang.T("Pulsa «Reportar en Discord»: se abren el servidor y la carpeta con tu registro ya limpio.",
+                "Press \"Report on Discord\": the server opens, and so does the folder with your log already cleaned."),
+            Lang.T("En #bug-reports pulsa «Report a bug»: elige Silksong, tu versión y si eras el host o el invitado, y cuenta qué pasó y cómo repetirlo.",
+                "In #bug-reports press \"Report a bug\": pick Silksong, your version and whether you were the host or the guest, and say what happened and how to reproduce it."),
+            Lang.T("Adjunta el SilksongCoop.log de la carpeta que se abrió (arrástralo al formulario).",
+                "Attach the SilksongCoop.log from the folder that opened (drag it into the form)."),
+            Lang.T("¿Sin cuenta de Discord? Crearla es gratis. El servidor está en inglés.",
+                "No Discord account? Creating one is free. The server is in English.")
         };
         for (var i = 0; i < _reportSteps.Length; i++) {
             _reportSteps[i].text = $"{i + 1}. {steps[i]}";
         }
 
-        _reportPrivacy.text = Lang.T("El registro va sin tu carpeta personal, tu nombre de usuario ni el del PC, direcciones IP, ID de Steam ni códigos de partida. Nada se envía solo: tú decides qué publicas en GitHub.",
-            "The log goes without your user folder, your user or PC name, IP addresses, Steam IDs or room codes. Nothing is sent on its own: you decide what you post on GitHub.");
+        _reportPrivacy.text = Lang.T("El registro va sin tu carpeta personal, tu nombre de usuario ni el del PC, direcciones IP, ID de Steam ni códigos de partida. Nada se envía solo: tú decides qué publicas en Discord.",
+            "The log goes without your user folder, your user or PC name, IP addresses, Steam IDs or room codes. Nothing is sent on its own: you decide what you post on Discord.");
         SetReportStatus(Game.Features.BugReport.Prepare()
-            ? Lang.T("El registro ya está copiado.", "The log is already copied.")
-            : Lang.T("No se pudo copiar el registro: arrastra el SilksongCoop.log desde «Abrir carpeta».",
-                "Couldn't copy the log: drag SilksongCoop.log from \"Open folder\"."), true);
+            ? Lang.T("Tu registro está listo en la carpeta (SilksongCoop.log).", "Your log is ready in the folder (SilksongCoop.log).")
+            : Lang.T("No se pudo preparar el registro. El README dice dónde está el SilksongCoop.log.",
+                "Couldn't prepare the log. The README says where SilksongCoop.log is."), true);
         ShowPage(page);
     }
 

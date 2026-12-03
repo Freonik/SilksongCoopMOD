@@ -5,8 +5,8 @@ using System.Text.RegularExpressions;
 namespace SilksongCoop.Util;
 
 /// <summary>
-/// El texto del informe de «Reportar un problema» (ver <c>BugReport</c>): el registro sin lo que identifica al jugador y
-/// un resumen que cabe en la dirección del issue. Sin nada de Unity, para probarlo fuera del juego (NetTests).
+/// El registro limpio de «Reportar un problema» (ver <c>BugReport</c>): sin lo que identifica al jugador, y un resumen o
+/// un recorte con lo que más ayuda cuando no cabe entero. Sin nada de Unity, para probarlo fuera del juego (NetTests).
 /// </summary>
 internal static class LogSummary {
     /// <summary>Del resumen: las primeras líneas (versiones del mod, del juego y de la API).</summary>
@@ -127,9 +127,8 @@ internal static class LogSummary {
     }
 
     /// <summary>
-    /// El registro para pegarlo entero en el issue, recortado a <paramref name="maxChars"/> si no cabe (el campo de GitHub
-    /// admite 65 536 caracteres): se quedan las primeras líneas (versiones) y el final, lo más reciente. Antes se cortaba
-    /// por delante y se perdían las versiones.
+    /// El registro recortado a <paramref name="maxChars"/> si no cabe: se quedan las primeras líneas (versiones) y el final,
+    /// lo más reciente. Antes se cortaba por delante y se perdían las versiones.
     /// </summary>
     public static string Clip(string log, int maxChars) {
         log ??= string.Empty;

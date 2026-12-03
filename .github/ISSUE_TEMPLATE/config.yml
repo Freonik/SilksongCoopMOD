@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Fallos, preguntas y ayuda en Discord / Bugs, questions and help on Discord
+    url: https://discord.gg/xAa9xr9P8h
+    about: Los fallos se reportan en #bug-reports con el botón «Report a bug» (el servidor está en inglés). / Report bugs in #bug-reports with the "Report a bug" button.
   - name: Problema de seguridad / Security problem
     url: https://github.com/Yesid-Robayo/SilksongCoopMOD/security/advisories/new
     about: Avísalo en privado, no en un issue público. / Report it privately, not in a public issue.

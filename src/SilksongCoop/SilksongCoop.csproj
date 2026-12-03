@@ -6,8 +6,8 @@
     <PropertyGroup>
         <AssemblyName>SilksongCoop</AssemblyName>
         <RootNamespace>SilksongCoop</RootNamespace>
-        <AssemblyVersion>0.8.0.0</AssemblyVersion>
-        <Version>0.8.0</Version>
+        <AssemblyVersion>0.9.0.0</AssemblyVersion>
+        <Version>0.9.0</Version>
         <TargetFramework>net472</TargetFramework>
         <LangVersion>latest</LangVersion>
         <Nullable>disable</Nullable>
@@ -23,6 +23,11 @@
         <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
         <GenerateDocumentationFile>false</GenerateDocumentationFile>
     </PropertyGroup>
+
+    <ItemGroup>
+        <!-- Símbolo oficial de Discord (kit de marca, sin modificar) para el cartel del servidor -->
+        <EmbeddedResource Include="Assets\Discord-Symbol-White.png" LogicalName="SilksongCoop.Assets.Discord-Symbol-White.png" />
+    </ItemGroup>
 
     <ItemGroup>
         <Reference Include="$(References)\Assembly-CSharp.dll" Private="False" />

@@ -1,98 +1,67 @@
 using System;
 using System.IO;
 using System.Text;
-using SilksongCoop.Plugin;
-using SilksongCoop.UI;
 using SilksongCoop.Util;
 using UnityEngine;
 
 namespace SilksongCoop.Game.Features;
 
 /// <summary>
-/// «Reportar un problema» (menú «Multijugador» del título y de la pausa): una página con los pasos y botones para copiar
-/// el registro, abrir el issue en GitHub con la versión y un resumen ya puestos, y abrir la carpeta con una copia limpia
-/// del registro para arrastrarla si el texto no cabe.
+/// «Reportar un problema» (menú «Multijugador» del título y de la pausa): una página con los pasos para reportarlo en el
+/// servidor de Discord, que tiene un formulario (#bug-reports) donde se adjunta el registro. Los reportes van solo a
+/// Discord: el mod ya no abre issues de GitHub.
 /// <para>
-/// El mod no envía nada por su cuenta: el jugador ve el texto y decide si lo publica. Antes se quita del registro lo que
-/// podría identificarlo (<see cref="LogSummary.Sanitize"/>: su carpeta personal, su usuario y el del PC, direcciones IP,
-/// ID de Steam y códigos de partida); la copia limpia se guarda en <see cref="ReportFolder"/>, nunca se abre el original.
+/// El mod no envía nada por su cuenta: abre la invitación del servidor en el navegador y la carpeta con una copia limpia
+/// del registro, que el jugador adjunta él mismo. A esa copia se le quita lo que podría identificarlo
+/// (<see cref="LogSummary.Sanitize"/>: su carpeta personal, su usuario y el del PC, direcciones IP, ID de Steam y códigos
+/// de partida); se guarda en <see cref="ReportFolder"/> y el original nunca se abre ni se toca.
 /// </para>
 /// </summary>
 internal static class BugReport {
-    private const string NewIssueUrl = "https://github.com/Yesid-Robayo/SilksongCoopMOD/issues/new";
-    private const string Template = "bug_report.yml";
-
-    /// <summary>Campos de la plantilla de issues (.github/ISSUE_TEMPLATE/bug_report.yml) que se rellenan.</summary>
-    private const string VersionField = "version";
-
-    private const string LogsField = "logs";
-
-    /// <summary>GitHub rechaza direcciones de más de unos 8 KB: en la dirección va un resumen y el registro se pega.</summary>
-    private const int MaxUrlLength = 7000;
-
-    private const int MaxSummaryChars = 6500;
-    private const int MinSummaryChars = 800;
-
-    /// <summary>Lo que cabe del registro para pegarlo en GitHub (su campo admite 65 536 caracteres, con el resumen).</summary>
-    private const int MaxClipboardChars = 55000;
+    /// <summary>Invitación permanente al servidor de Discord del proyecto (está en inglés). Único sitio del código con ella.</summary>
+    public const string DiscordInvite = "https://discord.gg/xAa9xr9P8h";
 
     /// <summary>Carpeta (dentro de la de datos del juego) con la copia limpia del registro.</summary>
     private const string ReportFolder = "SilksongCoop/BugReport";
 
-    private static string _clip;
-    private static string _url;
+    /// <summary>La carpeta preparada al abrir la página (<see cref="Prepare"/>).</summary>
     private static string _folder;
 
     /// <summary>
-    /// Al abrir la página: lee y limpia el registro, guarda la copia limpia, lo copia al portapapeles y arma la dirección
-    /// del issue. False si no se pudo (el jugador tendrá que adjuntar el registro a mano).
+    /// Al abrir la página: lee y limpia el registro y guarda la copia limpia. False si no se pudo (el jugador tendrá que
+    /// buscar el SilksongCoop.log a mano; el README dice dónde está).
     /// </summary>
     public static bool Prepare() {
         try {
             var log = LogSummary.Sanitize(ReadLog());
-            _url = IssueUrl(log);
-            _clip = LogSummary.Clip(log, MaxClipboardChars);
             _folder = Path.GetFullPath(Path.Combine(Application.persistentDataPath, ReportFolder));
             Directory.CreateDirectory(_folder);
             File.WriteAllText(Path.Combine(_folder, Log.FileName), log, new UTF8Encoding(false));
-            var copied = CopyLog();
-            Log.Info($"Reportar un problema: registro limpio de {log.Length} caracteres preparado{(copied ? " y copiado" : "")}");
-            return copied;
+            Log.Info($"Reportar un problema: registro limpio de {log.Length} caracteres preparado");
+            return true;
         } catch (Exception e) {
-            Log.Warn($"Reportar un problema: no se pudo preparar el informe: {e.Message}");
+            Log.Warn($"Reportar un problema: no se pudo preparar el registro limpio: {e.Message}");
             return false;
         }
     }
 
-    /// <summary>Vuelve a copiar el registro (por si el jugador copió otra cosa después).</summary>
-    public static bool CopyLog() {
-        if (_clip == null) {
-            return false;
-        }
-
+    /// <summary>Abre la invitación del servidor de Discord en el navegador.</summary>
+    public static bool OpenDiscord() {
         try {
-            GUIUtility.systemCopyBuffer = _clip;
+            Application.OpenURL(DiscordInvite);
+            Log.Info("Discord: se abre la invitación del servidor");
             return true;
         } catch (Exception e) {
-            Log.Warn($"Reportar un problema: no se pudo copiar el registro: {e.Message}");
+            Log.Warn($"Discord: no se pudo abrir la invitación: {e.Message}");
             return false;
         }
     }
 
-    /// <summary>Abre en el navegador el formulario del issue con la versión y el resumen.</summary>
-    public static bool OpenGitHub() {
-        if (_url == null) {
-            return false;
-        }
-
-        try {
-            Application.OpenURL(_url);
-            Log.Info("Reportar un problema: se abre la página del issue");
-            return true;
-        } catch (Exception e) {
-            Log.Warn($"Reportar un problema: no se pudo abrir GitHub: {e.Message}");
-            return false;
-        }
+    /// <summary>«Reportar en Discord»: el servidor y la carpeta con el registro limpio, para adjuntarlo al formulario.</summary>
+    public static bool ReportOnDiscord() {
+        var opened = OpenDiscord();
+        OpenFolder();
+        return opened;
     }
 
     /// <summary>Abre la carpeta con la copia limpia del registro.</summary>
@@ -108,33 +77,6 @@ internal static class BugReport {
             Log.Warn($"Reportar un problema: no se pudo abrir la carpeta del registro: {e.Message}");
             return false;
         }
-    }
-
-    private static string IssueUrl(string log) {
-        var url = string.Empty;
-        // Se prueba con todo y se va acortando hasta que la dirección ya codificada cabe
-        for (var chars = MaxSummaryChars; chars >= MinSummaryChars; chars = chars * 4 / 5) {
-            url = IssueUrl(log, chars);
-            if (url.Length <= MaxUrlLength) {
-                break;
-            }
-        }
-
-        return url;
-    }
-
-    private static string IssueUrl(string log, int summaryChars) {
-        var logs = new StringBuilder()
-            .AppendLine(Lang.T("⚠ IMPORTANTE: esto es solo un resumen. El SilksongCoop.log completo ya está copiado: pégalo " +
-                               "aquí debajo (Ctrl+V) antes de enviar el issue. Sin él casi nunca se puede saber qué pasó.",
-                "⚠ IMPORTANT: this is only a summary. The full SilksongCoop.log is already copied: paste it below (Ctrl+V) " +
-                "before submitting the issue. Without it we can rarely tell what happened."))
-            .AppendLine("```")
-            .AppendLine(LogSummary.Summary(log, summaryChars))
-            .AppendLine("```")
-            .ToString();
-        return $"{NewIssueUrl}?template={Template}&{VersionField}={Uri.EscapeDataString(CoopPlugin.ModVersion)}" +
-               $"&{LogsField}={Uri.EscapeDataString(logs)}";
     }
 
     /// <summary>El registro de esta sesión (abierto por el mod para escribir: se lee compartido).</summary>

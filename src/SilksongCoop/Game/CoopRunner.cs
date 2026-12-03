@@ -12,6 +12,7 @@ using SilksongCoop.Net.Crypto;
 using SilksongCoop.Net.Transport;
 using SilksongCoop.Plugin;
 using SilksongCoop.Session;
+using SilksongCoop.UI;
 using SilksongCoop.Util;
 using UnityEngine;
 
@@ -70,8 +71,10 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Se acabó de recoger a los invitados: ya se puede cerrar el juego.</summary>
     private static bool _quitReady;
 
-    /// <summary>Último estado legible de la conexión (para el menú y el registro).</summary>
-    public string Status { get; private set; } = "Sin partida";
+    /// <summary>Último estado legible de la conexión (para el menú y el registro). Sin partida, en el idioma de ahora.</summary>
+    public string Status => _status ?? Lang.T("Sin partida", "No game");
+
+    private string _status;
 
     /// <summary>Sesión que se cerró desde dentro de su propio Update: se libera al terminar el frame.</summary>
     private GameSession _closing;
@@ -190,7 +193,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         try {
             udp = new UdpTransport(port, new BufferPool(NetConstants.MaxDatagramSize));
         } catch (SocketException e) {
-            SetStatus($"No se pudo abrir el puerto {port}: {e.Message}");
+            SetStatus($"No se pudo abrir el puerto {port}: {e.Message}", $"Couldn't open port {port}: {e.Message}");
             return false;
         }
 
@@ -207,8 +210,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         Session = GameSession.Host(udp, code, GameSession.CleanName(name), CurrentScene(), CoopPlugin.SessionVersion, Log.Info,
             threaded: true);
         Wire(Session);
-        // Sin el código: el registro lo adjunta el jugador a los issues
-        SetStatus($"Partida abierta en el puerto {port}");
+        // Sin el código: el registro lo adjunta el jugador a sus reportes
+        SetStatus($"Partida abierta en el puerto {port}", $"Game open on port {port}");
         return true;
     }
 
@@ -217,7 +220,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         Leave();
         var code = RoomCode.Normalize(roomCode ?? string.Empty);
         if (!RoomCode.IsValid(code)) {
-            SetStatus("El código no es válido: son 8 letras o números, como ABCD-EFGH");
+            SetStatus("El código no es válido: son 8 letras o números, como ABCD-EFGH",
+                "The code isn't valid: it's 8 letters or numbers, like ABCD-EFGH");
             return false;
         }
 
@@ -231,7 +235,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         if (ip == null) {
-            SetStatus("No se encontró esa dirección");
+            SetStatus("No se encontró esa dirección", "That address wasn't found");
             return false;
         }
 
@@ -239,7 +243,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         try {
             transport = new UdpTransport(0);
         } catch (SocketException e) {
-            SetStatus($"No se pudo abrir la red: {e.Message}");
+            SetStatus($"No se pudo abrir la red: {e.Message}", $"Couldn't open the network: {e.Message}");
             return false;
         }
 
@@ -248,7 +252,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             CoopPlugin.SessionVersion, Log.Info, threaded: true);
         Wire(Session);
         // Sin la IP: el estado va al registro
-        SetStatus("Conectando con el host...");
+        SetStatus("Conectando con el host...", "Connecting to the host...");
         return true;
     }
 
@@ -298,7 +302,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         HostSettings.Detach();
         Log.SessionClock = null;
         session.Dispose();
-        SetStatus("Sin partida");
+        _status = null;
+        Log.Info("Sin partida");
     }
 
     private void Wire(GameSession session) {
@@ -316,7 +321,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Cocoons.Attach(session);
         Captures.Attach(session);
         Enemies.Attach(session, Players, Vitals);
-        session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}");
+        session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {
                 return;
@@ -325,7 +330,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             // Llega desde dentro de session.Update(): se cierra al terminar el frame de red
             _closing = session;
             _closingWasHost = session.IsHost;
-            SetStatus(DescribeDisconnect(reason));
+            SetStatus(DescribeDisconnect(reason, true), DescribeDisconnect(reason, false));
         };
         session.PlayerJoined += player => {
             if (!player.IsLocal) {
@@ -340,19 +345,27 @@ internal sealed class CoopRunner : MonoBehaviour {
         };
     }
 
-    private static string DescribeDisconnect(DisconnectReason reason) => reason switch {
-        DisconnectReason.Timeout => "Se perdió la conexión con la partida",
-        DisconnectReason.WrongCode => "El código no es el de la partida",
-        DisconnectReason.VersionMismatch => "El host usa otra versión del mod o del juego",
-        DisconnectReason.Full => "La partida está llena",
-        DisconnectReason.Kicked => "El host te sacó de la partida",
-        DisconnectReason.Rejected => "El host rechazó la conexión",
-        _ => "La partida se cerró"
+    private static string DescribeDisconnect(DisconnectReason reason, bool spanish) => reason switch {
+        DisconnectReason.Timeout => spanish ? "Se perdió la conexión con la partida" : "The connection to the game was lost",
+        DisconnectReason.WrongCode => spanish ? "El código no es el de la partida" : "That isn't the game's code",
+        DisconnectReason.VersionMismatch => spanish
+            ? "El host usa otra versión del mod o del juego"
+            : "The host uses another version of the mod or the game",
+        DisconnectReason.Full => spanish ? "La partida está llena" : "The game is full",
+        DisconnectReason.Kicked => spanish ? "El host te sacó de la partida" : "The host kicked you from the game",
+        DisconnectReason.Rejected => spanish ? "El host rechazó la conexión" : "The host rejected the connection",
+        _ => spanish ? "La partida se cerró" : "The game was closed"
     };
 
     private void SetStatus(string status) {
-        Status = status;
+        _status = status;
         Log.Info(status);
+    }
+
+    /// <summary>El estado en el idioma del juego para el menú; al registro va siempre en español.</summary>
+    private void SetStatus(string spanish, string english) {
+        _status = Lang.T(spanish, english);
+        Log.Info(spanish);
     }
 
     // =====================================================================================================

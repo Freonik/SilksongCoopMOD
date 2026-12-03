@@ -5,12 +5,13 @@
 **Un mod cooperativo para Hollow Knight: Silksong: juega todo el mundo con tus amigos, en tu red local o por
 internet.**
 
-![Versión](https://img.shields.io/badge/versión-0.8.0-7fb2ff)
+![Versión](https://img.shields.io/badge/versión-0.9.0-7fb2ff)
 ![Estado](https://img.shields.io/badge/estado-en%20desarrollo-f0a86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows-2f5fb3)
 ![Cargador](https://img.shields.io/badge/BepInEx-5.4.23.6-8c8c8c)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-apoya%20el%20proyecto-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/yesidrobayo)
+[![Discord](https://img.shields.io/badge/Discord-%C3%BAnete%20al%20servidor-5865F2?logo=discord&logoColor=white)](https://discord.gg/xAa9xr9P8h)
 
 [English](README.md) · **Español** · [Cambios](CHANGELOG.es.md)
 
@@ -49,8 +50,11 @@ mismo a la vez:
 ## Registro
 
 El mod escribe su propio registro en `<carpeta del juego>\BepInEx\SilksongCoop.log` (el de la vez anterior queda como
-`SilksongCoop.prev.log`). Si algo falla, adjúntalo en un *issue*. No lleva datos personales: ni nombres del PC o del
-usuario, ni rutas con tu carpeta de usuario, ni códigos de partida.
+`SilksongCoop.prev.log`). Si algo falla, repórtalo en el [servidor de Discord](https://discord.gg/xAa9xr9P8h) (está en
+inglés): en `#bug-reports`, pulsa «Report a bug», rellena el formulario y adjunta el registro. Desde el juego, «Reportar un
+problema» (en el menú «Multijugador» del título y de la pausa) abre el servidor y una carpeta con una copia limpia del
+registro. No lleva datos personales: ni nombres del PC o del usuario, ni rutas con tu carpeta de usuario, ni direcciones
+IP, ni códigos de partida.
 
 ## Compilar
 
@@ -73,5 +77,12 @@ Hace falta el SDK de .NET y el juego instalado.
 - Componentes de terceros y sus licencias: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 - **Uso de IA:** este mod se desarrolla con ayuda de herramientas de inteligencia artificial.
 - Licencia: [MIT](LICENSE).
+
+## Comunidad
+
+Únete al **[servidor de Discord](https://discord.gg/xAa9xr9P8h)** para pedir ayuda, reportar fallos con un formulario,
+encontrar con quién jugar y enterarte cuando sale una versión nueva. El servidor está en inglés.
+
+## Apoya el proyecto
 
 Si quieres apoyar el proyecto: **[Ko-fi](https://ko-fi.com/yesidrobayo)**.
