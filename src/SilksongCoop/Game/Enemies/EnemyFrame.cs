@@ -607,7 +607,13 @@ internal static class EnemyFrame {
         /// <see cref="RoomEvent.FromState"/> el estado y <see cref="RoomEvent.ActionIndex"/> la fase (0 empieza, 1 hizo
         /// el parry, 2 falló).
         /// </summary>
-        SharedFinal = 6
+        SharedFinal = 6,
+
+        /// <summary>
+        /// Estado de una FSM que dirige a un jefe (EnemySync.Directors): <see cref="RoomEvent.FsmId"/> es el enemigo que
+        /// la guía, <see cref="RoomEvent.Event"/> el nombre de la FSM y <see cref="RoomEvent.FromState"/> su estado.
+        /// </summary>
+        Director = 7
     }
 
     /// <summary>Acciones como mucho en un estado de FSM (los del juego tienen unas decenas).</summary>
@@ -656,7 +662,7 @@ internal static class EnemyFrame {
             FsmId = reader.ReadUInt();
             FromState = reader.ReadName(MaxNameBytes);
             Event = reader.ReadName(MaxNameBytes);
-            if (kind > (byte) RoomEventKind.SharedFinal || Event.Length == 0) {
+            if (kind > (byte) RoomEventKind.Director || Event.Length == 0) {
                 return false;
             }
 

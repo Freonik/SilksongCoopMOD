@@ -18,10 +18,27 @@ namespace SilksongCoop.Game.Features;
 /// antes a los caídos de esa sala, con la vida completa, para que vayan con el grupo;</item>
 /// <item>los que están en otra sala no se mueven: pueden ir con «Ir con…» cuando el capturado salga de la jaula.</item>
 /// </list>
+/// Recuperar el equipo: el juego lo devuelve en la escena de entrada de la pelea de la capa (Slab_16, «Start Inspect»,
+/// estado «Attack End»), y solo si Hornet llega sin capa por arriba. Esa sala se da por terminada con un bool del mundo
+/// (del anfitrión), así que un capturado que llegaba después se quedaba sin blasón, herramientas ni rosarios. Ahora:
+/// <list type="bullet">
+/// <item>cuando un jugador recupera su equipo ahí, los demás que siguen sin capa recuperan el suyo (cada uno lo que
+/// guardó al ser capturado), en cuanto tienen el mando;</item>
+/// <item>y quien sigue sin capa con la pelea ya terminada en el mundo lo recupera solo.</item>
+/// </list>
 /// </summary>
 internal sealed class CaptureSync {
     /// <summary>Atraparon a este jugador en esta sala (jugador → todos).</summary>
     public const MessageType Captured = (MessageType) 72;
+
+    /// <summary>Este jugador recuperó su equipo en la Losa (jugador → todos; sin datos).</summary>
+    public const MessageType Recovered = (MessageType) 75;
+
+    /// <summary>El blasón que pone la captura.</summary>
+    private const string CloaklessCrest = "Cloakless";
+
+    /// <summary>Cada cuánto se mira si Hornet sigue sin capa con la pelea de la capa ya terminada.</summary>
+    private const float RecoveryCheckSeconds = 1f;
 
     private const string CageScene = "Slab_03";
     private const string CageGate = "door_slabCaged";
@@ -37,6 +54,15 @@ internal sealed class CaptureSync {
     /// <summary>La captura la aplica el mod por la de un compañero: no se vuelve a avisar.</summary>
     private static bool _applyingGroup;
 
+    /// <summary>El equipo lo devuelve el mod: no se vuelve a avisar.</summary>
+    private static bool _applyingRecovery;
+
+    /// <summary>Quién recuperó el equipo y hace que lo recupere también Hornet local (null si nadie).</summary>
+    private string _recoverBy;
+
+    private float _nextRecoveryCheck;
+    private int _recovered;
+
     private GameSession _session;
 
     private string _pendingScene;
@@ -49,6 +75,7 @@ internal sealed class CaptureSync {
 
     static CaptureSync() {
         MessageRoutes.Register(Captured, Route.Everyone, reliable: true);
+        MessageRoutes.Register(Recovered, Route.Everyone, reliable: true);
     }
 
     public static void Install(Harmony harmony) {
@@ -60,6 +87,15 @@ internal sealed class CaptureSync {
 
         harmony.Patch(apply, postfix: new HarmonyMethod(typeof(CaptureSync), nameof(ApplyCapturedPostfix)));
         Log.Info("Gancho de captura: HeroSlabCapture.ApplyCaptured (captura en grupo)");
+
+        // Solo lo llama la escena de la Losa que devuelve el equipo
+        var restore = AccessTools.Method(typeof(HeroController), nameof(HeroController.RestoreTempStoredCurrency));
+        if (restore == null) {
+            Log.Error("No se encontró HeroController.RestoreTempStoredCurrency: el equipo de la Losa no se devolverá a los compañeros");
+            return;
+        }
+
+        harmony.Patch(restore, postfix: new HarmonyMethod(typeof(CaptureSync), nameof(RestorePostfix)));
     }
 
     public void Attach(GameSession session) {
@@ -67,10 +103,13 @@ internal sealed class CaptureSync {
         _current = this;
         _pendingScene = null;
         session.On(Captured, OnCaptured);
+        session.On(Recovered, OnRecovered);
+        _recoverBy = null;
     }
 
     public void Detach() {
         _session?.On(Captured, null);
+        _session?.On(Recovered, null);
         _session = null;
         if (_current == this) {
             _current = null;
@@ -176,8 +215,116 @@ internal sealed class CaptureSync {
         }
     }
 
-    /// <summary>Llamar cada frame: lleva a Hornet a la Losa en cuanto puede.</summary>
+    private static void RestorePostfix() {
+        if (_applyingRecovery) {
+            return;
+        }
+
+        try {
+            _current?.SendRecovered();
+        } catch (Exception e) {
+            Log.Warn($"Avisar del equipo recuperado: {e.Message}");
+        }
+    }
+
+    private void SendRecovered() {
+        _recoverBy = null;
+        Log.Info($"Hornet recuperó su equipo en {CoopRunner.CurrentScene()}: se avisa a todos");
+        if (_session == null || !_session.CanSend) {
+            return;
+        }
+
+        _session.Begin(Recovered);
+        _session.End();
+    }
+
+    private void OnRecovered(SessionPlayer from, PacketReader reader) {
+        if (from == null || !StillCaptured(PlayerData.instance)) {
+            return;
+        }
+
+        _recoverBy = from.Name.Length > 0 ? from.Name : $"jugador {from.Id}";
+        Log.Info($"El jugador {from.Id} recuperó su equipo en la Losa: Hornet recupera el suyo en cuanto tenga el mando");
+    }
+
+    private static bool IsCloakless(PlayerData pd) => pd != null && pd.CurrentCrestID == CloaklessCrest;
+
+    /// <summary>
+    /// Sin capa o con dinero guardado aparte: solo la captura guarda dinero aparte, y el juego, al guardar con la pelea de
+    /// la capa terminada, devuelve el blasón pero no el dinero.
+    /// </summary>
+    private static bool StillCaptured(PlayerData pd) =>
+        IsCloakless(pd) || pd != null && (pd.TempGeoStore > 0 || pd.TempShellShardStore > 0);
+
+    /// <summary>
+    /// Devuelve el equipo si toca (un compañero lo recuperó, o la pelea de la capa ya terminó en el mundo y Hornet sigue sin
+    /// capa) y Hornet tiene el mando.
+    /// </summary>
+    private void UpdateRecovery() {
+        var now = UnityEngine.Time.unscaledTime;
+        if (_recoverBy == null && now < _nextRecoveryCheck) {
+            return;
+        }
+
+        _nextRecoveryCheck = now + RecoveryCheckSeconds;
+        var pd = PlayerData.instance;
+        if (!StillCaptured(pd)) {
+            _recoverBy = null;
+            return;
+        }
+
+        if (_recoverBy == null && !pd.slab_cloak_battle_completed) {
+            return;
+        }
+
+        var gm = GameManager.instance;
+        var hero = HeroController.instance;
+        if (gm == null || hero == null || gm.IsInSceneTransition || hero.controlReqlinquished || pd.atBench ||
+            PartnerTravel.LocalBusy() != null) {
+            return;
+        }
+
+        var by = _recoverBy;
+        _recoverBy = null;
+        RecoverLocal(pd, by);
+    }
+
+    /// <summary>Lo que hace el juego en «Attack End» de la escena de Slab_16 que devuelve el equipo.</summary>
+    private void RecoverLocal(PlayerData pd, string by) {
+        var store = pd.TempGeoStore;
+        var shards = pd.TempShellShardStore;
+        _applyingRecovery = true;
+        try {
+            if (IsCloakless(pd)) {
+                ToolItemManager.ResetPreviousCrest();
+                // Como la escena del juego: borra el blasón anterior, así que se pone el primero disponible
+                pd.PreviousCrestID = string.Empty;
+                BindOrbHudFrame.SkipToNextAppear = true;
+                try {
+                    ToolItemManager.AutoEquip((ToolCrest) null, false, true);
+                } finally {
+                    BindOrbHudFrame.SkipToNextAppear = false;
+                }
+
+                pd.cloakOdour_slabFly = 100;
+            }
+
+            CurrencyManager.RestoreTempStoredCurrency();
+            _recovered++;
+            Log.Info($"Hornet recupera su equipo de la Losa ({(by != null ? $"lo recuperó {by}" : "la pelea de la capa ya terminó")}): blasón {pd.CurrentCrestID}, {store} rosarios y {shards} fragmentos");
+            Notice.Show(by != null
+                ? Lang.F("{0} recuperó el equipo: tú también recuperas el tuyo", "{0} got the gear back: you get yours back too", by)
+                : Lang.T("Recuperaste tu equipo de la Losa", "You got your gear back from the Slab"), 6f);
+        } catch (Exception e) {
+            Log.Error("Devolver el equipo de la Losa", e);
+        } finally {
+            _applyingRecovery = false;
+        }
+    }
+
+    /// <summary>Llamar cada frame: lleva a Hornet a la Losa en cuanto puede y le devuelve el equipo cuando toca.</summary>
     public void Update() {
+        UpdateRecovery();
         if (_pendingScene == null) {
             return;
         }
@@ -238,5 +385,5 @@ internal sealed class CaptureSync {
         }
     }
 
-    public string Describe() => $"capturas avisadas {_sent}, en grupo {_joined}{(_pendingScene != null ? $", esperando para ir desde {_pendingScene}" : string.Empty)}";
+    public string Describe() => $"capturas avisadas {_sent}, en grupo {_joined}, equipos devueltos {_recovered}{(_pendingScene != null ? $", esperando para ir desde {_pendingScene}" : string.Empty)}";
 }

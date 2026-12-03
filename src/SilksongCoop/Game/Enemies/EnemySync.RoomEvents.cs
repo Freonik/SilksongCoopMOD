@@ -393,6 +393,7 @@ internal sealed partial class EnemySync {
             EnemyFrame.RoomEventKind.ToOwner => $"al dueño de la marioneta, FSM {fromState}",
             EnemyFrame.RoomEventKind.FinalSequence => $"final propio del jefe desde {fromState}",
             EnemyFrame.RoomEventKind.SharedFinal => $"final compartido en {fromState}, fase {_writeRoomEvent.ActionIndex}",
+            EnemyFrame.RoomEventKind.Director => $"el director pasa a {fromState}",
             _ => $"FSM {fsmId:x8} en {fromState}"
         };
         Log.Info($"Evento de sala {name} ({what}): se avisa a la sala");
@@ -475,6 +476,11 @@ internal sealed partial class EnemySync {
 
             if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.SharedFinal) {
                 ApplySharedFinal(from, _readRoomEvent);
+                return;
+            }
+
+            if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.Director) {
+                ApplyDirector(from, _readRoomEvent);
                 return;
             }
 

@@ -16,6 +16,9 @@ namespace SilksongCoop.Game.Enemies;
 /// <item>la copia que explota primero, en cualquier PC, avisa con su posición, y en los demás PC su copia va a ese punto y
 /// explota (<c>Break</c>);</item>
 /// <item>si una Hornet la devuelve de un golpe, los demás PC reciben la nueva posición y velocidad.</item>
+/// <item>lo que se mueve solo con su FSM (sin ser proyectil) acaba en los demás PC cuando se apaga en el que lo creó:
+/// la ola extra del rugido de los Bailarines de Engranaje («Roar Wave Emitter Extra») da vueltas hasta que su creador le
+/// manda que acabe, y en la copia, sin creador que se lo diga, no acababa nunca.</item>
 /// </list>
 /// Cada lanzamiento se reconoce por quién lo lanzó y un número suyo, no por el objeto: el pool reutiliza los objetos.
 /// </summary>
@@ -41,7 +44,15 @@ internal sealed partial class EnemySync {
         public SimpleProjectile Simple;
         public bool Ended;
         public float SeenActiveAt;
+
+        /// <summary>Creado aquí y manejado por su FSM: cuando se apaga, se avisa a los demás.</summary>
+        public bool LocalLifetime;
+
+        public bool WasActive;
     }
+
+    /// <summary>Lo creado aquí que se maneja con su FSM, para avisar cuando se apague (cada frame: son pocos).</summary>
+    private readonly List<Launched> _lifetimes = new();
 
     private readonly Dictionary<uint, Launched> _launched = new();
     private readonly Dictionary<int, Launched> _launchedByObject = new();
@@ -78,19 +89,20 @@ internal sealed partial class EnemySync {
     /// <summary>Lo que este PC acaba de mandar crear en los demás: se sigue con el número que viaja.</summary>
     private ushort TrackLaunchedLocal(GameObject go) {
         var seq = ++_launchSeq;
-        TrackLaunched(LaunchedKey(_session.LocalId, seq), go);
+        TrackLaunched(LaunchedKey(_session.LocalId, seq), go, true);
         return seq;
     }
 
-    private void TrackLaunched(uint key, GameObject go) {
+    private void TrackLaunched(uint key, GameObject go, bool local = false) {
         if (go == null || _launched.Count >= MaxLaunched) {
             return;
         }
 
-        // Solo lo que explota con un método que se pueda forzar
+        // Lo que explota con un método que se pueda forzar, o lo que se maneja con su FSM (acaba cuando se apaga)
         var fireball = go.GetComponent<FireballProjectile>();
         var simple = go.GetComponent<SimpleProjectile>();
-        if (fireball == null && simple == null) {
+        var fsmDriven = fireball == null && simple == null && go.GetComponent<PlayMakerFSM>() != null;
+        if (fireball == null && simple == null && !fsmDriven) {
             return;
         }
 
@@ -106,10 +118,44 @@ internal sealed partial class EnemySync {
             Body = go.GetComponent<Rigidbody2D>(),
             Fireball = fireball,
             Simple = simple,
-            SeenActiveAt = Time.unscaledTime
+            SeenActiveAt = Time.unscaledTime,
+            LocalLifetime = local && fsmDriven,
+            WasActive = go.activeInHierarchy
         };
         _launched[key] = launched;
         _launchedByObject[objectId] = launched;
+        if (launched.LocalLifetime) {
+            _lifetimes.Add(launched);
+        }
+    }
+
+    /// <summary>Cada frame: lo creado aquí con FSM que se apagó acaba también en los demás PC.</summary>
+    private void UpdateLifetimes() {
+        for (var i = _lifetimes.Count - 1; i >= 0; i--) {
+            var launched = _lifetimes[i];
+            var go = launched.Go;
+            if (go != null && go.activeInHierarchy) {
+                launched.WasActive = true;
+                continue;
+            }
+
+            if (launched.Ended || !launched.WasActive || go == null) {
+                // Nunca se encendió (o ya se avisó): si lleva un rato así, se deja
+                if (launched.Ended || go == null || Time.unscaledTime - launched.SeenActiveAt > LaunchedGrace) {
+                    _lifetimes.RemoveAt(i);
+                }
+
+                continue;
+            }
+
+            launched.Ended = true;
+            _lifetimes.RemoveAt(i);
+            try {
+                SendLaunched(launched, LaunchedKind.End);
+            } catch (Exception e) {
+                Log.Warn($"Avisar de que acabó «{go.name}»: {e.Message}");
+            }
+        }
     }
 
     /// <summary>Olvida lo lanzado que ya no existe o lleva un rato apagado.</summary>
@@ -143,6 +189,7 @@ internal sealed partial class EnemySync {
     private void ClearLaunched() {
         _launched.Clear();
         _launchedByObject.Clear();
+        _lifetimes.Clear();
     }
 
     private Launched LaunchedOf(Component component) {
@@ -257,6 +304,9 @@ internal sealed partial class EnemySync {
                     launched.Fireball.Break();
                 } else if (launched.Simple != null) {
                     launched.Simple.Break();
+                } else {
+                    // Lo de FSM: se apagó en el que lo creó
+                    launched.Go.SetActive(false);
                 }
 
                 _launchedForced++;

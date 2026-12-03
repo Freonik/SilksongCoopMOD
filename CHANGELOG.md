@@ -50,6 +50,14 @@
   - The Phantom's needle flies, sticks and comes back the same on every PC (loose objects a boss throws follow the PC
     that moves it). Before, on the partner's screen it stayed stuck wherever it was, and a second one sometimes flashed.
   - The "Parry" prompt only shows on each player's own screen, no longer repeated from the PC moving the boss.
+  - Cogwork Dancers: the dance director (which randomly picks patterns, positions and hazards) runs only on the PC that
+    moves the dancers, and the others follow its steps. Before, each PC danced its own pattern.
+  - Self-running effects a boss creates (the Dancers' extra roar wave) end on every PC when they end on the one that
+    created them. Before, they kept going forever on the partner's screen.
+- **Slab gear:** when a captured player gets their gear back in the Slab, everyone else still without a cloak gets
+  theirs back too (crest, tools and stored rosaries), with a notice. Anyone still cloakless once the cloak fight is
+  done in the world gets it back on their own. Before, a partner who arrived after someone else finished that fight
+  was left without their gear.
 - **Cleaned-up log:** tidier and easier to share in a report.
 - **The mod's notices show at the bottom right**, clear of the game's HUD and the partner's.
 

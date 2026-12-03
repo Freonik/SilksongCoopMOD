@@ -372,6 +372,10 @@ internal sealed partial class EnemySync {
     /// </summary>
     private static bool SharedFinalPrefix(Fsm __instance, object[] __args) {
         var sync = _current;
+        if (sync != null && sync._directors.Count > 0 && sync.BlocksDirectorEvent(__instance)) {
+            return false;
+        }
+
         var run = sync?._shared;
         if (run == null || run.Failed || run.Succeeded || __args.Length == 0 || __args[0] is not FsmEvent fsmEvent ||
             run.Enemy.MainFsm == null || run.Enemy.MainFsm.Fsm != __instance || __instance.ActiveStateName != run.Spec.Wait) {

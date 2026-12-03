@@ -355,6 +355,7 @@ internal sealed partial class EnemySync {
         _fsmOwners.Clear();
         _rigs.Clear();
         _shared = null;
+        _directors.Clear();
         _sourceOwners.Clear();
         PendingSounds.Clear();
         PendingSpawns.Clear();
@@ -411,7 +412,9 @@ internal sealed partial class EnemySync {
         UpdateTakeovers(now);
         UpdatePuppets();
         UpdateSharedFinal();
+        UpdateDirectors();
         SweepLaunched(now);
+        UpdateLifetimes();
         if (_session.CanSend) {
             CheckRevived();
             CheckFinalSequences();
@@ -486,6 +489,12 @@ internal sealed partial class EnemySync {
                 LinkFollowers();
             } catch (Exception e) {
                 Log.Error($"Enemigos que maneja otro en {_scene}", e);
+            }
+
+            try {
+                ScanDirectors();
+            } catch (Exception e) {
+                Log.Error($"Directores de jefe de {_scene}", e);
             }
 
             try {
