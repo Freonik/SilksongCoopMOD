@@ -19,6 +19,8 @@
 - **Travel together:** when someone travels by bell or by tube, whoever is in their room gets a notice and, in the
   pause menu (Partners), "Travel too" for a minute and a half: pressing it takes them to the same destination. Nobody
   travels without accepting. Those in another room only see where they went.
+- **World counters add up everyone's part:** berries sold, drinks bought, a character's friendship or what was bought
+  from the courier count what each player did, even at the same time.
 
 ## Unreleased (0.11.0)
 

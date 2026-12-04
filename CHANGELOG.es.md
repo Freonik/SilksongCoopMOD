@@ -19,6 +19,8 @@
 - **Viajar juntos:** cuando alguien viaja en campana o en tubo, a los que están en su sala les sale un aviso y, en la
   pausa (Compañeros), «Viajar también» durante un minuto y medio: si lo pulsan, llegan al mismo destino. Nadie viaja
   sin aceptarlo. Los que están en otra sala solo ven adónde fue.
+- **Contadores del mundo que suman lo de todos:** las bayas vendidas, las bebidas compradas, la amistad de un personaje
+  o lo comprado al mensajero cuentan lo que hizo cada uno, aunque lo hagan a la vez.
 
 ## Sin publicar (0.11.0)
 

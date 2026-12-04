@@ -47,7 +47,13 @@ internal sealed partial class SharedProgress {
         SetAdd = 4,
         SceneBool = 5,
         SceneInt = 6,
-        GeoRock = 7
+        GeoRock = 7,
+
+        /// <summary>Un contador: lo que subió (o bajó) en ese PC, que se suma al de cada uno.</summary>
+        IntAdd = 8,
+
+        /// <summary>Una máscara de bits: los bits de ese PC se unen a los de cada uno.</summary>
+        IntOr = 9
     }
 
     private struct Change {
@@ -82,6 +88,19 @@ internal sealed partial class SharedProgress {
         // Hacia dónde pasea un personaje: cada PC mueve su copia y lo apunta (rebotaría entre los dos sin cambiar nada)
         "FisherWalkerDirection"
     };
+
+    /// <summary>
+    /// Contadores del mundo: si dos jugadores los suben casi a la vez (cada uno en su PC), con «gana el último» se perdería
+    /// una subida. Viajan como lo que cambió y cada PC lo suma al suyo.
+    /// </summary>
+    private static readonly HashSet<string> Counters = new() {
+        "BlueAssistantBloodCount", "GrubFarmerSilkGrubsSold", "HalfwayDrinksPurchased", "bonetownPilgrimHornedCount",
+        "bonetownPilgrimRoundCount", "druidMossBerriesSold", "garmondEncounters_act3", "pilbyFriendship",
+        "pinGalleriesCompleted", "songChevalierEncounters", "vampireGnatDeaths", "PinGalleryWallet", "dicePilgrimBank"
+    };
+
+    /// <summary>Máscaras de bits del mundo (lo comprado al mensajero): los bits de cada uno se unen.</summary>
+    private static readonly HashSet<string> BitMasks = new() { "BelltownCouriersPurchasedDlgBitmask" };
 
     private static readonly FieldInfo[] BoolFields;
     private static readonly Func<PlayerData, bool>[] BoolGetters;
@@ -378,9 +397,12 @@ internal sealed partial class SharedProgress {
         for (var i = 0; i < IntGetters.Length; i++) {
             var value = IntGetters[i](playerData);
             if (value != _ints[i]) {
+                var name = IntFields[i].Name;
+                var delta = value - _ints[i];
                 _ints[i] = value;
-                NoteFirst(IntFields[i].Name, value.ToString());
-                Send(new Change { Kind = Kind.Int, Index = (ushort) i, Value = value });
+                NoteFirst(name, value.ToString());
+                var kind = Counters.Contains(name) ? Kind.IntAdd : BitMasks.Contains(name) ? Kind.IntOr : Kind.Int;
+                Send(new Change { Kind = kind, Index = (ushort) i, Value = kind == Kind.IntAdd ? delta : value });
             }
         }
 
@@ -492,6 +514,8 @@ internal sealed partial class SharedProgress {
         switch (change.Kind) {
             case Kind.Bool:
             case Kind.Int:
+            case Kind.IntAdd:
+            case Kind.IntOr:
                 writer.WriteUShort(change.Index);
                 writer.WriteInt(change.Value);
                 break;
@@ -520,6 +544,14 @@ internal sealed partial class SharedProgress {
                 change.Index = reader.ReadUShort();
                 change.Value = reader.ReadInt();
                 return change.Index < IntFields.Length;
+            case Kind.IntAdd:
+                change.Index = reader.ReadUShort();
+                change.Value = reader.ReadInt();
+                return change.Index < IntFields.Length && Counters.Contains(IntFields[change.Index].Name);
+            case Kind.IntOr:
+                change.Index = reader.ReadUShort();
+                change.Value = reader.ReadInt();
+                return change.Index < IntFields.Length && BitMasks.Contains(IntFields[change.Index].Name);
             case Kind.Text:
                 change.Index = reader.ReadUShort();
                 change.Id = reader.ReadString(256);
@@ -593,6 +625,21 @@ internal sealed partial class SharedProgress {
                     before = _ints[change.Index];
                     IntSetters[change.Index](playerData, change.Value);
                     _ints[change.Index] = change.Value;
+                    break;
+                case Kind.IntAdd: {
+                    // A lo que hay en este PC (con lo que haya subido aquí y aún no se envió) se le suma lo del otro
+                    field = IntFields[change.Index].Name;
+                    before = _ints[change.Index];
+                    var current = IntGetters[change.Index](playerData);
+                    IntSetters[change.Index](playerData, Math.Max(0, current + change.Value));
+                    _ints[change.Index] = Math.Max(0, before + change.Value);
+                    break;
+                }
+                case Kind.IntOr:
+                    field = IntFields[change.Index].Name;
+                    before = _ints[change.Index];
+                    IntSetters[change.Index](playerData, IntGetters[change.Index](playerData) | change.Value);
+                    _ints[change.Index] = before | change.Value;
                     break;
                 case Kind.Text:
                     field = TextFields[change.Index].Name;
