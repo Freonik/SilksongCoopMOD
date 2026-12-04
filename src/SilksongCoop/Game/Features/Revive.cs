@@ -130,6 +130,9 @@ internal sealed partial class Revive {
     /// <summary>Si Hornet local está con la animación de levantarse (el control vuelve al acabar).</summary>
     public bool Waking => _wakeUntil > 0f;
 
+    /// <summary>Si un compañero está caído o sin vida (lo que se sepa en este PC: la lista del anfitrión o su vida).</summary>
+    public bool IsDowned(ushort id) => _downed.Contains(id) || _vitals?.Get(id) is { Dead: true };
+
     static Revive() {
         MessageRoutes.Register(Downed, Route.Server, reliable: true);
         MessageRoutes.Register(ReviveRequest, Route.Server, reliable: true);

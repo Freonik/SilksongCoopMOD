@@ -51,6 +51,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public ChallengeNotices Challenges { get; } = new();
     public FleaScoreboard Fleas { get; } = new();
     public RunnerMirror Runner { get; } = new();
+    public LavaSync Lava { get; } = new();
     public KeyDoors Keys { get; } = new();
 
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
@@ -145,6 +146,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             PartnerNeedolin.Install(harmony);
         } catch (Exception e) {
             Log.Error("Needolin a dúo (solo contará el Needolin propio)", e);
+        }
+
+        try {
+            LavaSync.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Una sola lava (las caídas de los compañeros no pararán la lava)", e);
         }
 
         try {
@@ -369,6 +376,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Challenges.Detach();
         Fleas.Detach();
         Runner.Detach();
+        Lava.Detach();
         Keys.Detach();
         Progress.Detach();
         Hud.Detach();
@@ -413,6 +421,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Challenges.Attach(session, Progress);
         Fleas.Attach(session);
         Runner.Attach(session);
+        Lava.Attach(session, Players, Revive);
         Keys.Attach(session, World);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
@@ -560,6 +569,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Runner.Update(scene);
         } catch (Exception e) {
             Log.Error("El corredor de las carreras", e);
+        }
+
+        try {
+            Lava.Update(scene);
+        } catch (Exception e) {
+            Log.Error("La lava compartida", e);
         }
 
         try {

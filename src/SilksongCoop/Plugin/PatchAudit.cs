@@ -58,6 +58,7 @@ internal static class PatchAudit {
         "HealthManager.TakeDamage",
         "HeroController.AddHealth",
         "HeroController.Die",
+        "HeroController.HazardRespawnReset",
         "HeroController.NailHitEnemy",
         "HeroController.RestoreTempStoredCurrency",
         "HeroController.SilkGain",

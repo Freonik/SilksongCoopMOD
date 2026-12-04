@@ -4,6 +4,9 @@
 
 ## Sin publicar (0.13.0)
 
+- **Una sola lava en el desafío de lava:** la lava que sube es la misma para todos y persigue al jugador en pie más
+  bajo. Si cae cualquiera, la lava se para y baja como cuando juegas solo, para todos. Antes cada uno tenía su propia lava,
+  que solo lo perseguía a él.
 - **Las carreras contra el corredor se ven en la sala:** cuando alguien reta al corredor, los demás que están en la
   cueva lo ven correr junto a su compañero. Antes se quedaba quieto en su sitio mientras la Hornet del otro corría sola.
 - **Juegos de las pulgas como competencia:** si varios juegan a la vez el mismo juego de las pulgas, cada uno juega su
