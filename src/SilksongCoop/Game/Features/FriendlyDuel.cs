@@ -528,8 +528,8 @@ internal sealed class FriendlyDuel {
     private void BuildHud() {
         _hud = CoopHudCanvas.NewGroup("SilksongCoopDuel");
         _hud.anchorMin = _hud.anchorMax = new Vector2(0.5f, 1f);
-        // Debajo del aviso de conexión (que va a -250), para que no se tapen
-        _hud.anchoredPosition = new Vector2(0f, -340f);
+        // Arriba, entre el aviso de revivir (-70) y el de conexión (-250), sin taparse con ninguno
+        _hud.anchoredPosition = new Vector2(0f, -160f);
         _hudBackground = CoopHudCanvas.NewImage("Fondo", _hud, null, new Vector2(400f, 92f), new Color(0f, 0f, 0f, 0.6f));
         _hudBackground.rectTransform.anchorMin = _hudBackground.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
         _hudTitle = CoopHudCanvas.NewText("Título", _hud, 32, TextAnchor.MiddleCenter, title: true);

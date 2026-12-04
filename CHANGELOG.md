@@ -2,6 +2,10 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.24.0)
+
+- **Duel banner higher up:** it now sits near the top edge of the screen so it does not cover the middle of the fight.
+
 ## Unreleased (0.23.0)
 
 - **More scenery that matches on every screen:** electric grass also crackles when a partner's Hornet walks through it,

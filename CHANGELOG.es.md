@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.24.0)
+
+- **Letrero del duelo más arriba:** sube cerca del borde de arriba de la pantalla para no tapar el centro de la pelea.
+
 ## Sin publicar (0.23.0)
 
 - **Más escenario igual en todas las pantallas:** la hierba eléctrica chisporrotea también cuando pasa la Hornet de un
