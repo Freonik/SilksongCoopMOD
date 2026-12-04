@@ -46,6 +46,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Mensajes rápidos y marcas para los compañeros.</summary>
     public QuickChat Chat { get; } = new();
     public CapeColor Cape { get; } = new();
+    public SharedProgress Progress { get; } = new();
+    public RoomRecheck Rooms { get; } = new();
+    public KeyDoors Keys { get; } = new();
 
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
     public DesyncCheck Desync { get; } = new();
@@ -125,6 +128,14 @@ internal sealed class CoopRunner : MonoBehaviour {
             global::SilksongCoop.Game.Enemies.EnemySync.Install(harmony);
         } catch (Exception e) {
             Log.Error("Los ganchos de los enemigos (los golpes a enemigos de otro PC no llegarán)", e);
+        }
+
+        // El mundo compartido en vivo: objetos de las salas
+        try {
+            SharedProgress.Install(harmony);
+            CoopSaves.GuestSaving += _ => SharedProgress.FlushNow();
+        } catch (Exception e) {
+            Log.Error("Los objetos de sala compartidos (se compartirán al volver a entrar al mundo)", e);
         }
 
         // Caer en vez de morir y levantar con bind: si falla, el juego muere como siempre
@@ -305,6 +316,9 @@ internal sealed class CoopRunner : MonoBehaviour {
         Desync.Detach();
         Chat.Detach();
         Cape.Detach();
+        Rooms.Detach();
+        Keys.Detach();
+        Progress.Detach();
         Hud.Detach();
         Connection.Detach();
         Gifts.Detach();
@@ -338,6 +352,9 @@ internal sealed class CoopRunner : MonoBehaviour {
         Enemies.Attach(session, Players, Vitals);
         Chat.Attach(session, Enemies);
         Cape.Attach(session, Players);
+        Progress.Attach(session);
+        Rooms.Attach(session, Progress);
+        Keys.Attach(session, World);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {
@@ -478,6 +495,24 @@ internal sealed class CoopRunner : MonoBehaviour {
             Cape.LateUpdate();
         } catch (Exception e) {
             Log.Error("El color de la capa", e);
+        }
+
+        try {
+            Progress.Update();
+        } catch (Exception e) {
+            Log.Error("El mundo compartido", e);
+        }
+
+        try {
+            Rooms.Update(scene);
+        } catch (Exception e) {
+            Log.Error("La sala ante los cambios del mundo", e);
+        }
+
+        try {
+            Keys.Update(scene);
+        } catch (Exception e) {
+            Log.Error("Las cerraduras con llave", e);
         }
 
         try {

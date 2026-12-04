@@ -2,6 +2,19 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.12.0)
+
+- **The world is shared live:** whatever anyone does changes everyone's world right away, even alone in another room:
+  characters talked to, bosses beaten, quests and rumours, rooms visited and drawn on the map, and each room's objects
+  (levers, walls, doors, rocks). Before, what a guest did away from the host wasn't kept in the saved world. An object
+  that's already open never closes again because someone had the room loaded from before.
+- **Your room sees it right away:** if a partner changes something in the world (a character leaving, something
+  appearing, a quest accepted), it also changes in the room you're in, without re-entering. If you're talking or in a
+  scene, it waits until it ends. A character your partner talks to in front of you doesn't vanish halfway.
+- **Locked doors for everyone:** when someone opens a lock, whoever is in that room sees it open. The key is used up
+  for everyone: if you don't have one, the next one you get will already be used. A room's levers, walls and doors reach
+  the others right away, not when leaving it.
+
 ## Unreleased (0.11.0)
 
 - **Partners on the map:** with the map open (the quick map or the inventory map, zoomed into the area), each partner

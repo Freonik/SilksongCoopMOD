@@ -1,0 +1,675 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
+using HutongGames.PlayMaker;
+using SilksongCoop.Session;
+using SilksongCoop.Util;
+using UnityEngine;
+
+namespace SilksongCoop.Game.World;
+
+/// <summary>
+/// La sala actual ve al momento lo que otro jugador cambia en el mundo. Los datos del mundo ya llegan a este PC
+/// (<see cref="SharedProgress"/>), pero el juego solo los mira al cargar la sala: un personaje que se fue, una puerta que
+/// otro abrió o una misión que otro aceptó no cambiaban aquí hasta volver a entrar. Al llegar un cambio, lo que en esta
+/// sala depende de ese dato se evalúa otra vez, como al cargarla (como <c>QuestNpcSync</c> en HK):
+/// <list type="bullet">
+/// <item>Los componentes que encienden o apagan según un dato (<c>DeactivateIfPlayerdataTrue/False</c>,
+/// <c>ActivateIfPlayerdataTrue</c>, <c>DeactivatePlayerDataTest</c>, <c>TestGameObjectActivator</c>,
+/// <c>PlayerDataTestResponse</c>): se apunta qué quería cada uno al cargar la sala y, si con el dato nuevo quiere otra
+/// cosa, se hace. Lo que apagó él vuelve si ya no lo apagaría; lo que estaba apagado por otra cosa no se toca.</item>
+/// <item>Las FSM que leen el dato al empezar y en ese camino solo enseñan o esconden cosas vuelven a su estado inicial.
+/// Las que crean objetos, cambian datos, hablan o mueven la cámara no (repetirlas lo haría dos veces).</item>
+/// <item>Un personaje no se apaga delante de este jugador si el compañero que cambió el dato está en esta sala: en su PC
+/// el juego tampoco lo quita hasta volver a entrar (sigue ahí tras hablarle).</item>
+/// <item>Nada se toca en una conversación o cinemática de este jugador (Hornet sin control): se espera a que acabe.</item>
+/// <item>Las misiones (<c>QuestCompletionData</c>) también: el juego guarda una lista de las aceptadas que se renueva al
+/// subir su versión (<c>QuestManager.IncrementVersion</c>).</item>
+/// </list>
+/// </summary>
+internal sealed class RoomRecheck {
+    /// <summary>Nombre con el que se apunta lo que lee de las misiones (un dato con clase de PlayerData).</summary>
+    private const string QuestField = "QuestCompletionData";
+
+    /// <summary>Estados como mucho que se recorren desde el inicio de una FSM buscando lo que lee.</summary>
+    private const int MaxStartStates = 24;
+
+    private sealed class Toggle {
+        public MonoBehaviour Component;
+        public string Kind;
+
+        /// <summary>Lo que quería al mirar por última vez: encendido (true) o apagado.</summary>
+        public bool Wanted;
+
+        public Func<bool> Want;
+        public Action<bool> Apply;
+
+        /// <summary>Lo que enciende o apaga (para no apagar a un personaje delante de este jugador).</summary>
+        public GameObject Target;
+    }
+
+    private SharedProgress _progress;
+    private GameSession _session;
+    private string _scene = string.Empty;
+    private readonly Dictionary<string, List<Toggle>> _toggles = new();
+    private readonly Dictionary<string, List<PlayMakerFSM>> _startReaders = new();
+    private readonly List<string> _pending = new();
+    private readonly HashSet<string> _changedHere = new();
+    private int _rechecked;
+
+    private static readonly Dictionary<(Type, string), FieldInfo> FieldCache = new();
+    private static readonly Dictionary<Type, FieldInfo[]> ReadFields = new();
+    private static readonly MethodInfo IncrementQuestVersion = AccessTools.Method(typeof(QuestManager), "IncrementVersion");
+    private static readonly MethodInfo ResponseEvaluate = AccessTools.Method(typeof(PlayerDataTestResponse), "Evaluate");
+    private static bool _warnedReflection;
+
+    public void Attach(GameSession session, SharedProgress progress) {
+        _session = session;
+        _progress = progress;
+        progress.RemoteChanged += OnRemoteChange;
+        Clear();
+        _scene = string.Empty;
+    }
+
+    public void Detach() {
+        if (_progress != null) {
+            _progress.RemoteChanged -= OnRemoteChange;
+        }
+
+        _progress = null;
+        _session = null;
+        Clear();
+        _scene = string.Empty;
+    }
+
+    private void Clear() {
+        _toggles.Clear();
+        _startReaders.Clear();
+        _pending.Clear();
+        _changedHere.Clear();
+    }
+
+    private void OnRemoteChange(string field, int before, bool isBool, ushort origin) {
+        if (field == QuestField) {
+            // Las listas de misiones aceptadas y activas se guardan hasta que sube la versión
+            try {
+                IncrementQuestVersion?.Invoke(null, null);
+            } catch (Exception e) {
+                Log.Warn($"Misiones: no se pudo renovar la lista del juego ({e.GetType().Name})");
+            }
+        }
+
+        if (_scene.Length == 0 || !_toggles.ContainsKey(field) && !_startReaders.ContainsKey(field)) {
+            return;
+        }
+
+        if (isBool && InRoom(origin)) {
+            _changedHere.Add(field);
+        } else {
+            _changedHere.Remove(field);
+        }
+
+        if (!_pending.Contains(field)) {
+            _pending.Add(field);
+        }
+    }
+
+    private bool InRoom(ushort playerId) =>
+        _session != null && _session.TryGetPlayer(playerId, out var player) && !player.IsLocal && player.Scene == _scene;
+
+    /// <summary>Llamar cada frame con la sala actual (vacía fuera de una sala de juego).</summary>
+    public void Update(string scene) {
+        if (scene != _scene) {
+            Clear();
+            _scene = scene;
+            if (scene.Length > 0) {
+                Scan();
+            }
+
+            return;
+        }
+
+        if (_pending.Count == 0 || !CanRecheck()) {
+            return;
+        }
+
+        foreach (var field in _pending) {
+            Recheck(field);
+        }
+
+        _pending.Clear();
+    }
+
+    /// <summary>Solo con Hornet con control: en una conversación o cinemática de este jugador no se toca su sala.</summary>
+    private static bool CanRecheck() {
+        var hero = HeroController.instance;
+        var gm = GameManager.instance;
+        return hero != null && gm != null && !hero.controlReqlinquished && !gm.IsInSceneTransition;
+    }
+
+    // =====================================================================================================
+    // Lo que se vuelve a mirar
+    // =====================================================================================================
+
+    private void Recheck(string field) {
+        if (_toggles.TryGetValue(field, out var toggles)) {
+            foreach (var toggle in toggles) {
+                RecheckToggle(field, toggle);
+            }
+        }
+
+        if (!_startReaders.TryGetValue(field, out var fsms)) {
+            return;
+        }
+
+        foreach (var fsm in fsms) {
+            if (fsm == null || !fsm.enabled || !fsm.gameObject.activeInHierarchy || fsm.Fsm == null) {
+                continue;
+            }
+
+            if (_changedHere.Contains(field) && IsNpcObject(fsm.gameObject)) {
+                Log.Info($"{fsm.gameObject.name}/{fsm.FsmName}: {field} lo cambió un compañero en esta sala; se queda como en " +
+                         "su PC hasta volver a entrar");
+                continue;
+            }
+
+            var inner = fsm.Fsm;
+            var start = inner.StartState;
+            Log.Info($"{fsm.gameObject.name}/{fsm.FsmName}: {field} cambió en otro PC, se comprueba otra vez como al cargar " +
+                     $"la sala ({fsm.ActiveStateName} → {start})");
+            FsmExecutionStack.PushFsm(inner);
+            try {
+                inner.SetState(start);
+                inner.UpdateStateChanges();
+                _rechecked++;
+            } catch (Exception e) {
+                Log.Warn($"{fsm.gameObject.name}/{fsm.FsmName}: no se pudo volver a comprobar: {e.GetType().Name}: {e.Message}");
+            } finally {
+                FsmExecutionStack.PopFsm();
+            }
+        }
+    }
+
+    private void RecheckToggle(string field, Toggle toggle) {
+        if (toggle.Component == null) {
+            return;
+        }
+
+        bool want;
+        try {
+            want = toggle.Want();
+        } catch (Exception e) {
+            Log.Warn($"{toggle.Component.name}/{toggle.Kind}: no se pudo evaluar con {field}: {e.GetType().Name}");
+            return;
+        }
+
+        if (want == toggle.Wanted) {
+            return;
+        }
+
+        // Un personaje no se va delante de este jugador si el que lo cambió está aquí (en su PC sigue hasta volver a entrar)
+        if (!want && _changedHere.Contains(field) && toggle.Target != null && IsNpcObject(toggle.Target)) {
+            Log.Info($"{toggle.Target.name}: {field} lo cambió un compañero en esta sala; se queda como en su PC");
+            return;
+        }
+
+        toggle.Wanted = want;
+        Log.Info($"{toggle.Component.name}/{toggle.Kind}: {field} cambió en otro PC, " +
+                 $"{(want ? "se enciende" : "se apaga")} como al cargar la sala");
+        try {
+            toggle.Apply(want);
+            _rechecked++;
+        } catch (Exception e) {
+            Log.Warn($"{toggle.Component.name}/{toggle.Kind}: no se pudo aplicar: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    // =====================================================================================================
+    // Al cargar la sala
+    // =====================================================================================================
+
+    private void Scan() {
+        try {
+            ScanToggles();
+        } catch (Exception e) {
+            Log.Warn($"Sala {_scene}: no se pudieron buscar los objetos que dependen del mundo: {e.GetType().Name}: {e.Message}");
+        }
+
+        try {
+            ScanFsms();
+        } catch (Exception e) {
+            Log.Warn($"Sala {_scene}: no se pudieron buscar las FSM que dependen del mundo: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    private static T[] All<T>() where T : UnityEngine.Object =>
+        UnityEngine.Object.FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+
+    /// <summary>
+    /// De la sala (no de lo que sigue entre salas ni de la copia que dibuja a un compañero). Las salas de Silksong se cargan
+    /// de paquetes de recursos y no tienen número de compilación: se mira el nombre de su escena.
+    /// </summary>
+    private static bool InGameScene(Component component) {
+        if (component == null) {
+            return false;
+        }
+
+        var scene = component.gameObject.scene;
+        return scene.IsValid() && scene.name != "DontDestroyOnLoad" && scene.name != "HideAndDontSave" &&
+               !Coop.IsMirrorCopy(component.transform);
+    }
+
+    private void ScanToggles() {
+        var data = PlayerData.instance;
+        if (data == null) {
+            return;
+        }
+
+        foreach (var c in All<DeactivateIfPlayerdataTrue>()) {
+            var field = Get<string>(c, "boolName");
+            var target = Or(Get<GameObject>(c, "objectToDeactivate"), c.gameObject);
+            AddBoolToggle(c, field, target, value => !value);
+        }
+
+        foreach (var c in All<DeactivateIfPlayerdataFalse>()) {
+            var field = Get<string>(c, "boolName");
+            var target = Or(Get<GameObject>(c, "objectToDeactivate"), c.gameObject);
+            AddBoolToggle(c, field, target, value => value);
+        }
+
+        foreach (var c in All<DeactivateIfPlayerdataFalseDelayed>()) {
+            AddBoolToggle(c, Get<string>(c, "boolName"), c.gameObject, value => value);
+        }
+
+        foreach (var c in All<ActivateIfPlayerdataTrue>()) {
+            var field = Get<string>(c, "boolName");
+            var other = Get<GameObject>(c, "objectToActivate");
+            var component = c;
+            if (!InGameScene(c) || !IsWorldField(field)) {
+                continue;
+            }
+
+            // Solo enciende: con el dato a no, no hace nada (como el juego)
+            Add(field, new Toggle {
+                Component = c, Kind = nameof(ActivateIfPlayerdataTrue), Target = c.gameObject,
+                Want = () => PlayerData.instance.GetBool(field),
+                Wanted = data.GetBool(field),
+                Apply = want => {
+                    if (!want) {
+                        return;
+                    }
+
+                    component.gameObject.SetActive(true);
+                    if (other != null) {
+                        other.SetActive(true);
+                    }
+                }
+            });
+        }
+
+        foreach (var c in All<DeactivatePlayerDataTest>()) {
+            var test = Get<PlayerDataTest>(c, "test");
+            var go = c.gameObject;
+            AddTestToggle(c, test, null, go, () => !test.IsFulfilled, want => go.SetActive(want));
+        }
+
+        foreach (var c in All<TestGameObjectActivator>()) {
+            var test = Get<PlayerDataTest>(c, "playerDataTest");
+            var quests = Get<QuestTest[]>(c, "questTests");
+            var component = c;
+            AddTestToggle(c, test, quests, Or(Get<GameObject>(c, "activateGameObject"), Get<GameObject>(c, "deactivateGameObject")),
+                () => (test == null || test.IsFulfilled) && AllFulfilled(quests),
+                _ => {
+                    // Su propia evaluación (mira también la puerta de entrada y lo equipado); necesita el objeto encendido
+                    if (component.isActiveAndEnabled) {
+                        component.DoEvaluate();
+                    }
+                });
+        }
+
+        foreach (var c in All<PlayerDataTestResponse>()) {
+            var test = Get<PlayerDataTest>(c, "test");
+            var component = c;
+            AddTestToggle(c, test, null, c.gameObject, () => test.IsFulfilled, _ => {
+                if (component.isActiveAndEnabled) {
+                    ResponseEvaluate?.Invoke(component, null);
+                }
+            });
+        }
+    }
+
+    private void AddBoolToggle(MonoBehaviour component, string field, GameObject target, Func<bool, bool> wantFor) {
+        if (!InGameScene(component) || !IsWorldField(field) || target == null) {
+            return;
+        }
+
+        Add(field, new Toggle {
+            Component = component, Kind = component.GetType().Name, Target = target,
+            Want = () => wantFor(PlayerData.instance.GetBool(field)),
+            Wanted = wantFor(PlayerData.instance.GetBool(field)),
+            Apply = want => {
+                // Los enemigos solo se encienden: su muerte va por la sincronía de enemigos
+                if (!want && target.GetComponentInParent<HealthManager>(true) != null) {
+                    return;
+                }
+
+                target.SetActive(want);
+            }
+        });
+    }
+
+    private void AddTestToggle(MonoBehaviour component, PlayerDataTest test, QuestTest[] quests, GameObject target,
+        Func<bool> want, Action<bool> apply) {
+        if (!InGameScene(component)) {
+            return;
+        }
+
+        var fields = new List<string>();
+        TestFields(test, fields);
+        if (quests is { Length: > 0 }) {
+            fields.Add(QuestField);
+        }
+
+        fields.RemoveAll(f => !IsWorldField(f));
+        if (fields.Count == 0) {
+            return;
+        }
+
+        bool wanted;
+        try {
+            wanted = want();
+        } catch (Exception) {
+            return;
+        }
+
+        var toggle = new Toggle {
+            Component = component, Kind = component.GetType().Name, Target = target, Want = want, Wanted = wanted, Apply = apply
+        };
+        foreach (var field in fields) {
+            Add(field, toggle);
+        }
+    }
+
+    private void Add(string field, Toggle toggle) {
+        if (!_toggles.TryGetValue(field, out var list)) {
+            _toggles[field] = list = new List<Toggle>();
+        }
+
+        if (!list.Contains(toggle)) {
+            list.Add(toggle);
+        }
+    }
+
+    private static bool AllFulfilled(QuestTest[] quests) {
+        if (quests == null) {
+            return true;
+        }
+
+        foreach (var quest in quests) {
+            if (!quest.IsFulfilled) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Los nombres de los datos que mira una prueba de PlayerData (sus grupos y sus pruebas).</summary>
+    private static void TestFields(PlayerDataTest test, List<string> into) {
+        if (test == null) {
+            return;
+        }
+
+        if (Get<object>(test, "TestGroups") is not IEnumerable groups) {
+            return;
+        }
+
+        foreach (var group in groups) {
+            if (group == null || Get<object>(group, "Tests") is not IEnumerable tests) {
+                continue;
+            }
+
+            foreach (var item in tests) {
+                if (item != null && Get<string>(item, "FieldName") is { Length: > 0 } name && !into.Contains(name)) {
+                    into.Add(name);
+                }
+            }
+        }
+    }
+
+    /// <summary>Solo los datos del mundo: los del personaje no llegan de otro PC.</summary>
+    private static bool IsWorldField(string field) =>
+        !string.IsNullOrEmpty(field) && (field == QuestField || !CharacterData.IsCharacterField(field));
+
+    // ---- FSM ----
+
+    /// <summary>
+    /// Acciones que no se repiten al volver a empezar una FSM: crean o sueltan objetos, cambian datos o misiones, avisan a
+    /// otros objetos, hablan, suenan, mueven la cámara o a Hornet, guardan o cambian de sala.
+    /// </summary>
+    private static readonly string[] NotOnRecheck = {
+        "Spawn", "Create", "Instantiate", "SetPlayerData", "IncrementPlayerData", "DecrementPlayerData", "PlayerDataIntAdd",
+        "SendEvent", "SendMessage", "Broadcast", "CallMethod", "Audio", "Music", "Camera", "Hero", "Relinquish",
+        "Scene", "Battle", "Save", "Fsm", "BeginQuest", "EndQuest", "IncrementQuest", "QuestConsume", "Collect", "Dialogue",
+        "Talk", "Convo", "Prompt", "Achievement", "Award", "Give", "Take"
+    };
+
+    private void ScanFsms() {
+        var hero = HeroController.instance;
+        var reads = new List<string>();
+        foreach (var fsm in All<PlayMakerFSM>()) {
+            if (fsm.Fsm == null || !InGameScene(fsm) || hero != null && fsm.transform.IsChildOf(hero.transform) ||
+                fsm.GetComponentInParent<HealthManager>(true) != null) {
+                // Los enemigos y lo suyo van por la sincronía de enemigos
+                continue;
+            }
+
+            reads.Clear();
+            if (!ReadStart(fsm, reads)) {
+                continue;
+            }
+
+            foreach (var field in reads) {
+                if (!IsWorldField(field)) {
+                    continue;
+                }
+
+                if (!_startReaders.TryGetValue(field, out var list)) {
+                    _startReaders[field] = list = new List<PlayMakerFSM>();
+                }
+
+                if (!list.Contains(fsm)) {
+                    list.Add(fsm);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Datos que la FSM lee al empezar: en los estados a los que llega sola desde el inicial (con "FINISHED" o con lo que
+    /// deciden sus propias acciones), hasta un estado que espera algo de fuera. Devuelve si en ese camino solo enseña,
+    /// esconde o anima (nada de <see cref="NotOnRecheck"/>).
+    /// </summary>
+    private static bool ReadStart(PlayMakerFSM fsm, List<string> reads) {
+        var start = fsm.Fsm.GetState(fsm.Fsm.StartState);
+        if (start == null) {
+            return false;
+        }
+
+        var visited = new HashSet<FsmState> { start };
+        var queue = new Queue<FsmState>();
+        queue.Enqueue(start);
+        while (queue.Count > 0 && visited.Count <= MaxStartStates) {
+            var state = queue.Dequeue();
+            var waits = false;
+            foreach (var action in state.Actions) {
+                if (action == null) {
+                    continue;
+                }
+
+                var type = action.GetType();
+                var name = type.Name;
+                waits |= name.StartsWith("Trigger", StringComparison.Ordinal) ||
+                         name.StartsWith("ListenFor", StringComparison.Ordinal) ||
+                         name.StartsWith("CheckCollision", StringComparison.Ordinal) ||
+                         name.StartsWith("CheckAlertRange", StringComparison.Ordinal);
+                if (IsQuestRead(type)) {
+                    reads.Add(QuestField);
+                    continue;
+                }
+
+                foreach (var part in NotOnRecheck) {
+                    if (name.IndexOf(part, StringComparison.Ordinal) >= 0) {
+                        return false;
+                    }
+                }
+
+                foreach (var field in PlayerDataReads(action)) {
+                    reads.Add(field);
+                }
+            }
+
+            if (waits) {
+                continue;
+            }
+
+            foreach (var transition in state.Transitions) {
+                var next = fsm.Fsm.GetState(transition.ToState);
+                if (next == null || visited.Contains(next) ||
+                    transition.EventName != "FINISHED" && !FiresEvent(state, transition.EventName)) {
+                    continue;
+                }
+
+                visited.Add(next);
+                queue.Enqueue(next);
+            }
+        }
+
+        return reads.Count > 0;
+    }
+
+    /// <summary>Acciones de misión que solo miran (comprobar, leer, ¿se puede empezar o acabar?).</summary>
+    private static bool IsQuestRead(Type type) {
+        var name = type.Name;
+        if (!name.StartsWith("Check", StringComparison.Ordinal) && !name.StartsWith("Get", StringComparison.Ordinal) &&
+            !name.StartsWith("Can", StringComparison.Ordinal) && !name.StartsWith("Evaluate", StringComparison.Ordinal)) {
+            return false;
+        }
+
+        return name.IndexOf("Quest", StringComparison.Ordinal) >= 0;
+    }
+
+    private static bool FiresEvent(FsmState state, string eventName) {
+        foreach (var action in state.Actions) {
+            if (action == null) {
+                continue;
+            }
+
+            foreach (var field in action.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance)) {
+                if (field.FieldType == typeof(FsmEvent) && field.GetValue(action) is FsmEvent fsmEvent &&
+                    fsmEvent.Name == eventName) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Nombres de datos de la partida que lee una acción (las que comparan o leen, no las que cambian).</summary>
+    private static IEnumerable<string> PlayerDataReads(FsmStateAction action) {
+        foreach (var field in ReadFieldsOf(action.GetType())) {
+            switch (field.GetValue(action)) {
+                case FsmString { Value: { Length: > 0 } name }:
+                    yield return name;
+                    break;
+                case string { Length: > 0 } plain:
+                    yield return plain;
+                    break;
+                case FsmString[] names:
+                    foreach (var item in names) {
+                        if (item?.Value is { Length: > 0 } value) {
+                            yield return value;
+                        }
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private static FieldInfo[] ReadFieldsOf(Type type) {
+        if (ReadFields.TryGetValue(type, out var fields)) {
+            return fields;
+        }
+
+        var name = type.Name;
+        var reads = name.Contains("PlayerData") && !name.StartsWith("Set", StringComparison.Ordinal) &&
+                    !name.StartsWith("Increment", StringComparison.Ordinal) &&
+                    !name.StartsWith("Decrement", StringComparison.Ordinal) && !name.EndsWith("Add", StringComparison.Ordinal);
+        fields = reads
+            ? Array.FindAll(type.GetFields(BindingFlags.Public | BindingFlags.Instance),
+                f => f.FieldType == typeof(FsmString) || f.FieldType == typeof(string) || f.FieldType == typeof(FsmString[]))
+            : Array.Empty<FieldInfo>();
+        ReadFields[type] = fields;
+        return fields;
+    }
+
+    // ---- Comunes ----
+
+    /// <summary>Si el objeto es de un personaje con el que se habla (él, uno de sus padres o un hijo).</summary>
+    private static bool IsNpcObject(GameObject go) =>
+        go != null && (go.GetComponentInParent<NPCControlBase>(true) != null || go.GetComponentInChildren<NPCControlBase>(true) != null);
+
+    private static GameObject Or(GameObject first, GameObject second) => first != null ? first : second;
+
+    /// <summary>Lee un campo (público o privado) por su nombre; null si el juego lo cambió de nombre (se avisa una vez).</summary>
+    private static T Get<T>(object owner, string name) where T : class {
+        if (owner == null) {
+            return null;
+        }
+
+        var key = (owner.GetType(), name);
+        if (!FieldCache.TryGetValue(key, out var field)) {
+            field = AccessTools.Field(key.Item1, name);
+            FieldCache[key] = field;
+            if (field == null && !_warnedReflection) {
+                _warnedReflection = true;
+                Log.Warn($"Sala: {key.Item1.Name} no tiene el campo {name}; lo que depende de él no se vuelve a mirar");
+            }
+        }
+
+        return field?.GetValue(owner) as T;
+    }
+
+    /// <summary>Qué datos del mundo vigila la sala actual y qué depende de cada uno (diagnóstico).</summary>
+    public string Describe() {
+        var parts = new List<string>();
+        foreach (var pair in _toggles) {
+            var names = new List<string>();
+            foreach (var toggle in pair.Value) {
+                if (toggle.Component != null) {
+                    names.Add($"{toggle.Component.name}/{toggle.Kind}={(toggle.Wanted ? "on" : "off")}");
+                }
+            }
+
+            parts.Add($"{pair.Key}: {string.Join(", ", names)}");
+        }
+
+        foreach (var pair in _startReaders) {
+            var names = new List<string>();
+            foreach (var fsm in pair.Value) {
+                if (fsm != null) {
+                    names.Add($"{fsm.gameObject.name}/{fsm.FsmName}");
+                }
+            }
+
+            parts.Add($"{pair.Key} (FSM): {string.Join(", ", names)}");
+        }
+
+        return $"sala {_scene}, {_toggles.Count} datos con objetos, {_startReaders.Count} con FSM, {_rechecked} vueltas a mirar\n" +
+               string.Join("\n", parts);
+    }
+}

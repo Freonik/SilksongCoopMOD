@@ -105,12 +105,29 @@ internal static class PatchAudit {
         "UnityEngine.AudioSource.PlayOneShot",
         "UnityEngine.Object.Instantiate",
         "UnityEngine.UI.PauseMenuButton.OnSubmit",
+        "SceneData+PersistentItemDataCollection`2[Boolean,SerializableBoolData].SetValue",
+        "SceneData+PersistentItemDataCollection`2[Int32,SerializableIntData].SetValue",
     };
+
+    /// <summary>Nombre corto del tipo: los genéricos con sus argumentos por nombre, sin ensamblado ni versión.</summary>
+    private static string TypeName(Type type) {
+        if (type == null) {
+            return "?";
+        }
+
+        var name = type.IsNested
+            ? TypeName(type.DeclaringType).Split('[')[0] + "+" + type.Name
+            : (type.Namespace != null ? type.Namespace + "." : string.Empty) + type.Name;
+
+        return type.IsGenericType
+            ? $"{name}[{string.Join(",", type.GetGenericArguments().Select(arg => arg.Name))}]"
+            : name;
+    }
 
     public static void Report(Harmony harmony) {
         var patched = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var method in harmony.GetPatchedMethods()) {
-            patched.Add($"{method.DeclaringType?.FullName ?? "?"}.{method.Name}");
+            patched.Add($"{TypeName(method.DeclaringType)}.{method.Name}");
         }
 
         var missing = Expected.Where(name => !patched.Contains(name)).ToList();

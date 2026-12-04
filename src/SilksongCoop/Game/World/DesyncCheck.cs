@@ -129,6 +129,7 @@ internal sealed class DesyncCheck {
         }
 
         runner.Enemies.CollectDigest(_entries);
+        runner.Progress.CollectDigest(_entries);
         if (_testOverrides.Count > 0) {
             ApplyOverrides();
         }

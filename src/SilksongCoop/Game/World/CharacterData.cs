@@ -117,7 +117,7 @@ internal static class CharacterData {
         HarmonyLib.AccessTools.Method(typeof(PlayerData), "SetupNewPlayerData", new[] { typeof(bool) });
 
     /// <summary>Serializador igual al del guardado del juego (convertidores de Unity), sin nombres de tipo.</summary>
-    private static readonly JsonSerializer Serializer = BuildSerializer();
+    internal static readonly JsonSerializer Serializer = BuildSerializer();
 
     private static JsonSerializer BuildSerializer() {
         var serializer = JsonSerializer.Create(UnityConverterInitializer.defaultUnityConvertersSettings);

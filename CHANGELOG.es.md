@@ -2,6 +2,19 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.12.0)
+
+- **El mundo se comparte en vivo:** lo que hace cualquiera cambia el mundo de todos al momento, aunque esté solo en otra
+  sala: personajes con los que se habló, jefes vencidos, misiones y rumores, salas visitadas y dibujadas en el mapa, y
+  los objetos de cada sala (palancas, paredes, puertas, rocas). Antes, lo que hacía un invitado lejos del anfitrión no
+  quedaba en el mundo guardado. Un objeto ya abierto nunca vuelve a cerrarse por quien tenía la sala cargada de antes.
+- **La sala de cada uno lo ve al momento:** si un compañero cambia algo en el mundo (un personaje que se va, algo que
+  aparece, una misión aceptada), en la sala donde estás también cambia sin volver a entrar. Si estás hablando o en una
+  escena, espera a que termine. Un personaje con el que el compañero habla delante de ti no desaparece a mitad.
+- **Puertas con llave para todos:** cuando alguien abre una cerradura, los que están en esa sala la ven abrirse. La
+  llave se gasta para todos: si no tienes, la próxima que consigas ya estará gastada. Las palancas, paredes y puertas
+  de una sala llegan a los demás al momento, no al salir de ella.
+
 ## Sin publicar (0.11.0)
 
 - **Compañeros en el mapa:** con el mapa abierto (el rápido o el del inventario, ampliado en la zona), cada compañero sale

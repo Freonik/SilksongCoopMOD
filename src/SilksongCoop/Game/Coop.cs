@@ -184,6 +184,15 @@ public static class Coop {
         return CoopRunner.Instance != null && CoopRunner.Instance.Players.TryGetAvatarPosition(id, out position);
     }
 
+    /// <summary>Los campos de PlayerData que se comparten como mundo, uno por línea con su tipo (diagnóstico).</summary>
+    public static string WorldFields() => World.SharedProgress.ListFields();
+
+    /// <summary>Qué datos del mundo vigila la sala actual y qué depende de cada uno (diagnóstico).</summary>
+    public static string RoomRecheckDescribe() => CoopRunner.Instance?.Rooms.Describe() ?? "sin coop";
+
+    /// <summary>El JSON de un dato con clase del mundo (diagnóstico).</summary>
+    public static string WorldJson(string field) => World.SharedProgress.JsonOf(field);
+
     /// <summary>Pone el color de la capa de este PC (índice; lo guarda como el botón del menú).</summary>
     public static string SetCapeColor(int color) {
         if (color < 0 || color >= Features.CapeColor.Count) {

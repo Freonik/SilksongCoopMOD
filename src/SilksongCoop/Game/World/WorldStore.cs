@@ -437,6 +437,33 @@ internal static class WorldStore {
         return dir == null || !CharacterKey.IsValid(playerKey) ? null : Path.Combine(dir, "players", playerKey + ".json");
     }
 
+    /// <summary>Un archivo de datos del coop dentro del mundo (p. ej. las llaves gastadas); null si no está o no se lee.</summary>
+    public static JObject LoadExtra(string worldId, string name) {
+        var dir = WorldDir(worldId);
+        if (dir == null) {
+            return null;
+        }
+
+        var path = Path.Combine(dir, name + ".json");
+        foreach (var candidate in SafeFile.Candidates(path)) {
+            try {
+                if (File.Exists(candidate)) {
+                    return JObject.Parse(File.ReadAllText(candidate));
+                }
+            } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
+                Log.Warn($"No se pudo leer {Path.GetFileName(candidate)} del mundo: {e.Message}");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Guarda un archivo de datos del coop dentro del mundo (con copia, como el mundo).</summary>
+    public static void SaveExtra(string worldId, string name, JObject data) {
+        var dir = WorldDir(worldId) ?? throw new InvalidOperationException("Id de mundo no válido");
+        SafeFile.Write(Path.Combine(dir, name + ".json"), data.ToString(Formatting.None));
+    }
+
     /// <summary>Guarda los datos de la lista del mundo (p. ej. su código nuevo) sin tocar la partida.</summary>
     public static void UpdateInfo(CoopWorldInfo info) => WriteInfo(info);
 

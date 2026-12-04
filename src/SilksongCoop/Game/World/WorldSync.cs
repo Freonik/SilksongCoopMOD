@@ -130,6 +130,9 @@ internal sealed class WorldSync {
     }
 
     /// <summary>Si hay invitados jugando el mundo de este host cuyo personaje habría que recoger antes de cerrar.</summary>
+    /// <summary>La clave de personaje de un invitado conectado (solo en el host).</summary>
+    public bool TryGetKey(ushort playerId, out string key) => _keys.TryGetValue(playerId, out key);
+
     public bool HasGuestsToSave => _session != null && _session.IsHost && CoopSaves.IsHostWorld && _keys.Count > 0;
 
     /// <summary>
