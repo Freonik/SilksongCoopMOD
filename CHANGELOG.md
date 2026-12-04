@@ -2,6 +2,16 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.17.0)
+
+- **Stunning with partners:** with more players hitting it, an enemy or boss no longer gets stunned much sooner than in
+  single player. New host setting, "Stunning enemies", under "Health and difficulty": "Like solo" (default: it holds
+  out as much as its extra health), "Per player" (the more players, the more hits it takes) or "As in the game".
+- **Revive a downed partner with any crest:** next to a downed partner, bind is always the normal one and revives them,
+  like focus in Hollow Knight. The crest attack no longer comes out (the Witch's whip, the Warrior's rage, the Reaper's
+  mode…). With the Cursed crest that bind costs what fits in your spool.
+- Protocol 15: everyone needs 0.17.0.
+
 ## Unreleased (0.16.0)
 
 - **Loot drops the same for everyone:** what enemies and bosses, pots and other breakables, rosary rocks, rosary strings

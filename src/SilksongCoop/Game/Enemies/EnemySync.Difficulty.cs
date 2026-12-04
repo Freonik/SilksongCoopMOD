@@ -29,6 +29,9 @@ internal sealed partial class EnemySync {
     private static int _inExtraHit;
 
     private static readonly Dictionary<HealthManager, float> DamageCarry = new();
+
+    /// <summary>Enemigos cuyo aturdir escalado ya salió en el registro (una línea por enemigo).</summary>
+    private static readonly HashSet<int> StunLogged = new();
     private static readonly List<HealthManager> CarryScratch = new();
 
     private static void InstallDifficulty(Harmony harmony) {
@@ -56,6 +59,56 @@ internal sealed partial class EnemySync {
         var extraInt = AccessTools.Method(typeof(HealthManager), nameof(HealthManager.ApplyExtraDamage), new[] { typeof(int) });
         if (extraInt != null) {
             harmony.Patch(extraInt, prefix: new HarmonyMethod(typeof(EnemySync), nameof(ExtraIntScalePrefix)));
+        }
+
+        // Aturdir: el único punto por el que pasa todo golpe que suma a la FSM «Stun Control» de un enemigo
+        var stun = AccessTools.Method(typeof(HealthManager), "ApplyStunDamage", new[] { typeof(float) });
+        if (stun != null) {
+            harmony.Patch(stun, prefix: new HarmonyMethod(typeof(EnemySync), nameof(StunDamagePrefix)));
+        } else {
+            Log.Error("No se encontró HealthManager.ApplyStunDamage: con compañeros se aturdirá como en el juego");
+        }
+    }
+
+    /// <summary>
+    /// Divide lo que un golpe suma a la barra de aturdir (ver <see cref="HostSettings.StunOption"/>). La FSM suma números con
+    /// decimales y compara el total con su «Stun Hit Max», así que dividir el golpe es lo mismo que subir el umbral, sin
+    /// tocar cada FSM. Solo en el PC que mueve al enemigo: en una marioneta el golpe llega al dueño y lo divide él.
+    /// </summary>
+    private static void StunDamagePrefix(HealthManager __instance, ref float stunDamage) {
+        try {
+            if (stunDamage <= 0f || float.IsInfinity(stunDamage) || stunDamage >= float.MaxValue) {
+                return;
+            }
+
+            var divisor = StunDivisor(__instance);
+            if (divisor > 1.001f) {
+                stunDamage /= divisor;
+                if (StunLogged.Add(__instance.GetInstanceID())) {
+                    Log.Info($"Aturdir a {__instance.name}: cada golpe suma {stunDamage:0.###} (÷{divisor:0.##} por los compañeros)");
+                }
+            }
+        } catch (Exception e) {
+            Log.Error("Al escalar el aturdir con compañeros (se aturde como en el juego)", e);
+        }
+    }
+
+    /// <summary>Cuánto más cuesta aturdir a este enemigo aquí: 1 sin partida, en una marioneta o sin compañeros que cuenten.</summary>
+    private static float StunDivisor(HealthManager health) {
+        switch (HostSettings.StunScale) {
+            case 0:
+                return HealthMultiplier(health);
+            case 1: {
+                var sync = _current;
+                if (sync == null || sync._session == null || health == null ||
+                    sync._byHealth.TryGetValue(health, out var enemy) && enemy.Puppet) {
+                    return 1f;
+                }
+
+                return 1f + sync.CountingPartners();
+            }
+            default:
+                return 1f;
         }
     }
 

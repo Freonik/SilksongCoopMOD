@@ -186,6 +186,8 @@ internal sealed partial class Revive {
         if (_startInvulnerable == null) {
             Log.Warn("No se encontró HeroController.StartInvulnerable: al levantarse no habrá invulnerabilidad");
         }
+
+        InstallBind(harmony);
     }
 
     /// <summary>Apunta el último peligro que hizo daño (para llevar al suelo seguro a quien cae por él).</summary>
@@ -575,12 +577,19 @@ internal sealed partial class Revive {
     // =====================================================================================================
 
     private bool OnHeal(HeroController hero, int amount) {
+        if (_reviveBind) {
+            FindNearestDowned(hero, 100f, out var away);
+            Log.Info($"Curación de un bind junto a un caído: {amount}, atando={hero.cState.isBinding}, pendiente={_pendingTarget}, " +
+                     $"caído más cercano a {away:0.0} u");
+        }
+
         if (_session == null || !_session.CanSend || LocalDowned || !HostSettings.ReviveEnabled || !hero.cState.isBinding ||
             _pendingTarget != 0) {
             return true;
         }
 
-        var target = FindNearestDowned(hero, HelpReach, out _);
+        // Si el bind empezó junto al caído (ver Revive.Bind), algo más de margen: en el aire Hornet sube mientras ata
+        var target = FindNearestDowned(hero, _reviveBind ? HelpReach + ReviveBindSlack : HelpReach, out _);
         if (target == 0) {
             return true;
         }

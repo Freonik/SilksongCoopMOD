@@ -112,6 +112,19 @@ internal static class HostSettings {
     public static readonly HostOption WholePartyOption = new("wholeParty", "Vida extra igual para toda la partida",
         "Same extra health for the whole party", YesNoEs, YesNoEn, 0);
 
+    /// <summary>
+    /// Cuánto cuesta aturdir a un enemigo con compañeros. Con más jugadores pegando, la barra de aturdir del juego (que no
+    /// baja sola) se llena antes y los jefes pasan medio combate aturdidos:
+    /// <list type="bullet">
+    /// <item>«Como en solitario» (por defecto): hace falta tanto más como vida extra tiene ese enemigo; en el combate entero
+    /// hay los mismos aturdimientos que jugando solo.</item>
+    /// <item>«Por jugadores»: tanto más como jugadores cuentan (cada uno aporta lo mismo que solo).</item>
+    /// <item>«Como el juego»: sin cambios (con más jugadores, más fácil).</item>
+    /// </list>
+    /// </summary>
+    public static readonly HostOption StunOption = new("stunScale", "Aturdir a los enemigos", "Stunning enemies",
+        new[] { "Como en solitario", "Por jugadores", "Como el juego" }, new[] { "Like solo", "Per player", "As in the game" }, 0);
+
     /// <summary>Si cada compañero sale en el mapa de los demás (ver <see cref="PartnerMap"/>).</summary>
     public static readonly HostOption PartnersOnMapOption = new("partnersOnMap", "Ver a los compañeros en el mapa",
         "Show partners on the map", YesNoEs, YesNoEn, 0);
@@ -130,7 +143,7 @@ internal static class HostSettings {
     public static readonly HostOption[] Options = {
         PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench,
         RespawnWithHostOption, GroupCaptureOption, BossHealthOption, EnemyHealthOption, WholePartyOption, PartnersOnMapOption,
-        PartnersOnMapWithoutCompassOption, PartnerMarkersOption
+        PartnersOnMapWithoutCompassOption, PartnerMarkersOption, StunOption
     };
 
     private static readonly int[] ReviveSeconds = { 1, 2, 3, 5 };
@@ -185,6 +198,9 @@ internal static class HostSettings {
 
     /// <summary>Vida de los demás enemigos con un compañero (1 = como solo).</summary>
     public static float EnemyHealth => EnemyHealthValues[Clamp(Values[IndexOf(EnemyHealthOption)], EnemyHealthValues.Length)];
+
+    /// <summary>Cómo cuesta aturdir con compañeros: 0 como en solitario, 1 por jugadores, 2 como el juego.</summary>
+    public static int StunScale => Clamp(Values[IndexOf(StunOption)], 3);
 
     /// <summary>Si la vida extra cuenta a toda la partida (si no, a los compañeros de la sala).</summary>
     public static bool WholeParty => Values[IndexOf(WholePartyOption)] == 0;

@@ -2,6 +2,16 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.17.0)
+
+- **Aturdir con compañeros:** con más jugadores pegándole, un enemigo o un jefe ya no se aturde mucho antes que en
+  solitario. Ajuste nuevo del anfitrión, «Aturdir a los enemigos», en «Vida y dificultad»: «Como en solitario» (por
+  defecto: aguanta lo mismo que su vida extra), «Por jugadores» (cuantos más, más golpes hacen falta) o «Como el juego».
+- **Levantar a un caído con cualquier blasón:** junto a un compañero caído, el bind es siempre el normal y lo levanta,
+  como el foco en Hollow Knight. Ya no sale el ataque del blasón (el latigazo de la Bruja, la rabia del Guerrero, el
+  modo del Segador…). Con el blasón Maldito ese bind cuesta lo que cabe en tu carrete.
+- Protocolo 15: hace falta que todos tengan la 0.17.0.
+
 ## Sin publicar (0.16.0)
 
 - **El botín cae igual para todos:** lo que sueltan enemigos y jefes, vasijas y otros rompibles, rocas de rosarios, hilos

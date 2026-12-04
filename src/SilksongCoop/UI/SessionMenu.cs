@@ -59,7 +59,7 @@ internal sealed class SessionMenu : GameStyledMenu {
     private static readonly SettingsGroup[] SettingsGroups = {
         new() {
             Page = HealthGroupPage, Name = "vida", Title = "Vida y dificultad", TitleEn = "Health and difficulty",
-            Options = new[] { HostSettings.BossHealthOption, HostSettings.EnemyHealthOption, HostSettings.WholePartyOption }
+            Options = new[] { HostSettings.BossHealthOption, HostSettings.EnemyHealthOption, HostSettings.StunOption, HostSettings.WholePartyOption }
         },
         new() {
             Page = ReviveGroupPage, Name = "revivir", Title = "Caer y revivir", TitleEn = "Falling and reviving",
