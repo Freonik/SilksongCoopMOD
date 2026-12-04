@@ -49,7 +49,7 @@ game sees them on your Hornet.
 
 **Cloak color.** Each press of "Cloak color" moves to the next one: red (the game's own), orange, yellow, green, teal,
 blue, purple and pink. It helps to tell each other apart in a fight. With a skin on, the color also tints the skin;
-choose red to see the skin exactly as it was made.
+choose red to see the skin exactly as it was made. "Cloak: back to the original color" goes straight back to red.
 
 **Skins.** The mod uses the spritesheet format of the Patchwork mod, so packs made for
 it work as they are:

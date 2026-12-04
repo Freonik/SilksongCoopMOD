@@ -523,6 +523,11 @@ internal sealed class SessionMenu : GameStyledMenu {
             CapeColor.Next();
             Refresh();
         });
+        // Volver al color de siempre sin dar la vuelta entera a la lista
+        AddButton(look, Lang.T("Capa: volver al color original", "Cloak: back to the original color"), () => {
+            CapeColor.Reset();
+            Refresh();
+        });
         _skinButton = AddButton(look, string.Empty, () => {
             Skins.NextLocalSkin();
             Refresh();

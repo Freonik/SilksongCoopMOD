@@ -4,6 +4,8 @@
 
 ## Unreleased (0.24.0)
 
+- **Back to the original cloak color:** in Pause › Multiplayer › Your Hornet, a button puts the cloak back to its usual
+  red without cycling through every color. Red is now called "Original (red)".
 - **Duel banner higher up:** it now sits near the top edge of the screen so it does not cover the middle of the fight.
 
 ## Unreleased (0.23.0)

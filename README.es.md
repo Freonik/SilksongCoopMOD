@@ -49,7 +49,7 @@ ven en tu Hornet.
 
 **Color de la capa.** Cada vez que pulsas «Color de la capa» pasa al siguiente: rojo (el del juego), naranja, amarillo,
 verde, turquesa, azul, morado y rosa. Sirve para distinguirse en combate. Con una skin puesta, el color también tiñe la
-skin; elige rojo para verla tal como se hizo.
+skin; elige rojo para verla tal como se hizo. «Capa: volver al color original» vuelve al rojo de una vez.
 
 **Skins.** El mod usa el formato de hojas del mod Patchwork, así que los packs hechos para él funcionan tal cual:
 

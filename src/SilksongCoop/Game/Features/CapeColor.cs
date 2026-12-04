@@ -26,7 +26,7 @@ internal sealed class CapeColor {
 
     /// <summary>Colores con nombre (el 0 es el rojo de siempre, sin giro). El giro va de -1 a 1 sobre el rojo de la capa.</summary>
     private static readonly (string Es, string En, float Hue)[] Colors = {
-        ("Rojo", "Red", 0f),
+        ("Original (rojo)", "Original (red)", 0f),
         ("Naranja", "Orange", 0.09f),
         ("Amarillo", "Yellow", 0.16f),
         ("Verde", "Green", 0.33f),
@@ -66,6 +66,17 @@ internal sealed class CapeColor {
         Settings.Current.CapeColor = (Current + 1) % Colors.Length;
         Settings.Save();
         Log.Info($"Color de la capa: {Colors[Settings.Current.CapeColor].Es}");
+    }
+
+    /// <summary>Vuelve al color original del juego (el rojo, sin giro) y lo guarda.</summary>
+    public static void Reset() {
+        if (Settings.Current.CapeColor == 0) {
+            return;
+        }
+
+        Settings.Current.CapeColor = 0;
+        Settings.Save();
+        Log.Info("Color de la capa: el original");
     }
 
     public void Attach(GameSession session, PlayerSync players) {

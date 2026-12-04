@@ -4,6 +4,8 @@
 
 ## Sin publicar (0.24.0)
 
+- **Volver al color original de la capa:** en Pausa › Multijugador › Tu Hornet, un botón deja la capa en su rojo de
+  siempre sin dar la vuelta a todos los colores. El rojo se llama ahora «Original (rojo)».
 - **Letrero del duelo más arriba:** sube cerca del borde de arriba de la pantalla para no tapar el centro de la pelea.
 
 ## Sin publicar (0.23.0)
