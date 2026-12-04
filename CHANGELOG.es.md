@@ -16,6 +16,9 @@
   los tuyos se hacen daño como los de un enemigo, una máscara cada uno. Nadie cae ni muere por el duelo: pierde quien se
   quedaría a cero, y al acabar cada uno recupera la vida que le quitó. Termina también si se separan, si uno se va o si
   cualquiera lo termina desde el mismo botón.
+- **Escoltar entregas:** cuando un compañero lleva un paquete frágil del mensajero, sobre él sale cuánto aguanta
+  («Paquete 3/5», en rojo con el último golpe) y a todos les llega un aviso al recogerlo, si se rompe y al entregarlo.
+  El paquete sigue siendo de quien lo lleva: solo sus golpes lo rompen.
 - Protocolo 12: hace falta que todos tengan la 0.14.0.
 
 ## Sin publicar (0.13.0)

@@ -34,6 +34,8 @@ internal static class PatchAudit {
         "ChainInteraction.Hit",
         "DamageEffectTicker.Update",
         "DamageHero.TryClashTinkCollider",
+        "DeliveryQuestItem.BreakAllInternal",
+        "DeliveryQuestItem.TakeHitForItem",
         "EventRegister.SendEvent",
         "FireballProjectile.Break",
         "FireballProjectile.Hit",

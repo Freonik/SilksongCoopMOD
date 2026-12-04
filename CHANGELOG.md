@@ -16,6 +16,9 @@
   and theirs hurt like an enemy's, one mask each. Nobody goes down or dies from the duel: whoever would drop to zero
   loses, and when it ends each player gets back the health the duel took. It also ends if you split up, if someone
   leaves or if either player ends it from the same button.
+- **Escorting deliveries:** when a partner carries a courier's fragile package, how much it can still take shows
+  above them ("Package 3/5", red on the last hit) and everyone gets a notice when they pick it up, if it breaks and when
+  they deliver it. The package still belongs to whoever carries it: only their hits break it.
 - Protocol 12: everyone needs 0.14.0.
 
 ## Unreleased (0.13.0)

@@ -57,6 +57,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public PartyChat Talk { get; } = new();
     public SharedMapMarkers Markers { get; } = new();
     public FriendlyDuel Duel { get; } = new();
+    public DeliveryEscort Deliveries { get; } = new();
     public KeyDoors Keys { get; } = new();
 
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
@@ -169,6 +170,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             SharedMapMarkers.Install(harmony);
         } catch (Exception e) {
             Log.Error("Marcas del mapa compartidas (no se verán las de los compañeros)", e);
+        }
+
+        try {
+            DeliveryEscort.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Escoltar entregas (un paquete roto podría avisarse como entregado)", e);
         }
 
         try {
@@ -393,6 +400,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Talk.Detach();
         Markers.Detach();
         Duel.Detach();
+        Deliveries.Detach();
         Keys.Detach();
         Progress.Detach();
         Hud.Detach();
@@ -443,6 +451,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Talk.Attach(session);
         Markers.Attach(session);
         Duel.Attach(session, Players);
+        Deliveries.Attach(session, Players);
         Keys.Attach(session, World);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
@@ -626,6 +635,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Duel.Update();
         } catch (Exception e) {
             Log.Error("El duelo", e);
+        }
+
+        try {
+            Deliveries.Update(scene);
+        } catch (Exception e) {
+            Log.Error("Las entregas", e);
         }
 
         try {
