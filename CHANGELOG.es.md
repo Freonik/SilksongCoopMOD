@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.14.0)
+
+- **Resumen de la partida:** al volver al menú sale cuánto se jugó, los jefes vencidos, los rosarios conseguidos y las
+  veces que caíste o moriste. Queda también en el registro.
+
 ## Sin publicar (0.13.0)
 
 - **Una sola lava en el desafío de lava:** la lava que sube es la misma para todos y persigue al jugador en pie más

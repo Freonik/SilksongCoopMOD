@@ -2,6 +2,11 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.14.0)
+
+- **Session summary:** when you return to the menu it shows how long you played, the bosses beaten, the rosaries
+  earned and how many times you went down or died. It also goes to the log.
+
 ## Unreleased (0.13.0)
 
 - **One lava in the lava challenge:** the rising lava is the same for everyone and chases the lowest player still
