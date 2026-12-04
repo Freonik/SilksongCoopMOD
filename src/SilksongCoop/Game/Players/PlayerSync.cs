@@ -192,6 +192,7 @@ internal sealed partial class PlayerSync {
             Visible = drawn != null,
             Invulnerable = _hero.cState.invulnerable,
             AtBench = PlayerData.instance is { atBench: true } && _hero.controlReqlinquished,
+            Performing = HeroPerformanceRegion.IsPerforming,
             Collection = VisualAssets.HashOf((drawn ?? _heroSprite).Collection),
             SpriteId = (ushort) (drawn ?? _heroSprite).spriteId
         };
@@ -368,6 +369,7 @@ internal sealed partial class PlayerSync {
         var heroReady = RefreshHero();
         var z = heroReady ? _hero.transform.position.z : 0f;
         _sampled.Clear();
+        PartnerNeedolin.BeginFrame();
         foreach (var remote in _remotes.Values) {
             var sameScene = heroReady && _localScene.Length > 0 && remote.Player.Scene == _localScene;
             if (!sameScene) {
@@ -398,6 +400,10 @@ internal sealed partial class PlayerSync {
             }
 
             remote.Sounds?.Update(remote.Buffer.RenderTick, remote.Avatar.Body.position, _hero.transform);
+            if (state.Visible && state.Performing) {
+                PartnerNeedolin.AddSource(remote.Avatar.Position);
+            }
+
             if (state.Visible) {
                 _grass.Touch(remote.Player.Id, remote.Avatar.Position);
                 _darknessPartners.Add(remote.Avatar.Position);

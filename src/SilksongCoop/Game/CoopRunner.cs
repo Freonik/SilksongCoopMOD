@@ -139,6 +139,12 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         try {
+            PartnerNeedolin.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Needolin a dúo (solo contará el Needolin propio)", e);
+        }
+
+        try {
             SharedEndings.Install(harmony);
         } catch (Exception e) {
             Log.Error("Saltar los finales por votación (cada uno saltará por su cuenta)", e);

@@ -12,6 +12,28 @@ public static partial class Program {
         Run("Enemigos: demasiados, posiciones imposibles, daño fuera de rango y mensajes cortados", EnemyRejectsBadData);
         Run("Enemigos: la huella de la ruta es la misma siempre y distingue rutas", EnemyIdStable);
         Run("Enemigos: eventos de sala de ida y vuelta, y los imposibles se rechazan", EnemyRoomEvents);
+        Run("Jugadores: el estado de ida y vuelta, con el Needolin y el banco", PlayerStateRoundTrip);
+    }
+
+    /// <summary>El estado de un jugador tal como viaja: cada marca llega sola, sin pisar a las demás.</summary>
+    private static void PlayerStateRoundTrip() {
+        var buffer = new byte[256];
+        foreach (var performing in new[] { true, false }) {
+            var sent = new PlayerSnapshot {
+                Tick = 99, SceneHash = 1234, X = 4.5f, Y = -2f, FacingRight = !performing, Visible = true,
+                Invulnerable = performing, AtBench = !performing, Performing = performing, Collection = 77, SpriteId = 12
+            };
+            var writer = NewReviveWriter(buffer);
+            sent.Write(writer);
+            var read = new PlayerSnapshot();
+            read.Read(NewReviveReader(buffer, writer.Length));
+            Assert(read.SameLook(sent) && read.Tick == 99 && read.Performing == performing && read.AtBench == !performing &&
+                   read.Invulnerable == performing && read.FacingRight == !performing,
+                $"el estado no llegó igual (tocando={performing})");
+            var still = sent;
+            still.Performing = !performing;
+            Assert(!still.SameLook(sent), "dejar de tocar no cuenta como cambio y no se enviaría");
+        }
     }
 
     private static void EnemyRoundTrip() {

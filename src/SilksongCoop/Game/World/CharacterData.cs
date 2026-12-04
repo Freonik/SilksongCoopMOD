@@ -95,6 +95,16 @@ internal static class CharacterData {
         "hasMarker", "hasMarker_a", "hasMarker_b", "hasMarker_c", "hasMarker_d", "hasMarker_e", "placedMarkers"
     };
 
+    /// <summary>
+    /// Minijuegos de cada uno (audit §11): la banca contra el peregrino de los dados (cada uno juega contra él con sus
+    /// rosarios y puede vencerlo aunque otro ya lo hiciera) y los récords de los juegos de las pulgas, que deciden el premio
+    /// y el título de campeón de cada uno.
+    /// </summary>
+    private static readonly string[] MinigameFields = {
+        "dicePilgrimBank", "dicePilgrimDefeated", "fleaGames_bouncing_highscore", "fleaGames_dodging_highscore",
+        "fleaGames_juggling_highscore"
+    };
+
     private static readonly Regex MapOwnedPattern = new(@"^Has\w+Map$", RegexOptions.Compiled);
 
     /// <summary>
@@ -133,7 +143,7 @@ internal static class CharacterData {
         var fields = new Dictionary<string, FieldInfo>();
         var names = StateFields.Concat(RespawnFields).Concat(CocoonFields).Concat(NeedleFields).Concat(AbilityFields)
             .Concat(TutorialFields).Concat(CrestAndToolFields).Concat(InventoryFields).Concat(PurchaseFields)
-            .Concat(MapFields)
+            .Concat(MapFields).Concat(MinigameFields)
             .Concat(typeof(PlayerData).GetFields(BindingFlags.Public | BindingFlags.Instance)
                 .Where(f => f.FieldType == typeof(bool) && MapOwnedPattern.IsMatch(f.Name)).Select(f => f.Name));
         foreach (var name in names) {

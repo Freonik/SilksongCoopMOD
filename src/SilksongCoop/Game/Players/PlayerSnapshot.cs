@@ -25,6 +25,9 @@ internal struct PlayerSnapshot {
     /// <summary>Sentado en un banco (para sentarlo al lado si el que mira está en el mismo banco).</summary>
     public bool AtBench;
 
+    /// <summary>Tocando el Needolin: lo que escucha en la sala reacciona también a él (<see cref="PartnerNeedolin"/>).</summary>
+    public bool Performing;
+
     /// <summary>
     /// Sprite que se ve: huella del nombre de su colección (<see cref="Visuals.VisualHash"/>, 0 si no tiene) e id dentro
     /// de ella. Por nombre y no por un número de una lista, porque cada blasón, el viento y algunas escenas dibujan a
@@ -45,7 +48,7 @@ internal struct PlayerSnapshot {
 
     private const byte FacingRightFlag = 1;
     private const byte VisibleFlag = 2;
-    // El bit 4 queda libre (lo usaba un efecto que Hornet no tiene).
+    private const byte PerformingFlag = 4;
     private const byte InvulnerableFlag = 8;
     private const byte AtBenchFlag = 16;
 
@@ -59,7 +62,7 @@ internal struct PlayerSnapshot {
         writer.WriteFloat(Y);
         writer.WriteByte((byte) ((FacingRight ? FacingRightFlag : 0) | (Visible ? VisibleFlag : 0) |
                                  (Invulnerable ? InvulnerableFlag : 0) |
-                                 (AtBench ? AtBenchFlag : 0)));
+                                 (AtBench ? AtBenchFlag : 0) | (Performing ? PerformingFlag : 0)));
         writer.WriteUInt(Collection);
         writer.WriteUShort(SpriteId);
     }
@@ -74,6 +77,7 @@ internal struct PlayerSnapshot {
         Visible = (flags & VisibleFlag) != 0;
         Invulnerable = (flags & InvulnerableFlag) != 0;
         AtBench = (flags & AtBenchFlag) != 0;
+        Performing = (flags & PerformingFlag) != 0;
         Collection = reader.ReadUInt();
         SpriteId = reader.ReadUShort();
     }
@@ -81,7 +85,7 @@ internal struct PlayerSnapshot {
     /// <summary>Si dibujarían lo mismo (para no repetir estados de un jugador quieto).</summary>
     public bool SameLook(in PlayerSnapshot other) =>
         X == other.X && Y == other.Y && FacingRight == other.FacingRight && Visible == other.Visible &&
-        Invulnerable == other.Invulnerable && AtBench == other.AtBench &&
+        Invulnerable == other.Invulnerable && AtBench == other.AtBench && Performing == other.Performing &&
         Collection == other.Collection && SpriteId == other.SpriteId && SceneHash == other.SceneHash;
 
     /// <summary>Huella de 16 bits del nombre de una sala (FNV-1a).</summary>

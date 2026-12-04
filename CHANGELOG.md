@@ -2,6 +2,15 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.13.0)
+
+- **Needolin duet:** enemies, characters and mechanisms in the room also react to the Needolin of a partner playing
+  near them, not just yours: an enemy starts singing even if someone else plays, and you hear what it thinks.
+
+- **Dice and flea games for each player:** every player has their own bank against the dice pilgrim (and can beat him
+  even if someone else already did) and their own flea game records, which decide their prize. Before, the bank was
+  shared and the guest's record wasn't saved.
+
 ## Unreleased (0.12.0)
 
 - **The world is shared live:** whatever anyone does changes everyone's world right away, even alone in another room:

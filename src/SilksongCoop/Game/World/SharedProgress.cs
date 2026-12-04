@@ -80,8 +80,6 @@ internal sealed partial class SharedProgress {
         "mapAllRooms",
         // Del momento o del cuerpo de cada Hornet: viajando, el olor de la capa, los gusanos encima
         "IsTeleporting", "cloakOdour_slabFly", "MaggotCharmHits", "WasInPinChallenge",
-        // Minijuegos: cada uno con su puntuación (§11)
-        "fleaGames_bouncing_highscore", "fleaGames_dodging_highscore", "fleaGames_juggling_highscore",
         // El laberinto depende del camino que hace cada uno por sus puertas
         "CorrectMazeDoorsEntered", "IncorrectMazeDoorsEntered", "MazeEntranceDoor", "MazeEntranceInitialDoor",
         "MazeEntranceInitialScene", "MazeEntranceScene", "PreviousMazeDoor", "PreviousMazeScene", "PreviousMazeTargetDoor",
@@ -96,7 +94,7 @@ internal sealed partial class SharedProgress {
     private static readonly HashSet<string> Counters = new() {
         "BlueAssistantBloodCount", "GrubFarmerSilkGrubsSold", "HalfwayDrinksPurchased", "bonetownPilgrimHornedCount",
         "bonetownPilgrimRoundCount", "druidMossBerriesSold", "garmondEncounters_act3", "pilbyFriendship",
-        "pinGalleriesCompleted", "songChevalierEncounters", "vampireGnatDeaths", "PinGalleryWallet", "dicePilgrimBank"
+        "pinGalleriesCompleted", "songChevalierEncounters", "vampireGnatDeaths", "PinGalleryWallet"
     };
 
     /// <summary>
