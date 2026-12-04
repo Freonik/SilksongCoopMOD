@@ -146,6 +146,10 @@ internal sealed partial class PlayerSync {
     public GameObject AvatarBody(ushort id) =>
         _remotes.TryGetValue(id, out var remote) && remote.Avatar?.Body != null ? remote.Avatar.Body.gameObject : null;
 
+    /// <summary>La raíz de la marioneta de un jugador remoto, con todo lo que cuelga de ella (para las skins).</summary>
+    public GameObject AvatarRoot(ushort id) =>
+        _remotes.TryGetValue(id, out var remote) && remote.Avatar?.Root != null ? remote.Avatar.Root : null;
+
     /// <summary>La sala local cambió (vacía si no se está jugando).</summary>
     public void SetLocalScene(string scene) {
         if (scene == _localScene) {

@@ -250,6 +250,7 @@ internal sealed partial class Revive {
         }
 
         FinishWake(false);
+        ReviveAudio.Stop(true);
         if (_session != null) {
             _session.On(Downed, null);
             _session.On(ReviveRequest, null);
@@ -458,6 +459,8 @@ internal sealed partial class Revive {
             GiveBackHeal();
         }
 
+        UpdateReviveSound(hero, gm, now);
+
         if (hero == null || pd == null || gm == null || gm.GameState != GameState.PLAYING || LocalDowned) {
             _wasAtBench = false;
             return;
@@ -485,6 +488,25 @@ internal sealed partial class Revive {
             }
 
             _wasAtBench = atBench;
+        }
+    }
+
+    /// <summary>
+    /// El sonido de revivir de este PC: suena mientras Hornet local hace bind junto a un caído, o mientras un compañero lo
+    /// hace junto a Hornet local caída. Si se corta (suelta el bind, la golpean, el caído desaparece o se pausa) se apaga solo.
+    /// </summary>
+    private void UpdateReviveSound(HeroController hero, GameManager gm, float now) {
+        try {
+            var wanted = false;
+            if (LocalDowned) {
+                wanted = _revivers.TryGetValue(_session.LocalId, out var reviver) && now - reviver.At < RevivingFresh;
+            } else if (hero != null && gm != null && gm.GameState == GameState.PLAYING && hero.cState.isBinding) {
+                wanted = FindNearestDowned(hero, HelpReach, out _) != 0;
+            }
+
+            ReviveAudio.Set(wanted);
+        } catch (Exception e) {
+            Log.Error("Al actualizar el sonido de revivir", e);
         }
     }
 
@@ -818,6 +840,11 @@ internal sealed partial class Revive {
 
     private void HandleRevived(ushort target, bool full, ushort by) {
         _revivers.Remove(target);
+        // Terminó el revivir: suena la segunda parte a quien levantó y al levantado
+        if (_session != null && (by == _session.LocalId || target == _session.LocalId)) {
+            ReviveAudio.Done();
+        }
+
         if (_pendingTarget == target) {
             // Ya está levantado: la curación del bind era para él y no se devuelve
             _pendingTarget = 0;

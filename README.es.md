@@ -42,6 +42,36 @@ mismo a la vez:
   ajustes de la partida y reportar un problema.
 - **Conexión cifrada con código de partida**, directa entre los PCs. Sin servidores propios ni puertos abiertos.
 
+## Skins y color de la capa
+
+Las dos cosas se eligen en la pausa, en **Multijugador → Tu Hornet**. Son ajustes de tu PC, y todos los de la partida los
+ven en tu Hornet.
+
+**Color de la capa.** Cada vez que pulsas «Color de la capa» pasa al siguiente: rojo (el del juego), naranja, amarillo,
+verde, turquesa, azul, morado y rosa. Sirve para distinguirse en combate. Con una skin puesta, el color también tiñe la
+skin; elige rojo para verla tal como se hizo.
+
+**Skins.** El mod usa el formato de hojas del mod Patchwork, así que los packs hechos para él funcionan tal cual:
+
+1. Pulsa «Abrir la carpeta de skins» (es `<carpeta del juego>\BepInEx\plugins\SilksongCoop\Skins`).
+2. Crea dentro una carpeta con el nombre de la skin, por ejemplo `Skins\MiSkin`.
+3. Pon dentro las hojas completas, una carpeta por colección de sprites, con el nombre `atlas<N>.png`, donde `<N>` es el
+   número de material de la hoja:
+
+   ```
+   Skins\MiSkin\Knight\atlas0.png ... atlas5.png
+   ```
+
+   Un pack que trae la carpeta `Spritesheets` también vale tal cual: `Skins\MiSkin\Spritesheets\Knight\atlas0.png`. Solo
+   cambian las hojas que pongas; el resto queda como en el juego.
+4. En «Tu Hornet», pulsa «Skin» hasta que salga la tuya.
+
+Si ya tienes Patchwork instalado (`BepInEx\plugins\Patchwork`), sus hojas salen como una skin más, llamada «Patchwork».
+
+- **Los demás no necesitan tener tu skin.** El mod se la manda una vez al entrar, y cada PC la guarda para la próxima.
+- Si prefieres ver a todos con la Hornet normal, pon «Skins de los demás» en No. Solo cambia lo que ves tú.
+- Límites: hasta 60 MB de imágenes por skin y cada imagen de 4096×4096 como mucho. Las hojas del HUD no se envían.
+
 ## Requisitos
 
 - **Hollow Knight: Silksong 1.0.30000** en Windows. Con cualquier otra versión del juego, el mod se apaga solo y el

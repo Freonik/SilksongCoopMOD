@@ -112,6 +112,7 @@ internal static class PatchAudit {
         "ThreadSpinner.Hit",
         "TinkEffect.Hit",
         "ToolBoomerang.Hit",
+        "tk2dSprite.UpdateMaterial",
         "UnityEngine.AudioSource.PlayOneShot",
         "UnityEngine.Object.Instantiate",
         "UnityEngine.UI.PauseMenuButton.OnSubmit",

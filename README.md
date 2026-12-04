@@ -42,6 +42,39 @@ same thing at the same time:
   duel, getting unstuck, game settings and reporting a problem.
 - **Encrypted connection with a room code**, directly between the PCs. No servers of its own, no open ports.
 
+## Skins and cloak color
+
+Both are chosen in the pause menu, **Multiplayer → Your Hornet**. They are settings of your own PC, and everyone in the
+game sees them on your Hornet.
+
+**Cloak color.** Each press of "Cloak color" moves to the next one: red (the game's own), orange, yellow, green, teal,
+blue, purple and pink. It helps to tell each other apart in a fight. With a skin on, the color also tints the skin;
+choose red to see the skin exactly as it was made.
+
+**Skins.** The mod uses the spritesheet format of the Patchwork mod, so packs made for
+it work as they are:
+
+1. Press "Open the skins folder" (it is `<game folder>\BepInEx\plugins\SilksongCoop\Skins`).
+2. Make a folder there with the name of the skin, for example `Skins\MySkin`.
+3. Put the full sheets inside, one folder per sprite collection, named `atlas<N>.png`, where `<N>` is the material index
+   of the sheet:
+
+   ```
+   Skins\MySkin\Knight\atlas0.png ... atlas5.png
+   ```
+
+   A pack that comes with a `Spritesheets` folder can go in as it is:
+   `Skins\MySkin\Spritesheets\Knight\atlas0.png`. Only the sheets you include change; the rest stays as in the game.
+4. In "Your Hornet", press "Skin" until yours shows up.
+
+If you already have Patchwork installed (`BepInEx\plugins\Patchwork`), its sheets appear as one more skin, called
+"Patchwork".
+
+- **Other players don't need to have your skin.** The mod sends it to them once when you join, and each PC keeps it in a
+  cache for next time.
+- If you'd rather see everyone as the normal Hornet, set "Others' skins" to No. It only changes what you see.
+- Limits: up to 60 MB of images per skin, and each image up to 4096×4096. The HUD sheets are not sent.
+
 ## Requirements
 
 - **Hollow Knight: Silksong 1.0.30000** on Windows. With any other version of the game, the mod turns itself off and the

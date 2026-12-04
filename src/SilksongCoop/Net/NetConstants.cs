@@ -17,9 +17,9 @@ public static class NetConstants {
     /// asignación en el reparto y el traspaso de enemigos); 10 desde la 0.12.0 (mundo compartido en vivo, cerraduras, viajar
     /// juntos y finales: mensajes 83 a 91); 11 desde la 0.13.0 (marcador de las pulgas, corredor de las
     /// carreras, una sola lava y los dados: mensajes 92 a 96; bit del Needolin en el estado del jugador); 12 desde la 0.14.0
-    /// (chat, marcas del mapa, duelo y entregas: mensajes 97 a 101).
+    /// (chat, marcas del mapa, duelo y entregas: mensajes 97 a 101); 13 desde la 0.15.0 (skins: mensajes 102 y 103).
     /// </summary>
-    public const ushort ProtocolVersion = 12;
+    public const ushort ProtocolVersion = 13;
 
     /// <summary>
     /// Tamaño máximo de un datagrama. 1200 bytes caben sin fragmentarse en casi cualquier red (también por VPN).

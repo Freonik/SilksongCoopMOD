@@ -270,7 +270,7 @@ public static class Coop {
 
         var gm = GameManager.instance;
         text.Append($" pausado={gm != null && gm.isPaused} escala={TimeManager.TimeScale:0.##} viaje[{runner.Travel.Describe()}] finales[{runner.Endings.Describe()}] " +
-                    $"needolin[propio={HeroPerformanceRegion.IsPerforming} compañeros={SilksongCoop.Game.Players.PartnerNeedolin.Count}] {runner.Lava.Describe()} {runner.Summary.Describe()} {runner.Markers.Describe()} {runner.Duel.Describe()} {runner.Deliveries.Describe()}");
+                    $"needolin[propio={HeroPerformanceRegion.IsPerforming} compañeros={SilksongCoop.Game.Players.PartnerNeedolin.Count}] {runner.Lava.Describe()} {runner.Summary.Describe()} {runner.Markers.Describe()} {runner.Duel.Describe()} {runner.Deliveries.Describe()} {runner.Skins.Describe()}");
         return text.ToString();
     }
 
@@ -329,6 +329,84 @@ public static class Coop {
         }
 
         return ushort.TryParse(arg, out var partner) ? duel.Press(partner) ?? "hecho " + duel.Describe() : duel.Describe();
+    }
+
+    /// <summary>
+    /// El sonido de revivir sin un revivir de verdad (para las órdenes de diagnóstico): <c>start</c> (la carga), <c>stop</c>
+    /// (se corta con desvanecimiento), <c>done</c> (se completa: la segunda parte), <c>volume &lt;n&gt;</c> (en %) e <c>info</c>.
+    /// </summary>
+    public static string ReviveSoundCommand(string arg) {
+        arg = (arg ?? string.Empty).Trim();
+        var parts = arg.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        switch (parts.Length > 0 ? parts[0] : "info") {
+            case "start":
+                Features.ReviveAudio.Start();
+                break;
+            case "stop":
+                Features.ReviveAudio.Stop(false);
+                break;
+            case "done":
+                Features.ReviveAudio.Done();
+                break;
+            case "volume":
+                if (parts.Length < 2 || !int.TryParse(parts[1], out var percent)) {
+                    return "uso: volume <n> (en %)";
+                }
+
+                Features.ReviveAudio.SetVolume(percent);
+                break;
+            case "info":
+                break;
+            default:
+                return "uso: start|stop|done|volume <n>|info";
+        }
+
+        return Features.ReviveAudio.Describe();
+    }
+
+    /// <summary>
+    /// Las skins sin el menú (para las órdenes de diagnóstico): <c>list</c> (las encontradas), <c>&lt;nombre&gt;</c> (ponerse
+    /// esa), <c>none</c>, <c>others on|off</c> e <c>info</c> (la skin de cada jugador, la huella y la transferencia).
+    /// </summary>
+    public static string SkinCommand(string arg) {
+        var skins = CoopRunner.Instance?.Skins;
+        if (skins == null) {
+            return "sin coop";
+        }
+
+        arg = (arg ?? string.Empty).Trim();
+        if (arg.Length == 0 || arg == "info") {
+            return skins.Info();
+        }
+
+        if (arg == "list") {
+            return Features.Skins.ListSkins();
+        }
+
+        if (arg == "none") {
+            Features.Skins.SelectLocalSkin(string.Empty);
+            return "sin skin";
+        }
+
+        if (arg.StartsWith("others", StringComparison.Ordinal)) {
+            var value = arg.Substring("others".Length).Trim();
+            if (value != "on" && value != "off") {
+                return $"skins de los demás: {(Features.Skins.ShowOthers ? "on" : "off")} (others on|off)";
+            }
+
+            Features.Skins.SetShowOthers(value == "on");
+            return $"skins de los demás: {value}";
+        }
+
+        Features.Skins.RefreshList();
+        foreach (var name in Features.Skins.Available) {
+            if (string.Equals(name, arg, StringComparison.OrdinalIgnoreCase)) {
+                Features.Skins.SelectLocalSkin(name);
+                return "skin " + name;
+            }
+        }
+
+        return $"no hay una skin llamada {arg} (list las muestra)";
     }
 
     public static string DescribeRevive() =>

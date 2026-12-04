@@ -34,6 +34,15 @@ internal sealed class Settings {
     /// <summary>Color de la capa de la Hornet de este PC (índice de <see cref="Game.Features.CapeColor"/>; 0, el rojo de siempre).</summary>
     public int CapeColor;
 
+    /// <summary>Skin de Hornet de este PC (nombre de su carpeta; vacío = la normal). Ver <see cref="Game.Features.Skins"/>.</summary>
+    public string SkinName = string.Empty;
+
+    /// <summary>Si este PC ve las skins de los demás (ajuste propio; apagado, los demás se ven normales).</summary>
+    public bool ShowOthersSkins = true;
+
+    /// <summary>Volumen en % del sonido de revivir en este PC (uno de <see cref="Game.Features.ReviveAudio.VolumeSteps"/>; 100 = el del juego, sin añadir nada).</summary>
+    public int ReviveVolume = 100;
+
     public static Settings Current { get; private set; } = new();
 
     private static string FilePath => Path.Combine(Paths.BepInExRootPath, FileName);
@@ -87,6 +96,13 @@ internal sealed class Settings {
         if (Port is <= 0 or >= 65536) {
             Port = Game.CoopRunner.DefaultPort;
         }
+
+        SkinName = (SkinName ?? string.Empty).Trim();
+        if (SkinName.Length > 64) {
+            SkinName = SkinName.Substring(0, 64);
+        }
+
+        ReviveVolume = Game.Features.ReviveAudio.SnapVolume(ReviveVolume);
 
         if (CapeColor < 0 || CapeColor >= Game.Features.CapeColor.Count) {
             CapeColor = 0;

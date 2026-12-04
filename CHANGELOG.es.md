@@ -4,7 +4,16 @@
 
 ## Sin publicar (0.15.0)
 
-- En curso: skins de Hornet que ven los demás.
+- **Skins de Hornet que ven todos**, en el formato de hojas de Patchwork: una carpeta en
+  `BepInEx/plugins/SilksongCoop/Skins/<nombre>` con las hojas de cada colección (`Knight/atlas0.png`…), o el Patchwork ya
+  instalado. Los demás la reciben del mod una vez y la guardan en su caché; «Skins de los demás: No» las oculta solo para
+  ti. El color de la capa también tiñe la skin. Guía en el README.
+- **Página «Tu Hornet»** en «Multijugador»: color de la capa, skin, skins de los demás, abrir la carpeta de skins,
+  volumen de revivir y mensajes rápidos, cada uno en su fila. «Compañeros» queda solo con lo de los compañeros, con más
+  aire entre botones y la ayuda (desatascar, recargar la sala) aparte.
+- **Volumen de revivir:** revivir suena con el atar del juego; de 100 % a 400 % se refuerza ese sonido para quien
+  revive y para el caído.
+- Protocolo 13: hace falta que todos tengan la 0.15.0.
 
 ## Sin publicar (0.14.0)
 

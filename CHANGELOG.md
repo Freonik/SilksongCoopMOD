@@ -4,7 +4,16 @@
 
 ## Unreleased (0.15.0)
 
-- In progress: Hornet skins that everyone sees.
+- **Hornet skins that everyone sees**, in Patchwork's spritesheet format: a folder in
+  `BepInEx/plugins/SilksongCoop/Skins/<name>` with the sheets of each collection (`Knight/atlas0.png`…), or an installed
+  Patchwork. The others get it from the mod once and keep it in their cache; "Others' skins: No" hides them only
+  for you. The cloak color also tints the skin. Guide in the README.
+- **"Your Hornet" page** in "Multiplayer": cloak color, skin, other players' skins, open the skins folder, revive volume
+  and quick messages, each on its own row. "Partners" now only has partner actions, with more room between buttons and
+  the help actions (unstuck, reload room) apart.
+- **Revive volume:** reviving sounds with the game's bind; from 100 % to 400 % that sound is boosted for the reviver and
+  for the downed player.
+- Protocol 13: everyone needs 0.15.0.
 
 ## Unreleased (0.14.0)
 

@@ -17,7 +17,8 @@ namespace SilksongCoop.UI;
 /// <summary>
 /// «Multijugador» en el menú de pausa (solo durante una partida coop). Páginas: Partida (mundo, código oculto hasta pedirlo,
 /// jugadores con su ping, reportar un problema y cerrar o salir), Compañeros (vida, seda, rosarios y dónde está cada uno;
-/// regalar rosarios, ir con él, expulsar, desatascarse y recargar la sala) y Ajustes de la partida (los decide el
+/// regalar rosarios, ir con él, expulsar, desatascarse y recargar la sala), Tu Hornet (ajustes de este PC: capa, skins,
+/// volumen de revivir y mensajes rápidos) y Ajustes de la partida (los decide el
 /// anfitrión; los invitados los ven sin poder cambiarlos). El botón es una copia del de «Opciones» de la pausa y la pantalla
 /// tiene el mismo estilo que el resto de menús.
 /// </summary>
@@ -29,11 +30,22 @@ internal sealed class SessionMenu : GameStyledMenu {
     private const int PartnersPage = 2;
     private const int SettingsPage = 3;
     private const int ReportPage = 4;
+    private const int HornetPage = 5;
 
     private const int MaxPartnerRows = 3;
 
     /// <summary>Separación entre botones de una fila: los cursores del juego asoman a los lados del texto.</summary>
     private const float RowSpacing = 110f;
+
+    /// <summary>Separación entre los botones de cada compañero (cuatro en una fila: con más no caben en 1920).</summary>
+    private const float PartnerSpacing = 80f;
+
+    /// <summary>Alto de cada fila de la página «Tu Hornet» (el aire va dentro: todas quedan igual de separadas).</summary>
+    private const float HornetRowHeight = 92f;
+
+    /// <summary>Aire entre el aspecto (capa y skins) y el resto en la página «Tu Hornet».</summary>
+    private const float HornetSectionGap = 40f;
+
     private const string ButtonName = "MultiplayerButton";
 
     /// <summary>Tiempo para pulsar «Expulsar» por segunda vez.</summary>
@@ -74,9 +86,13 @@ internal sealed class SessionMenu : GameStyledMenu {
     private MenuButton _amountButton;
     private MenuButton _quickChatButton;
     private MenuButton _capeButton;
+    private MenuButton _skinButton;
+    private MenuButton _othersSkinsButton;
+    private MenuButton _reviveVolumeButton;
     private int _amountIndex = 2;
     private readonly Text[] _partnerTexts = new Text[MaxPartnerRows];
     private readonly GameObject[] _partnerRows = new GameObject[MaxPartnerRows];
+    private readonly GameObject[] _partnerGaps = new GameObject[MaxPartnerRows];
     private readonly MenuButton[] _giveButtons = new MenuButton[MaxPartnerRows];
     private readonly MenuButton[] _goToButtons = new MenuButton[MaxPartnerRows];
     private readonly MenuButton[] _kickButtons = new MenuButton[MaxPartnerRows];
@@ -397,9 +413,11 @@ internal sealed class SessionMenu : GameStyledMenu {
         _playersTitle = AddText(main, Lang.T("Jugadores", "Players"), 40, title: true);
         _players = AddParagraph(main, 34);
         AddSpace(main, 10);
-        var pages = AddRow(main, "Pages", 84, RowSpacing);
+        var pages = AddRow(main, "Pages", 84, 90f);
         _pagesRow = pages;
-        AddButton(pages, Lang.T("Compañeros", "Partners"), () => ShowPage(PartnersPage), 36, 460);
+        // Tres botones en una fila (1440 px + 2 × 90 de aire, en 1920): caben con espacio entre ellos
+        AddButton(pages, Lang.T("Compañeros", "Partners"), () => ShowPage(PartnersPage), 36, 440);
+        AddButton(pages, Lang.T("Tu Hornet", "Your Hornet"), () => ShowPage(HornetPage), 36, 400);
         AddButton(pages, Lang.T("Ajustes de la partida", "Game settings"), () => ShowPage(SettingsPage), 36, 600);
         AddButton(main, Lang.T("Reportar un problema", "Report a problem"), () => ShowReportPage(ReportPage), 34);
         _leave = AddButton(main, Lang.T("Cerrar partida", "Close game"), OnLeaveButton);
@@ -412,6 +430,7 @@ internal sealed class SessionMenu : GameStyledMenu {
         _leaveConfirm = AddButton(leave, Lang.T("Cerrar partida", "Close game"), Leave);
 
         BuildPartnersPage();
+        BuildHornetPage();
         BuildSettingsPage();
         BuildReportPage(ReportPage);
         ShowPage(MainPage, instant: true);
@@ -419,37 +438,85 @@ internal sealed class SessionMenu : GameStyledMenu {
 
     private void BuildPartnersPage() {
         var page = NewPage(PartnersPage);
-        var top = AddRow(page, "Rosaries", 84, RowSpacing);
+        var top = AddRow(page, "Rosaries", 84, 90f);
         _ownRosaries = AddText(top, string.Empty, 34);
         _ownRosaries.GetComponent<LayoutElement>().preferredWidth = 520;
         _amountButton = AddButton(top, string.Empty, NextAmount, 34, 520);
+        AddSpace(page, 24);
         for (var i = 0; i < MaxPartnerRows; i++) {
             var row = i;
+            // El aire entre un compañero y el siguiente se oculta con el compañero que no está
+            AddSpace(page, 30);
+            _partnerGaps[i] = page.transform.GetChild(page.transform.childCount - 1).gameObject;
             _partnerTexts[i] = AddText(page, string.Empty, 32);
-            _partnerRows[i] = AddRow(page, $"Partner{i + 1}", 84, RowSpacing);
+            _partnerRows[i] = AddRow(page, $"Partner{i + 1}", 84, PartnerSpacing);
             // Sin el nombre: va en la línea de encima, y con él los botones no cabían en la fila
-            _giveButtons[i] = AddButton(_partnerRows[i], Lang.T("Dar rosarios", "Give rosaries"), () => Give(row), 32, 400);
-            _goToButtons[i] = AddButton(_partnerRows[i], Lang.T("Ir a su lado", "Go to them"), () => GoTo(row), 32, 400);
-            _duelButtons[i] = AddButton(_partnerRows[i], Lang.T("Duelo", "Duel"), () => Duel(row), 32, 320);
+            _giveButtons[i] = AddButton(_partnerRows[i], Lang.T("Dar rosarios", "Give rosaries"), () => Give(row), 32, 380);
+            _goToButtons[i] = AddButton(_partnerRows[i], Lang.T("Ir a su lado", "Go to them"), () => GoTo(row), 32, 380);
+            _duelButtons[i] = AddButton(_partnerRows[i], Lang.T("Duelo", "Duel"), () => Duel(row), 32, 340);
             _kickButtons[i] = AddButton(_partnerRows[i], Lang.T("Expulsar", "Kick"), () => Kick(row), 32, 300);
         }
 
-        AddSpace(page, 8);
-        var help = AddRow(page, "Help", 84, RowSpacing);
+        AddSpace(page, 36);
+        AddText(page, Lang.T("Ayuda", "Help"), 34, title: true);
+        var help = AddRow(page, "Help", 84, 90f);
         AddButton(help, Lang.T("Desatascar", "Unstuck"), () => Resume(CoopRunner.Instance?.Travel.RequestUnstuck()), 34, 420);
         AddButton(help, Lang.T("Recargar la sala", "Reload room"), () => Resume(CoopRunner.Instance?.Travel.RequestReload()), 34, 460);
-        // Ajuste de este PC, no del mundo: cada jugador decide si usa el stick derecho con el mapa para avisar
-        var own = AddRow(page, "Own", 84, RowSpacing);
-        _quickChatButton = AddButton(own, string.Empty, () => {
-            QuickChat.SetEnabled(!QuickChat.Enabled);
-            Refresh();
-        }, 34, 560);
-        // También de este PC: los demás lo ven en su marioneta
-        _capeButton = AddButton(own, string.Empty, () => {
+        _partnersMessage = AddParagraph(page, 30);
+    }
+
+    /// <summary>
+    /// Ajustes de este PC (no del mundo), uno debajo de otro y centrados. Cada botón va en su propia fila: la página estira
+    /// a todo el ancho lo que va suelto.
+    /// </summary>
+    private void BuildHornetPage() {
+        var page = NewPage(HornetPage);
+        // Aspecto, ajustes de este PC que los demás ven en su marioneta: capa y skin
+        _capeButton = AddCentered(page, "Cape", () => {
             CapeColor.Next();
             Refresh();
-        }, 34, 560);
-        _partnersMessage = AddParagraph(page, 30);
+        });
+        _skinButton = AddCentered(page, "Skin", () => {
+            Skins.NextLocalSkin();
+            Refresh();
+        });
+        _othersSkinsButton = AddCentered(page, "OthersSkins", () => {
+            Skins.SetShowOthers(!Skins.ShowOthers);
+            Refresh();
+        });
+        SetButtonText(AddCentered(page, "SkinsFolder", OpenSkinsFolder), Lang.T("Abrir la carpeta de skins", "Open the skins folder"));
+        AddSpace(page, 6);
+        var note = AddParagraph(page, 28);
+        note.text = Lang.T("Skins con el formato de Patchwork. Cómo ponerlas: en el README.",
+            "Skins in Patchwork's format. How to add them: see the README.");
+        note.color = new Color(1f, 1f, 1f, 0.7f);
+        // Sonido y mensajes, aparte
+        AddSpace(page, HornetSectionGap);
+        _reviveVolumeButton = AddCentered(page, "ReviveVolume", () => {
+            ReviveAudio.NextVolume();
+            Refresh();
+        });
+        _quickChatButton = AddCentered(page, "QuickChat", () => {
+            QuickChat.SetEnabled(!QuickChat.Enabled);
+            Refresh();
+        });
+    }
+
+    /// <summary>Un botón centrado en su propia fila, todos del mismo alto y con el mismo aire.</summary>
+    private MenuButton AddCentered(GameObject page, string name, Action action) {
+        var row = AddRow(page, name, HornetRowHeight, 0f);
+        return AddButton(row, string.Empty, action, 34, 760);
+    }
+
+    /// <summary>Abre la carpeta de skins (la crea si no existe).</summary>
+    private static void OpenSkinsFolder() {
+        try {
+            var folder = Skins.SkinsFolder;
+            System.IO.Directory.CreateDirectory(folder);
+            Application.OpenURL(new Uri(folder + System.IO.Path.DirectorySeparatorChar).AbsoluteUri);
+        } catch (Exception e) {
+            Log.Warn($"No se pudo abrir la carpeta de skins: {e.Message}");
+        }
     }
 
     private void BuildSettingsPage() {
@@ -625,6 +692,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             : Lang.T("Tu personaje se guarda en el mundo del host y vuelves al menú principal.",
                 "Your character is saved in the host's world and you go back to the main menu.");
         RefreshPartners(session);
+        RefreshHornet();
         RefreshSettings(session.IsHost);
     }
 
@@ -636,7 +704,7 @@ internal sealed class SessionMenu : GameStyledMenu {
 
         // Las páginas de compañeros, ajustes y salir solo tienen sentido con partida. Solo desde el refresco de cada medio
         // segundo: al cambiar de página, ShowPage refresca antes de cambiar CurrentPage y se volvería a llamar sin fin
-        if (!_showingPage && CurrentPage is PartnersPage or SettingsPage or LeavePage) {
+        if (!_showingPage && CurrentPage is PartnersPage or HornetPage or SettingsPage or LeavePage) {
             ShowPage(MainPage);
             return;
         }
@@ -683,9 +751,6 @@ internal sealed class SessionMenu : GameStyledMenu {
         var amount = RosaryAmounts[_amountIndex];
         SetButtonText(_amountButton, amount == 0 ? Lang.T("Cantidad: todos", "Amount: all")
             : Lang.F("Cantidad: {0}", "Amount: {0}", amount));
-        SetButtonText(_quickChatButton, QuickChat.Enabled ? Lang.T("Mensajes rápidos: Sí", "Quick messages: Yes")
-            : Lang.T("Mensajes rápidos: No", "Quick messages: No"));
-        SetButtonText(_capeButton, Lang.F("Color de la capa: {0}", "Cloak color: {0}", CapeColor.Name(CapeColor.Current)));
         // Cada resultado nuevo se muestra, aunque su texto sea igual al anterior (dos regalos iguales seguidos)
         if (runner.Gifts.MessageCount != _lastGiftCount) {
             _lastGiftCount = runner.Gifts.MessageCount;
@@ -730,6 +795,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnerTexts[row].text = line.ToString();
             _partnerTexts[row].gameObject.SetActive(true);
             _partnerRows[row].SetActive(true);
+            _partnerGaps[row].SetActive(row > 0);
             SetButtonText(_giveButtons[row], Lang.T("Dar rosarios", "Give rosaries"));
             SetEnabled(_giveButtons[row], HostSettings.RosaryGifts);
             // Si acaba de viajar desde esta sala, el botón lleva al mismo destino; si está viendo un final, a verlo con él
@@ -749,7 +815,19 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnerTexts[i].gameObject.SetActive(i == 0);
             _partnerTexts[i].text = i == 0 ? Lang.T("No hay compañeros conectados", "No partners connected") : string.Empty;
             _partnerRows[i].SetActive(false);
+            _partnerGaps[i].SetActive(false);
         }
+    }
+
+    /// <summary>Los textos de la página «Tu Hornet» (ajustes de este PC).</summary>
+    private void RefreshHornet() {
+        SetButtonText(_capeButton, Lang.F("Color de la capa: {0}", "Cloak color: {0}", CapeColor.Name(CapeColor.Current)));
+        SetButtonText(_skinButton, Lang.F("Skin: {0}", "Skin: {0}", Skins.LocalSkinLabel));
+        SetButtonText(_othersSkinsButton, Skins.ShowOthers ? Lang.T("Skins de los demás: Sí", "Others' skins: Yes")
+            : Lang.T("Skins de los demás: No", "Others' skins: No"));
+        SetButtonText(_reviveVolumeButton, Lang.F("Volumen de revivir: {0} %", "Revive volume: {0} %", Settings.Current.ReviveVolume));
+        SetButtonText(_quickChatButton, QuickChat.Enabled ? Lang.T("Mensajes rápidos: Sí", "Quick messages: Yes")
+            : Lang.T("Mensajes rápidos: No", "Quick messages: No"));
     }
 
     private void RefreshSettings(bool editable) {
@@ -893,11 +971,12 @@ internal sealed class SessionMenu : GameStyledMenu {
 
     internal void TestBack() => OnBack();
 
-    /// <summary>Muestra una página: partida, compañeros, ajustes, salir, reportar.</summary>
+    /// <summary>Muestra una página: partida, compañeros, tuhornet, ajustes, salir, reportar.</summary>
     internal bool TestPage(string name) {
         var page = name switch {
             "partida" => MainPage,
             "compañeros" or "companeros" => PartnersPage,
+            "tuhornet" or "hornet" => HornetPage,
             "ajustes" => SettingsPage,
             "salir" => LeavePage,
             "reportar" => ReportPage,

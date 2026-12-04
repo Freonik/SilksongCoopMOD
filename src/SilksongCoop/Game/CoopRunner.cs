@@ -46,6 +46,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Mensajes rápidos y marcas para los compañeros.</summary>
     public QuickChat Chat { get; } = new();
     public CapeColor Cape { get; } = new();
+
+    /// <summary>Skins de Hornet (hojas de Patchwork): la propia y las de los demás.</summary>
+    public Skins Skins { get; } = new();
     public SharedProgress Progress { get; } = new();
     public RoomRecheck Rooms { get; } = new();
     public ChallengeNotices Challenges { get; } = new();
@@ -206,6 +209,13 @@ internal sealed class CoopRunner : MonoBehaviour {
             CaptureSync.Install(harmony);
         } catch (Exception e) {
             Log.Error("Caer y revivir (se muere como siempre)", e);
+        }
+
+        // Skins de Hornet: si falla, todos se ven con el dibujo normal
+        try {
+            Skins.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Las skins de Hornet (todos se verán con el dibujo normal)", e);
         }
 
         // El host vuelve al menú: antes recoge el personaje de cada invitado
@@ -390,6 +400,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Desync.Detach();
         Chat.Detach();
         Cape.Detach();
+        Skins.Detach();
         Rooms.Detach();
         Challenges.Detach();
         Fleas.Detach();
@@ -440,6 +451,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Enemies.Attach(session, Players, Vitals);
         Chat.Attach(session, Enemies);
         Cape.Attach(session, Players);
+        Skins.Attach(session);
         Progress.Attach(session);
         Rooms.Attach(session, Progress);
         Challenges.Attach(session, Progress);
@@ -647,6 +659,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Cape.LateUpdate();
         } catch (Exception e) {
             Log.Error("El color de la capa", e);
+        }
+
+        try {
+            Skins.Update();
+        } catch (Exception e) {
+            Log.Error("Las skins", e);
         }
 
         try {

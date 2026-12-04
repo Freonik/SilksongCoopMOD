@@ -82,6 +82,9 @@ internal sealed class RemoteAvatar {
 
     public Vector3 Position => _root.transform.position;
 
+    /// <summary>Raíz de la marioneta: de ella cuelgan su sprite y las copias del espejo (para las skins).</summary>
+    public GameObject Root => _root;
+
     public bool Visible => _visible;
 
     /// <summary>El transform volteado del sprite: equivale a la raíz de Hornet (de él cuelgan las copias del espejo).</summary>
