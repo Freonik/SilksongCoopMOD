@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.22.0)
+
+- **El mismo escenario para todos (por contacto):** lo que un jugador dispara solo con tocarlo ahora también pasa en
+  todas las pantallas: plataformas de hueso que se desmoronan al pisarlas, plataformas de musgo y de lava que se hunden,
+  suelos que se derrumban, rocas y estalactitas que caen y paredes de ramas que explotan.
+
 ## Sin publicar (0.21.0)
 
 - **Skins sin tirones y con menos memoria:** las imágenes de una skin se preparan aparte, sin frenar el juego: cargar

@@ -2,6 +2,12 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.22.0)
+
+- **Same scenery for everyone (contact):** what a player sets off just by touching it now happens on every screen too:
+  bone platforms that crumble when stepped on, moss and lava platforms that sink, floors that collapse, falling rocks and
+  stalactites, and branch walls that explode.
+
 ## Unreleased (0.21.0)
 
 - **Skins without stutters and with less memory:** a skin's images are prepared in the background without slowing the

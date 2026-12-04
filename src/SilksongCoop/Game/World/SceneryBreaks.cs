@@ -372,7 +372,7 @@ internal sealed class SceneryBreaks {
         }
 
         foreach (var kind in FsmKinds) {
-            names.Add("FSM " + kind.Fsm);
+            names.Add("FSM " + (kind.Matches != null ? $"{kind.Fsm} ({kind.Short})" : kind.Fsm));
         }
 
         Log.Info($"Escenario compartido: {Kinds.Count + FsmKinds.Count} tipos ({string.Join(", ", names)})");
@@ -717,6 +717,11 @@ internal sealed class SceneryBreaks {
 
         public Func<Fsm, int, bool> Reached;
         public Func<Fsm, int, bool> Apply;
+
+        /// <summary>Para nombres de FSM comunes («Control»): si esta FSM es de este tipo (por sus estados propios).</summary>
+        public Func<Fsm, bool> Matches;
+
+        public bool Is(Fsm fsm) => fsm.Name == Fsm && (Matches == null || Matches(fsm));
     }
 
     /// <summary>Los Id de las FSM van a partir de aquí (los de componentes, por debajo).</summary>
@@ -860,6 +865,138 @@ internal sealed class SceneryBreaks {
                 return true;
             }
         });
+
+        DefineContactFsms();
+    }
+
+    /// <summary>Si la FSM tiene todos estos estados (para reconocer una «Control» concreta entre las muchas del juego).</summary>
+    private static bool HasStates(Fsm fsm, params string[] names) {
+        foreach (var name in names) {
+            if (fsm.GetState(name) == null) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string PreviousName(Fsm fsm) => fsm.PreviousActiveState?.Name ?? string.Empty;
+
+    /// <summary>
+    /// Plataformas, derrumbes, rocas y paredes que reaccionan solo a la Hornet de cada PC (pisarlas, chocar, pasar cerca): lo
+    /// que dispara un jugador se repite en los demás llevando la FSM al primer estado de la rotura; desde ahí sigue sola con
+    /// sus esperas.
+    /// </summary>
+    private static void DefineContactFsms() {
+        // Plataformas de hueso que se desmoronan al pisarlas (Crumble Antic → Break → se rehacen solas). Un golpe de cabeza
+        // desde abajo (BONK) salta directo a «Break».
+        AddFsm(new FsmKind {
+            Fsm = "bone_crumble_plat", Short = "plataforma de hueso que se desmorona",
+            Watch = (fsm, state) => state.Name == "Crumble Antic" || state.Name == "Break" && PreviousName(fsm) == "Idle",
+            Target = (_, state) => state.Name == "Break" ? 2 : 1,
+            Reached = (fsm, _) => ActiveName(fsm) is not ("Idle" or "Init" or "Check Collision" or "Check Collision 2" or "Try H Crumble"),
+            Apply = (fsm, target) => {
+                var current = ActiveName(fsm);
+                if (current == "Init") {
+                    return false;
+                }
+
+                if (current is "Idle" or "Check Collision" or "Check Collision 2" or "Try H Crumble") {
+                    Expect(fsm);
+                    fsm.SetState(target == 2 ? "Break" : "Crumble Antic");
+                }
+
+                return true;
+            }
+        });
+
+        // Plataformas de musgo, lava, hueso o roca que se hunden al pisarlas (FSM «Control»: Drop Antic → Drop → Return).
+        AddFsm(new FsmKind {
+            Fsm = "Control", Short = "plataforma que se hunde",
+            Matches = fsm => HasStates(fsm, "Drop Antic", "Return Antic", "Bubble Up"),
+            Watch = (fsm, state) => state.Name == "Drop Antic" && PreviousName(fsm) == "Idle",
+            Target = (_, _) => 1,
+            Reached = (fsm, _) => ActiveName(fsm) is not ("Idle" or "Init"),
+            Apply = (fsm, _) => {
+                var current = ActiveName(fsm);
+                if (current == "Init") {
+                    return false;
+                }
+
+                if (current == "Idle") {
+                    Expect(fsm);
+                    fsm.SetState("Drop Antic");
+                }
+
+                return true;
+            }
+        });
+
+        // Suelos que se derrumban al tocarlos (Collapser: se guarda roto). Se manda su evento BREAK, que respeta la variante
+        // de metal y pone «Activated».
+        AddFsm(new FsmKind {
+            Fsm = "Control", Short = "suelo que se derrumba",
+            Matches = fsm => HasStates(fsm, "Antic Type", "Break Sfx", "Activate"),
+            Watch = (_, state) => state.Name == "Antic Type",
+            Target = (_, _) => 1,
+            Reached = (fsm, _) => Activated(fsm) || ActiveName(fsm) is not ("Idle" or "Pause"),
+            Apply = (fsm, _) => {
+                if (ActiveName(fsm) == "Pause") {
+                    return false;
+                }
+
+                if (Listens(fsm, "BREAK")) {
+                    Expect(fsm);
+                    fsm.Event("BREAK");
+                }
+
+                return true;
+            }
+        });
+
+        // Rocas y estalactitas que caen (Bone_Boulder): tiemblan al azar y caen cuando Hornet pasa por debajo. Solo viaja la
+        // caída; el temblor de espera es adorno de cada PC.
+        AddFsm(new FsmKind {
+            Fsm = "Control", Short = "roca que cae",
+            Matches = fsm => HasStates(fsm, "Drop Antic", "Drop Skip", "Idle Inert", "Lava Splash"),
+            Watch = (fsm, state) => state.Name == "Drop Antic" && PreviousName(fsm) is "Idle" or "Shake" or "Drop Skip",
+            Target = (_, _) => 1,
+            Reached = (fsm, _) => ActiveName(fsm) is not ("Idle" or "Shake" or "Idle Inert" or "Init"),
+            Apply = (fsm, _) => {
+                var current = ActiveName(fsm);
+                if (current == "Init") {
+                    return false;
+                }
+
+                if (current is "Idle" or "Shake" or "Idle Inert") {
+                    Expect(fsm);
+                    fsm.SetState(current == "Idle Inert" ? "Drop Skip" : "Drop Antic");
+                }
+
+                return true;
+            }
+        });
+
+        // Paredes de ramas que explotan (explode_wall, FSM «Control»: Strike → Rumble → Explode; se guarda). Se manda STRIKE.
+        AddFsm(new FsmKind {
+            Fsm = "Control", Short = "pared que explota",
+            Matches = fsm => HasStates(fsm, "Strike", "Rumble", "Explode", "Seq Rumble"),
+            Watch = (fsm, state) => state.Name == "Strike" && PreviousName(fsm) == "Idle",
+            Target = (_, _) => 1,
+            Reached = (fsm, _) => Activated(fsm) || ActiveName(fsm) is not ("Idle" or "Init" or "Pause"),
+            Apply = (fsm, _) => {
+                if (ActiveName(fsm) is "Init" or "Pause") {
+                    return false;
+                }
+
+                if (Listens(fsm, "STRIKE")) {
+                    Expect(fsm);
+                    fsm.Event("STRIKE");
+                }
+
+                return true;
+            }
+        });
     }
 
     private static bool HasTransition(FsmState state, string eventName) {
@@ -907,7 +1044,7 @@ internal sealed class SceneryBreaks {
         }
 
         foreach (var kind in FsmKinds) {
-            if (kind.Fsm != fsm.Name || !kind.Watch(fsm, state)) {
+            if (!kind.Is(fsm) || !kind.Watch(fsm, state)) {
                 continue;
             }
 
@@ -1097,7 +1234,7 @@ internal sealed class SceneryBreaks {
                 }
 
                 foreach (var kind in FsmKinds) {
-                    if (kind.Fsm != fsm.FsmName) {
+                    if (fsm.Fsm == null || !kind.Is(fsm.Fsm)) {
                         continue;
                     }
 
@@ -1145,7 +1282,7 @@ internal sealed class SceneryBreaks {
         var bestDistance = float.MaxValue;
         foreach (var pair in _fsmMap) {
             var fsm = pair.Value;
-            if (fsm == null || !fsm.gameObject.activeInHierarchy || !fsm.FsmName.Equals(fsmName, StringComparison.OrdinalIgnoreCase) &&
+            if (fsm == null || !fsm.gameObject.activeInHierarchy && !reset || !fsm.FsmName.Equals(fsmName, StringComparison.OrdinalIgnoreCase) &&
                 !fsm.FsmName.Equals(spaced, StringComparison.OrdinalIgnoreCase)) {
                 continue;
             }
@@ -1192,6 +1329,11 @@ internal sealed class SceneryBreaks {
                 activated.Value = false;
             }
 
+            // Derrumbes y paredes ya rotos se apagan enteros: vuelven a estar (solo en memoria; la sala nueva los quita)
+            if (!best.gameObject.activeSelf) {
+                best.gameObject.SetActive(true);
+            }
+
             best.Fsm.SetState(idle);
             return $"hit fsm {best.FsmName}: {before} → {best.ActiveStateName} (reposo) {LootSeeds.RoomPath(best.transform)}";
         }
@@ -1201,6 +1343,9 @@ internal sealed class SceneryBreaks {
             "break_floor" => "Hit " + Math.Min(2, IntVar(best.Fsm, HitsVariable) + 1),
             "Break Threads" => "HIT",
             "Destroy" => "DAMAGED",
+            "bone_crumble_plat" => "CRUMBLE",
+            // Las «Control» de contacto: el evento que escuche en reposo (hundirse, derrumbarse, caer, explotar)
+            "Control" => Array.Find(new[] { "COLLIDE", "BREAK", "DROP", "STRIKE" }, e => Listens(best.Fsm, e)) ?? "Hit",
             _ => "Hit"
         };
         if (best.FsmName is "break_floor" or "Vine Cut") {

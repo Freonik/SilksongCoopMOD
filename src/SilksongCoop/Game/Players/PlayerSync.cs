@@ -358,6 +358,16 @@ internal sealed partial class PlayerSync {
     public string DescribeMirror() {
         var text = $"envío: {Visuals.LastNodeCount} nodos, {Visuals.LastBytes} B, [{Visuals.DescribeStats()}] {HeroOwnership.Owned.Count} raíces creadas, " +
                    $"{HeroOwnership.PatchedCount} métodos vigilados";
+        // Las raíces creadas activas (las últimas), para ver qué cuenta como de Hornet
+        var active = new List<string>();
+        for (var i = HeroOwnership.Owned.Count - 1; i >= 0 && active.Count < 12; i--) {
+            var root = HeroOwnership.Owned[i];
+            if (root.GameObject != null && root.GameObject.activeInHierarchy) {
+                active.Add(root.PrefabName);
+            }
+        }
+
+        text += $" (activas: {string.Join(", ", active)})";
         foreach (var remote in _remotes.Values) {
             text += $"; {remote.Player.Name}: {(remote.Mirror != null ? remote.Mirror.VisibleNodes : 0)} nodos dibujados, " +
                     $"{remote.Names.Count} nombres";
