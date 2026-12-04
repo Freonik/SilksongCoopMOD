@@ -7,6 +7,11 @@
 - **The heart ritual, together:** whoever sits on the shamans' bench waits seated for the others ("Waiting for X for a
   scene"). Once everyone is there the ritual starts on every screen at once, everyone sees the video and they enter the
   Red Memory together. On the way out each one wakes up on the bench with their own scene.
+- **The witch's curse belongs to the group:** before, once one player accepted the curse the witch disappeared for
+  everyone else and nobody else could get the Witch crest. Now whoever is in the witch's room goes too, each to their
+  own curse scene; those in another room see a notice. When the Belltown doctor cures one player, the other cursed
+  players are cured too and whoever wasn't cursed gets the Witch crest. Joining a world where the cure already
+  happened gives it on load.
 - **Damage from rapid repeated hits is the same on every screen:** the game reduces rapid hits on the same enemy (pins
   landing together, bombs, silk storm). When hitting an enemy controlled by another PC that reduction was applied
   twice: the second Tri Pin pin did 5 damage on your screen and 2 for real. It now deals the same as in single player.

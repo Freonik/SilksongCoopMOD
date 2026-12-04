@@ -106,6 +106,7 @@ internal sealed class CoopRunner : MonoBehaviour {
 
     /// <summary>Captura en grupo: cuando la Mosca de Losa atrapa a uno, los de su sala van también.</summary>
     public CaptureSync Captures { get; } = new();
+    public SharedCurse Curse { get; } = new();
 
     /// <summary>Enemigos compartidos: cada uno lo mueve un PC y los demás ven su marioneta.</summary>
     public Enemies.EnemySync Enemies { get; } = new();
@@ -265,6 +266,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         try {
             Features.Revive.Install(harmony);
             CaptureSync.Install(harmony);
+            SharedCurse.Install(harmony);
         } catch (Exception e) {
             Log.Error("Caer y revivir (se muere como siempre)", e);
         }
@@ -486,6 +488,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Endings.Detach();
         Cocoons.Detach();
         Captures.Detach();
+        Curse.Detach();
         Enemies.Detach();
         HostSettings.Detach();
         Log.SessionClock = null;
@@ -512,6 +515,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Revive.Attach(session, Vitals, Players);
         Cocoons.Attach(session);
         Captures.Attach(session);
+        Curse.Attach(session, Progress);
         Enemies.Attach(session, Players, Vitals);
         Chat.Attach(session, Enemies);
         Cape.Attach(session, Players);
@@ -824,6 +828,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         try {
             Cocoons.Update(scene);
             Captures.Update();
+            Curse.Update();
         } catch (Exception e) {
             Log.Error("Los capullos compartidos", e);
         }

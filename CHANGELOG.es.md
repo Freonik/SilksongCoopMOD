@@ -7,6 +7,11 @@
 - **El ritual de los corazones, juntos:** quien se sienta en el banco de los chamanes espera sentado a que lleguen los
   demás («Esperando a X para la escena»). Cuando están todos, el ritual empieza a la vez en todas las pantallas, todos
   ven el vídeo y entran juntos en la Memoria Roja. Al salir, cada uno despierta en el banco con su escena.
+- **La maldición de la bruja, del grupo:** antes, cuando un jugador aceptaba la maldición, la bruja desaparecía para los
+  demás y nadie más podía conseguir el blasón de la Bruja. Ahora los que están en la sala con la bruja van también,
+  cada uno a su propia escena de la maldición; los que están en otra sala ven el aviso. Cuando el doctor de Belltown
+  cura a uno, los demás malditos se curan también y quien no lo estaba recibe el blasón de la Bruja. Quien se une a un
+  mundo donde la cura ya pasó lo recibe al cargar.
 - **El daño de los golpes rápidos seguidos, igual en todas las pantallas:** el juego reduce los golpes rápidos al mismo
   enemigo (los alfileres que llegan juntos, las bombas, la tormenta de seda). Al pegarle a un enemigo que mueve otro PC,
   esa reducción se aplicaba dos veces: el segundo alfiler del Tri Pin hacía 5 de daño en tu pantalla y 2 de verdad.
