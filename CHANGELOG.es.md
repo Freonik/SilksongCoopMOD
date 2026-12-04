@@ -4,6 +4,8 @@
 
 ## Sin publicar (0.13.0)
 
+- **Las carreras contra el corredor se ven en la sala:** cuando alguien reta al corredor, los demás que están en la
+  cueva lo ven correr junto a su compañero. Antes se quedaba quieto en su sitio mientras la Hornet del otro corría sola.
 - **Juegos de las pulgas como competencia:** si varios juegan a la vez el mismo juego de las pulgas, cada uno juega su
   ronda y arriba en la pantalla se ven los puntos de todos en vivo. Al acabar la última ronda sale quién ganó. El récord
   y el premio siguen siendo de cada uno.

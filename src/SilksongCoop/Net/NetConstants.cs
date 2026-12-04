@@ -15,8 +15,8 @@ public static class NetConstants {
     /// desde la 0.8.0 (peleas de jefe: mensaje 73 de eventos de sala y bit de jefe a mitad de un ataque); 8 desde la
     /// 0.10.0 (quien entra tarde en una pelea: mensaje 74); 9 desde la 0.11.0 (compañeros en el mapa: mensaje 77; número de
     /// asignación en el reparto y el traspaso de enemigos); 10 desde la 0.12.0 (mundo compartido en vivo, cerraduras, viajar
-    /// juntos y finales: mensajes 83 a 91); 11 desde la 0.13.0 (marcador de las pulgas: mensaje 92; bit del Needolin en el
-    /// estado del jugador).
+    /// juntos y finales: mensajes 83 a 91); 11 desde la 0.13.0 (marcador de las pulgas y corredor de las carreras:
+    /// mensajes 92 y 93; bit del Needolin en el estado del jugador).
     /// </summary>
     public const ushort ProtocolVersion = 11;
 

@@ -4,6 +4,8 @@
 
 ## Unreleased (0.13.0)
 
+- **Races against the runner are seen in the room:** when someone races the runner, the others in the cave see him run
+  next to their partner. Before, he stood still while the other Hornet ran alone.
 - **Flea games as a competition:** if several players play the same flea game at once, each plays their own round and
   everyone's points show live at the top of the screen. When the last round ends, it shows who won. Records and prizes
   are still each player's own.

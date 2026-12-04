@@ -50,6 +50,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public RoomRecheck Rooms { get; } = new();
     public ChallengeNotices Challenges { get; } = new();
     public FleaScoreboard Fleas { get; } = new();
+    public RunnerMirror Runner { get; } = new();
     public KeyDoors Keys { get; } = new();
 
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
@@ -367,6 +368,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Rooms.Detach();
         Challenges.Detach();
         Fleas.Detach();
+        Runner.Detach();
         Keys.Detach();
         Progress.Detach();
         Hud.Detach();
@@ -410,6 +412,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Rooms.Attach(session, Progress);
         Challenges.Attach(session, Progress);
         Fleas.Attach(session);
+        Runner.Attach(session);
         Keys.Attach(session, World);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
@@ -551,6 +554,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Fleas.Update(scene);
         } catch (Exception e) {
             Log.Error("El marcador de las pulgas", e);
+        }
+
+        try {
+            Runner.Update(scene);
+        } catch (Exception e) {
+            Log.Error("El corredor de las carreras", e);
         }
 
         try {
