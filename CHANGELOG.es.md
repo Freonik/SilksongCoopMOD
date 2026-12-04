@@ -25,8 +25,11 @@
   la historia por no ser quien habla.
 - **El prólogo también para quien se une:** quien entra por primera vez en un mundo ve la introducción del juego (se
   puede saltar como siempre) y luego aparece donde está el anfitrión.
-- **El despertar del acto 3 juntos:** quien se une mientras el anfitrión está en el despertar del acto 3 entra y lo ve
-  también, en vez de esperar a que acabe.
+- **El despertar del acto 3 para todos:** quien se une mientras el anfitrión está en el despertar del acto 3 entra y lo
+  ve también, en vez de esperar a que acabe. Y quien llega al acto 3 sin haberlo vivido (se unió después) ve su propio
+  despertar al entrar en el mundo.
+- **Memorias juntos:** tocar un corazón de seda o abrir una memoria del hilo con la aguja también espera a que todos
+  estén al lado, y después entran todos a la vez en la misma memoria.
 
 ## Sin publicar (0.24.0)
 

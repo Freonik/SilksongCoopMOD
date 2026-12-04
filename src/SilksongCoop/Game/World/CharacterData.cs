@@ -105,6 +105,14 @@ internal static class CharacterData {
         "fleaGames_juggling_highscore"
     };
 
+    /// <summary>
+    /// Escenas de la historia que cada uno vive al cargar: el despertar del acto 3 (<c>IsAct3IntroQueued</c> =
+    /// <c>blackThreadWorld</c> y no <c>act3_wokeUp</c>). Si fuera del mundo, quien se une después del despertar del
+    /// anfitrión no lo vería nunca; así, al cargar el mundo en el acto 3, el juego le pone su propio despertar. Un
+    /// personaje guardado antes de este cambio no lo tiene y lo verá una vez.
+    /// </summary>
+    private static readonly string[] StoryFields = { "act3_wokeUp" };
+
     private static readonly Regex MapOwnedPattern = new(@"^Has\w+Map$", RegexOptions.Compiled);
 
     /// <summary>
@@ -143,7 +151,7 @@ internal static class CharacterData {
         var fields = new Dictionary<string, FieldInfo>();
         var names = StateFields.Concat(RespawnFields).Concat(CocoonFields).Concat(NeedleFields).Concat(AbilityFields)
             .Concat(TutorialFields).Concat(CrestAndToolFields).Concat(InventoryFields).Concat(PurchaseFields)
-            .Concat(MapFields).Concat(MinigameFields)
+            .Concat(MapFields).Concat(MinigameFields).Concat(StoryFields)
             .Concat(typeof(PlayerData).GetFields(BindingFlags.Public | BindingFlags.Instance)
                 .Where(f => f.FieldType == typeof(bool) && MapOwnedPattern.IsMatch(f.Name)).Select(f => f.Name));
         foreach (var name in names) {

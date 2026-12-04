@@ -24,8 +24,11 @@
   Nobody misses the story for not being the one talking.
 - **The prologue for whoever joins, too:** joining a world for the first time plays the game's opening (skippable as
   usual) and then you appear where the host is.
-- **Waking up in act 3 together:** joining while the host is in the act 3 wake-up lets you in to see it too, instead of
-  waiting for it to end.
+- **The act 3 wake-up for everyone:** joining while the host is in the act 3 wake-up lets you in to see it too, instead
+  of waiting for it to end. And whoever reaches act 3 without having lived it (they joined later) gets their own
+  wake-up when they enter the world.
+- **Memories together:** touching a silk heart or opening a thread memory with the Needolin also waits for everyone to
+  be close, and then everyone enters the same memory at once.
 
 ## Unreleased (0.24.0)
 

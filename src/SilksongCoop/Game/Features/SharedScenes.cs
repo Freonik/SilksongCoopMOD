@@ -90,6 +90,9 @@ internal sealed class SharedScenes {
 
         public bool IsBattle;
 
+        /// <summary>El estado al que lleva (para ponerlo en un PC donde la FSM espera en otro estado de inicio).</summary>
+        public string ToState;
+
         /// <summary>Si sigue sin empezar (y se puede lanzar al estar todos).</summary>
         public bool StillWaiting => IsBattle
             ? !Gone && !EnemySync.BattleStarted(Battle) && !EnemySync.BattleCompleted(Battle)
@@ -244,14 +247,27 @@ internal sealed class SharedScenes {
             // En un enemigo solo cuenta si la FSM es de jefe (título, arena o rejas) o el coop ya lo tiene por jefe
             var bossFsm = health == null || LooksLikeBoss(fsm.Fsm) || EnemySync.IsBoss(health);
 
+            // Una FSM que espera la aguja (memorias del hilo): la entrada no sale del estado de la zona sino de uno
+            // posterior («Burst? Hold.» -TRUE-> «Deep Memory Enter»), mientras Hornet sigue tocando dentro de la zona
+            var needolinZone = (fsm.FsmStates ?? Array.Empty<FsmState>())
+                .Select(s => s != null ? ZoneAction(s) : null)
+                .FirstOrDefault(a => a != null && a.GetType().Name.IndexOf("PerformanceRegion", StringComparison.Ordinal) >= 0);
+
             foreach (var state in fsm.FsmStates ?? Array.Empty<FsmState>()) {
                 var zoneAction = state?.Transitions != null ? ZoneAction(state) : null;
+                var afterNeedolin = false;
                 if (zoneAction == null) {
-                    continue;
+                    if (needolinZone == null || state?.Transitions == null) {
+                        continue;
+                    }
+
+                    zoneAction = needolinZone;
+                    afterNeedolin = true;
                 }
 
                 foreach (var transition in state.Transitions) {
-                    if (transition == null || string.IsNullOrEmpty(transition.EventName)) {
+                    if (transition == null || string.IsNullOrEmpty(transition.EventName) ||
+                        afterNeedolin && transition.EventName == "FINISHED") {
                         continue;
                     }
 
@@ -267,7 +283,7 @@ internal sealed class SharedScenes {
                         Id = LootSeeds.Fnv(path), Fsm = fsm, State = state.Name, Event = transition.EventName,
                         Label = (boss ? "jefe " : "") +
                                 $"{fsm.gameObject.name}/{fsm.FsmName} {state.Name} -{transition.EventName}-> {transition.ToState}",
-                        Zones = ZonesOf(fsm, zoneAction), IsBossStart = boss
+                        Zones = ZonesOf(fsm, zoneAction), IsBossStart = boss, ToState = transition.ToState
                     };
                     if (_byId.ContainsKey(start.Id)) {
                         continue;
@@ -547,6 +563,9 @@ internal sealed class SharedScenes {
             return true;
         }
     }
+
+    /// <summary>Si esa FSM tiene retenido su arranque esperando a alguien.</summary>
+    public static bool IsHolding(Fsm fsm) => !_firing && fsm != null && _active?._pending?.Start.Fsm?.Fsm == fsm;
 
     /// <summary>Si esa arena está retenida esperando a alguien (no empezó).</summary>
     public static bool IsHeld(BattleScene battle) => !_firing && _active?._pending?.Start.Battle == battle && battle != null;
@@ -866,9 +885,22 @@ internal sealed class SharedScenes {
             return;
         }
 
-        if (start.Fsm.Fsm.ActiveStateName != remote.State || start.Event != remote.Event) {
-            Log.Info($"Escenas juntos: {start.Label}: aquí ya está en {start.Fsm.Fsm.ActiveStateName}, no se repite");
-            return;
+        var current = start.Fsm.Fsm.ActiveStateName;
+        var jumpTo = (string) null;
+        if (current != remote.State || start.Event != remote.Event) {
+            // El mismo arranque desde otro estado de espera (el corazón de seda sube y baja: «Bob Up» / «Bob Down»)
+            var same = _starts.TryGetValue(start.Fsm.Fsm, out var list)
+                ? list.Find(s => s.State == current && s.Event == remote.Event && s.ToState == start.ToState)
+                : null;
+            if (same != null) {
+                start = same;
+            } else if (CanJump(start, current)) {
+                // Aquí aún espera en otro punto (no tocaba la aguja): se pone donde empieza en el otro PC
+                jumpTo = start.ToState;
+            } else {
+                Log.Info($"Escenas juntos: {start.Label}: aquí ya está en {current}, no se repite");
+                return;
+            }
         }
 
         if (_pending != null && _pending.Start == start) {
@@ -883,8 +915,37 @@ internal sealed class SharedScenes {
         }
 
         _joined++;
-        Log.Info($"Escenas juntos: {start.Label} empieza también aquí (la disparó {(from != null ? NameOf(from) : "otro")})");
-        Fire(start, broadcast: false);
+        Log.Info($"Escenas juntos: {start.Label} empieza también aquí (la disparó {(from != null ? NameOf(from) : "otro")})" +
+                 (jumpTo != null ? $", desde {current}" : ""));
+        if (jumpTo == null) {
+            Fire(start, broadcast: false);
+            return;
+        }
+
+        _firing = true;
+        try {
+            start.Fsm.SetState(jumpTo);
+        } finally {
+            _firing = false;
+        }
+    }
+
+    /// <summary>
+    /// Si la FSM, en otro estado, aún está antes de la escena: en su primer estado, en uno que espera la zona o en otro
+    /// de los arranques conocidos. Así no se repite una escena que aquí ya pasó.
+    /// </summary>
+    private bool CanJump(Start start, string current) {
+        if (string.IsNullOrEmpty(start.ToState) || start.Fsm.Fsm.GetState(start.ToState) == null || current == start.ToState) {
+            return false;
+        }
+
+        if (current == start.Fsm.Fsm.StartState) {
+            return true;
+        }
+
+        var state = start.Fsm.Fsm.GetState(current);
+        return state != null && ZoneAction(state) != null ||
+               _starts.TryGetValue(start.Fsm.Fsm, out var list) && list.Any(s => s.State == current);
     }
 
     private string NameOf(SessionPlayer player) =>

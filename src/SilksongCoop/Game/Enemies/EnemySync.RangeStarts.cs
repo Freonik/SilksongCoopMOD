@@ -110,6 +110,11 @@ internal sealed partial class EnemySync {
                     continue;
                 }
 
+                // Retenido hasta que lleguen todos (escenas y jefes juntos): no se insiste ni se anota cada vez
+                if (Features.SharedScenes.IsHolding(fsm)) {
+                    return false;
+                }
+
                 _rangeStarts++;
                 Log.Info($"{enemy.Root.name} empieza: hay un jugador dentro de {zone.name} ({state.Name} → {sendEvent.Name})");
                 fsm.Event(sendEvent);
