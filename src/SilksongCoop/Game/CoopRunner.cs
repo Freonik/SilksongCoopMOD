@@ -232,6 +232,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Error("Los temblores del mundo compartidos (cada PC temblará por su cuenta)", e);
         }
 
+        try {
+            SceneryRandom.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("El azar del escenario igual en todos los PC (cada PC sorteará el suyo)", e);
+        }
+
         // Caer en vez de morir y levantar con bind: si falla, el juego muere como siempre
         try {
             Features.Revive.Install(harmony);

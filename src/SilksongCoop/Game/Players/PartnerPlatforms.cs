@@ -18,6 +18,12 @@ namespace SilksongCoop.Game.Players;
 /// La FSM <c>tilt_plat</c> (otra versión, que solo se hunde) recibe la colisión con la normal hacia abajo y su
 /// <c>UNCOLLIDE</c> al irse, salvo que Hornet local siga encima.
 /// </para>
+/// <para>
+/// Las plataformas polvorientas (<see cref="DustyPlatform"/>) sueltan polvo, un chorro y a veces rocas cuando algo las
+/// golpea desde abajo: si la cabeza de la marioneta sube hasta su borde de abajo, se hace aquí lo mismo que hace el juego
+/// al chocar (sin <c>Collision2D</c>, que no se puede crear), con su misma espera entre efectos. Si salen rocas se sortea
+/// con la misma semilla que en el PC de quien saltó (<see cref="World.SceneryRandom"/>).
+/// </para>
 /// </summary>
 internal sealed class PartnerPlatforms {
     private const float CheckInterval = 0.05f;
@@ -36,6 +42,28 @@ internal sealed class PartnerPlatforms {
     private static readonly MethodInfo ArtRaise = AccessTools.Method(typeof(TiltPlat), "ArtRaise");
     private static readonly MethodInfo ArtTilt = AccessTools.Method(typeof(TiltPlat), "ArtTilt");
 
+    private static readonly FieldInfo DustRunning = AccessTools.Field(typeof(DustyPlatform), "isRunning");
+    private static readonly FieldInfo DustCooldown = AccessTools.Field(typeof(DustyPlatform), "cooldownTimer");
+    private static readonly FieldInfo DustCooldownDuration = AccessTools.Field(typeof(DustyPlatform), "cooldownDuration");
+    private static readonly FieldInfo DustInset = AccessTools.Field(typeof(DustyPlatform), "inset");
+    private static readonly FieldInfo DustClips = AccessTools.Field(typeof(DustyPlatform), "dustFallClips");
+    private static readonly FieldInfo DustSource = AccessTools.Field(typeof(DustyPlatform), "dustFallSourcePrefab");
+    private static readonly FieldInfo DustPrefab = AccessTools.Field(typeof(DustyPlatform), "dustPrefab");
+    private static readonly FieldInfo DustRocks = AccessTools.Field(typeof(DustyPlatform), "rocksPrefab");
+    private static readonly FieldInfo DustAreaFactor = AccessTools.Field(typeof(DustyPlatform), "dustRateAreaFactor");
+    private static readonly FieldInfo DustConstant = AccessTools.Field(typeof(DustyPlatform), "dustRateConstant");
+    private static readonly FieldInfo DustStream = AccessTools.Field(typeof(DustyPlatform), "streamPrefab");
+    private static readonly FieldInfo DustStreamOffset = AccessTools.Field(typeof(DustyPlatform), "streamOffset");
+    private static readonly FieldInfo DustRocksChance = AccessTools.Field(typeof(DustyPlatform), "rocksChance");
+
+    private static bool DustReady => DustRunning != null && DustCooldown != null && DustCooldownDuration != null &&
+                                     DustInset != null && DustClips != null && DustSource != null && DustPrefab != null &&
+                                     DustRocks != null && DustAreaFactor != null && DustConstant != null && DustStream != null &&
+                                     DustStreamOffset != null && DustRocksChance != null;
+
+    /// <summary>Distancia entre la cabeza y el borde de abajo de una plataforma polvorienta para contar como golpe.</summary>
+    private const float HeadTolerance = 0.3f;
+
     private static bool Ready => HeroTrans != null && DropRoutine != null && TiltRoutine != null && StopMoves != null &&
                                  ArtDrop != null && ArtRaise != null && ArtTilt != null;
 
@@ -49,6 +77,8 @@ internal sealed class PartnerPlatforms {
     }
 
     private readonly List<Plat> _plats = new();
+    private readonly List<(DustyPlatform Platform, BoxCollider2D Box)> _dusty = new();
+    private readonly Dictionary<ushort, float> _lastHead = new();
     private readonly Dictionary<ushort, Plat> _on = new();
     private readonly Dictionary<ushort, float> _nextCheck = new();
     private string _scene = string.Empty;
@@ -57,7 +87,10 @@ internal sealed class PartnerPlatforms {
     private Vector2 _offset;
     private bool _warned;
 
-    public int Count => _plats.Count;
+    public int Count => _plats.Count + _dusty.Count;
+
+    /// <summary>Veces que la marioneta de un compañero hizo soltar polvo a una plataforma.</summary>
+    public int Dusts { get; private set; }
 
     public void SetScene(string scene) {
         if (scene == _scene) {
@@ -66,7 +99,9 @@ internal sealed class PartnerPlatforms {
 
         _scene = scene;
         _plats.Clear();
+        _dusty.Clear();
         _on.Clear();
+        _lastHead.Clear();
         _scanAt = scene.Length > 0 ? Time.unscaledTime + ScanDelay : -1f;
     }
 
@@ -77,7 +112,7 @@ internal sealed class PartnerPlatforms {
             Scan();
         }
 
-        if (_plats.Count == 0 || root == null) {
+        if ((_plats.Count == 0 && _dusty.Count == 0) || root == null) {
             return;
         }
 
@@ -86,6 +121,14 @@ internal sealed class PartnerPlatforms {
         }
 
         _nextCheck[playerId] = now + CheckInterval;
+        if (_dusty.Count > 0) {
+            Head(playerId, root.position);
+        }
+
+        if (_plats.Count == 0) {
+            return;
+        }
+
         var found = Under(root.position);
         _on.TryGetValue(playerId, out var previous);
         try {
@@ -131,6 +174,83 @@ internal sealed class PartnerPlatforms {
 
         _on.Remove(playerId);
         _nextCheck.Remove(playerId);
+        _lastHead.Remove(playerId);
+    }
+
+    /// <summary>La cabeza de la marioneta sube: si llega al borde de abajo de una plataforma polvorienta, la golpea.</summary>
+    private void Head(ushort playerId, Vector3 position) {
+        var head = (Vector2) position + _offset + new Vector2(0f, _size.y * 0.5f);
+        var rising = _lastHead.TryGetValue(playerId, out var last) && head.y > last + 0.01f;
+        _lastHead[playerId] = head.y;
+        if (!rising) {
+            return;
+        }
+
+        foreach (var (platform, box) in _dusty) {
+            if (platform == null || box == null || !platform.isActiveAndEnabled || !box.enabled) {
+                continue;
+            }
+
+            var bounds = box.bounds;
+            if (head.x < bounds.min.x || head.x > bounds.max.x || Mathf.Abs(head.y - bounds.min.y) > HeadTolerance) {
+                continue;
+            }
+
+            try {
+                Dust(platform, box);
+            } catch (System.Exception e) {
+                if (!_warned) {
+                    _warned = true;
+                    Util.Log.Warn($"Plataformas del compañero: no salió el polvo de {platform.name} ({e.InnerException?.Message ?? e.Message})");
+                }
+            }
+        }
+    }
+
+    /// <summary>Lo mismo que hace el juego cuando algo choca desde abajo con una plataforma polvorienta.</summary>
+    private void Dust(DustyPlatform platform, BoxCollider2D box) {
+        if ((bool) DustRunning.GetValue(platform)) {
+            return;
+        }
+
+        var position = platform.transform.position;
+        if (DustClips.GetValue(platform) is RandomAudioClipTable clips && DustSource.GetValue(platform) is AudioSource source) {
+            // El polvo suena en la plataforma, no en Hornet: no llega con sus sonidos y suena aquí
+            clips.SpawnAndPlayOneShot(source, position);
+        }
+
+        var inset = (float) DustInset.GetValue(platform);
+        var area = box.size - new Vector2(inset, inset);
+        var at = position;
+        at.z = -0.1f;
+        if (DustPrefab.GetValue(platform) is ParticleSystem dustPrefab && dustPrefab != null) {
+            var dust = dustPrefab.Spawn(at);
+            var emission = dust.emission;
+            emission.rateOverTime = area.x * area.y * (float) DustAreaFactor.GetValue(platform) + (float) DustConstant.GetValue(platform);
+            dust.transform.localScale = new Vector3(area.x, area.y, dust.transform.localScale.z);
+        }
+
+        if (DustStream.GetValue(platform) is GameObject streamPrefab && streamPrefab != null) {
+            var stream = streamPrefab.Spawn(at + new Vector3(0f, -box.size.y * 0.5f, 0.01f) + (Vector3) DustStreamOffset.GetValue(platform));
+            var scale = stream.transform.localScale;
+            stream.transform.localScale = new Vector3(area.x, scale.y, scale.z);
+        }
+
+        // Las rocas se sortean con la semilla del toque, como en el PC de quien saltó
+        bool rocks;
+        using (World.LootSeeds.Begin("prop|DustyPlatform|OnCollisionEnter2D|" + World.LootSeeds.RoomPath(platform.transform))) {
+            rocks = Random.value < (float) DustRocksChance.GetValue(platform);
+        }
+
+        if (rocks && DustRocks.GetValue(platform) is ParticleSystem rocksPrefab && rocksPrefab != null) {
+            var stones = rocksPrefab.Spawn(at).transform;
+            stones.position = new Vector3(stones.position.x, stones.position.y, 0.003f);
+            stones.localScale = new Vector3(area.x, area.y, stones.localScale.z);
+        }
+
+        DustCooldown.SetValue(platform, DustCooldownDuration.GetValue(platform));
+        DustRunning.SetValue(platform, true);
+        Dusts++;
     }
 
     private Plat Under(Vector3 position) {
@@ -233,6 +353,16 @@ internal sealed class PartnerPlatforms {
             }
         }
 
+        _dusty.Clear();
+        if (DustReady) {
+            foreach (var platform in Object.FindObjectsByType<DustyPlatform>(FindObjectsSortMode.None)) {
+                var collider = platform.GetComponent<BoxCollider2D>();
+                if (collider != null && !Coop.IsMirrorCopy(platform.transform)) {
+                    _dusty.Add((platform, collider));
+                }
+            }
+        }
+
         foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None)) {
             if (fsm.FsmName != TiltFsm || Coop.IsMirrorCopy(fsm.transform)) {
                 continue;
@@ -244,8 +374,8 @@ internal sealed class PartnerPlatforms {
             }
         }
 
-        if (_plats.Count > 0) {
-            Util.Log.Info($"Plataformas que se inclinan en la sala, para los compañeros: {_plats.Count}");
+        if (_plats.Count > 0 || _dusty.Count > 0) {
+            Util.Log.Info($"Plataformas para los compañeros: {_plats.Count} que se inclinan, {_dusty.Count} polvorientas");
         }
     }
 }

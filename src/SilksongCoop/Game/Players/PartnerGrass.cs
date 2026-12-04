@@ -10,7 +10,9 @@ namespace SilksongCoop.Game.Players;
 /// Pasto y plantas que se mueven al paso de los compañeros, sin red: en cada PC, lo que toca la marioneta de otro
 /// jugador se empuja como lo empuja Hornet local al entrar en él (<see cref="GrassBehaviour"/>,
 /// <see cref="GrassSpriteBehaviour"/> y <see cref="Grass"/>), y el musgo (<see cref="MossClump"/>) se hunde mientras está
-/// encima. El corte no: es del golpe y del mundo.
+/// encima. Los nenúfares (<see cref="LilyPad"/>) y los escombros sueltos (<see cref="PushableRubble"/>) se apartan, y la
+/// hierba eléctrica (<see cref="ZapGrassCluster"/>) chisporrotea mientras la marioneta está dentro. El corte no: es del
+/// golpe y del mundo.
 /// <para>
 /// La marioneta no tiene colisión ni la etiqueta <c>Player</c> (muchas cosas del juego reaccionan a ella), así que se mira
 /// cada poco qué pasto toca su caja (la de Hornet local) y se llama a la misma entrada del juego con una caja apagada,
@@ -54,7 +56,15 @@ internal sealed class PartnerGrass {
         /// <summary>Capa que debe tener quien entra (el musgo solo reacciona a Hornet o enemigos); -1, cualquiera.</summary>
         public readonly int ProbeLayer;
 
-        public Plant(Component component, MethodInfo enter, bool repeats, MethodInfo exit = null, int probeLayer = -1) {
+        /// <summary>
+        /// En vez de la entrada del juego: se llama con true en cada mirada mientras la marioneta está dentro y con false al
+        /// salir (la hierba eléctrica, que solo mira si hay alguien dentro).
+        /// </summary>
+        public readonly System.Action<Component, bool> Hold;
+
+        public Plant(Component component, MethodInfo enter, bool repeats, MethodInfo exit = null, int probeLayer = -1,
+            System.Action<Component, bool> hold = null) {
+            Hold = hold;
             Component = component;
             Enter = enter;
             Repeats = repeats;
@@ -68,6 +78,29 @@ internal sealed class PartnerGrass {
     private static readonly MethodInfo RagEnter = AccessTools.Method(typeof(Grass), "OnTriggerEnter2D");
     private static readonly MethodInfo MossEnter = AccessTools.Method(typeof(MossClump), "OnTriggerEnter2D");
     private static readonly MethodInfo MossExit = AccessTools.Method(typeof(MossClump), "OnTriggerExit2D");
+    private static readonly MethodInfo LilyEnter = AccessTools.Method(typeof(LilyPad), "OnTriggerEnter2D");
+    private static readonly MethodInfo RubbleEnter = AccessTools.Method(typeof(PushableRubble), "OnTriggerEnter2D");
+    private static readonly FieldInfo ZapInRange = AccessTools.Field(typeof(ZapGrassCluster), "inRange");
+    private static readonly FieldInfo ZapTracker = AccessTools.Field(typeof(ZapGrassCluster), "collisionTracker");
+
+    /// <summary>
+    /// Hierba eléctrica: chisporrotea mientras <c>inRange</c> está puesto (su Update la enciende y, al quitarlo, la apaga tras
+    /// un cuarto de segundo). Dentro se pone en cada mirada, así no la apaga la salida de Hornet local; al salir, se deja
+    /// como diga su contador de lo que está dentro.
+    /// </summary>
+    private static void ZapHold(Component component, bool inside) {
+        if (component is not ZapGrassCluster zap) {
+            return;
+        }
+
+        if (inside) {
+            ZapInRange.SetValue(zap, true);
+            return;
+        }
+
+        var tracker = ZapTracker.GetValue(zap) as TrackTriggerObjects;
+        ZapInRange.SetValue(zap, tracker != null && tracker.InsideCount >= 1);
+    }
 
     /// <summary>Capa de Hornet: el musgo solo se hunde con algo en las capas 9, 11 o 26.</summary>
     private const int HeroLayer = 9;
@@ -146,6 +179,11 @@ internal sealed class PartnerGrass {
 
             next.Add(hit);
             // Al entrar, como OnTriggerEnter2D; andando por dentro, GrassBehaviour se vuelve a mover (como con Hornet)
+            if (plant.Hold != null) {
+                Hold(plant, true);
+                continue;
+            }
+
             if (!walker.Inside.Contains(hit) || (moving && plant.Repeats)) {
                 Push(plant, plant.Enter, position);
             }
@@ -153,8 +191,13 @@ internal sealed class PartnerGrass {
 
         // Lo que dejó de tocar: el musgo vuelve a subir
         foreach (var left in walker.Inside) {
-            if (!next.Contains(left) && left != null && _grass.TryGetValue(left, out var plant) && plant.Exit != null &&
-                plant.Component != null) {
+            if (next.Contains(left) || left == null || !_grass.TryGetValue(left, out var plant) || plant.Component == null) {
+                continue;
+            }
+
+            if (plant.Hold != null) {
+                Hold(plant, false);
+            } else if (plant.Exit != null) {
                 Push(plant, plant.Exit, position);
             }
         }
@@ -167,7 +210,13 @@ internal sealed class PartnerGrass {
     public void Forget(ushort playerId) {
         if (_walkers.TryGetValue(playerId, out var walker)) {
             foreach (var left in walker.Inside) {
-                if (left != null && _grass.TryGetValue(left, out var plant) && plant.Exit != null && plant.Component != null) {
+                if (left == null || !_grass.TryGetValue(left, out var plant) || plant.Component == null) {
+                    continue;
+                }
+
+                if (plant.Hold != null) {
+                    Hold(plant, false);
+                } else if (plant.Exit != null) {
                     Push(plant, plant.Exit, Vector3.zero);
                 }
             }
@@ -213,6 +262,15 @@ internal sealed class PartnerGrass {
         }
     }
 
+    private void Hold(Plant plant, bool inside) {
+        try {
+            plant.Hold(plant.Component, inside);
+        } catch (System.Exception e) {
+            Util.Log.Warn($"Pasto del compañero: {plant.Component.name} falló ({e.InnerException?.Message ?? e.Message})");
+            RemovePlant(plant.Component);
+        }
+    }
+
     private void RemovePlant(Component component) {
         var gone = new List<Collider2D>();
         foreach (var pair in _grass) {
@@ -244,14 +302,27 @@ internal sealed class PartnerGrass {
         if (MossExit != null) {
             layers |= Add(Object.FindObjectsByType<MossClump>(FindObjectsSortMode.None), MossEnter, false, MossExit, HeroLayer);
         }
+
+        // Nenúfares y escombros: se apartan de quien entra (su velocidad y fuerza salen igual en todos los PC, SceneryRandom)
+        layers |= Add(Object.FindObjectsByType<LilyPad>(FindObjectsSortMode.None), LilyEnter, false, children: true);
+        layers |= Add(Object.FindObjectsByType<PushableRubble>(FindObjectsSortMode.None), RubbleEnter, false, children: true);
+        if (ZapInRange != null && ZapTracker != null) {
+            layers |= Add(Object.FindObjectsByType<ZapGrassCluster>(FindObjectsSortMode.None), null, false, hold: ZapHold);
+        }
         _filter = new ContactFilter2D { useTriggers = true, useLayerMask = true, layerMask = layers };
         if (_grass.Count > 0) {
             Util.Log.Info($"Pasto de la sala para los compañeros: {_grass.Count} colisiones");
         }
     }
 
-    private int Add<T>(T[] found, MethodInfo enter, bool repeats, MethodInfo exit = null, int probeLayer = -1) where T : Component {
-        if (enter == null) {
+    /// <param name="children">
+    /// Para lo que tiene cuerpo físico (nenúfares, escombros): sus zonas de disparo pueden estar en los hijos. Solo las de
+    /// disparo: la caja de Hornet no lo es, así que lo sólido no la empuja (con lo sólido, la marioneta empujaba un nenúfar
+    /// que Hornet solo tocaba de lado).
+    /// </param>
+    private int Add<T>(T[] found, MethodInfo enter, bool repeats, MethodInfo exit = null, int probeLayer = -1,
+        bool children = false, System.Action<Component, bool> hold = null) where T : Component {
+        if (enter == null && hold == null) {
             return 0;
         }
 
@@ -262,12 +333,14 @@ internal sealed class PartnerGrass {
                 continue;
             }
 
-            foreach (var collider in grass.GetComponents<Collider2D>()) {
+            // La hierba eléctrica tiene su disparo en un hijo («Detector», el contador de lo que está dentro)
+            var colliders = children || hold != null ? grass.GetComponentsInChildren<Collider2D>() : grass.GetComponents<Collider2D>();
+            foreach (var collider in colliders) {
                 if (!collider.isTrigger || _grass.ContainsKey(collider)) {
                     continue;
                 }
 
-                _grass[collider] = new Plant(grass, enter, repeats, exit, probeLayer);
+                _grass[collider] = new Plant(grass, enter, repeats, exit, probeLayer, hold);
                 layers |= 1 << collider.gameObject.layer;
             }
         }

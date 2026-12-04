@@ -2,6 +2,13 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.23.0)
+
+- **More scenery that matches on every screen:** electric grass also crackles when a partner's Hornet walks through it,
+  lily pads and loose rubble move out of a partner's way, and dusty platforms shed their dust when a partner jumps into
+  them. The size of the electric grass, the spin of the rubble, how hard it gets knocked away and whether rocks fall
+  from the dust now come out the same on every PC instead of being rolled on each one.
+
 ## Unreleased (0.22.0)
 
 - **Same scenery for everyone (contact):** what a player sets off just by touching it now happens on every screen too:

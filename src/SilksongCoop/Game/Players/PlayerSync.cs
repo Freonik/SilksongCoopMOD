@@ -346,7 +346,7 @@ internal sealed partial class PlayerSync {
     /// <summary>Lo que suena de Hornet local y lo que se oye de cada compañero (para el diagnóstico).</summary>
     /// <summary>Lo que reacciona al paso de las marionetas (diagnóstico).</summary>
     public string DescribeSurroundings() =>
-        $"pasto={_grass.GrassCount} empujes={_grass.Pushes} plataformas={_platforms.Count} oscuridad con agujeros={(_darkness.Active ? 1 : 0)}";
+        $"pasto={_grass.GrassCount} empujes={_grass.Pushes} plataformas={_platforms.Count} polvo={_platforms.Dusts} azar={World.SceneryRandom.Seeded} oscuridad con agujeros={(_darkness.Active ? 1 : 0)}";
 
     public string DescribeSounds() {
         var text = Sounds.Describe();

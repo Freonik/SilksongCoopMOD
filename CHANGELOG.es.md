@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.23.0)
+
+- **Más escenario igual en todas las pantallas:** la hierba eléctrica chisporrotea también cuando pasa la Hornet de un
+  compañero, los nenúfares y los escombros sueltos se apartan a su paso y las plataformas polvorientas sueltan su polvo
+  cuando un compañero salta contra ellas. El tamaño de la hierba eléctrica, el giro de los escombros, la fuerza con la
+  que salen despedidos y si caen rocas del polvo salen igual en todos los PC, en vez de sortearse en cada uno.
+
 ## Sin publicar (0.22.0)
 
 - **El mismo escenario para todos (por contacto):** lo que un jugador dispara solo con tocarlo ahora también pasa en
