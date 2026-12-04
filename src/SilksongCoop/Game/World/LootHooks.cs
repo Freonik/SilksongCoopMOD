@@ -429,6 +429,8 @@ internal static class LootHooks {
             var name = __instance.Name;
             if (name == RockFsm || name == "Chest Control") {
                 LootSync.OnStateEntered(__instance, __0);
+            } else if (SceneryBreaks.WatchesFsm(name)) {
+                SceneryBreaks.OnStateEntered(__instance, __0);
             }
         } catch (Exception e) {
             Log.Error("Botín: avisar un golpe a una roca o un cofre abierto", e);

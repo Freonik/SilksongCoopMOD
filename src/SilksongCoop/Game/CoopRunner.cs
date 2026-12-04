@@ -66,6 +66,12 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Botín igual en todas las pantallas: semillas del azar y sucesos en vivo (romper, golpear, abrir).</summary>
     public LootSync Loot { get; } = new();
 
+    /// <summary>Hierba, postes y demás cosas del escenario que se rompen igual en todas las pantallas.</summary>
+    public SceneryBreaks Scenery { get; } = new();
+
+    /// <summary>Los temblores del mundo a la vez en todas las pantallas de la sala.</summary>
+    public RumbleSync Rumble { get; } = new();
+
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
     public DesyncCheck Desync { get; } = new();
 
@@ -211,6 +217,19 @@ internal sealed class CoopRunner : MonoBehaviour {
             LootHooks.Install(harmony);
         } catch (Exception e) {
             Log.Error("El botín igual en todas las pantallas (cada PC sorteará el suyo)", e);
+        }
+
+        // Lo que se rompe del escenario: si falla, cada PC ve el suyo como antes
+        try {
+            SceneryBreaks.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("El escenario roto en todas las pantallas (cada PC verá el suyo)", e);
+        }
+
+        try {
+            RumbleSync.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Los temblores del mundo compartidos (cada PC temblará por su cuenta)", e);
         }
 
         // Caer en vez de morir y levantar con bind: si falla, el juego muere como siempre
@@ -424,6 +443,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         Deliveries.Detach();
         Keys.Detach();
         Loot.Detach();
+        Scenery.Detach();
+        Rumble.Detach();
         Progress.Detach();
         Hud.Detach();
         Connection.Detach();
@@ -477,6 +498,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         Deliveries.Attach(session, Players);
         Keys.Attach(session, World);
         Loot.Attach(session);
+        Scenery.Attach(session);
+        Rumble.Attach(session);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {
@@ -690,6 +713,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Loot.Update(scene);
         } catch (Exception e) {
             Log.Error("El botín compartido", e);
+        }
+
+        try {
+            Scenery.Update(scene);
+        } catch (Exception e) {
+            Log.Error("El escenario compartido", e);
         }
 
         try {

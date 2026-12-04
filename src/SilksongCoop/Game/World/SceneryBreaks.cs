@@ -1,0 +1,1370 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Text;
+using HarmonyLib;
+using HutongGames.PlayMaker;
+using SilksongCoop.Net;
+using SilksongCoop.Session;
+using SilksongCoop.Util;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace SilksongCoop.Game.World;
+
+/// <summary>
+/// Lo que se rompe, se corta o se mueve en el escenario, igual en todas las pantallas (como en HK): hierba, postes,
+/// cadenas, plantas de seda, enredaderas, plataformas colgantes, rompibles de varios golpes, cosas que se balancean al
+/// golpearlas. Nada de eso se guarda y casi todo sale de un golpe o de un contacto con el ataque de Hornet, que en los
+/// demás PC no ocurre: sin esto, cada uno veía su escenario entero.
+/// <list type="bullet">
+/// <item><b>Enviar:</b> se vigila la entrada de cada tipo (<c>Hit</c>, el contacto <c>OnTriggerEnter2D</c> o
+/// <c>GrassCut.DoCut</c>) y se mira su estado antes y después. Si cambió por algo de este PC (no por una marioneta ni por un
+/// aviso que llegó), se manda la ruta del objeto en su sala, dónde estaba quien golpeó, la dirección y el tipo del golpe, y
+/// la semilla del azar con la que se rompió (<see cref="LootSeeds"/>: los trozos salen igual).</item>
+/// <item><b>Recibir:</b> se repite la misma entrada del juego con un golpe o un contacto hecho a medida desde un objeto
+/// auxiliar puesto donde estaba quien golpeó, con la misma semilla. Así el juego hace su propio efecto (animación,
+/// partículas, sonido, trozos). Si ya estaba roto aquí, no se repite.</item>
+/// <item>Lo que da algo solo a quien golpea (la seda de las plantas) se repite sin dárselo a nadie más. Los rompibles con
+/// botín (<c>Breakable</c>) siguen por <see cref="LootSync"/>; lo que se balancea y reenvía el golpe a uno de ellos se
+/// balancea aquí sin reenviarlo.</item>
+/// </list>
+/// </summary>
+internal sealed class SceneryBreaks {
+    /// <summary>Un corte o rotura del escenario (jugador → su sala).</summary>
+    public const MessageType Message = (MessageType) 105;
+
+    private const int MaxPathBytes = 400;
+    private const int MaxSceneBytes = 96;
+    private const int MaxPending = 256;
+    private const float PendingSeconds = 4f;
+    private const float RebuildSeconds = 0.3f;
+
+    /// <summary>Líneas del registro por sala (cortar un campo de hierba son decenas de avisos); el resto, en los contadores.</summary>
+    private const int LogPerScene = 24;
+
+    private const string SharpTag = "Sharp Shadow";
+    private const string SpellTag = "Hero Spell";
+
+    /// <summary>Cómo entra el corte en el juego.</summary>
+    private enum Entry : byte {
+        Hit,
+        Trigger,
+        Cut
+    }
+
+    /// <summary>Un tipo de cosa del escenario: cómo se ve su estado y cómo se repite su corte.</summary>
+    private sealed class Kind {
+        public byte Id;
+        public string Name;
+        public Type Type;
+        public Entry Entry;
+        public MethodInfo Method;
+
+        /// <summary>Estado como número (0 = entero, 1 = roto; los golpes que le quedan; o una huella que cambia con cada golpe).</summary>
+        public Func<Component, int> State;
+
+        /// <summary>Si del estado antes al de después hay algo que mandar.</summary>
+        public Func<int, int, bool> Fired;
+
+        /// <summary>Si aquí ya está como dice el aviso (no hay que repetirlo).</summary>
+        public Func<Component, int, bool> Reached;
+
+        /// <summary>Repite el corte aquí. True si ya no hay que reintentarlo.</summary>
+        public Func<Component, Pending, bool> Apply;
+
+        /// <summary>Se siembra el azar al romper (los trozos salen igual).</summary>
+        public bool Seed;
+
+        public string Short;
+    }
+
+    private sealed class Pending {
+        public Kind Kind;
+        public FsmKind FsmKind;
+        public string Scene;
+        public string Path;
+        public int Seed;
+        public Vector2 Source;
+        public float Direction;
+        public byte AttackType;
+        public short Damage;
+        public bool NailTag;
+        public bool HeroDamage;
+        public float Magnitude;
+        public int Target;
+        public float Expires;
+        public bool Tried;
+    }
+
+    /// <summary>Lo que el prefijo le pasa al finalizador.</summary>
+    public struct Snap {
+        public bool Active;
+        public int Before;
+        public string Path;
+        public LootSeeds.Scope Scope;
+    }
+
+    private static SceneryBreaks _active;
+    private static bool _applying;
+    private static readonly Dictionary<MethodBase, Kind> ByMethod = new();
+    private static readonly List<Kind> Kinds = new();
+    private static GameObject _probe;
+    private static BoxCollider2D _probeCollider;
+
+    private readonly List<Pending> _pending = new();
+    private readonly Dictionary<string, Component> _map = new();
+    private readonly Dictionary<string, PlayMakerFSM> _fsmMap = new();
+    private readonly int[] _sentFsm = new int[16];
+    private readonly int[] _appliedFsm = new int[16];
+    private readonly int[] _droppedFsm = new int[16];
+    private readonly int[] _sent = new int[32];
+    private readonly int[] _applied = new int[32];
+    private readonly int[] _dropped = new int[32];
+    private GameSession _session;
+    private string _scene = string.Empty;
+    private bool _mapStale = true;
+    private float _lastRebuild = float.NegativeInfinity;
+    private int _logged;
+
+    static SceneryBreaks() {
+        MessageRoutes.Register(Message, Route.SameScene, reliable: true);
+    }
+
+    // =====================================================================================================
+    // Tipos
+    // =====================================================================================================
+
+    private static FieldInfo Field(Type type, string name) {
+        try {
+            return type != null ? AccessTools.Field(type, name) : null;
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    private static bool Bool(FieldInfo field, Component c) {
+        try {
+            return field != null && c != null && field.GetValue(c) is true;
+        } catch (Exception) {
+            return false;
+        }
+    }
+
+    private static int Flag(bool value) => value ? 1 : 0;
+
+    private static bool BrokenFired(int before, int after) => before == 0 && after == 1;
+
+    private static bool BrokenReached(Kind kind, Component c) => c == null || kind.State(c) == 1;
+
+    /// <summary>
+    /// Repite el golpe sin reenviarlo al rompible con botín que lleva detrás (un cartel que se balancea y se rompe al tercer
+    /// golpe): el balanceo es de aquí, la rotura y el botín van por <see cref="LootSync"/>.
+    /// </summary>
+    private static bool WithoutForward(FieldInfo field, Component c, Func<bool> hit) {
+        object saved = null;
+        try {
+            if (field != null) {
+                saved = field.GetValue(c);
+                field.SetValue(c, null);
+            }
+
+            hit();
+        } finally {
+            if (field != null && saved != null) {
+                field.SetValue(c, saved);
+            }
+        }
+
+        return true;
+    }
+
+    private static void Define(Harmony harmony) {
+        Kinds.Clear();
+        ByMethod.Clear();
+
+        // Golpes (IHitResponder.Hit)
+        AddBool(harmony, "Grass", Entry.Hit, "isCut", true, "hierba");
+        AddBool(harmony, "BreakablePoleSimple", Entry.Hit, "activated", true, "poste");
+        AddBool(harmony, "SuspendedPlatformCut", Entry.Hit, "activated", false, "plataforma colgante",
+            apply: (c, _) => {
+                AccessTools.Method(c.GetType(), "Cut", Type.EmptyTypes)?.Invoke(c, null);
+                return true;
+            });
+        Add(harmony, new Kind {
+            Name = "BreakablePole", Short = "poste", Entry = Entry.Hit, Seed = true,
+            State = c => Flag(c is Behaviour { enabled: false }),
+            Fired = BrokenFired
+        });
+        Add(harmony, new Kind {
+            Name = "ChainInteraction", Short = "cadena", Entry = Entry.Hit, Seed = true,
+            State = c => Flag(!c.gameObject.activeSelf),
+            Fired = BrokenFired
+        });
+        Add(harmony, new Kind {
+            Name = "SilkcatcherPlant", Short = "planta de seda", Entry = Entry.Hit, Seed = true,
+            State = c => Flag(c.GetComponent<CircleCollider2D>() is { enabled: false }),
+            Fired = BrokenFired,
+            // Sin uñazo: la seda es de quien la rompió
+            Apply = (c, p) => InvokeHit(c, p, forceGeneric: true)
+        });
+
+        var holderType = AccessTools.TypeByName("BreakableHolder");
+        var hitsLeft = Field(holderType, "hitsLeft");
+        var holderBroken = Field(holderType, "isBroken");
+        Add(harmony, new Kind {
+            Name = "BreakableHolder", Short = "rompible de varios golpes", Entry = Entry.Hit, Seed = true,
+            State = c => Bool(holderBroken, c) ? 0 : hitsLeft?.GetValue(c) is int left ? Math.Max(0, left) : 0,
+            Fired = (before, after) => after < before,
+            Reached = (c, target) => Bool(holderBroken, c) || hitsLeft?.GetValue(c) is int left && left <= target,
+            // Con la espera entre golpes del propio objeto se reintenta hasta llegar a los golpes que le quedan
+            Apply = (c, p) => {
+                InvokeHit(c, p, forceGeneric: false);
+                return Bool(holderBroken, c) || hitsLeft?.GetValue(c) is int left && left <= p.Target;
+            }
+        });
+
+        // Cosas que solo se mueven o responden al golpe (sin estado): se repite una vez
+        var rigidType = AccessTools.TypeByName("HitRigidbody2D");
+        var rigidForward = Field(rigidType, "passHitToBreakable");
+        // Su «WasHit» no dura hasta el final del golpe: se manda cada golpe (el otro PC aplica los mismos filtros)
+        Add(harmony, new Kind {
+            Name = "HitRigidbody2D", Short = "objeto que se balancea", Entry = Entry.Hit,
+            State = _ => 1,
+            Fired = (_, after) => after == 1,
+            Reached = (_, _) => false,
+            Apply = (c, p) => {
+                // El lado del empujón sale de hacia dónde mira Hornet local: mientras se repite, mira como el golpe
+                var state = HeroController.instance != null ? HeroController.instance.cState : null;
+                var facing = state != null && state.facingRight;
+                try {
+                    if (state != null) {
+                        state.facingRight = Mathf.Cos(p.Direction * Mathf.Deg2Rad) >= 0f;
+                    }
+
+                    WithoutForward(rigidForward, c, () => InvokeHit(c, p, forceGeneric: false));
+                } finally {
+                    if (state != null) {
+                        state.facingRight = facing;
+                    }
+                }
+
+                return true;
+            }
+        });
+        var responseType = AccessTools.TypeByName("HitResponse");
+        var responseForward = Field(responseType, "passHitToBreakable");
+        var lastHit = Field(responseType, "lastHitTime");
+        Add(harmony, new Kind {
+            Name = "HitResponse", Short = "respuesta a un golpe", Entry = Entry.Hit,
+            // Las palancas se comparten por el mundo guardado: repetir su golpe las accionaría otra vez en el otro PC
+            State = c => IsLever(c) ? 0 : lastHit?.GetValue(c)?.GetHashCode() ?? 0,
+            Fired = (before, after) => after != before && after != 0,
+            Reached = (_, _) => false,
+            Apply = (c, p) => WithoutForward(responseForward, c, () => InvokeHit(c, p, forceGeneric: false))
+        });
+
+        // Hierba que se corta por contacto
+        // Al cortarse se destruye a sí misma: si ya no está, aquí también se cortó (ver Find)
+        AddBool(harmony, "GrassCut", Entry.Cut, "isCut", true, "hierba", apply: (c, _) => {
+            AccessTools.Method(c.GetType(), "BreakSelf", Type.EmptyTypes)?.Invoke(c, null);
+            return true;
+        });
+        var spriteType = AccessTools.TypeByName("GrassSpriteBehaviour");
+        var visible = Field(spriteType, "visible");
+        AddBool(harmony, "GrassSpriteBehaviour", Entry.Trigger, "isCut", false, "hierba", apply: (c, p) => {
+            // Fuera de cámara no se corta: se marca visible mientras se repite el corte
+            var was = Bool(visible, c);
+            try {
+                visible?.SetValue(c, true);
+                InvokeTrigger(c, p, SharpTag);
+            } finally {
+                if (!was) {
+                    visible?.SetValue(c, false);
+                }
+            }
+
+            return true;
+        });
+        Add(harmony, new Kind {
+            Name = "TownGrass", Short = "hierba", Entry = Entry.Trigger,
+            State = c => Flag(!c.gameObject.activeSelf),
+            Fired = BrokenFired,
+            Apply = (c, p) => InvokeTrigger(c, p, SharpTag)
+        });
+        AddBool(harmony, "BreakableObject", Entry.Trigger, "activated", false, "rompible", apply: (c, p) => InvokeTrigger(c, p, SpellTag));
+        AddBool(harmony, "BreakableInfectedVine", Entry.Trigger, "activated", false, "enredadera",
+            apply: (c, p) => InvokeTrigger(c, p, SpellTag));
+    }
+
+    /// <summary>Si el objeto es parte de una palanca (el nombre o el de un padre la nombra, o lleva <c>Lever</c>).</summary>
+    private static bool IsLever(Component c) {
+        for (var node = c.transform; node != null; node = node.parent) {
+            if (node.name.IndexOf("lever", StringComparison.OrdinalIgnoreCase) >= 0 || node.GetComponent<Lever>() != null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void AddBool(Harmony harmony, string typeName, Entry entry, string fieldName, bool seed, string shortName,
+        Func<Component, Pending, bool> apply = null) {
+        var type = AccessTools.TypeByName(typeName);
+        var field = Field(type, fieldName);
+        if (type != null && field == null) {
+            Log.Warn($"Escenario: no se encontró {typeName}.{fieldName}; ese tipo no se comparte");
+            return;
+        }
+
+        Add(harmony, new Kind {
+            Name = typeName, Short = shortName, Entry = entry, Seed = seed,
+            State = c => Flag(Bool(field, c)),
+            Fired = BrokenFired,
+            Apply = apply
+        });
+    }
+
+    private static void Add(Harmony harmony, Kind kind) {
+        kind.Type = AccessTools.TypeByName(kind.Name);
+        if (kind.Type == null) {
+            Log.Warn($"Escenario: no se encontró el tipo {kind.Name}; no se comparte");
+            return;
+        }
+
+        kind.Method = kind.Entry switch {
+            Entry.Hit => AccessTools.Method(kind.Type, "Hit", new[] { typeof(HitInstance) }),
+            Entry.Trigger => AccessTools.Method(kind.Type, "OnTriggerEnter2D", new[] { typeof(Collider2D) }),
+            // DoCut es el que corta (también los hijos) y pone isCut; Cut solo cambia los sprites
+            _ => AccessTools.Method(kind.Type, "DoCut", new[] { typeof(Collider2D) })
+        };
+        if (kind.Method == null || kind.Method.DeclaringType != kind.Type) {
+            Log.Warn($"Escenario: {kind.Name} no tiene su propio {(kind.Entry == Entry.Hit ? "Hit" : kind.Entry == Entry.Trigger ? "OnTriggerEnter2D" : "DoCut")}; no se comparte");
+            return;
+        }
+
+        kind.Reached ??= (c, _) => BrokenReached(kind, c);
+        kind.Apply ??= (c, p) => kind.Entry == Entry.Hit ? InvokeHit(c, p, forceGeneric: false) : InvokeTrigger(c, p, SharpTag);
+        kind.Id = (byte) (Kinds.Count + 1);
+        try {
+            if (kind.Entry == Entry.Hit) {
+                harmony.Patch(kind.Method, prefix: new HarmonyMethod(typeof(SceneryBreaks), nameof(HitPrefix)),
+                    finalizer: new HarmonyMethod(typeof(SceneryBreaks), nameof(HitFinalizer)));
+            } else {
+                harmony.Patch(kind.Method, prefix: new HarmonyMethod(typeof(SceneryBreaks), nameof(TouchPrefix)),
+                    finalizer: new HarmonyMethod(typeof(SceneryBreaks), nameof(TouchFinalizer)));
+            }
+        } catch (Exception e) {
+            Log.Warn($"Escenario: no se pudo vigilar {kind.Name} ({e.GetType().Name}: {e.Message}); no se comparte");
+            return;
+        }
+
+        Kinds.Add(kind);
+        ByMethod[kind.Method] = kind;
+    }
+
+    public static void Install(Harmony harmony) {
+        Define(harmony);
+        DefineFsms();
+        var names = new List<string>();
+        foreach (var kind in Kinds) {
+            names.Add(kind.Name);
+        }
+
+        foreach (var kind in FsmKinds) {
+            names.Add("FSM " + kind.Fsm);
+        }
+
+        Log.Info($"Escenario compartido: {Kinds.Count + FsmKinds.Count} tipos ({string.Join(", ", names)})");
+    }
+
+    // =====================================================================================================
+    // Enviar
+    // =====================================================================================================
+
+    private static bool Watching(Component instance, MethodBase method, out Kind kind) {
+        kind = null;
+        return _active != null && !_applying && instance != null && method != null && ByMethod.TryGetValue(method, out kind) &&
+               !Coop.IsMirrorCopy(instance.transform);
+    }
+
+    private static void HitPrefix(Component __instance, MethodBase __originalMethod, HitInstance __0, out Snap __state) {
+        __state = default;
+        try {
+            if (!Watching(__instance, __originalMethod, out var kind) || __0.Source == null || Coop.IsMirrorCopy(__0.Source.transform)) {
+                return;
+            }
+
+            __state.Active = true;
+            __state.Before = kind.State(__instance);
+            if (kind.Seed && !kind.Reached(__instance, 0)) {
+                __state.Path = LootSeeds.RoomPath(__instance.transform);
+                __state.Scope = LootSeeds.Begin("scenery|" + kind.Name + "|" + __state.Path);
+            }
+        } catch (Exception e) {
+            Warn("al mirar un golpe", e);
+        }
+    }
+
+    private static Exception HitFinalizer(Exception __exception, Component __instance, MethodBase __originalMethod, HitInstance __0,
+        Snap __state) {
+        try {
+            __state.Scope.Dispose();
+            if (__exception == null && __state.Active && ByMethod.TryGetValue(__originalMethod, out var kind)) {
+                var after = kind.State(__instance);
+                if (kind.Fired(__state.Before, after)) {
+                    var source = __0.Source != null ? (Vector2) __0.Source.transform.position : (Vector2) __instance.transform.position;
+                    _active?.Send(kind, __instance, __state.Path, __state.Scope.Active ? __state.Scope.Seed : 0, source, __0.Direction,
+                        (byte) __0.AttackType, __0.DamageDealt, __0.IsNailTag, __0.IsHeroDamage, __0.MagnitudeMultiplier, after);
+                }
+            }
+        } catch (Exception e) {
+            Warn("al avisar de un golpe", e);
+        }
+
+        return __exception;
+    }
+
+    private static void TouchPrefix(Component __instance, MethodBase __originalMethod, Collider2D __0, out Snap __state) {
+        __state = default;
+        try {
+            if (!Watching(__instance, __originalMethod, out var kind)) {
+                return;
+            }
+
+            // Sin quien toca (GrassCut.BreakSelf) o una marioneta: no es de aquí
+            if (kind.Entry == Entry.Trigger && (__0 == null || Coop.IsMirrorCopy(__0.transform))) {
+                return;
+            }
+
+            if (kind.Entry == Entry.Cut && __0 != null && Coop.IsMirrorCopy(__0.transform)) {
+                return;
+            }
+
+            __state.Active = true;
+            __state.Before = kind.State(__instance);
+            // El contacto salta cada vez que algo entra en la hierba: solo se siembra el corte de verdad
+            if (kind.Seed && kind.Entry == Entry.Cut && __state.Before == 0) {
+                __state.Path = LootSeeds.RoomPath(__instance.transform);
+                __state.Scope = LootSeeds.Begin("scenery|" + kind.Name + "|" + __state.Path);
+            }
+        } catch (Exception e) {
+            Warn("al mirar un contacto", e);
+        }
+    }
+
+    private static Exception TouchFinalizer(Exception __exception, Component __instance, MethodBase __originalMethod, Collider2D __0,
+        Snap __state) {
+        try {
+            __state.Scope.Dispose();
+            if (__exception == null && __state.Active && ByMethod.TryGetValue(__originalMethod, out var kind)) {
+                var after = kind.State(__instance);
+                if (kind.Fired(__state.Before, after)) {
+                    var source = __0 != null ? (Vector2) __0.transform.position : (Vector2) __instance.transform.position;
+                    _active?.Send(kind, __instance, __state.Path, __state.Scope.Active ? __state.Scope.Seed : 0, source, 0f, 0, 1, false,
+                        true, 1f, after);
+                }
+            }
+        } catch (Exception e) {
+            Warn("al avisar de un contacto", e);
+        }
+
+        return __exception;
+    }
+
+    private static bool _warned;
+
+    private static void Warn(string what, Exception e) {
+        if (_warned) {
+            return;
+        }
+
+        _warned = true;
+        Log.Warn($"Escenario: error {what} ({e.GetType().Name}: {e.Message}); se sigue sin compartir ese corte");
+    }
+
+    private void Send(Kind kind, Component instance, string path, int seed, Vector2 source, float direction, byte attackType, int damage,
+        bool nailTag, bool heroDamage, float magnitude, int target) {
+        if (_session == null || !_session.CanSend) {
+            return;
+        }
+
+        var scene = LootSeeds.SceneName();
+        path ??= LootSeeds.RoomPath(instance.transform);
+        if (scene.Length == 0 || Encoding.UTF8.GetByteCount(path) > MaxPathBytes || Encoding.UTF8.GetByteCount(scene) > MaxSceneBytes) {
+            return;
+        }
+
+        try {
+            var writer = _session.Begin(Message);
+            writer.WriteByte(kind.Id);
+            writer.WriteString(scene);
+            writer.WriteString(path);
+            writer.WriteInt(seed);
+            writer.WriteFloat(source.x);
+            writer.WriteFloat(source.y);
+            writer.WriteFloat(direction);
+            writer.WriteByte(attackType);
+            writer.WriteShort((short) Mathf.Clamp(damage, 0, 1000));
+            writer.WriteByte((byte) ((nailTag ? 1 : 0) | (heroDamage ? 2 : 0)));
+            writer.WriteFloat(magnitude);
+            writer.WriteInt(target);
+            _session.End();
+        } catch (Exception e) {
+            Log.Error($"Escenario: no se pudo enviar {kind.Short} en {scene}/{path}", e);
+            return;
+        }
+
+        _sent[kind.Id]++;
+        Note($"Escenario: envío {kind.Short} ({kind.Name}) en {scene}/{path}");
+    }
+
+    private void Note(string line) {
+        if (_logged < LogPerScene) {
+            _logged++;
+            Log.Info(line);
+        }
+    }
+
+    // =====================================================================================================
+    // Recibir
+    // =====================================================================================================
+
+    public void Attach(GameSession session) {
+        _session = session;
+        _active = Kinds.Count + FsmKinds.Count > 0 ? this : null;
+        Clear();
+        session.On(Message, OnMessage);
+    }
+
+    public void Detach() {
+        _session?.On(Message, null);
+        if (_active == this) {
+            _active = null;
+        }
+
+        _session = null;
+        Clear();
+        Array.Clear(_sent, 0, _sent.Length);
+        Array.Clear(_applied, 0, _applied.Length);
+        Array.Clear(_dropped, 0, _dropped.Length);
+        Array.Clear(_sentFsm, 0, _sentFsm.Length);
+        Array.Clear(_appliedFsm, 0, _appliedFsm.Length);
+        Array.Clear(_droppedFsm, 0, _droppedFsm.Length);
+    }
+
+    private void Clear() {
+        _pending.Clear();
+        _map.Clear();
+        _fsmMap.Clear();
+        Expected.Clear();
+        _mapStale = true;
+        _applying = false;
+        _scene = string.Empty;
+    }
+
+    private static Kind KindById(byte id) => id >= 1 && id <= Kinds.Count ? Kinds[id - 1] : null;
+
+    private static bool Valid(float value, float limit) => !float.IsNaN(value) && !float.IsInfinity(value) && Mathf.Abs(value) <= limit;
+
+    private void OnMessage(SessionPlayer from, PacketReader reader) {
+        var id = reader.ReadByte();
+        var kind = KindById(id);
+        var fsmKind = FsmKindById(id);
+        var p = new Pending {
+            Kind = kind,
+            FsmKind = fsmKind,
+            Scene = reader.ReadString(MaxSceneBytes),
+            Path = reader.ReadString(MaxPathBytes),
+            Seed = reader.ReadInt(),
+            Source = new Vector2(reader.ReadFloat(), reader.ReadFloat()),
+            Direction = reader.ReadFloat(),
+            AttackType = reader.ReadByte(),
+            Damage = reader.ReadShort()
+        };
+        var flags = reader.ReadByte();
+        p.NailTag = (flags & 1) != 0;
+        p.HeroDamage = (flags & 2) != 0;
+        p.Magnitude = reader.ReadFloat();
+        p.Target = reader.ReadInt();
+        if (kind == null && fsmKind == null || from == null || from.IsLocal || p.Scene.Length == 0 || p.Path.Length == 0 || _pending.Count >= MaxPending ||
+            !Valid(p.Source.x, 100000f) || !Valid(p.Source.y, 100000f) || !Valid(p.Direction, 1000f) || !Valid(p.Magnitude, 100f) ||
+            p.Damage < 0 || p.Damage > 1000 || p.AttackType > 64 || p.Target < -1 || p.Target > 10000) {
+            return;
+        }
+
+        p.Expires = Time.unscaledTime + PendingSeconds;
+        _pending.Add(p);
+    }
+
+    /// <summary>Llamar cada frame con la sala actual.</summary>
+    public void Update(string scene) {
+        if (_session == null) {
+            return;
+        }
+
+        if (scene != _scene) {
+            _scene = scene;
+            _mapStale = true;
+            _logged = 0;
+            Expected.Clear();
+        }
+
+        if (_pending.Count == 0) {
+            return;
+        }
+
+        var gm = GameManager.instance;
+        if (HeroController.instance == null || gm == null || gm.IsInSceneTransition || scene.Length == 0) {
+            return;
+        }
+
+        var now = Time.unscaledTime;
+        for (var i = 0; i < _pending.Count; i++) {
+            var p = _pending[i];
+            if (p.Scene != scene || now > p.Expires) {
+                if (p.Kind != null) {
+                    _dropped[p.Kind.Id]++;
+                } else {
+                    _droppedFsm[p.FsmKind.Id - FsmIdBase]++;
+                }
+
+                if (p.Scene == scene) {
+                    Note($"Escenario: se descarta {(p.Kind != null ? p.Kind.Short : p.FsmKind.Short)} en {p.Scene}/{p.Path}: no se pudo aplicar a tiempo");
+                }
+
+                _pending.RemoveAt(i--);
+                continue;
+            }
+
+            bool done;
+            try {
+                done = p.Kind != null ? TryApply(p) : TryApplyFsm(p);
+            } catch (Exception e) {
+                Log.Error($"Escenario: repetir {(p.Kind != null ? p.Kind.Short : p.FsmKind.Short)} en {p.Scene}/{p.Path}", e);
+                if (p.Kind != null) {
+                    _dropped[p.Kind.Id]++;
+                } else {
+                    _droppedFsm[p.FsmKind.Id - FsmIdBase]++;
+                }
+
+                done = true;
+            }
+
+            if (done) {
+                _pending.RemoveAt(i--);
+            }
+        }
+    }
+
+    private bool TryApply(Pending p) {
+        var component = Find(p.Kind, p.Path, out var gone);
+        if (gone) {
+            // Estaba en la sala y ya no existe: se destruyó al romperse aquí (la hierba con GrassCut)
+            _applied[p.Kind.Id]++;
+            return true;
+        }
+
+        if (component == null) {
+            return false;
+        }
+
+        if (p.Kind.Reached(component, p.Target)) {
+            if (!p.Tried) {
+                _applied[p.Kind.Id]++;
+            }
+
+            return true;
+        }
+
+        p.Tried = true;
+        bool done;
+        _applying = true;
+        var scope = p.Seed != 0 ? LootSeeds.Exact(p.Seed) : default;
+        try {
+            done = p.Kind.Apply(component, p);
+        } finally {
+            scope.Dispose();
+            _applying = false;
+        }
+
+        if (done) {
+            _applied[p.Kind.Id]++;
+            Note($"Escenario: {p.Kind.Short} ({p.Kind.Name}) se repite aquí en {p.Scene}/{p.Path}");
+        }
+
+        return done;
+    }
+
+    // =====================================================================================================
+    // FSM del escenario (paredes y suelos que se agrietan, bolsas flotantes, enredaderas)
+    // =====================================================================================================
+
+    /// <summary>
+    /// Un tipo de FSM del escenario: en qué estados se avisa (un golpe que agrieta, una rotura que no se guarda), qué número
+    /// viaja (golpes que le quedan, golpes dados) y cómo se lleva la FSM del otro PC hasta ahí. La rotura final de paredes y
+    /// suelos es un dato guardado y ya llega por <see cref="RoomRecheck"/> (con su animación de rotura).
+    /// </summary>
+    private sealed class FsmKind {
+        public byte Id;
+        public string Fsm;
+        public string Short;
+        public Func<Fsm, FsmState, bool> Watch;
+        public Func<Fsm, FsmState, int> Target;
+
+        /// <summary>Quién golpeó (para colocar el efecto en el otro PC); sin esto, la posición del objeto.</summary>
+        public Func<Fsm, GameObject> Source;
+
+        public Func<Fsm, int, bool> Reached;
+        public Func<Fsm, int, bool> Apply;
+    }
+
+    /// <summary>Los Id de las FSM van a partir de aquí (los de componentes, por debajo).</summary>
+    private const byte FsmIdBase = 100;
+
+    private const string ActivatedVariable = "Activated";
+    private const string HitsVariable = "Hits";
+
+    private static readonly List<FsmKind> FsmKinds = new();
+    private static readonly HashSet<string> FsmNames = new();
+
+    /// <summary>FSM a las que este PC les acaba de mandar el golpe de otro (su siguiente golpe no se vuelve a mandar).</summary>
+    private static readonly Dictionary<Fsm, float> Expected = new();
+
+    private const float ExpectSeconds = 1f;
+
+    private static int IntVar(Fsm fsm, string name) => fsm.Variables.FindFsmInt(name)?.Value ?? 0;
+
+    private static bool Activated(Fsm fsm) => fsm.Variables.FindFsmBool(ActivatedVariable) is { Value: true };
+
+    private static string ActiveName(Fsm fsm) => fsm.ActiveState?.Name ?? string.Empty;
+
+    private static bool Listens(Fsm fsm, string eventName) {
+        var state = fsm.ActiveState;
+        if (state == null) {
+            return false;
+        }
+
+        foreach (var transition in state.Transitions) {
+            if (transition.EventName == eventName) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void DefineFsms() {
+        FsmKinds.Clear();
+        FsmNames.Clear();
+
+        // Paredes rompibles: 4 golpes («Hits» baja); cada golpe que no rompe pasa por «Hit». Se repite con su evento de golpe
+        // (NEEDLE), que no lee nada del atacante.
+        AddFsm(new FsmKind {
+            Fsm = "breakable_wall_v2", Short = "grieta en una pared",
+            Watch = (_, state) => state.Name == "Hit",
+            Target = (fsm, _) => IntVar(fsm, HitsVariable),
+            Reached = (fsm, target) => Activated(fsm) || IntVar(fsm, HitsVariable) <= target,
+            Apply = (fsm, target) => {
+                if (Listens(fsm, "NEEDLE")) {
+                    Expect(fsm);
+                    fsm.Event("NEEDLE");
+                }
+
+                return Activated(fsm) || IntVar(fsm, HitsVariable) <= target;
+            }
+        });
+
+        // Suelos de tablones: «Hits» sube de 0 a 3; «Hit 1» y «Hit 2» mueven los tablones. El golpe real se cancela si Hornet
+        // local está lejos, así que se va directo al estado del golpe.
+        AddFsm(new FsmKind {
+            Fsm = "break_floor", Short = "tablones que ceden",
+            Watch = (_, state) => state.Name is "Hit 1" or "Hit 2",
+            Target = (_, state) => state.Name == "Hit 1" ? 1 : 2,
+            Reached = (fsm, target) => Activated(fsm) || IntVar(fsm, HitsVariable) >= target,
+            Apply = (fsm, target) => {
+                if (ActiveName(fsm) == "Idle") {
+                    var next = Math.Min(target, IntVar(fsm, HitsVariable) + 1);
+                    Expect(fsm);
+                    fsm.SetState("Hit " + next);
+                }
+
+                return Activated(fsm) || IntVar(fsm, HitsVariable) >= target;
+            }
+        });
+
+        // Bolsas y cristales flotantes (FSM «Destroy» con «DAMAGED» en reposo): un golpe y se rompen (los cristales vuelven
+        // a formarse solos). Las otras FSM «Destroy» (plataformas que rompe algo que cae, colmenas) no escuchan DAMAGED.
+        AddFsm(new FsmKind {
+            Fsm = "Destroy", Short = "bolsa flotante",
+            Watch = (fsm, state) => state.Name == "Destroy" && fsm.GetState("Idle") is { } idle && HasTransition(idle, "DAMAGED"),
+            Target = (_, _) => 1,
+            Reached = (fsm, _) => ActiveName(fsm) != "Idle",
+            Apply = (fsm, _) => {
+                if (Listens(fsm, "DAMAGED")) {
+                    Expect(fsm);
+                    fsm.Event("DAMAGED");
+                }
+
+                return true;
+            }
+        });
+
+        // Campanas colgantes de los santuarios (FSM «Break Threads»): cada golpe corta hilos («State» sube) y al cuarto, o con
+        // un golpe fuerte, la campana cae y avanza la historia. Cuenta para todos: en el otro PC se salta «Hit» (que da seda
+        // a la Hornet de ese PC) y se entra en «Choose State» con el mismo número, que corta los mismos hilos o suelta la
+        // campana. El efecto se coloca con «Damage Source»: el objeto auxiliar puesto donde estaba quien golpeó.
+        AddFsm(new FsmKind {
+            Fsm = "Break Threads", Short = "golpe a una campana colgante",
+            Watch = (_, state) => state.Name == "Hit",
+            Target = (fsm, _) => fsm.Variables.FindFsmBool("Heavy Hit") is { Value: true }
+                ? Math.Max(IntVar(fsm, "State"), IntVar(fsm, "Finish State"))
+                : IntVar(fsm, "State"),
+            Source = fsm => fsm.Variables.FindFsmGameObject("Damage Source")?.Value,
+            Reached = (fsm, target) => IntVar(fsm, "State") >= target,
+            Apply = (fsm, target) => {
+                if (ActiveName(fsm) != "Inert" || fsm.GetState("Choose State") == null) {
+                    return false;
+                }
+
+                var stateVar = fsm.Variables.FindFsmInt("State");
+                if (stateVar == null) {
+                    return true;
+                }
+
+                stateVar.Value = target;
+                var source = fsm.Variables.FindFsmGameObject("Damage Source");
+                if (source != null && _probe != null) {
+                    source.Value = _probe;
+                }
+
+                Expect(fsm);
+                fsm.SetState("Choose State");
+                return true;
+            }
+        });
+
+        // Enredaderas que sostienen una plataforma: su «Hit» corta y le manda CUT al padre (la plataforma cae). El golpe real
+        // mira la altura de Hornet local y el ataque: se va directo al corte.
+        AddFsm(new FsmKind {
+            Fsm = "Vine Cut", Short = "enredadera",
+            Watch = (_, state) => state.Name == "Hit",
+            Target = (_, _) => 1,
+            Reached = (fsm, _) => ActiveName(fsm) != "Idle",
+            Apply = (fsm, _) => {
+                if (ActiveName(fsm) == "Idle") {
+                    Expect(fsm);
+                    fsm.SetState("Hit");
+                }
+
+                return true;
+            }
+        });
+    }
+
+    private static bool HasTransition(FsmState state, string eventName) {
+        foreach (var transition in state.Transitions) {
+            if (transition.EventName == eventName) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void AddFsm(FsmKind kind) {
+        kind.Id = (byte) (FsmIdBase + FsmKinds.Count);
+        FsmKinds.Add(kind);
+        FsmNames.Add(kind.Fsm);
+    }
+
+    private static FsmKind FsmKindById(byte id) => id >= FsmIdBase && id - FsmIdBase < FsmKinds.Count ? FsmKinds[id - FsmIdBase] : null;
+
+    private static void Expect(Fsm fsm) => Expected[fsm] = Time.unscaledTime + ExpectSeconds;
+
+    private static bool ConsumeExpected(Fsm fsm) {
+        if (Expected.Count == 0 || !Expected.TryGetValue(fsm, out var until)) {
+            return false;
+        }
+
+        Expected.Remove(fsm);
+        return Time.unscaledTime <= until;
+    }
+
+    /// <summary>Si alguna FSM con este nombre es del escenario compartido (lo pregunta el parche de estados de LootHooks).</summary>
+    public static bool WatchesFsm(string name) => _active != null && name != null && FsmNames.Contains(name);
+
+    /// <summary>Una FSM del escenario de este PC entró en un estado: si es un golpe de aquí, se avisa.</summary>
+    public static void OnStateEntered(Fsm fsm, FsmState state) {
+        var sync = _active;
+        if (sync == null || fsm == null || state == null || _applying) {
+            return;
+        }
+
+        var go = fsm.GameObject;
+        if (go == null || Coop.IsMirrorCopy(go.transform)) {
+            return;
+        }
+
+        foreach (var kind in FsmKinds) {
+            if (kind.Fsm != fsm.Name || !kind.Watch(fsm, state)) {
+                continue;
+            }
+
+            if (ConsumeExpected(fsm)) {
+                return;
+            }
+
+            var target = kind.Target(fsm, state);
+            var source = kind.Source?.Invoke(fsm);
+            sync.SendFsm(kind, go, target, source != null ? source.transform.position : go.transform.position);
+            return;
+        }
+    }
+
+    private void SendFsm(FsmKind kind, GameObject go, int target, Vector3 source) {
+        if (_session == null || !_session.CanSend) {
+            return;
+        }
+
+        var scene = LootSeeds.SceneName();
+        var path = LootSeeds.RoomPath(go.transform);
+        if (scene.Length == 0 || Encoding.UTF8.GetByteCount(path) > MaxPathBytes || Encoding.UTF8.GetByteCount(scene) > MaxSceneBytes) {
+            return;
+        }
+
+        try {
+            var writer = _session.Begin(Message);
+            writer.WriteByte(kind.Id);
+            writer.WriteString(scene);
+            writer.WriteString(path);
+            writer.WriteInt(0);
+            writer.WriteFloat(source.x);
+            writer.WriteFloat(source.y);
+            writer.WriteFloat(0f);
+            writer.WriteByte(0);
+            writer.WriteShort(0);
+            writer.WriteByte(0);
+            writer.WriteFloat(1f);
+            writer.WriteInt(target);
+            _session.End();
+        } catch (Exception e) {
+            Log.Error($"Escenario: no se pudo enviar {kind.Short} en {scene}/{path}", e);
+            return;
+        }
+
+        _sentFsm[kind.Id - FsmIdBase]++;
+        Note($"Escenario: envío {kind.Short} ({kind.Fsm} → {target}) en {scene}/{path}");
+    }
+
+    private bool TryApplyFsm(Pending p) {
+        var fsm = FindFsm(p.FsmKind, p.Path, out var gone);
+        if (gone) {
+            _appliedFsm[p.FsmKind.Id - FsmIdBase]++;
+            return true;
+        }
+
+        if (fsm == null) {
+            return false;
+        }
+
+        // Aún cargando (la pared espera en «Init»/«Pause» a que Hornet llegue): se reintenta
+        if (p.FsmKind.Reached(fsm, p.Target)) {
+            if (!p.Tried) {
+                _appliedFsm[p.FsmKind.Id - FsmIdBase]++;
+            }
+
+            return true;
+        }
+
+        p.Tried = true;
+        bool done;
+        _applying = true;
+        try {
+            Probe(p.Source, fsm.GameObject != null ? fsm.GameObject.transform.position.z : 0f, null);
+            done = p.FsmKind.Apply(fsm, p.Target);
+        } finally {
+            _applying = false;
+        }
+
+        if (done) {
+            _appliedFsm[p.FsmKind.Id - FsmIdBase]++;
+            Note($"Escenario: {p.FsmKind.Short} ({p.FsmKind.Fsm} → {p.Target}) se repite aquí en {p.Scene}/{p.Path}");
+        }
+
+        return done;
+    }
+
+    private Fsm FindFsm(FsmKind kind, string path, out bool gone) {
+        gone = false;
+        var key = "F" + kind.Id + "|" + path;
+        if (!_mapStale && _fsmMap.TryGetValue(key, out var found)) {
+            if (found != null && found.Fsm != null) {
+                return found.Fsm;
+            }
+
+            gone = true;
+            return null;
+        }
+
+        var now = Time.unscaledTime;
+        if (!_mapStale && now - _lastRebuild < RebuildSeconds) {
+            return null;
+        }
+
+        Rebuild();
+        _lastRebuild = now;
+        return _fsmMap.TryGetValue(key, out found) && found != null ? found.Fsm : null;
+    }
+
+    /// <summary>Objeto auxiliar que hace de «quien golpea» (sin colisión activa; su nombre lo marca como del mod).</summary>
+    private static GameObject Probe(Vector2 at, float z, string tag) {
+        if (_probe == null) {
+            _probe = new GameObject("SilksongCoop SceneryProbe");
+            Object.DontDestroyOnLoad(_probe);
+            _probeCollider = _probe.AddComponent<BoxCollider2D>();
+            _probeCollider.size = new Vector2(0.5f, 0.5f);
+            _probeCollider.enabled = false;
+        }
+
+        _probe.transform.position = new Vector3(at.x, at.y, z);
+        try {
+            _probe.tag = tag ?? "Untagged";
+        } catch (Exception) {
+            _probe.tag = "Untagged";
+        }
+
+        return _probe;
+    }
+
+    private static bool InvokeHit(Component c, Pending p, bool forceGeneric) {
+        var hit = new HitInstance {
+            Source = Probe(p.Source, c.transform.position.z, null),
+            AttackType = forceGeneric ? AttackTypes.Generic : (AttackTypes) p.AttackType,
+            Direction = p.Direction,
+            DamageDealt = Math.Max(1, (int) p.Damage),
+            Multiplier = 1f,
+            MagnitudeMultiplier = p.Magnitude > 0f ? p.Magnitude : 1f,
+            IsNailTag = !forceGeneric && p.NailTag,
+            IsHeroDamage = p.HeroDamage,
+            IsFirstHit = true
+        };
+        p.Kind.Method.Invoke(c, new object[] { hit });
+        return true;
+    }
+
+    private static bool InvokeTrigger(Component c, Pending p, string tag) {
+        var probe = Probe(p.Source, c.transform.position.z, tag);
+        try {
+            p.Kind.Method.Invoke(c, new object[] { _probeCollider });
+        } finally {
+            probe.tag = "Untagged";
+        }
+
+        return true;
+    }
+
+    private Component Find(Kind kind, string path, out bool gone) {
+        gone = false;
+        var key = kind.Id + "|" + path;
+        if (!_mapStale && _map.TryGetValue(key, out var found)) {
+            if (found != null) {
+                return found;
+            }
+
+            gone = true;
+            return null;
+        }
+
+        var now = Time.unscaledTime;
+        if (!_mapStale && now - _lastRebuild < RebuildSeconds) {
+            return null;
+        }
+
+        Rebuild();
+        _lastRebuild = now;
+        return _map.TryGetValue(key, out found) && found != null ? found : null;
+    }
+
+    private void Rebuild() {
+        _map.Clear();
+        _fsmMap.Clear();
+        _mapStale = false;
+        if (FsmKinds.Count > 0) {
+            foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+                if (fsm == null || !FsmNames.Contains(fsm.FsmName) || !fsm.gameObject.scene.IsValid() || Coop.IsMirrorCopy(fsm.transform)) {
+                    continue;
+                }
+
+                foreach (var kind in FsmKinds) {
+                    if (kind.Fsm != fsm.FsmName) {
+                        continue;
+                    }
+
+                    var key = "F" + kind.Id + "|" + LootSeeds.RoomPath(fsm.transform);
+                    if (!_fsmMap.ContainsKey(key)) {
+                        _fsmMap[key] = fsm;
+                    }
+                }
+            }
+        }
+
+        foreach (var kind in Kinds) {
+            foreach (var obj in Object.FindObjectsByType(kind.Type, FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+                if (obj is not Component c || c == null || !c.gameObject.scene.IsValid() || Coop.IsMirrorCopy(c.transform)) {
+                    continue;
+                }
+
+                var key = kind.Id + "|" + LootSeeds.RoomPath(c.transform);
+                if (!_map.ContainsKey(key)) {
+                    _map[key] = c;
+                }
+            }
+        }
+    }
+
+    // =====================================================================================================
+    // Orden de pruebas
+    // =====================================================================================================
+
+    /// <summary>
+    /// <c>hit fsm &lt;nombre&gt;</c>: el golpe de Hornet local a la FSM más cercana con ese nombre («_» = espacio), con el evento
+    /// o el estado de un golpe real: así pasa por el aviso normal.
+    /// </summary>
+    private string TestFsmHit(string fsmName, HeroController hero) {
+        // «reset» al final: solo la deja en reposo con el contador a cero (para probar lo que en la partida ya está roto)
+        var reset = fsmName.EndsWith(" reset", StringComparison.Ordinal);
+        if (reset) {
+            fsmName = fsmName.Substring(0, fsmName.Length - 6).Trim();
+        }
+
+        // «_» vale por espacio (las FSM con espacios), salvo que el nombre ya lo lleve así
+        var spaced = fsmName.Replace('_', ' ');
+        Rebuild();
+        PlayMakerFSM best = null;
+        var bestDistance = float.MaxValue;
+        foreach (var pair in _fsmMap) {
+            var fsm = pair.Value;
+            if (fsm == null || !fsm.gameObject.activeInHierarchy || !fsm.FsmName.Equals(fsmName, StringComparison.OrdinalIgnoreCase) &&
+                !fsm.FsmName.Equals(spaced, StringComparison.OrdinalIgnoreCase)) {
+                continue;
+            }
+
+            var d = Vector2.Distance(fsm.transform.position, hero.transform.position);
+            if (d < bestDistance) {
+                best = fsm;
+                bestDistance = d;
+            }
+        }
+
+        if (best == null) {
+            return "hit fsm: ninguna con ese nombre en la sala";
+        }
+
+        var before = best.ActiveStateName;
+        if (reset) {
+            var idle = best.Fsm.GetState("Idle") != null ? "Idle" : "Inert";
+            var hits = best.FsmVariables.FindFsmInt(HitsVariable);
+            if (hits != null) {
+                hits.Value = best.FsmName == "breakable_wall_v2" ? 4 : 0;
+            }
+
+            var bellState = best.FsmName == "Break Threads" ? best.FsmVariables.FindFsmInt("State") : null;
+            if (bellState != null) {
+                bellState.Value = 0;
+            }
+
+            var activated = best.FsmVariables.FindFsmBool(ActivatedVariable);
+            if (activated != null) {
+                activated.Value = false;
+            }
+
+            best.Fsm.SetState(idle);
+            return $"hit fsm {best.FsmName}: {before} → {best.ActiveStateName} (reposo) {LootSeeds.RoomPath(best.transform)}";
+        }
+
+        var how = best.FsmName switch {
+            "breakable_wall_v2" => "NEEDLE",
+            "break_floor" => "Hit " + Math.Min(2, IntVar(best.Fsm, HitsVariable) + 1),
+            "Break Threads" => "HIT",
+            "Destroy" => "DAMAGED",
+            _ => "Hit"
+        };
+        if (best.FsmName is "break_floor" or "Vine Cut") {
+            best.Fsm.SetState(how);
+        } else {
+            best.SendEvent(how);
+        }
+
+        return $"hit fsm {best.FsmName} a {bestDistance:0.0} ({best.transform.position.x:0.0} {best.transform.position.y:0.0}): {before} → " +
+               $"{how} → {best.ActiveStateName} {LootSeeds.RoomPath(best.transform)}";
+    }
+
+    private static GameObject _testSlash;
+    private static BoxCollider2D _testSlashCollider;
+
+    /// <summary>
+    /// <c>hit [tipo]</c>: golpea o toca desde Hornet local lo más cercano de ese tipo (o de cualquiera), por la misma entrada
+    /// del juego que un ataque (así también se manda). Para los contactos usa una caja apagada con la etiqueta que corta.
+    /// </summary>
+    private string TestHit(string typeName) {
+        var hero = HeroController.instance;
+        if (hero == null) {
+            return "sin Hornet";
+        }
+
+        if (typeName.StartsWith("fsm ", StringComparison.Ordinal)) {
+            return TestFsmHit(typeName.Substring(4).Trim(), hero);
+        }
+
+        if (typeName == "breakableholder reset") {
+            // Rompibles de varios golpes ya rotos en la partida: vuelven a sus golpes (solo en memoria)
+            Rebuild();
+            var reset = 0;
+            foreach (var pair in _map) {
+                if (pair.Value != null && pair.Value.GetType().Name == "BreakableHolder" &&
+                    Vector2.Distance(pair.Value.transform.position, hero.transform.position) < 15f) {
+                    AccessTools.Method(pair.Value.GetType(), "ResetHits")?.Invoke(pair.Value, null);
+                    reset++;
+                }
+            }
+
+            return $"hit: {reset} rompibles de varios golpes vuelven a sus golpes";
+        }
+
+        Rebuild();
+        Component best = null;
+        Kind bestKind = null;
+        var bestDistance = float.MaxValue;
+        foreach (var pair in _map) {
+            var kind = KindById(byte.Parse(pair.Key.Substring(0, pair.Key.IndexOf('|'))));
+            var c = pair.Value;
+            if (kind == null || c == null || !c.gameObject.activeInHierarchy || kind.Reached(c, 0) ||
+                typeName.Length > 0 && !kind.Name.Equals(typeName, StringComparison.OrdinalIgnoreCase)) {
+                continue;
+            }
+
+            var d = Vector2.Distance(c.transform.position, hero.transform.position);
+            if (d < bestDistance) {
+                best = c;
+                bestKind = kind;
+                bestDistance = d;
+            }
+        }
+
+        if (best == null) {
+            return "hit: nada de ese tipo en la sala";
+        }
+
+        var right = best.transform.position.x >= hero.transform.position.x;
+        var before = bestKind.State(best);
+        if (bestKind.Entry == Entry.Hit) {
+            bestKind.Method.Invoke(best, new object[] {
+                new HitInstance {
+                    Source = hero.gameObject, AttackType = AttackTypes.Nail, Direction = right ? 0f : 180f, DamageDealt = 5,
+                    Multiplier = 1f, MagnitudeMultiplier = 1f, IsHeroDamage = true, IsFirstHit = true
+                }
+            });
+        } else {
+            if (_testSlash == null) {
+                _testSlash = new GameObject("TestSlash");
+                Object.DontDestroyOnLoad(_testSlash);
+                _testSlashCollider = _testSlash.AddComponent<BoxCollider2D>();
+                _testSlashCollider.enabled = false;
+            }
+
+            _testSlash.transform.position = hero.transform.position;
+            _testSlash.tag = bestKind.Name is "BreakableObject" or "BreakableInfectedVine" ? SpellTag : SharpTag;
+            bestKind.Method.Invoke(best, new object[] { _testSlashCollider });
+            _testSlash.tag = "Untagged";
+        }
+
+        return $"hit {bestKind.Name} a {bestDistance:0.0} ({best.transform.position.x:0.0} {best.transform.position.y:0.0}): estado {before} → " +
+               $"{(best != null ? bestKind.State(best).ToString() : "destruido")} {LootSeeds.RoomPath(best.transform)}";
+    }
+
+    /// <summary>Contadores por tipo: <c>enviados/repetidos/descartados</c>; <c>near [radio]</c>, lo de la sala cerca de Hornet; <c>count</c>, cuántos hay de cada tipo.</summary>
+    public string Command(string arg) {
+        arg = (arg ?? string.Empty).Trim().ToLowerInvariant();
+        var text = new StringBuilder();
+        var radius = 12f;
+        if (arg.StartsWith("near ", StringComparison.Ordinal) &&
+            float.TryParse(arg.Substring(5), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var r)) {
+            radius = r;
+            arg = "near";
+        }
+
+        if (arg == "hit" || arg.StartsWith("hit ", StringComparison.Ordinal)) {
+            return TestHit(arg.Length > 4 ? arg.Substring(4).Trim() : string.Empty);
+        }
+
+        if (arg == "rumble") {
+            // El temblor del grupo de la cámara, como lo pide una FSM (TriggerWorldRumble)
+            var manager = GameCameras.instance != null ? AccessTools.Field(typeof(GameCameras), "worldRumbleManager")?.GetValue(GameCameras.instance) : null;
+            var force = manager != null ? AccessTools.Method(manager.GetType(), "ForceRumble", Type.EmptyTypes) : null;
+            if (force == null) {
+                return "rumble: sin el temblor de la cámara";
+            }
+
+            force.Invoke(manager, null);
+            return "rumble: pedido; " + RumbleSync.Describe();
+        }
+
+        if (arg == "count") {
+            Rebuild();
+            var perKind = new Dictionary<string, int>();
+            foreach (var pair in _map) {
+                var name = KindById(byte.Parse(pair.Key.Substring(0, pair.Key.IndexOf('|'))))?.Name ?? "?";
+                perKind.TryGetValue(name, out var n);
+                perKind[name] = n + 1;
+            }
+
+            foreach (var pair in _fsmMap) {
+                var name = "FSM " + (FsmKindById(byte.Parse(pair.Key.Substring(1, pair.Key.IndexOf('|') - 1)))?.Fsm ?? "?");
+                perKind.TryGetValue(name, out var n);
+                perKind[name] = n + 1;
+            }
+
+            foreach (var pair in perKind) {
+                text.Append($" {pair.Key}={pair.Value}");
+            }
+
+            return $"en la sala:{text}";
+        }
+
+        if (arg == "near") {
+            var hero = HeroController.instance;
+            if (hero == null) {
+                return "sin Hornet";
+            }
+
+            Rebuild();
+            var count = 0;
+            foreach (var pair in _map) {
+                var c = pair.Value;
+                var d = Vector2.Distance(c.transform.position, hero.transform.position);
+                if (d > radius || count >= 40) {
+                    continue;
+                }
+
+                var kind = KindById(byte.Parse(pair.Key.Substring(0, pair.Key.IndexOf('|'))));
+                text.Append($"\n  {kind?.Name} estado={kind?.State(c)} en {c.transform.position.x:0.0} {c.transform.position.y:0.0}: {pair.Key.Substring(pair.Key.IndexOf('|') + 1)}");
+                count++;
+            }
+
+            return $"cerca: {count}" + text;
+        }
+
+        text.Append($"activo={_active == this} pendientes={_pending.Count} {RumbleSync.Describe()}");
+        foreach (var kind in Kinds) {
+            text.Append($"\n  {kind.Name}: {_sent[kind.Id]}/{_applied[kind.Id]}/{_dropped[kind.Id]}");
+        }
+
+        foreach (var kind in FsmKinds) {
+            var i = kind.Id - FsmIdBase;
+            text.Append($"\n  FSM {kind.Fsm}: {_sentFsm[i]}/{_appliedFsm[i]}/{_droppedFsm[i]}");
+        }
+
+        return text.ToString();
+    }
+}

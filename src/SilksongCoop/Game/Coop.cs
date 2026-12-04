@@ -416,6 +416,9 @@ public static class Coop {
     public static string LootCommand(string arg) =>
         CoopRunner.Instance != null ? CoopRunner.Instance.Loot.Command(arg) : "sin coop";
 
+    public static string SceneryCommand(string arg) =>
+        CoopRunner.Instance != null ? CoopRunner.Instance.Scenery.Command(arg) : "sin coop";
+
     public static string DescribeRevive() =>
         CoopRunner.Instance != null && CoopRunner.Instance.Revive != null ? CoopRunner.Instance.Revive.Describe() : "sin coop";
 

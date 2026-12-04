@@ -2,6 +2,17 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.18.0)
+
+- **The scenery breaks the same on every screen:** what a partner cuts, breaks or hits in your room you see happen in
+  yours, with the same effect: grass, poles, hanging chains and rags, silk plants, vines and hanging platforms, signs
+  and lamps that swing, breakables that take several hits, floating sacks and crystals, the cracks in walls and
+  floors before they break, and the hanging shrine bells (every hit and the falling bell count for everyone). The silk
+  from a plant or a bell only goes to whoever hits it.
+- **World tremors at the same time:** when the ground shakes (in act 3 and in some rooms), it shakes at the same time
+  on every screen in the room, with the same sound and the same length. Before, each player shook out of step.
+- Protocol 16: everyone needs 0.18.0.
+
 ## Unreleased (0.17.0)
 
 - **Stunning with partners:** with more players hitting it, an enemy or boss no longer gets stunned much sooner than in

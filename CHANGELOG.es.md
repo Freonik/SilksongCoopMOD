@@ -2,6 +2,17 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.18.0)
+
+- **El escenario se rompe igual en todas las pantallas:** lo que un compañero corta, rompe o golpea en tu sala lo ves
+  pasar en la tuya, con el mismo efecto: hierba, postes, cadenas y trapos colgantes, plantas de seda, enredaderas y
+  plataformas colgantes, carteles y lámparas que se balancean, rompibles de varios golpes, bolsas y cristales
+  flotantes, las grietas de paredes y suelos antes de romperse, y las campanas colgantes de los santuarios (cada golpe y la
+  campana que cae cuentan para todos). La seda de una planta o de una campana es solo para quien la golpea.
+- **Los temblores del mundo a la vez:** cuando la tierra tiembla (en el acto 3 y en algunas salas), tiembla a la vez en
+  todas las pantallas de la sala, con el mismo sonido y la misma duración. Antes cada uno temblaba a destiempo.
+- Protocolo 16: hace falta que todos tengan la 0.18.0.
+
 ## Sin publicar (0.17.0)
 
 - **Aturdir con compañeros:** con más jugadores pegándole, un enemigo o un jefe ya no se aturde mucho antes que en
