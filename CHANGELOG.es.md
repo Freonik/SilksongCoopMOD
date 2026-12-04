@@ -4,6 +4,9 @@
 
 ## Sin publicar (0.13.0)
 
+- **El mismo laberinto para todos:** las puertas del laberinto llevan al mismo sitio en todos los PC, así que
+  quienes cruzan juntos una puerta llegan juntos a la misma sala. Antes cada uno sacaba su propio laberinto y se separaban
+  en la primera puerta. Si alguien se separa del grupo, sigue su propio camino.
 - **Needolin a dúo:** los enemigos, personajes y mecanismos de la sala reaccionan también al Needolin de un compañero
   que toca cerca de ellos, no solo al tuyo: un enemigo se pone a cantar aunque lo toque otro, y oyes lo que piensa.
 

@@ -94,6 +94,7 @@ internal static class PatchAudit {
         "Lever.Hit",
         "Lever_tk2d.Hit",
         "LifebloodPustule.Hit",
+        "MazeController.LinkDoors",
         "ObjectPool.Spawn",
         "ReceivedDamageProxy.Hit",
         "Recoil.RecoilByDirection",

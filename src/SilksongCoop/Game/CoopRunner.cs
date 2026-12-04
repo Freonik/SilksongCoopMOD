@@ -145,6 +145,12 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         try {
+            MazeSync.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Laberinto común (cada PC sorteará su propio laberinto)", e);
+        }
+
+        try {
             SharedEndings.Install(harmony);
         } catch (Exception e) {
             Log.Error("Saltar los finales por votación (cada uno saltará por su cuenta)", e);

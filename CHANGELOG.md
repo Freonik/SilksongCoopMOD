@@ -4,6 +4,9 @@
 
 ## Unreleased (0.13.0)
 
+- **The same maze for everyone:** the doors of the maze lead to the same place on every PC, so whoever goes
+  through a door together arrives together in the same room. Before, each player got their own maze and they split up at
+  the first door. Someone who leaves the group follows their own path.
 - **Needolin duet:** enemies, characters and mechanisms in the room also react to the Needolin of a partner playing
   near them, not just yours: an enemy starts singing even if someone else plays, and you hear what it thinks.
 
