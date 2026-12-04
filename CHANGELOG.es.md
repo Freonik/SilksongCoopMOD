@@ -8,6 +8,9 @@
   compañero, los nenúfares y los escombros sueltos se apartan a su paso y las plataformas polvorientas sueltan su polvo
   cuando un compañero salta contra ellas. El tamaño de la hierba eléctrica, el giro de los escombros, la fuerza con la
   que salen despedidos y si caen rocas del polvo salen igual en todos los PC, en vez de sortearse en cada uno.
+- **Letrero del duelo:** mientras dura un duelo amistoso, arriba en el centro queda un letrero con el rival y cómo
+  terminarlo, hasta que acaba (como en el coop de Hollow Knight). También mientras hay un reto sin contestar, con los
+  segundos que le quedan.
 
 ## Sin publicar (0.22.0)
 

@@ -8,6 +8,8 @@
   lily pads and loose rubble move out of a partner's way, and dusty platforms shed their dust when a partner jumps into
   them. The size of the electric grass, the spin of the rubble, how hard it gets knocked away and whether rocks fall
   from the dust now come out the same on every PC instead of being rolled on each one.
+- **Duel banner:** during a friendly duel, a banner at the top center shows who you are dueling and how to end it, until
+  it ends (like in the Hollow Knight co-op). Also while a challenge is waiting for an answer, with the seconds left.
 
 ## Unreleased (0.22.0)
 

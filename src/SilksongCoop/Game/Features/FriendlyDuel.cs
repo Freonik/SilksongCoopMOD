@@ -6,6 +6,7 @@ using SilksongCoop.Session;
 using SilksongCoop.UI;
 using SilksongCoop.Util;
 using UnityEngine;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace SilksongCoop.Game.Features;
@@ -62,6 +63,14 @@ internal sealed class FriendlyDuel {
     private float _lastHitTaken;
     private GameObject _target;
 
+    /// <summary>Letrero fijo arriba en el centro mientras hay duelo o reto pendiente (se crea al hacer falta).</summary>
+    private RectTransform _hud;
+
+    private Image _hudBackground;
+    private Text _hudTitle;
+    private Text _hudLine;
+    private string _hudShown;
+
     static FriendlyDuel() {
         MessageRoutes.Register(Message, Route.Everyone, reliable: true);
         MessageRoutes.Register(HitMessage, Route.Everyone, reliable: true);
@@ -99,6 +108,7 @@ internal sealed class FriendlyDuel {
 
         Finish(null);
         _session = null;
+        ShowHud(null, null);
         if (Active == this) {
             Active = null;
         }
@@ -378,6 +388,11 @@ internal sealed class FriendlyDuel {
     // =====================================================================================================
 
     public void Update() {
+        UpdateState();
+        UpdateHud();
+    }
+
+    private void UpdateState() {
         if (_session == null) {
             return;
         }
@@ -455,6 +470,75 @@ internal sealed class FriendlyDuel {
         }
 
         _target = null;
+    }
+
+    /// <summary>
+    /// Mientras dura el duelo (o hay un reto sin contestar), un letrero arriba en el centro lo dice hasta que acaba: el aviso
+    /// del principio dura unos segundos y luego no quedaba nada que dijera que los golpes del compañero hacen daño.
+    /// </summary>
+    private void UpdateHud() {
+        if (_session == null || GameManager.instance == null || string.IsNullOrEmpty(GameManager.instance.sceneName) ||
+            CoopHudCanvas.GameHudHidden()) {
+            ShowHud(null, null);
+            return;
+        }
+
+        if (_opponent != 0) {
+            ShowHud(Lang.F("Duelo con {0}", "Duel with {0}", NameOf(_opponent)),
+                Lang.T("Para terminarlo: Pausa › Multijugador › Compañeros", "To end it: Pause › Multiplayer › Partners"));
+        } else if (Inviter != 0) {
+            var left = Mathf.CeilToInt(InviteSeconds - (Time.unscaledTime - _inviterAt));
+            ShowHud(Lang.F("{0} te reta a un duelo", "{0} challenges you to a duel", NameOf(_inviter)),
+                Lang.F("Acéptalo en Pausa › Multijugador › Compañeros ({0} s)", "Accept it in Pause › Multiplayer › Partners ({0} s)", left));
+        } else if (Invited != 0) {
+            var left = Mathf.CeilToInt(InviteSeconds - (Time.unscaledTime - _invitedAt));
+            ShowHud(Lang.F("Retaste a {0} a un duelo", "You challenged {0} to a duel", NameOf(_invited)),
+                Lang.F("Esperando su respuesta ({0} s)", "Waiting for their answer ({0} s)", left));
+        } else {
+            ShowHud(null, null);
+        }
+    }
+
+    private void ShowHud(string title, string line) {
+        var key = title == null ? null : title + '|' + line;
+        if (key == _hudShown) {
+            return;
+        }
+
+        _hudShown = key;
+        if (key == null) {
+            if (_hud != null) {
+                _hud.gameObject.SetActive(false);
+            }
+
+            return;
+        }
+
+        if (_hud == null) {
+            BuildHud();
+        }
+
+        _hudTitle.text = title;
+        _hudLine.text = line;
+        var width = Mathf.Max(_hudTitle.preferredWidth, _hudLine.preferredWidth) + 56f;
+        _hudBackground.rectTransform.sizeDelta = new Vector2(width, 92f);
+        _hud.gameObject.SetActive(true);
+    }
+
+    private void BuildHud() {
+        _hud = CoopHudCanvas.NewGroup("SilksongCoopDuel");
+        _hud.anchorMin = _hud.anchorMax = new Vector2(0.5f, 1f);
+        // Debajo del aviso de conexión (que va a -250), para que no se tapen
+        _hud.anchoredPosition = new Vector2(0f, -340f);
+        _hudBackground = CoopHudCanvas.NewImage("Fondo", _hud, null, new Vector2(400f, 92f), new Color(0f, 0f, 0f, 0.6f));
+        _hudBackground.rectTransform.anchorMin = _hudBackground.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+        _hudTitle = CoopHudCanvas.NewText("Título", _hud, 32, TextAnchor.MiddleCenter, title: true);
+        _hudTitle.color = new Color(1f, 0.62f, 0.55f);
+        _hudTitle.rectTransform.anchorMin = _hudTitle.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+        _hudTitle.rectTransform.anchoredPosition = new Vector2(0f, 17f);
+        _hudLine = CoopHudCanvas.NewText("Línea", _hud, 24, TextAnchor.MiddleCenter);
+        _hudLine.rectTransform.anchorMin = _hudLine.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+        _hudLine.rectTransform.anchoredPosition = new Vector2(0f, -22f);
     }
 
     private string NameOf(ushort id) =>
