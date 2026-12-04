@@ -14,6 +14,8 @@
 - **Locked doors for everyone:** when someone opens a lock, whoever is in that room sees it open. The key is used up
   for everyone: if you don't have one, the next one you get will already be used. A room's levers, walls and doors reach
   the others right away, not when leaving it.
+- **Talking to the same character at once:** if two players talk to them at the same time, both get the same
+  conversation and their friendship or quest moves one step, not two.
 
 ## Unreleased (0.11.0)
 

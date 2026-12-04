@@ -24,12 +24,13 @@ namespace SilksongCoop.Game.World;
 /// Las que crean objetos, cambian datos, hablan o mueven la cámara no (repetirlas lo haría dos veces).</item>
 /// <item>Un personaje no se apaga delante de este jugador si el compañero que cambió el dato está en esta sala: en su PC
 /// el juego tampoco lo quita hasta volver a entrar (sigue ahí tras hablarle).</item>
-/// <item>Nada se toca en una conversación o cinemática de este jugador (Hornet sin control): se espera a que acabe.</item>
+/// <item>Nada se toca en una conversación o cinemática de este jugador (Hornet sin control o con la entrada bloqueada): se
+/// espera a que acabe.</item>
 /// <item>Las misiones (<c>QuestCompletionData</c>) también: el juego guarda una lista de las aceptadas que se renueva al
 /// subir su versión (<c>QuestManager.IncrementVersion</c>).</item>
 /// </list>
 /// </summary>
-internal sealed class RoomRecheck {
+internal sealed partial class RoomRecheck {
     /// <summary>Nombre con el que se apunta lo que lee de las misiones (un dato con clase de PlayerData).</summary>
     private const string QuestField = "QuestCompletionData";
 
@@ -71,6 +72,8 @@ internal sealed class RoomRecheck {
         _progress = progress;
         progress.RemoteChanged += OnRemoteChange;
         progress.RemoteSceneChanged += OnRemoteSceneChange;
+        _active = this;
+        ClearConversation();
         Clear();
         _scene = string.Empty;
     }
@@ -81,8 +84,13 @@ internal sealed class RoomRecheck {
             _progress.RemoteSceneChanged -= OnRemoteSceneChange;
         }
 
+        if (_active == this) {
+            _active = null;
+        }
+
         _progress = null;
         _session = null;
+        ClearConversation();
         Clear();
         _scene = string.Empty;
     }
@@ -93,9 +101,11 @@ internal sealed class RoomRecheck {
         _pending.Clear();
         _pendingItems.Clear();
         _changedHere.Clear();
+        _fsmReads.Clear();
     }
 
     private void OnRemoteChange(string field, int before, bool isBool, ushort origin) {
+        NoteRemoteChange(field, before);
         if (field == QuestField) {
             // Las listas de misiones aceptadas y activas se guardan hasta que sube la versión
             try {
@@ -125,6 +135,7 @@ internal sealed class RoomRecheck {
 
     /// <summary>Llamar cada frame con la sala actual (vacía fuera de una sala de juego).</summary>
     public void Update(string scene) {
+        TrackConversation();
         if (scene != _scene) {
             Clear();
             _scene = scene;
@@ -213,11 +224,12 @@ internal sealed class RoomRecheck {
         }
     }
 
-    /// <summary>Solo con Hornet con control: en una conversación o cinemática de este jugador no se toca su sala.</summary>
+    /// <summary>Solo con Hornet con control y sin la entrada bloqueada: en una conversación o cinemática de este jugador no se
+    /// toca su sala.</summary>
     private static bool CanRecheck() {
         var hero = HeroController.instance;
         var gm = GameManager.instance;
-        return hero != null && gm != null && !hero.controlReqlinquished && !gm.IsInSceneTransition;
+        return hero != null && gm != null && !InConversation() && !gm.IsInSceneTransition;
     }
 
     // =====================================================================================================
@@ -788,7 +800,10 @@ internal sealed class RoomRecheck {
             parts.Add($"{pair.Key} (FSM): {string.Join(", ", names)}");
         }
 
-        return $"sala {_scene}, {_toggles.Count} datos con objetos, {_startReaders.Count} con FSM, {_rechecked} vueltas a mirar\n" +
+        var talk = InConversation() ? "en conversación" : "con control";
+        var since = _conversationStart >= 0f ? $" desde {_conversationStart:0.0} s" : string.Empty;
+        return $"sala {_scene}, {_toggles.Count} datos con objetos, {_startReaders.Count} con FSM, {_rechecked} vueltas a mirar, " +
+               $"{talk}{since}, {_beforeRemote.Count} leídos como antes\n" +
                string.Join("\n", parts);
     }
 }

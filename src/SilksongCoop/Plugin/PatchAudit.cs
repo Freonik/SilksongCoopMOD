@@ -107,6 +107,14 @@ internal static class PatchAudit {
         "UnityEngine.UI.PauseMenuButton.OnSubmit",
         "SceneData+PersistentItemDataCollection`2[Boolean,SerializableBoolData].SetValue",
         "SceneData+PersistentItemDataCollection`2[Int32,SerializableIntData].SetValue",
+        "PlayerData.DecrementInt",
+        "PlayerData.GetBool",
+        "PlayerData.GetInt",
+        "PlayerData.IncrementInt",
+        "PlayerData.IntAdd",
+        "PlayerData.SetInt",
+        "TeamCherry.SharedUtils.VariableExtensions.GetVariable",
+        "TeamCherry.SharedUtils.VariableExtensions.SetVariable",
     };
 
     /// <summary>Nombre corto del tipo: los genéricos con sus argumentos por nombre, sin ensamblado ni versión.</summary>

@@ -133,6 +133,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         // El mundo compartido en vivo: objetos de las salas
         try {
             SharedProgress.Install(harmony);
+            RoomRecheck.Install(harmony);
             CoopSaves.GuestSaving += _ => SharedProgress.FlushNow();
         } catch (Exception e) {
             Log.Error("Los objetos de sala compartidos (se compartirán al volver a entrar al mundo)", e);

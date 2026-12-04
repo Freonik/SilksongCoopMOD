@@ -14,6 +14,8 @@
 - **Puertas con llave para todos:** cuando alguien abre una cerradura, los que están en esa sala la ven abrirse. La
   llave se gasta para todos: si no tienes, la próxima que consigas ya estará gastada. Las palancas, paredes y puertas
   de una sala llegan a los demás al momento, no al salir de ella.
+- **Hablar a la vez con el mismo personaje:** si dos jugadores hablan con él al mismo tiempo, los dos tienen la misma
+  conversación y su amistad o su misión avanza un paso, no dos.
 
 ## Sin publicar (0.11.0)
 
