@@ -19,8 +19,8 @@ public static partial class Program {
         var writer = NewReviveWriter(buffer);
         EnemyFrame.WriteStatesHeader(writer, 77, 1234, 2);
         var a = new PlayerSnapshot {
-            X = 12.5f, Y = -3.25f, FacingRight = true, Extra = EnemyFrame.ActiveBit | EnemyFrame.FlipXBit, SpriteId = 7,
-            Collection = 3, Rotation = 9000
+            X = 12.5f, Y = -3.25f, FacingRight = true, Visible = true, Extra = EnemyFrame.ActiveBit | EnemyFrame.FlipXBit,
+            SpriteId = 7, Collection = 3, Rotation = 9000
         };
         var b = new PlayerSnapshot { X = 1f, Y = 2f, SpriteId = EnemyFrame.NoClip };
         EnemyFrame.WriteState(writer, 0xDEADBEEF, a, 0x8000000000000005UL, EnemyFrame.Guard(true, 13, holding: true));
@@ -30,12 +30,13 @@ public static partial class Program {
         Assert(scene == 77 && states.Count == 2, $"llegaron {states.Count} estados de la sala {scene}");
         var read = states[0].State;
         Assert(states[0].Id == 0xDEADBEEF && read.Tick == 1234 && read.X == 12.5f && read.Y == -3.25f && read.FacingRight &&
-               read.Extra == a.Extra && read.SpriteId == 7 && read.Collection == 3 && read.Rotation == 9000 &&
+               read.Visible && read.Extra == a.Extra && read.SpriteId == 7 && read.Collection == 3 && read.Rotation == 9000 &&
                states[0].Parts == 0x8000000000000005UL && EnemyFrame.GuardInvincible(states[0].Guard) &&
                EnemyFrame.GuardDirection(states[0].Guard) == 13 && EnemyFrame.GuardHolding(states[0].Guard) &&
                !EnemyFrame.GuardBusy(states[0].Guard),
             "el primer estado no llegó igual");
-        Assert(states[1].Id == 5 && !states[1].State.FacingRight && states[1].State.SpriteId == EnemyFrame.NoClip &&
+        // Visible: si en el dueño se ve (encendido en la jerarquía); el segundo está dentro de una carpeta apagada
+        Assert(states[1].Id == 5 && !states[1].State.FacingRight && !states[1].State.Visible && states[1].State.SpriteId == EnemyFrame.NoClip &&
                !EnemyFrame.GuardInvincible(states[1].Guard) && EnemyFrame.GuardDirection(states[1].Guard) == 0 &&
                !EnemyFrame.GuardHolding(states[1].Guard) && EnemyFrame.GuardBusy(states[1].Guard),
             "el segundo estado no llegó igual");
@@ -347,7 +348,7 @@ public static partial class Program {
         // Sin evento, tipo desconocido, registro con FSM, FSM sin huella, acción sin estado o fuera de rango
         foreach (var bad in new[] {
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Fsm, FsmId = 1 },
-                     new EnemyFrame.RoomEvent { Kind = (EnemyFrame.RoomEventKind) 6, FromState = "S", FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.SceneState + 1, FromState = "S", FsmId = 1, Event = "X" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.ToOwner, FsmId = 0, FromState = "S", Event = "X" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Action, FsmId = 1, Event = "X" },
                      new EnemyFrame.RoomEvent {
