@@ -4,15 +4,21 @@
 
 ## Unreleased (0.13.0)
 
+- **Flea games as a competition:** if several players play the same flea game at once, each plays their own round and
+  everyone's points show live at the top of the screen. When the last round ends, it shows who won. Records and prizes
+  are still each player's own.
+- **Beaten challenges, seen by everyone:** when a partner beats the weavers' sprint, the lava challenge, a race against
+  the runner or the pin gallery's final challenge, the others get a notice.
 - **The same maze for everyone:** the doors of the maze lead to the same place on every PC, so whoever goes
   through a door together arrives together in the same room. Before, each player got their own maze and they split up at
   the first door. Someone who leaves the group follows their own path.
 - **Needolin duet:** enemies, characters and mechanisms in the room also react to the Needolin of a partner playing
   near them, not just yours: an enemy starts singing even if someone else plays, and you hear what it thinks.
-
 - **Dice and flea games for each player:** every player has their own bank against the dice pilgrim (and can beat him
   even if someone else already did) and their own flea game records, which decide their prize. Before, the bank was
   shared and the guest's record wasn't saved.
+
+- Protocol 11: everyone needs 0.13.0.
 
 ## Unreleased (0.12.0)
 

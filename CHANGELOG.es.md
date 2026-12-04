@@ -4,15 +4,21 @@
 
 ## Sin publicar (0.13.0)
 
+- **Juegos de las pulgas como competencia:** si varios juegan a la vez el mismo juego de las pulgas, cada uno juega su
+  ronda y arriba en la pantalla se ven los puntos de todos en vivo. Al acabar la última ronda sale quién ganó. El récord
+  y el premio siguen siendo de cada uno.
+- **Desafíos superados, a la vista de todos:** cuando un compañero supera la carrera de los tejedores, el desafío de
+  lava, una carrera contra el corredor o el desafío final de la galería de pines, a los demás les sale un aviso.
 - **El mismo laberinto para todos:** las puertas del laberinto llevan al mismo sitio en todos los PC, así que
   quienes cruzan juntos una puerta llegan juntos a la misma sala. Antes cada uno sacaba su propio laberinto y se separaban
   en la primera puerta. Si alguien se separa del grupo, sigue su propio camino.
 - **Needolin a dúo:** los enemigos, personajes y mecanismos de la sala reaccionan también al Needolin de un compañero
   que toca cerca de ellos, no solo al tuyo: un enemigo se pone a cantar aunque lo toque otro, y oyes lo que piensa.
-
 - **Dados y juegos de las pulgas de cada uno:** cada jugador tiene su propia banca contra el peregrino de los dados (y
   puede vencerlo aunque otro ya lo hiciera) y sus propios récords en los juegos de las pulgas, que deciden su premio. Antes
   la banca era una sola para todos y el récord del invitado no se guardaba.
+
+- Protocolo 11: hace falta que todos tengan la 0.13.0.
 
 ## Sin publicar (0.12.0)
 

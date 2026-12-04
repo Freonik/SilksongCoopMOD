@@ -48,6 +48,8 @@ internal sealed class CoopRunner : MonoBehaviour {
     public CapeColor Cape { get; } = new();
     public SharedProgress Progress { get; } = new();
     public RoomRecheck Rooms { get; } = new();
+    public ChallengeNotices Challenges { get; } = new();
+    public FleaScoreboard Fleas { get; } = new();
     public KeyDoors Keys { get; } = new();
 
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
@@ -363,6 +365,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         Chat.Detach();
         Cape.Detach();
         Rooms.Detach();
+        Challenges.Detach();
+        Fleas.Detach();
         Keys.Detach();
         Progress.Detach();
         Hud.Detach();
@@ -404,6 +408,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         Cape.Attach(session, Players);
         Progress.Attach(session);
         Rooms.Attach(session, Progress);
+        Challenges.Attach(session, Progress);
+        Fleas.Attach(session);
         Keys.Attach(session, World);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
@@ -539,6 +545,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Chat.Update(scene);
         } catch (Exception e) {
             Log.Error("Los mensajes rápidos", e);
+        }
+
+        try {
+            Fleas.Update(scene);
+        } catch (Exception e) {
+            Log.Error("El marcador de las pulgas", e);
         }
 
         try {
