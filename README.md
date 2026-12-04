@@ -38,8 +38,8 @@ same thing at the same time:
 - **Nobody is moved without asking:** travelling or entering a cutscene with the group is always an offer.
 - **Cloak colors and skins** that the other players can see.
 - **Partners and their markers on the map, chat with T and quick messages** ("Over here!", "Get it!", "Help!", "Wait!") with marks everyone sees.
-- **"Multiplayer" in the pause menu:** each partner's health and area, giving rosaries, going to a partner, getting
-  unstuck, game settings and reporting a problem.
+- **"Multiplayer" in the pause menu:** each partner's health and area, giving rosaries, going to a partner, a friendly
+  duel, getting unstuck, game settings and reporting a problem.
 - **Encrypted connection with a room code**, directly between the PCs. No servers of its own, no open ports.
 
 ## Requirements

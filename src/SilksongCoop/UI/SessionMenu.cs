@@ -80,6 +80,7 @@ internal sealed class SessionMenu : GameStyledMenu {
     private readonly MenuButton[] _giveButtons = new MenuButton[MaxPartnerRows];
     private readonly MenuButton[] _goToButtons = new MenuButton[MaxPartnerRows];
     private readonly MenuButton[] _kickButtons = new MenuButton[MaxPartnerRows];
+    private readonly MenuButton[] _duelButtons = new MenuButton[MaxPartnerRows];
     private readonly ushort[] _partnerIds = new ushort[MaxPartnerRows];
     private int _kickArmed = -1;
     private float _kickArmedUntil;
@@ -429,6 +430,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             // Sin el nombre: va en la línea de encima, y con él los botones no cabían en la fila
             _giveButtons[i] = AddButton(_partnerRows[i], Lang.T("Dar rosarios", "Give rosaries"), () => Give(row), 32, 400);
             _goToButtons[i] = AddButton(_partnerRows[i], Lang.T("Ir a su lado", "Go to them"), () => GoTo(row), 32, 400);
+            _duelButtons[i] = AddButton(_partnerRows[i], Lang.T("Duelo", "Duel"), () => Duel(row), 32, 320);
             _kickButtons[i] = AddButton(_partnerRows[i], Lang.T("Expulsar", "Kick"), () => Kick(row), 32, 300);
         }
 
@@ -737,6 +739,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             SetButtonText(_goToButtons[row], ending ? Lang.T("Ver el final", "Watch the ending")
                 : invited ? Lang.T("Viajar también", "Travel too") : Lang.T("Ir a su lado", "Go to them"));
             SetEnabled(_goToButtons[row], ending || invited || HostSettings.PartnerTravel);
+            SetButtonText(_duelButtons[row], runner.Duel.ButtonText(player.Id));
             _kickButtons[row].gameObject.SetActive(session.IsHost);
             SetButtonText(_kickButtons[row], _kickArmed == row ? Lang.T("¿Seguro?", "Sure?") : Lang.T("Expulsar", "Kick"));
             row++;
@@ -804,6 +807,9 @@ internal sealed class SessionMenu : GameStyledMenu {
             : runner.Invites.HasInvite(id) ? runner.Invites.Accept(id)
             : runner.Travel.Request(id));
     }
+
+    /// <summary>Duelo con ese compañero: retarlo, aceptar su reto o terminarlo (y se vuelve al juego).</summary>
+    private void Duel(int row) => Resume(CoopRunner.Instance?.Duel.Press(_partnerIds[row]));
 
     /// <summary>El anfitrión expulsa a ese compañero: la primera pulsación pide confirmar y la segunda lo expulsa.</summary>
     private void Kick(int row) {

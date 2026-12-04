@@ -12,6 +12,10 @@
 - **Marcas del mapa compartidas:** las marcas que cada uno pone en su mapa salen también en el de los demás, en el mapa
   rápido y en el del inventario. Son solo para ver: no gastan marcas ni se guardan en tu partida. El anfitrión puede
   apagarlo en los ajustes («Ver las marcas de los compañeros»).
+- **Duelo amistoso:** reta a un compañero de tu sala desde Pausa › Multijugador › Compañeros; si acepta, sus golpes y
+  los tuyos se hacen daño como los de un enemigo, una máscara cada uno. Nadie cae ni muere por el duelo: pierde quien se
+  quedaría a cero, y al acabar cada uno recupera la vida que le quitó. Termina también si se separan, si uno se va o si
+  cualquiera lo termina desde el mismo botón.
 - Protocolo 12: hace falta que todos tengan la 0.14.0.
 
 ## Sin publicar (0.13.0)

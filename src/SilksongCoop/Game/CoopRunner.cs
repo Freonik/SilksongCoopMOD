@@ -56,6 +56,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public SessionSummary Summary { get; } = new();
     public PartyChat Talk { get; } = new();
     public SharedMapMarkers Markers { get; } = new();
+    public FriendlyDuel Duel { get; } = new();
     public KeyDoors Keys { get; } = new();
 
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
@@ -391,6 +392,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Summary.Detach();
         Talk.Detach();
         Markers.Detach();
+        Duel.Detach();
         Keys.Detach();
         Progress.Detach();
         Hud.Detach();
@@ -440,6 +442,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Summary.Attach(session);
         Talk.Attach(session);
         Markers.Attach(session);
+        Duel.Attach(session, Players);
         Keys.Attach(session, World);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
@@ -617,6 +620,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Markers.Update();
         } catch (Exception e) {
             Log.Error("Las marcas del mapa", e);
+        }
+
+        try {
+            Duel.Update();
+        } catch (Exception e) {
+            Log.Error("El duelo", e);
         }
 
         try {

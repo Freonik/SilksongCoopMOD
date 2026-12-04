@@ -12,6 +12,10 @@
 - **Shared map markers:** the markers each player places on their map also show on everyone else's, in the quick map
   and the inventory map. They're only for looking: they don't use up your markers and aren't saved in your game. The
   host can turn this off in the settings ("Show partners' map markers").
+- **Friendly duel:** challenge a partner in your room from Pause › Multiplayer › Partners; if they accept, your hits
+  and theirs hurt like an enemy's, one mask each. Nobody goes down or dies from the duel: whoever would drop to zero
+  loses, and when it ends each player gets back the health the duel took. It also ends if you split up, if someone
+  leaves or if either player ends it from the same button.
 - Protocol 12: everyone needs 0.14.0.
 
 ## Unreleased (0.13.0)

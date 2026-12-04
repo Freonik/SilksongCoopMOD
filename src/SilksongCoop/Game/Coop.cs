@@ -270,7 +270,7 @@ public static class Coop {
 
         var gm = GameManager.instance;
         text.Append($" pausado={gm != null && gm.isPaused} escala={TimeManager.TimeScale:0.##} viaje[{runner.Travel.Describe()}] finales[{runner.Endings.Describe()}] " +
-                    $"needolin[propio={HeroPerformanceRegion.IsPerforming} compañeros={SilksongCoop.Game.Players.PartnerNeedolin.Count}] {runner.Lava.Describe()} {runner.Summary.Describe()} {runner.Markers.Describe()}");
+                    $"needolin[propio={HeroPerformanceRegion.IsPerforming} compañeros={SilksongCoop.Game.Players.PartnerNeedolin.Count}] {runner.Lava.Describe()} {runner.Summary.Describe()} {runner.Markers.Describe()} {runner.Duel.Describe()}");
         return text.ToString();
     }
 
@@ -310,6 +310,23 @@ public static class Coop {
             default:
                 return chat.Send(text) ? "enviado" : "no se pudo (vacío o sin sesión)";
         }
+    }
+
+    /// <summary>
+    /// El duelo sin el menú (para las órdenes de diagnóstico): <c>&lt;id&gt;</c> pulsa el botón del duelo de ese
+    /// compañero (retar, aceptar o terminar), <c>decline</c> rechaza el reto pendiente y sin nada describe el estado.
+    /// </summary>
+    public static string DuelCommand(string arg) {
+        var duel = CoopRunner.Instance?.Duel;
+        if (duel == null) {
+            return "sin coop";
+        }
+
+        if (arg == "decline") {
+            return duel.DeclineInvite() ?? "rechazado";
+        }
+
+        return ushort.TryParse(arg, out var partner) ? duel.Press(partner) ?? "hecho " + duel.Describe() : duel.Describe();
     }
 
     public static string DescribeRevive() =>
