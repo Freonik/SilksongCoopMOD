@@ -115,6 +115,8 @@ internal static class PatchAudit {
         "PlayerData.SetInt",
         "TeamCherry.SharedUtils.VariableExtensions.GetVariable",
         "TeamCherry.SharedUtils.VariableExtensions.SetVariable",
+        "FastTravelMapBase`1[FastTravelLocations].ConfirmLocation",
+        "FastTravelMapBase`1[TubeTravelLocations].ConfirmLocation",
     };
 
     /// <summary>Nombre corto del tipo: los genéricos con sus argumentos por nombre, sin ensamblado ni versión.</summary>

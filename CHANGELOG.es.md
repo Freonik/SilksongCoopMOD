@@ -16,6 +16,9 @@
   de una sala llegan a los demás al momento, no al salir de ella.
 - **Hablar a la vez con el mismo personaje:** si dos jugadores hablan con él al mismo tiempo, los dos tienen la misma
   conversación y su amistad o su misión avanza un paso, no dos.
+- **Viajar juntos:** cuando alguien viaja en campana o en tubo, a los que están en su sala les sale un aviso y, en la
+  pausa (Compañeros), «Viajar también» durante un minuto y medio: si lo pulsan, llegan al mismo destino. Nadie viaja
+  sin aceptarlo. Los que están en otra sala solo ven adónde fue.
 
 ## Sin publicar (0.11.0)
 

@@ -65,6 +65,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Ir con un compañero, desatascarse y recargar la sala.</summary>
     public PartnerTravel Travel { get; } = new();
 
+    /// <summary>Viajar juntos en campana o en tubo, aceptándolo.</summary>
+    public TravelInvite Invites { get; } = new();
+
     /// <summary>Caer en vez de morir y levantar a los compañeros caídos con bind.</summary>
     public Revive Revive { get; } = new();
 
@@ -121,6 +124,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             UI.SessionMenu.Install(harmony);
         } catch (Exception e) {
             Log.Error("La pausa en coop o los viajes entre salas", e);
+        }
+
+        try {
+            TravelInvite.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Viajar juntos en campana o en tubo (cada uno viajará por su cuenta)", e);
         }
 
         // Enemigos compartidos: golpes a las marionetas y muertes
@@ -324,6 +333,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Connection.Detach();
         Gifts.Detach();
         Travel.Detach();
+        Invites.Detach();
         Cocoons.Detach();
         Captures.Detach();
         Enemies.Detach();
@@ -347,6 +357,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Connection.Attach(session);
         Gifts.Attach(session, Vitals);
         Travel.Attach(session);
+        Invites.Attach(session);
         Revive.Attach(session, Vitals, Players);
         Cocoons.Attach(session);
         Captures.Attach(session);
@@ -545,6 +556,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             Vitals.Update();
             Map.Update();
             Travel.Update();
+            Invites.Update();
         } catch (Exception e) {
             Log.Error("El estado de los compañeros o los viajes", e);
         }

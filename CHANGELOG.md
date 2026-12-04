@@ -16,6 +16,9 @@
   the others right away, not when leaving it.
 - **Talking to the same character at once:** if two players talk to them at the same time, both get the same
   conversation and their friendship or quest moves one step, not two.
+- **Travel together:** when someone travels by bell or by tube, whoever is in their room gets a notice and, in the
+  pause menu (Partners), "Travel too" for a minute and a half: pressing it takes them to the same destination. Nobody
+  travels without accepting. Those in another room only see where they went.
 
 ## Unreleased (0.11.0)
 

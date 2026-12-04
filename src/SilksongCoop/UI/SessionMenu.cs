@@ -730,8 +730,10 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnerRows[row].SetActive(true);
             SetButtonText(_giveButtons[row], Lang.T("Dar rosarios", "Give rosaries"));
             SetEnabled(_giveButtons[row], HostSettings.RosaryGifts);
-            SetButtonText(_goToButtons[row], Lang.T("Ir a su lado", "Go to them"));
-            SetEnabled(_goToButtons[row], HostSettings.PartnerTravel);
+            // Si acaba de viajar desde esta sala, el botón lleva al mismo destino (siempre aceptándolo aquí)
+            var invited = runner.Invites.HasInvite(player.Id);
+            SetButtonText(_goToButtons[row], invited ? Lang.T("Viajar también", "Travel too") : Lang.T("Ir a su lado", "Go to them"));
+            SetEnabled(_goToButtons[row], invited || HostSettings.PartnerTravel);
             _kickButtons[row].gameObject.SetActive(session.IsHost);
             SetButtonText(_kickButtons[row], _kickArmed == row ? Lang.T("¿Seguro?", "Sure?") : Lang.T("Expulsar", "Kick"));
             row++;
@@ -791,7 +793,11 @@ internal sealed class SessionMenu : GameStyledMenu {
         _partnersMessage.text = error ?? Lang.T("Enviando...", "Sending...");
     }
 
-    private void GoTo(int row) => Resume(CoopRunner.Instance?.Travel.Request(_partnerIds[row]));
+    private void GoTo(int row) {
+        var runner = CoopRunner.Instance;
+        var id = _partnerIds[row];
+        Resume(runner != null && runner.Invites.HasInvite(id) ? runner.Invites.Accept(id) : runner?.Travel.Request(id));
+    }
 
     /// <summary>El anfitrión expulsa a ese compañero: la primera pulsación pide confirmar y la segunda lo expulsa.</summary>
     private void Kick(int row) {
