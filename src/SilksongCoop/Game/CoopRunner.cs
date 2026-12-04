@@ -60,6 +60,8 @@ internal sealed class CoopRunner : MonoBehaviour {
     public PartyChat Talk { get; } = new();
     public SharedMapMarkers Markers { get; } = new();
     public FriendlyDuel Duel { get; } = new();
+
+    public SharedScenes StoryScenes { get; } = new();
     public DeliveryEscort Deliveries { get; } = new();
     public KeyDoors Keys { get; } = new();
 
@@ -236,6 +238,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             SceneryRandom.Install(harmony);
         } catch (Exception e) {
             Log.Error("El azar del escenario igual en todos los PC (cada PC sorteará el suyo)", e);
+        }
+
+        try {
+            SharedScenes.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Escenas juntos (cada PC vivirá las escenas por su cuenta)", e);
         }
 
         // Caer en vez de morir y levantar con bind: si falla, el juego muere como siempre
@@ -446,6 +454,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Talk.Detach();
         Markers.Detach();
         Duel.Detach();
+        StoryScenes.Detach();
         Deliveries.Detach();
         Keys.Detach();
         Loot.Detach();
@@ -501,6 +510,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Talk.Attach(session);
         Markers.Attach(session);
         Duel.Attach(session, Players);
+        StoryScenes.Attach(session);
         Deliveries.Attach(session, Players);
         Keys.Attach(session, World);
         Loot.Attach(session);
@@ -688,6 +698,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Duel.Update();
         } catch (Exception e) {
             Log.Error("El duelo", e);
+        }
+
+        try {
+            StoryScenes.Update(scene);
+        } catch (Exception e) {
+            Log.Error("Escenas juntos", e);
         }
 
         try {

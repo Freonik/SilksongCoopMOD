@@ -36,6 +36,27 @@ internal sealed class Notice : MonoBehaviour {
         _instance.gameObject.SetActive(true);
     }
 
+    /// <summary>
+    /// Un aviso que dura mientras se siga llamando (una espera): si ya se ve ese mismo texto solo se alarga, sin volver a
+    /// aparecer de cero; si no, se muestra como uno nuevo.
+    /// </summary>
+    public static void Keep(string text, float seconds = 1.5f) {
+        if (_instance != null && _instance.gameObject.activeSelf && _instance._text.text == text &&
+            Time.unscaledTime < _instance._until) {
+            _instance._until = Mathf.Max(_instance._until, Time.unscaledTime + seconds);
+            return;
+        }
+
+        Show(text, seconds);
+    }
+
+    /// <summary>Quita el aviso si es ese texto (acabó la espera); si ya lo tapó otro, no lo toca.</summary>
+    public static void Hide(string text) {
+        if (_instance != null && _instance.gameObject.activeSelf && _instance._text.text == text) {
+            _instance._until = Mathf.Min(_instance._until, Time.unscaledTime + FadeSeconds);
+        }
+    }
+
     private static void Create() {
         var root = new GameObject("SilksongCoopNotice", typeof(Canvas), typeof(CanvasScaler), typeof(CanvasGroup));
         DontDestroyOnLoad(root);

@@ -140,10 +140,17 @@ internal static class HostSettings {
     public static readonly HostOption PartnerMarkersOption = new("partnerMarkers", "Ver las marcas de los compañeros",
         "Show partners' map markers", YesNoEs, YesNoEn, 0);
 
+    /// <summary>
+    /// Si las escenas de historia de una sala esperan a que estén todos y empiezan a la vez en todos (ver
+    /// <see cref="SharedScenes"/>). Por defecto sí.
+    /// </summary>
+    public static readonly HostOption SharedScenesOption = new("sharedScenes", "Escenas: esperar a todos",
+        "Scenes: wait for everyone", YesNoEs, YesNoEn, 0);
+
     public static readonly HostOption[] Options = {
         PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench,
         RespawnWithHostOption, GroupCaptureOption, BossHealthOption, EnemyHealthOption, WholePartyOption, PartnersOnMapOption,
-        PartnersOnMapWithoutCompassOption, PartnerMarkersOption, StunOption
+        PartnersOnMapWithoutCompassOption, PartnerMarkersOption, StunOption, SharedScenesOption
     };
 
     private static readonly int[] ReviveSeconds = { 1, 2, 3, 5 };
@@ -192,6 +199,8 @@ internal static class HostSettings {
 
     /// <summary>Si al atrapar la Mosca de Losa a uno, los de su sala van también.</summary>
     public static bool GroupCapture => Values[IndexOf(GroupCaptureOption)] == 0;
+
+    public static bool SharedScenes => Values[IndexOf(SharedScenesOption)] == 0;
 
     /// <summary>Vida de los jefes con un compañero (1 = como solo).</summary>
     public static float BossHealth => BossHealthValues[Clamp(Values[IndexOf(BossHealthOption)], BossHealthValues.Length)];

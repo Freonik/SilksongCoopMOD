@@ -2,6 +2,15 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.25.0)
+
+- **Scenes together:** story scenes that start when you walk into an area of the room (wounded Hornet fainting, meeting
+  the shamans, the Doctor, the Abyss dive, the Cradle challenge…) no longer start while someone is missing from the
+  room, whether the host or a guest sets them off. "Waiting for X for the scene" shows at the bottom right and the one
+  missing sees "X is waiting for you for a scene"; both stay until everyone arrives or the one waiting walks away from
+  the area. Once everyone is there, the scene starts on every screen at the same time. The host can turn it off in
+  Settings › Game ("Scenes: wait for everyone").
+
 ## Unreleased (0.24.0)
 
 - **Back to the original cloak color:** in Pause › Multiplayer › Your Hornet, a button puts the cloak back to its usual

@@ -72,7 +72,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             Page = MatchGroupPage, Name = "partida", Title = "Partida", TitleEn = "Game",
             Options = new[] {
                 HostSettings.PauseStopsGame, HostSettings.AllowRosaryGifts, HostSettings.AllowPartnerTravel,
-                HostSettings.GroupCaptureOption
+                HostSettings.GroupCaptureOption, HostSettings.SharedScenesOption
             }
         },
         new() {

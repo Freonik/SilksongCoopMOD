@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.25.0)
+
+- **Escenas juntos:** las escenas de historia que empiezan al entrar en una zona de la sala (Hornet herida que se
+  desmaya, el encuentro con los chamanes, el Doctor, la inmersión del Abismo, el reto de la Cuna…) ya no empiezan si
+  falta alguien en la sala, la dispare el anfitrión o un invitado. Abajo a la derecha sale «Esperando a X para la
+  escena» y quien falta ve «X te espera para una escena»; los avisos se quedan hasta que llegan todos o hasta que quien
+  espera se aleja de la zona. Cuando están todos, la escena empieza a la vez en todas las pantallas. El anfitrión lo
+  puede apagar en Ajustes › Partida («Escenas: esperar a todos»).
+
 ## Sin publicar (0.24.0)
 
 - **Volver al color original de la capa:** en Pausa › Multijugador › Tu Hornet, un botón deja la capa en su rojo de
