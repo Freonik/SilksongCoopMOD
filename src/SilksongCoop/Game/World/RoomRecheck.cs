@@ -56,6 +56,7 @@ internal sealed class RoomRecheck {
     private readonly Dictionary<string, List<Toggle>> _toggles = new();
     private readonly Dictionary<string, List<PlayMakerFSM>> _startReaders = new();
     private readonly List<string> _pending = new();
+    private readonly List<string> _pendingItems = new();
     private readonly HashSet<string> _changedHere = new();
     private int _rechecked;
 
@@ -69,6 +70,7 @@ internal sealed class RoomRecheck {
         _session = session;
         _progress = progress;
         progress.RemoteChanged += OnRemoteChange;
+        progress.RemoteSceneChanged += OnRemoteSceneChange;
         Clear();
         _scene = string.Empty;
     }
@@ -76,6 +78,7 @@ internal sealed class RoomRecheck {
     public void Detach() {
         if (_progress != null) {
             _progress.RemoteChanged -= OnRemoteChange;
+            _progress.RemoteSceneChanged -= OnRemoteSceneChange;
         }
 
         _progress = null;
@@ -88,6 +91,7 @@ internal sealed class RoomRecheck {
         _toggles.Clear();
         _startReaders.Clear();
         _pending.Clear();
+        _pendingItems.Clear();
         _changedHere.Clear();
     }
 
@@ -131,7 +135,7 @@ internal sealed class RoomRecheck {
             return;
         }
 
-        if (_pending.Count == 0 || !CanRecheck()) {
+        if (_pending.Count + _pendingItems.Count == 0 || !CanRecheck()) {
             return;
         }
 
@@ -139,7 +143,74 @@ internal sealed class RoomRecheck {
             Recheck(field);
         }
 
+        foreach (var id in _pendingItems) {
+            ApplyLiveItem(id);
+        }
+
         _pending.Clear();
+        _pendingItems.Clear();
+    }
+
+    // =====================================================================================================
+    // Objetos de esta sala que otro jugador cambió estando aquí
+    // =====================================================================================================
+
+    private void OnRemoteSceneChange(string scene, string id) {
+        if (scene == _scene && _scene.Length > 0 && !_pendingItems.Contains(id)) {
+            _pendingItems.Add(id);
+        }
+    }
+
+    /// <summary>
+    /// Un compañero en esta sala accionó una palanca, rompió una pared o abrió una puerta: el dato ya llegó a
+    /// <see cref="SceneData"/>, pero el juego solo lo aplica al cargar la sala (<c>PersistentItem.Start</c>). Se hace lo
+    /// mismo que hizo él, con su animación si el objeto la tiene sin necesitar a Hornet (romperse, abrirse, las palancas
+    /// unidas); si no, se pone en su estado final, como al cargar la sala. Las cerraduras las abre <see cref="KeyDoors"/>,
+    /// y los enemigos, arenas y objetos que se recogen van por su propia sincronía.
+    /// </summary>
+    private void ApplyLiveItem(string id) {
+        foreach (var item in All<PersistentBoolItem>()) {
+            if (!InGameScene(item) || item.GetId() != id || item.GetSceneName() != _scene) {
+                continue;
+            }
+
+            var go = item.gameObject;
+            try {
+                if (item.GetCurrentValue() || go.GetComponent<ItemReceptacle>() != null || go.GetComponent<HealthManager>() != null ||
+                    go.GetComponent<BattleScene>() != null || go.GetComponent<CollectableItemPickup>() != null) {
+                    return;
+                }
+
+                string how;
+                if (go.TryGetComponent<Breakable>(out var breakable)) {
+                    breakable.BreakSelf();
+                    how = "se rompe";
+                } else if (go.TryGetComponent<JoinedLevers>(out var joined)) {
+                    joined.ForceActivateLevers();
+                    how = "se accionan sus palancas";
+                } else if (go.TryGetComponent<Lever>(out var lever)) {
+                    lever.SetActivated(false);
+                    how = "queda accionada";
+                } else if (go.TryGetComponent<Gate>(out var gate)) {
+                    gate.Open();
+                    how = "se abre";
+                } else if (SendIfListening(go, QuickBreak)) {
+                    how = "se rompe";
+                } else {
+                    // Su estado guardado (los componentes que lo escuchan se ponen en su estado final) y, si lo lleva una FSM
+                    // (variable «Activated»), esta vuelve a empezar: lo lee y salta al final
+                    item.PreSetup();
+                    how = RestartSavedFsm(go) ? "su FSM vuelve a empezar con el valor guardado" : "pasa a su estado guardado";
+                }
+
+                _rechecked++;
+                Log.Info($"{_scene}/{id} ({go.name}): un compañero lo cambió en esta sala, aquí {how}");
+            } catch (Exception e) {
+                Log.Warn($"{_scene}/{id} ({go.name}): no se pudo poner como en el otro PC: {e.GetType().Name}: {e.Message}");
+            }
+
+            return;
+        }
     }
 
     /// <summary>Solo con Hornet con control: en una conversación o cinemática de este jugador no se toca su sala.</summary>
@@ -224,6 +295,54 @@ internal sealed class RoomRecheck {
         } catch (Exception e) {
             Log.Warn($"{toggle.Component.name}/{toggle.Kind}: no se pudo aplicar: {e.GetType().Name}: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// Evento con el que las paredes que se rompen (FSM «breakable_wall_v2») se rompen desde su reposo sin golpes: lo mismo
+    /// que el último golpe (animación, trozos, la sombra de la zona secreta que se quita con fundido). Reiniciarlas no
+    /// valía: al empezar la FSM suelta su sombra («Masks») de la jerarquía y la segunda vez ya no la encuentra.
+    /// </summary>
+    private const string QuickBreak = "QUICK BREAK";
+
+    /// <summary>Si una FSM del objeto atiende ese evento en su estado actual, se lo manda.</summary>
+    private static bool SendIfListening(GameObject go, string eventName) {
+        foreach (var fsm in go.GetComponents<PlayMakerFSM>()) {
+            var state = fsm.Fsm?.ActiveState;
+            if (state == null) {
+                continue;
+            }
+
+            foreach (var transition in state.Transitions) {
+                if (transition.EventName == eventName) {
+                    fsm.SendEvent(eventName);
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>La FSM del objeto que guarda su estado en «Activated» vuelve a su estado inicial, como al cargar la sala.</summary>
+    private static bool RestartSavedFsm(GameObject go) {
+        foreach (var fsm in go.GetComponents<PlayMakerFSM>()) {
+            if (fsm.Fsm == null || fsm.FsmVariables.FindFsmBool("Activated") is not { Value: true }) {
+                continue;
+            }
+
+            var inner = fsm.Fsm;
+            FsmExecutionStack.PushFsm(inner);
+            try {
+                inner.SetState(inner.StartState);
+                inner.UpdateStateChanges();
+            } finally {
+                FsmExecutionStack.PopFsm();
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     // =====================================================================================================

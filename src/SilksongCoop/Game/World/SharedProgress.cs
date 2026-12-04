@@ -569,7 +569,7 @@ internal sealed partial class SharedProgress {
     /// </summary>
     public event Action<string, int, bool, ushort> RemoteChanged;
 
-    /// <summary>Un objeto de sala (escena, id) cambió con lo llegado de otro PC.</summary>
+    /// <summary>Un sí/no de una sala (escena, id) se activó con lo llegado de otro PC (palanca, pared, puerta...).</summary>
     public event Action<string, string> RemoteSceneChanged;
 
     /// <summary>Aplica un cambio recibido y lo apunta como ya conocido (para no reenviarlo).</summary>
@@ -615,7 +615,7 @@ internal sealed partial class SharedProgress {
         try {
             if (field != null) {
                 RemoteChanged?.Invoke(field, before, isBool, change.Origin);
-            } else if (change.Kind is Kind.SceneBool or Kind.SceneInt) {
+            } else if (change.Kind == Kind.SceneBool) {
                 RemoteSceneChanged?.Invoke(change.Scene, change.Id);
             }
         } catch (Exception e) {
