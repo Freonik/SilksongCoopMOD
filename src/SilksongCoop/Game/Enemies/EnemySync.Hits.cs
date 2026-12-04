@@ -90,14 +90,18 @@ internal sealed partial class EnemySync {
     // Ganchos
     // =====================================================================================================
 
-    /// <summary>
-    /// Golpe a un enemigo. En una marioneta corre entero (efectos, seda para quien pega) apuntando la vida de antes; los
-    /// golpes que no son de la Hornet de aquí (peligros de la sala) no le hacen nada: ya los vive el dueño.
-    /// </summary>
     /// <summary>Lo que el prefijo de un golpe le pasa al postfijo.</summary>
     private struct HitState {
         /// <summary>Vida antes del golpe; <see cref="int.MinValue"/> si no hay nada que hacer después.</summary>
         public int Hp;
+
+        /// <summary>
+        /// Cuerpo al que esta parte pasa su daño (<c>sendDamageTo</c>, partes de jefe) y su vida antes del golpe: el juego
+        /// le resta allí y la parte golpeada no cambia.
+        /// </summary>
+        public HealthManager Redirect;
+
+        public int RedirectHp;
 
         /// <summary>El enemigo lo mueve este PC (si no, es una marioneta).</summary>
         public bool Owner;
@@ -106,9 +110,39 @@ internal sealed partial class EnemySync {
         public ushort Hitter;
     }
 
+    /// <summary>
+    /// Banderas con las que el juego divide el daño de golpes rápidos seguidos al mismo enemigo (un contador por enemigo
+    /// en <c>TakeDamage</c>: alfileres, bombas, tormenta de seda).
+    /// </summary>
+    private const SpecialTypes RapidFlags = SpecialTypes.RapidBullet | SpecialTypes.RapidBomb | SpecialTypes.RapidStorm;
+
     /// <summary>Quien mandó el golpe que se está aplicando (<see cref="_applyingRemote"/>).</summary>
     private static ushort _remoteHitter;
 
+    private static readonly FieldInfo SendDamageToField = AccessTools.Field(typeof(HealthManager), "sendDamageTo");
+
+    /// <summary>Apunta en el estado el cuerpo que recibe el daño de esta parte, si lo hay.</summary>
+    private static void NoteRedirect(HealthManager health, ref HitState state) {
+        if (SendDamageToField?.GetValue(health) is HealthManager target && target != null && target != health) {
+            state.Redirect = target;
+            state.RedirectHp = target.hp;
+        }
+    }
+
+    /// <summary>Vida que el golpe quitó: en la parte golpeada y en el cuerpo al que pasa su daño.</summary>
+    private static int DamageDone(HealthManager health, in HitState state) {
+        var damage = state.Hp - health.hp;
+        if (state.Redirect != null) {
+            damage += Math.Max(0, state.RedirectHp - state.Redirect.hp);
+        }
+
+        return damage;
+    }
+
+    /// <summary>
+    /// Golpe a un enemigo. En una marioneta corre entero (efectos, seda para quien pega) apuntando la vida de antes; los
+    /// golpes que no son de la Hornet de aquí (peligros de la sala) no le hacen nada: ya los vive el dueño.
+    /// </summary>
     private static bool HitPrefix(HealthManager __instance, HitInstance hitInstance, out HitState __state) {
         __state = new HitState { Hp = int.MinValue };
         var sync = _current;
@@ -119,6 +153,7 @@ internal sealed partial class EnemySync {
         if (_applyingRemote) {
             // Golpe de otro PC en un enemigo que muevo: los demás también ven sus efectos
             __state = new HitState { Hp = __instance.hp, Owner = true, Hitter = _remoteHitter };
+            NoteRedirect(__instance, ref __state);
             return true;
         }
 
@@ -130,6 +165,7 @@ internal sealed partial class EnemySync {
             }
 
             __state = new HitState { Hp = __instance.hp, Owner = true, Hitter = local ? sync._session.LocalId : (ushort) 0 };
+            NoteRedirect(__instance, ref __state);
             return true;
         }
 
@@ -140,6 +176,7 @@ internal sealed partial class EnemySync {
         // Lo que el juego descarta al empezar (ya muerto, ventana tras otro golpe): no viaja
         if (!__instance.isDead && EvasionByHit(__instance) <= 0f) {
             __state.Hp = __instance.hp;
+            NoteRedirect(__instance, ref __state);
         }
 
         return true;
@@ -155,7 +192,7 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        var damage = __state.Hp - __instance.hp;
+        var damage = DamageDone(__instance, __state);
         if (__state.Owner) {
             if (damage > 0 && !enemy.Puppet) {
                 try {
@@ -171,6 +208,10 @@ internal sealed partial class EnemySync {
         try {
             // En la marioneta no se muere: la vida la manda el dueño
             __instance.hp = Math.Max(1, __instance.hp);
+            if (__state.Redirect != null && sync._byHealth.TryGetValue(__state.Redirect, out var body) && body.Puppet) {
+                __state.Redirect.hp = Math.Max(1, __state.Redirect.hp);
+            }
+
             sync.SendHit(enemy, hitInstance, damage);
         } catch (Exception e) {
             Log.Error($"Golpe a la marioneta {enemy.Path}", e);
@@ -272,11 +313,12 @@ internal sealed partial class EnemySync {
             SceneHash = _sceneHash,
             Id = enemy.Id,
             Controller = enemy.Controller,
-            Damage = Mathf.Clamp(damage > 0 ? damage : hit.DamageDealt, 0, EnemyFrame.MaxDamage),
+            // Si la marioneta lo paró, el dueño decide con el daño del golpe (con su multiplicador, como lo contaría el juego)
+            Damage = Mathf.Clamp(damage > 0 ? damage : Mathf.RoundToInt(hit.DamageDealt * hit.Multiplier), 0, EnemyFrame.MaxDamage),
             Blocked = damage <= 0,
             AttackType = (byte) hit.AttackType,
             NailElement = (byte) hit.NailElement,
-            SpecialType = (byte) hit.SpecialType,
+            SpecialType = (int) hit.SpecialType,
             Direction = hit.Direction,
             Magnitude = Mathf.Clamp(hit.MagnitudeMultiplier, 0f, 100f),
             StunDamage = Mathf.Clamp(hit.StunDamage, 0f, EnemyFrame.MaxDamage),
@@ -306,7 +348,7 @@ internal sealed partial class EnemySync {
             Damage = Mathf.Clamp(damage, 1, EnemyFrame.MaxDamage),
             AttackType = (byte) hit.AttackType,
             NailElement = (byte) hit.NailElement,
-            SpecialType = (byte) hit.SpecialType,
+            SpecialType = (int) hit.SpecialType,
             Direction = Finite(hit.Direction) ? Mathf.Clamp(hit.Direction, -3600f, 3600f) : 0f,
             Magnitude = Mathf.Clamp(hit.MagnitudeMultiplier, 0f, 100f),
             Kind = EnemyFrame.HitKind.Effect
@@ -393,7 +435,9 @@ internal sealed partial class EnemySync {
             Source = source,
             AttackType = (AttackTypes) _readHit.AttackType,
             NailElement = (NailElements) _readHit.NailElement,
-            SpecialType = (SpecialTypes) _readHit.SpecialType,
+            // El daño ya viene con la reducción de golpes rápidos seguidos del PC de quien pegó: sin estas banderas el
+            // dueño no la aplica otra vez (el segundo alfiler del Tri Pin hacía 5 allí y 2 aquí)
+            SpecialType = (SpecialTypes) _readHit.SpecialType & ~RapidFlags,
             DamageDealt = _readHit.Damage,
             Direction = _readHit.Direction,
             MagnitudeMultiplier = _readHit.Magnitude,

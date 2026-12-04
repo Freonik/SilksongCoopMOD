@@ -2,6 +2,17 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.26.0)
+
+- **Damage from rapid repeated hits is the same on every screen:** the game reduces rapid hits on the same enemy (pins
+  landing together, bombs, silk storm). When hitting an enemy controlled by another PC that reduction was applied
+  twice: the second Tri Pin pin did 5 damage on your screen and 2 for real. It now deals the same as in single player.
+- **Fixed: the special type of some hits was lost over the network** (silk storm arrived without its flag).
+- **Boss parts that pass their damage to the body** count the full damage when another PC controls the boss, and a hit
+  your screen sees as blocked is decided by the PC that controls the enemy, with its full damage.
+- Both ways: needle, silk storm, Tri Pin, Tack and poison pouch poison deal the same
+  on both screens, once.
+
 ## Unreleased (0.25.0)
 
 - **Scenes together:** story scenes that start when you walk into an area of the room (wounded Hornet fainting, meeting

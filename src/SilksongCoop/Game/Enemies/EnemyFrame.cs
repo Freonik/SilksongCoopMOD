@@ -417,7 +417,8 @@ internal static class EnemyFrame {
 
         public byte AttackType;
         public byte NailElement;
-        public byte SpecialType;
+        /// <summary>Tipos especiales del golpe (banderas: Piercer, RapidStorm...). Algunos pasan de 255: va entero.</summary>
+        public int SpecialType;
         public float Direction;
         public float Magnitude;
         public float StunDamage;
@@ -443,7 +444,7 @@ internal static class EnemyFrame {
             writer.WriteInt(Damage);
             writer.WriteByte(AttackType);
             writer.WriteByte(NailElement);
-            writer.WriteByte(SpecialType);
+            writer.WriteInt(SpecialType);
             writer.WriteFloat(Direction);
             writer.WriteFloat(Magnitude);
             writer.WriteFloat(StunDamage);
@@ -461,7 +462,7 @@ internal static class EnemyFrame {
             Damage = reader.ReadInt();
             AttackType = reader.ReadByte();
             NailElement = reader.ReadByte();
-            SpecialType = reader.ReadByte();
+            SpecialType = reader.ReadInt();
             Direction = reader.ReadFloat();
             Magnitude = reader.ReadFloat();
             StunDamage = reader.ReadFloat();

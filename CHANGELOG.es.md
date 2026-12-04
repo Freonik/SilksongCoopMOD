@@ -2,6 +2,18 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.26.0)
+
+- **El daño de los golpes rápidos seguidos, igual en todas las pantallas:** el juego reduce los golpes rápidos al mismo
+  enemigo (los alfileres que llegan juntos, las bombas, la tormenta de seda). Al pegarle a un enemigo que mueve otro PC,
+  esa reducción se aplicaba dos veces: el segundo alfiler del Tri Pin hacía 5 de daño en tu pantalla y 2 de verdad.
+  Ahora quita lo mismo que en una partida de un jugador.
+- **Arreglado: el tipo especial de algunos golpes se perdía por la red** (la tormenta de seda llegaba sin su marca).
+- **Las partes de jefe que pasan su daño al cuerpo** cuentan el daño entero también cuando el jefe lo mueve otro PC, y
+  un golpe que tu pantalla da por parado lo decide el PC que mueve al enemigo con su daño completo.
+- En los dos sentidos: aguja, tormenta de seda, Tri Pin, Tack y el veneno de la
+  bolsa de veneno quitan lo mismo en las dos pantallas y una sola vez.
+
 ## Sin publicar (0.25.0)
 
 - **Escenas juntos:** las escenas de historia que empiezan al entrar en una zona de la sala (Hornet herida que se

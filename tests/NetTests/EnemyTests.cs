@@ -79,7 +79,8 @@ public static partial class Program {
         Assert(!EnemyFrame.ReadControl(NewReviveReader(buffer, writer.Length), out _, control), "aceptó un reparto cortado");
 
         var hit = new EnemyFrame.Hit {
-            SceneHash = 77, Id = 9, Controller = 2, Damage = 13, AttackType = 4, NailElement = 1, SpecialType = 2,
+        // Tipo especial por encima de 255 (RapidStorm = 0x100): antes viajaba en un byte y se cortaba
+            SceneHash = 77, Id = 9, Controller = 2, Damage = 13, AttackType = 4, NailElement = 1, SpecialType = 0x144,
             Direction = 180f, Magnitude = 1.5f, StunDamage = 1f, IgnoreInvulnerable = true, Blocked = true
         };
         writer = NewReviveWriter(buffer);
@@ -87,7 +88,7 @@ public static partial class Program {
         var hitRead = new EnemyFrame.Hit();
         Assert(hitRead.Read(NewReviveReader(buffer, writer.Length)), "golpe rechazado");
         Assert(hitRead.Id == 9 && hitRead.Controller == 2 && hitRead.Damage == 13 && hitRead.AttackType == 4 &&
-               hitRead.NailElement == 1 && hitRead.SpecialType == 2 && hitRead.Direction == 180f && hitRead.Magnitude == 1.5f &&
+               hitRead.NailElement == 1 && hitRead.SpecialType == 0x144 && hitRead.Direction == 180f && hitRead.Magnitude == 1.5f &&
                hitRead.IgnoreInvulnerable && !hitRead.NonLethal && hitRead.Blocked && hitRead.Kind == EnemyFrame.HitKind.Hit,
             "el golpe no llegó igual");
 
