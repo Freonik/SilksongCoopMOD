@@ -2,6 +2,13 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.21.0)
+
+- **Skins without stutters and with less memory:** a skin's images are prepared in the background without slowing the
+  game: loading each sheet goes from about 80 ms (up to 200, one stutter per sheet) to about 2 ms. They are stored
+  compressed like the game's own: a full skin takes about 100 MB of video memory instead of 400, and no longer leaves a
+  second copy in RAM.
+
 ## Unreleased (0.20.0)
 
 - **Full skins:** a skin with all its sheets (Hornet's body and the crest weapons, like MaidHornet, about 60 MB) is no

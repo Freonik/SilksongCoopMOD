@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.21.0)
+
+- **Skins sin tirones y con menos memoria:** las imágenes de una skin se preparan aparte, sin frenar el juego: cargar
+  cada hoja pasa de unos 80 ms (hasta 200, un tirón por hoja) a unos 2 ms. Se guardan comprimidas como las del propio
+  juego: una skin completa ocupa unos 100 MB de memoria de vídeo en vez de 400, y ya no deja otra copia en la RAM.
+
 ## Sin publicar (0.20.0)
 
 - **Skins completas:** una skin con todas sus hojas (el cuerpo de Hornet y las armas de los blasones, como MaidHornet,

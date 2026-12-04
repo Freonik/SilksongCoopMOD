@@ -40,6 +40,8 @@ namespace SilksongCoop.Game.Features;
 /// (sprite → jugador) y se les fuerzan esas copias; un postfijo de <c>tk2dSprite.UpdateMaterial</c> les pone en la copia
 /// la hoja de la skin de su dueño o la textura original. El material compartido de la colección no se toca nunca, así que
 /// cada jugador puede llevar una skin distinta y el color de la capa (<see cref="CapeColor"/>) sigue funcionando.
+/// Las hojas se decodifican y comprimen a BC7 (1 byte por píxel, como las del juego) en un hilo de fondo, de una en una; el hilo
+/// principal solo sube cada una a la GPU, sin copia legible en RAM, así que no hay tirones ni cuesta 4 bytes por píxel de vídeo.
 /// </para>
 /// </summary>
 internal sealed class Skins {
@@ -118,7 +120,29 @@ internal sealed class Skins {
 
         public Texture2D Texture;
         public bool Failed;
+
+        /// <summary>Estado del trabajo de fondo (<see cref="PrepPending"/>, <see cref="PrepRaw"/>, <see cref="PrepLegacy"/>); lo escribe el hilo de fondo al final.</summary>
+        public volatile int Prep;
+
+        /// <summary>Píxeles ya decodificados (RGBA8 o BC7) listos para subir a la GPU; se sueltan al crear la textura.</summary>
+        public byte[] Raw;
+
+        public int RawWidth;
+        public int RawHeight;
+        public TextureFormat RawFormat;
+
+        /// <summary>Lo que costó prepararla en el hilo de fondo, en ms (se anota en <c>Measure</c> desde el hilo principal).</summary>
+        public double PrepMs;
     }
+
+    /// <summary>Aún no preparada por el hilo de fondo.</summary>
+    private const int PrepPending = 0;
+
+    /// <summary>Lista: <see cref="Sheet.Raw"/> tiene los datos para la textura.</summary>
+    private const int PrepRaw = 1;
+
+    /// <summary>El PNG no se pudo decodificar aquí: se crea la textura con <c>ImageConversion</c> (camino viejo).</summary>
+    private const int PrepLegacy = 2;
 
     private sealed class Skin {
         public string Name;
@@ -209,6 +233,14 @@ internal sealed class Skins {
     private readonly List<tk2dSprite> _scratch = new();
     private readonly List<tk2dSprite> _dead = new();
     private readonly Queue<(Skin Skin, Sheet Sheet)> _pending = new();
+
+    /// <summary>Hojas por preparar en el hilo de fondo (en el mismo orden que <see cref="_pending"/>).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(Skin Skin, Sheet Sheet)> _work = new();
+
+    private int _workerRunning;
+
+    /// <summary>Si la GPU admite BC7 (se consulta una vez, en el hilo principal).</summary>
+    private bool? _bc7;
     private float _nextRegistry;
     private bool _reapply;
     private float _nextOriginalScan;
@@ -270,6 +302,7 @@ internal sealed class Skins {
         }
 
         _preCullFrame = Time.frameCount;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         try {
             var hero = HeroController.instance;
             if (hero != null) {
@@ -289,6 +322,62 @@ internal sealed class Skins {
             Log.Error("Poner la skin en los sprites nuevos (las skins se apagan hasta la próxima partida)", e);
             _active = null;
         }
+
+        Measure.Pass(watch.Elapsed.TotalMilliseconds);
+    }
+
+    /// <summary>Medidas para la orden de pruebas: lo que cuesta crear cada textura y la revisión de cada frame.</summary>
+    private static class Measure {
+        public static readonly HashSet<SheetKey> FormatLogged = new();
+        private static int _loads;
+        private static double _loadTotal;
+        private static double _loadMax;
+        private static int _backgrounds;
+        private static double _backgroundTotal;
+        private static double _backgroundMax;
+        private static int _passes;
+        private static double _passTotal;
+        private static double _passMax;
+
+        public static void Load(double ms) {
+            _loads++;
+            _loadTotal += ms;
+            _loadMax = Math.Max(_loadMax, ms);
+        }
+
+        /// <summary>Lo que costó preparar una hoja en el hilo de fondo (decodificar y comprimir).</summary>
+        public static void Background(double ms) {
+            _backgrounds++;
+            _backgroundTotal += ms;
+            _backgroundMax = Math.Max(_backgroundMax, ms);
+        }
+
+        public static void Pass(double ms) {
+            _passes++;
+            _passTotal += ms;
+            _passMax = Math.Max(_passMax, ms);
+        }
+
+        public static string Describe() =>
+            $"texturas={_loads} media={(_loads > 0 ? _loadTotal / _loads : 0):0.0} ms máx={_loadMax:0.0} ms; " +
+            $"fondo={_backgrounds} media={(_backgrounds > 0 ? _backgroundTotal / _backgrounds : 0):0} ms máx={_backgroundMax:0} ms; " +
+            $"revisión por frame={_passes} media={(_passes > 0 ? _passTotal / _passes * 1000 : 0):0} µs máx={_passMax * 1000:0} µs";
+
+        public static void Reset() {
+            _loads = _passes = _backgrounds = 0;
+            _backgroundTotal = _backgroundMax = 0;
+            _loadTotal = _loadMax = _passTotal = _passMax = 0;
+        }
+    }
+
+    /// <summary>Las medidas de las skins (y las vuelve a cero con «reset»).</summary>
+    public static string Measures(bool reset) {
+        var text = Measure.Describe();
+        if (reset) {
+            Measure.Reset();
+        }
+
+        return text;
     }
 
     private void EnsureSkinned(GameObject root, ushort owner) {
@@ -381,6 +470,9 @@ internal sealed class Skins {
         _unpacking.Clear();
         _forgetAt.Clear();
         _pending.Clear();
+        while (_work.TryDequeue(out _)) {
+        }
+
         _announced = null;
         // Las de los demás se olvidan; la propia sigue
         foreach (var hash in _skins.Keys.ToList()) {
@@ -1413,30 +1505,142 @@ internal sealed class Skins {
             }
 
             skin.Queued = true;
+            _bc7 ??= SystemInfo.SupportsTextureFormat(TextureFormat.BC7);
             foreach (var sheet in Ordered(skin.Sheets)) {
-                _pending.Enqueue((skin, skin.Sheets[new SheetKey(sheet.Collection, sheet.Atlas)]));
+                var entry = (skin, skin.Sheets[new SheetKey(sheet.Collection, sheet.Atlas)]);
+                _pending.Enqueue(entry);
+                _work.Enqueue(entry);
             }
+
+            StartWorker();
         }
     }
 
+    /// <summary>Arranca el hilo de fondo si no está corriendo (una sola tarea a la vez, para acotar la memoria).</summary>
+    private void StartWorker() {
+        if (System.Threading.Interlocked.CompareExchange(ref _workerRunning, 1, 0) != 0) {
+            return;
+        }
+
+        var bc7 = _bc7 == true;
+        Task.Run(() => {
+            try {
+                while (_work.TryDequeue(out var item)) {
+                    PrepareSheet(item.Skin, item.Sheet, bc7);
+                }
+            } finally {
+                System.Threading.Volatile.Write(ref _workerRunning, 0);
+                // Si llegó trabajo justo al acabar, se vuelve a arrancar
+                if (!_work.IsEmpty) {
+                    StartWorker();
+                }
+            }
+        });
+    }
+
+    /// <summary>
+    /// En el hilo de fondo: decodifica el PNG y, si la GPU admite BC7, lo comprime (1 byte por píxel en vez de 4). Nada de
+    /// Unity aquí. Si el PNG no se puede decodificar o algo falla, la hoja pasa al camino viejo en el hilo principal.
+    /// </summary>
+    private static void PrepareSheet(Skin skin, Sheet sheet, bool bc7) {
+        var png = sheet.Png;
+        if (skin.Dead || sheet.Prep != PrepPending || png == null) {
+            return;
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        try {
+            var rgba = SkinImage.DecodePng(png, out var width, out var height);
+            if (rgba == null) {
+                sheet.PrepMs = watch.Elapsed.TotalMilliseconds;
+                sheet.Prep = PrepLegacy;
+                return;
+            }
+
+            byte[] raw = rgba;
+            var format = TextureFormat.RGBA32;
+            if (bc7 && width % 4 == 0 && height % 4 == 0 && !skin.Dead) {
+                var packed = SkinImage.EncodeBc7(rgba, width, height);
+                if (packed != null) {
+                    raw = packed;
+                    format = TextureFormat.BC7;
+                }
+            }
+
+            sheet.Raw = raw;
+            sheet.RawWidth = width;
+            sheet.RawHeight = height;
+            sheet.RawFormat = format;
+            sheet.PrepMs = watch.Elapsed.TotalMilliseconds;
+            sheet.Prep = PrepRaw;
+        } catch (Exception e) {
+            Log.Warn($"No se pudo preparar {sheet.Collection}/atlas{sheet.Atlas}.png de la skin {skin.Name} en segundo plano " +
+                     $"(se usa el camino normal): {e.GetType().Name}: {e.Message}");
+            sheet.Raw = null;
+            sheet.PrepMs = watch.Elapsed.TotalMilliseconds;
+            sheet.Prep = PrepLegacy;
+        }
+    }
+
+    /// <summary>
+    /// Crea, una por frame, la textura de la siguiente hoja que el hilo de fondo ya dejó lista (si todavía no, espera: el
+    /// orden es el mismo). Aquí solo se sube lo ya decodificado a la GPU, sin copia legible en RAM.
+    /// </summary>
     private void CreatePending() {
         while (_pending.Count > 0) {
-            var (skin, sheet) = _pending.Dequeue();
-            if (skin.Dead || sheet.Texture != null || sheet.Failed || sheet.Png == null) {
+            var (skin, sheet) = _pending.Peek();
+            if (skin.Dead || sheet.Texture != null || sheet.Failed || (sheet.Prep == PrepPending && sheet.Png == null)) {
+                _pending.Dequeue();
                 continue;
             }
 
+            if (sheet.Prep == PrepPending) {
+                // El hilo de fondo aún no la terminó
+                break;
+            }
+
+            _pending.Dequeue();
+            Measure.Background(sheet.PrepMs);
             var key = new SheetKey(sheet.Collection, sheet.Atlas);
             Texture original = null;
             if (!Originals.TryGetValue(key, out original) || original == null) {
                 original = FindOriginal(key);
             }
 
-            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            if (!ImageConversion.LoadImage(texture, sheet.Png, false)) {
-                UnityEngine.Object.Destroy(texture);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Texture2D texture = null;
+            var loaded = false;
+            try {
+                if (sheet.Prep == PrepRaw && sheet.Raw != null) {
+                    texture = new Texture2D(sheet.RawWidth, sheet.RawHeight, sheet.RawFormat, false);
+                    texture.LoadRawTextureData(sheet.Raw);
+                    // Sin copia legible: libera la RAM
+                    texture.Apply(false, true);
+                    loaded = true;
+                } else if (sheet.Png != null) {
+                    // Camino viejo: un PNG que el decodificador propio no soporta
+                    texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    loaded = ImageConversion.LoadImage(texture, sheet.Png, true);
+                }
+            } catch (Exception e) {
+                Log.Warn($"Fallo al crear la textura de {sheet.Collection}/atlas{sheet.Atlas}.png de la skin {skin.Name}: " +
+                         $"{e.GetType().Name}: {e.Message}");
+            }
+
+            Measure.Load(watch.Elapsed.TotalMilliseconds);
+            sheet.Raw = null;
+            sheet.Png = null;
+            if (original != null && Measure.FormatLogged.Add(key)) {
+                Log.Info($"Hoja original {key.Collection}/atlas{key.Atlas}: {original.width}x{original.height} " +
+                         $"{(original is Texture2D t2 ? t2.format.ToString() : original.GetType().Name)}");
+            }
+
+            if (!loaded) {
+                if (texture != null) {
+                    UnityEngine.Object.Destroy(texture);
+                }
+
                 sheet.Failed = true;
-                sheet.Png = null;
                 Log.Warn($"No se pudo crear la textura de {sheet.Collection}/atlas{sheet.Atlas}.png de la skin {skin.Name}");
                 break;
             }
@@ -1456,7 +1660,6 @@ internal sealed class Skins {
             }
 
             sheet.Texture = texture;
-            sheet.Png = null;
             _reapply = true;
             // Una textura por frame
             break;

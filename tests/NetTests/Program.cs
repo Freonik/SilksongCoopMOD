@@ -58,6 +58,7 @@ public static partial class Program {
         RunGameBuildTests();
         RunHostOptionTests();
         RunPartnerMapTests();
+        RunSkinImageTests();
         RunOwnershipEpochTests();
         RunDesyncTests();
         RunSoundTests();

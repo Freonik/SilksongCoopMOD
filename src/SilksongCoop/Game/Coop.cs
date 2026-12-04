@@ -383,6 +383,10 @@ public static class Coop {
             return Features.Skins.ListSkins();
         }
 
+        if (arg == "measure" || arg == "measure reset") {
+            return Features.Skins.Measures(arg == "measure reset");
+        }
+
         if (arg == "watch on" || arg == "watch off") {
             return Features.Skins.Watch(arg == "watch on");
         }
