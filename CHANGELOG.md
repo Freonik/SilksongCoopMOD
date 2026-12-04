@@ -24,6 +24,9 @@
 - **Endings in co-op:** when someone reaches an ending, the others know right away. If it's the host, the notice says
   the game will close when their credits end; every character is saved in the world before it closes. Endings seen add
   up: the world remembers everyone's.
+- **Act 3 in co-op:** the host starts it when loading the world. Anyone joining while they wake up waits until it ends
+  and enters with the world already in act 3, without playing the scene on their own. If the world moves to act 3
+  mid-game (another player reached that ending), everyone gets a notice: it starts when the host loads the world again.
 
 ## Unreleased (0.11.0)
 

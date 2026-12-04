@@ -73,10 +73,11 @@ internal sealed class WorldSync {
     /// <summary>Estado para el menú de unirse.</summary>
     public string JoinStatus {
         get {
-            // El host no manda el mundo mientras está en una memoria o cargando una sala: sin esto parecía no conectar
+            // El host no manda el mundo mientras está en una memoria, cargando una sala o antes de despertar en el acto 3:
+            // sin esto parecía no conectar
             if (_waitingWorldSince >= 0f && Time.unscaledTime - _waitingWorldSince > SlowWorldSeconds) {
-                return Lang.T("Conectado. Esperando el mundo del host: si está en una memoria, llega cuando salga...",
-                    "Connected. Waiting for the host's world: if they are in a memory, it arrives when they leave...");
+                return Lang.T("Conectado. Esperando el mundo del host: si está en una memoria o una escena, llega cuando acabe...",
+                    "Connected. Waiting for the host's world: if they are in a memory or a cutscene, it arrives when it ends...");
             }
 
             return _joinStatus;
@@ -405,7 +406,9 @@ internal sealed class WorldSync {
         var gm = GameManager.instance;
         return gm != null && HeroController.instance != null &&
                gm.GameState is GlobalEnums.GameState.PLAYING or GlobalEnums.GameState.PAUSED &&
-               !gm.IsInSceneTransition && !gm.IsMemoryScene();
+               !gm.IsInSceneTransition && !gm.IsMemoryScene() &&
+               // El acto 3 lo empieza el anfitrión: hasta que despierte, quien se une espera (no ve la intro por su cuenta)
+               gm.playerData is { IsAct3IntroQueued: false };
     }
 
     /// <summary>

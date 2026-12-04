@@ -24,6 +24,9 @@
 - **Finales en coop:** cuando alguien llega a un final, los demás lo saben al momento. Si es el anfitrión, el aviso dice
   que al acabar sus créditos se cerrará la partida; cada personaje queda guardado en el mundo antes de cerrarla. Los
   finales vistos se suman: el mundo recuerda los de todos.
+- **Acto 3 en coop:** lo empieza el anfitrión al cargar el mundo. Quien se une mientras despierta espera a que acabe y
+  entra con el mundo ya en el acto 3, sin ver la escena por su cuenta. Si el mundo pasa al acto 3 en plena partida
+  (otro jugador llegó a ese final), todos reciben un aviso: empieza cuando el anfitrión vuelve a cargar el mundo.
 
 ## Sin publicar (0.11.0)
 
