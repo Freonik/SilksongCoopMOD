@@ -19,15 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
--------------------------------------------------------------------------------
-
-This license covers the code of SilksongCoop. It does not cover:
-
-- Hollow Knight: Silksong, its code and its assets, which belong to Team Cherry.
-  This repository contains no game files.
-- The third-party components listed in THIRD_PARTY_NOTICES.txt, which keep
-  their own licenses.
-
-SilksongCoop is an unofficial fan project. It is not affiliated with, endorsed
-by or sponsored by Team Cherry.
