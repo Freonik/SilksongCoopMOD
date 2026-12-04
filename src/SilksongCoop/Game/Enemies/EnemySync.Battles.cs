@@ -23,10 +23,10 @@ internal sealed partial class EnemySync {
     /// <summary>Una arena empezó en un PC.</summary>
     public const MessageType BattleEvent = (MessageType) 71;
 
-    private static readonly AccessTools.FieldRef<BattleScene, bool> BattleStarted =
+    internal static readonly AccessTools.FieldRef<BattleScene, bool> BattleStarted =
         AccessTools.FieldRefAccess<BattleScene, bool>("started");
 
-    private static readonly AccessTools.FieldRef<BattleScene, bool> BattleCompleted =
+    internal static readonly AccessTools.FieldRef<BattleScene, bool> BattleCompleted =
         AccessTools.FieldRefAccess<BattleScene, bool>("completed");
 
     private readonly Dictionary<uint, BattleScene> _battles = new();
@@ -35,12 +35,20 @@ internal sealed partial class EnemySync {
     /// <summary>Se está arrancando la arena que empezó en otro PC: no se vuelve a avisar.</summary>
     private static bool _startingRemoteBattle;
 
+    /// <summary>La arena que arranca ahora viene de otro PC (no se retiene ni se vuelve a avisar).</summary>
+    internal static bool StartingRemoteBattle => _startingRemoteBattle;
+
+    /// <summary>Si ese enemigo es un jefe de la sala (ver <see cref="ClassifyBoss"/>).</summary>
+    internal static bool IsBoss(HealthManager health) =>
+        health != null && _current != null && _current._byHealth.TryGetValue(health, out var enemy) &&
+        enemy.CalmStates != null;
+
     private int _battlesStarted;
     private int _battlesJoined;
 
     private static void InstallBattles(Harmony harmony) {
         var start = AccessTools.Method(typeof(BattleScene), nameof(BattleScene.StartBattle));
-        Patch(harmony, start, null, nameof(StartBattlePostfix), "BattleScene.StartBattle (arenas para todos)");
+        Patch(harmony, start, nameof(StartBattlePrefix), nameof(StartBattlePostfix), "BattleScene.StartBattle (arenas para todos)");
         var wake = AccessTools.Method(typeof(BattleSceneEnemy), nameof(BattleSceneEnemy.SetActive));
         Patch(harmony, wake, null, nameof(BattleEnemyPostfix), "BattleSceneEnemy.SetActive (oleadas con marionetas)");
     }
@@ -71,7 +79,9 @@ internal sealed partial class EnemySync {
 
     private static void StartBattlePostfix(BattleScene __instance) {
         var sync = _current;
-        if (sync == null || _startingRemoteBattle || !sync._battleIds.TryGetValue(__instance, out var id)) {
+        // Retenida hasta que lleguen todos (el postfijo corre aunque el prefijo no la deje empezar)
+        if (sync == null || _startingRemoteBattle || Features.SharedScenes.IsHeld(__instance) ||
+            !sync._battleIds.TryGetValue(__instance, out var id)) {
             return;
         }
 

@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using HarmonyLib;
 using HutongGames.PlayMaker;
+using SilksongCoop.Game.Enemies;
 using SilksongCoop.Game.World;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
@@ -29,7 +30,10 @@ namespace SilksongCoop.Game.Features;
 /// <item>Cuando están todos, empieza a la vez en todos los PC de la sala (a quien está lejos se le pone donde la
 /// disparó el otro). Cada uno la vive con su Hornet y sus diálogos; lo que cambia en el mundo ya se comparte.</item>
 /// </list>
-/// El anfitrión lo puede apagar («Escenas: esperar a todos»). Sin compañeros, el juego sigue como siempre.
+/// Igual con los jefes y las arenas (<c>BattleScene.StartBattle</c>): si quien entra está solo en la sala, la pelea no
+/// empieza hasta que lleguen todos; al empezar, la arena arranca en todos los de la sala (eso ya lo hace
+/// <c>EnemySync</c>).
+/// El anfitrión lo puede apagar («Escenas y jefes: esperar a todos»). Sin compañeros, el juego sigue como siempre.
 /// </summary>
 internal sealed class SharedScenes {
     /// <summary>Una escena de la sala: empieza, se espera a alguien o se deja de esperar (jugador → todos).</summary>
@@ -56,6 +60,16 @@ internal sealed class SharedScenes {
     private static readonly Regex CaptureName = new("take control|capture hero|disable control|capture|grab hero",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    /// <summary>Eventos con los que una zona despierta a un jefe o arranca su pelea.</summary>
+    private static readonly HashSet<string> BossEvents = new(StringComparer.OrdinalIgnoreCase) {
+        "WAKE", "BATTLE START", "START BATTLE", "BOSS START", "CHALLENGE", "REFIGHT", "BATTLE START REFIGHT", "PHANTOM START"
+    };
+
+    /// <summary>Lo que un estado manda (o llama) cuando arranca la pelea de un jefe: cerrar las rejas o empezar la arena.</summary>
+    private static readonly HashSet<string> BossStartSignals = new(StringComparer.OrdinalIgnoreCase) {
+        "BG CLOSE", "BOSS GATES CLOSE", "StartBattle"
+    };
+
     private static readonly string[] SkippedNames = { "bench", "bone beast", "door_", "tube", "caravan", "toll" };
 
     private sealed class Start {
@@ -67,6 +81,21 @@ internal sealed class SharedScenes {
 
         /// <summary>Las zonas de la escena (los colliders del disparador), para saber si Hornet sigue dentro.</summary>
         public Collider2D[] Zones;
+
+        /// <summary>Despierta a un jefe (no toma el control): al estar todos solo empieza aquí, la pelea ya la reparte el coop.</summary>
+        public bool IsBossStart;
+
+        /// <summary>Si es una arena o un jefe en vez de una escena de FSM.</summary>
+        public BattleScene Battle;
+
+        public bool IsBattle;
+
+        /// <summary>Si sigue sin empezar (y se puede lanzar al estar todos).</summary>
+        public bool StillWaiting => IsBattle
+            ? !Gone && !EnemySync.BattleStarted(Battle) && !EnemySync.BattleCompleted(Battle)
+            : Fsm != null && Fsm.Fsm != null && Fsm.Fsm.ActiveStateName == State;
+
+        public bool Gone => IsBattle ? Battle == null : Fsm == null || Fsm.Fsm == null;
     }
 
     private sealed class Pending {
@@ -94,13 +123,16 @@ internal sealed class SharedScenes {
     private static int _started;
     private static int _joined;
 
-    private readonly Dictionary<Fsm, Start> _starts = new();
+    /// <summary>Por FSM, sus arranques (un jefe puede despertar por la zona, por un golpe o por la aguja).</summary>
+    private readonly Dictionary<Fsm, List<Start>> _starts = new();
     private readonly Dictionary<int, Start> _byId = new();
-    private readonly Dictionary<ushort, (string Scene, float At)> _waitingForMe = new();
+    private readonly Dictionary<ushort, (string Scene, float At, bool Battle)> _waitingForMe = new();
     private GameSession _session;
     private string _scene = string.Empty;
     private string _scanned = string.Empty;
     private Pending _pending;
+    private Start _lastStartLogged;
+    private float _lastStartLoggedAt;
     private RemoteStart _lateStart;
 
     /// <summary>Aviso de espera que se ve ahora (para quitarlo al acabar).</summary>
@@ -121,6 +153,14 @@ internal sealed class SharedScenes {
 
         harmony.Patch(hooked, prefix: new HarmonyMethod(typeof(SharedScenes), nameof(EventPrefix)));
         Log.Info($"Escenas juntos: gancho en Fsm.{hooked.Name}");
+
+        var battle = AccessTools.Method(typeof(BattleScene), nameof(BattleScene.StartBattle));
+        if (battle == null) {
+            Log.Warn("Escenas juntos: no está BattleScene.StartBattle; las arenas y los jefes no esperan a todos");
+            return;
+        }
+
+        harmony.Patch(battle, prefix: new HarmonyMethod(typeof(SharedScenes), nameof(BattlePrefix)));
     }
 
     public void Attach(GameSession session) {
@@ -195,9 +235,14 @@ internal sealed class SharedScenes {
 
     private void Scan() {
         foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-            if (fsm == null || fsm.Fsm == null || !InRoom(fsm.gameObject.scene.name) || Skipped(fsm)) {
+            if (fsm == null || fsm.Fsm == null || !InRoom(fsm.gameObject.scene.name) || Coop.IsMirrorCopy(fsm.transform) ||
+                SkippedByName(fsm)) {
                 continue;
             }
+
+            var health = fsm.GetComponentInParent<HealthManager>(true);
+            // En un enemigo solo cuenta si la FSM es de jefe (título, arena o rejas) o el coop ya lo tiene por jefe
+            var bossFsm = health == null || LooksLikeBoss(fsm.Fsm) || EnemySync.IsBoss(health);
 
             foreach (var state in fsm.FsmStates ?? Array.Empty<FsmState>()) {
                 var zoneAction = state?.Transitions != null ? ZoneAction(state) : null;
@@ -206,29 +251,40 @@ internal sealed class SharedScenes {
                 }
 
                 foreach (var transition in state.Transitions) {
-                    if (transition == null || string.IsNullOrEmpty(transition.EventName) ||
-                        !TakesControl(fsm.Fsm, transition.ToState, 0)) {
+                    if (transition == null || string.IsNullOrEmpty(transition.EventName)) {
+                        continue;
+                    }
+
+                    // Una escena (le quita el control a Hornet; nunca en un enemigo) o el despertar de un jefe
+                    var scene = health == null && TakesControl(fsm.Fsm, transition.ToState, 0);
+                    var boss = !scene && bossFsm && StartsBoss(fsm.Fsm, transition, 0);
+                    if (!scene && !boss) {
                         continue;
                     }
 
                     var path = LootSeeds.RoomPath(fsm.transform) + "|" + fsm.FsmName + "|" + state.Name + "|" + transition.EventName;
                     var start = new Start {
                         Id = LootSeeds.Fnv(path), Fsm = fsm, State = state.Name, Event = transition.EventName,
-                        Label = $"{fsm.gameObject.name}/{fsm.FsmName} {state.Name} -{transition.EventName}-> {transition.ToState}",
-                        Zones = ZonesOf(fsm, zoneAction)
+                        Label = (boss ? "jefe " : "") +
+                                $"{fsm.gameObject.name}/{fsm.FsmName} {state.Name} -{transition.EventName}-> {transition.ToState}",
+                        Zones = ZonesOf(fsm, zoneAction), IsBossStart = boss
                     };
-                    if (_byId.ContainsKey(start.Id) || _starts.ContainsKey(fsm.Fsm)) {
+                    if (_byId.ContainsKey(start.Id)) {
                         continue;
                     }
 
                     _byId[start.Id] = start;
-                    _starts[fsm.Fsm] = start;
+                    if (!_starts.TryGetValue(fsm.Fsm, out var list)) {
+                        _starts[fsm.Fsm] = list = new List<Start>();
+                    }
+
+                    list.Add(start);
                 }
             }
         }
 
         if (_starts.Count > 0) {
-            Log.Info($"Escenas juntos en {_scene}: {_starts.Count} ({string.Join("; ", _starts.Values.Select(s => s.Label))})");
+            Log.Info($"Escenas juntos en {_scene}: {_byId.Count} ({string.Join("; ", _byId.Values.Select(s => s.Label))})");
         }
     }
 
@@ -237,23 +293,25 @@ internal sealed class SharedScenes {
                                               name.Length > _scene.Length + 1 && name[_scene.Length] == '_' &&
                                               name.StartsWith(_scene, StringComparison.Ordinal));
 
-    /// <summary>Bancos, viajes, puertas, enemigos y copias del espejo no son escenas de historia.</summary>
-    private static bool Skipped(PlayMakerFSM fsm) {
-        if (Coop.IsMirrorCopy(fsm.transform) || fsm.GetComponentInParent<HealthManager>(true) != null) {
-            return true;
-        }
-
+    /// <summary>Bancos, viajes y puertas no son escenas de historia.</summary>
+    private static bool SkippedByName(PlayMakerFSM fsm) {
         var names = (fsm.FsmName + " " + fsm.gameObject.name + " " + (fsm.transform.parent != null ? fsm.transform.parent.name : ""))
             .ToLowerInvariant();
         return SkippedNames.Any(names.Contains);
     }
 
-    /// <summary>La acción con la que el estado espera el aviso de una zona de la sala (Hornet entra en ella), o null.</summary>
+    /// <summary>
+    /// La acción con la que el estado espera a Hornet: el aviso de una zona (<c>Trigger2dEvent</c>), un rango con nombre
+    /// (<c>CheckAlertRangeByName</c>, como la Madre Musgosa) o la aguja cantando cerca (<c>CheckHeroPerformanceRegion</c>,
+    /// como la Guerrera Gris). Null si no espera nada así.
+    /// </summary>
     private static FsmStateAction ZoneAction(FsmState state) {
         foreach (var action in state.Actions ?? Array.Empty<FsmStateAction>()) {
             var name = action?.GetType().Name;
-            if (name != null && name.IndexOf("Trigger", StringComparison.Ordinal) >= 0 &&
-                name.IndexOf("Event", StringComparison.Ordinal) >= 0) {
+            if (name != null && (name.IndexOf("Trigger", StringComparison.Ordinal) >= 0 &&
+                                 name.IndexOf("Event", StringComparison.Ordinal) >= 0 ||
+                                 name.IndexOf("AlertRange", StringComparison.Ordinal) >= 0 ||
+                                 name.IndexOf("PerformanceRegion", StringComparison.Ordinal) >= 0)) {
                 return action;
             }
         }
@@ -266,6 +324,32 @@ internal sealed class SharedScenes {
     /// o, si no tiene campos así, los del objeto de la FSM. Vacío si no hay ninguno.
     /// </summary>
     private static Collider2D[] ZonesOf(PlayMakerFSM fsm, FsmStateAction action) {
+        // Un rango por nombre (CheckAlertRangeByName): el objeto con ese nombre dentro del dueño
+        foreach (var field in action.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance)) {
+            var rangeName = field.GetValue(action) switch {
+                FsmString { Value: { Length: > 0 } text } => text,
+                string { Length: > 0 } text => text,
+                _ => null
+            };
+            if (rangeName == null) {
+                continue;
+            }
+
+            // Dentro del dueño o, si no, el más cercano con ese nombre en la misma escena
+            var named = fsm.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == rangeName) ??
+                        fsm.gameObject.scene.GetRootGameObjects()
+                            .SelectMany(root => root.GetComponentsInChildren<Transform>(true))
+                            .Where(t => t.name == rangeName)
+                            .OrderBy(t => (t.position - fsm.transform.position).sqrMagnitude)
+                            .FirstOrDefault();
+            if (named != null) {
+                var colliders = named.GetComponentsInChildren<Collider2D>(true);
+                if (colliders.Length > 0) {
+                    return colliders;
+                }
+            }
+        }
+
         GameObject target = null;
         foreach (var field in action.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance)) {
             object value;
@@ -290,6 +374,93 @@ internal sealed class SharedScenes {
 
         target ??= fsm.gameObject;
         return target.GetComponentsInChildren<Collider2D>(true).Where(c => c.isTrigger).ToArray();
+    }
+
+    /// <summary>
+    /// Si el aviso de la zona despierta a un jefe: el evento es de despertar (WAKE, BATTLE START…) o el estado al que
+    /// lleva (o el que le sigue sin esperar nada) enseña el título de un jefe o le manda uno de esos eventos a otro.
+    /// </summary>
+    private static bool StartsBoss(Fsm fsm, FsmTransition transition, int depth) {
+        if (depth == 0 && BossEvents.Contains(transition.EventName)) {
+            return true;
+        }
+
+        var state = fsm.GetState(transition.ToState);
+        if (state == null) {
+            return false;
+        }
+
+        foreach (var action in state.Actions ?? Array.Empty<FsmStateAction>()) {
+            if (action == null) {
+                continue;
+            }
+
+            var type = action.GetType().Name;
+            if (type.IndexOf("BossTitle", StringComparison.Ordinal) >= 0 ||
+                (type.IndexOf("SendEvent", StringComparison.Ordinal) >= 0 || type.IndexOf("CallMethod", StringComparison.Ordinal) >= 0) &&
+                SendsBossEvent(action)) {
+                return true;
+            }
+        }
+
+        if (depth >= 2 || state.Transitions == null) {
+            return false;
+        }
+
+        foreach (var next in state.Transitions) {
+            if (next?.EventName == "FINISHED" && StartsBoss(fsm, next, depth + 1)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Si alguna parte de la FSM es de pelea de jefe: enseña su título, arranca una arena o cierra las rejas.</summary>
+    private static bool LooksLikeBoss(Fsm fsm) {
+        foreach (var state in fsm.States ?? Array.Empty<FsmState>()) {
+            foreach (var action in state?.Actions ?? Array.Empty<FsmStateAction>()) {
+                if (action == null) {
+                    continue;
+                }
+
+                var type = action.GetType().Name;
+                if (type.IndexOf("BossTitle", StringComparison.Ordinal) >= 0 ||
+                    (type.IndexOf("SendEvent", StringComparison.Ordinal) >= 0 || type.IndexOf("CallMethod", StringComparison.Ordinal) >= 0) &&
+                    SendsSignal(action, BossStartSignals)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>La acción manda un evento de despertar (por campo FsmEvent o por nombre).</summary>
+    private static bool SendsBossEvent(FsmStateAction action) =>
+        SendsSignal(action, BossEvents) || SendsSignal(action, BossStartSignals);
+
+    private static bool SendsSignal(FsmStateAction action, HashSet<string> names) {
+        foreach (var field in action.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance)) {
+            object value;
+            try {
+                value = field.GetValue(action);
+            } catch {
+                continue;
+            }
+
+            var name = value switch {
+                FsmEvent e => e.Name,
+                FsmString fs => fs.Value,
+                string text => text,
+                _ => null
+            };
+            if (name != null && names.Contains(name)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Si ese estado (o el que le sigue sin esperar nada) le quita el control a Hornet.</summary>
@@ -358,18 +529,53 @@ internal sealed class SharedScenes {
     private static bool EventPrefix(Fsm __instance, object[] __args) {
         var active = _active;
         if (active == null || _firing || active._starts.Count == 0 || __instance == null || __args.Length == 0 ||
-            __args[0] is not FsmEvent fsmEvent || !active._starts.TryGetValue(__instance, out var start)) {
+            __args[0] is not FsmEvent fsmEvent || !active._starts.TryGetValue(__instance, out var starts)) {
             return true;
         }
 
         try {
-            if (fsmEvent.Name != start.Event || __instance.ActiveStateName != start.State) {
+            var state = __instance.ActiveStateName;
+            var start = starts.Find(s => s.Event == fsmEvent.Name && s.State == state);
+            if (start == null) {
                 return true;
             }
+
 
             return active.OnLocalStart(start);
         } catch (Exception e) {
             Log.Error("Escenas juntos: al empezar una escena", e);
+            return true;
+        }
+    }
+
+    /// <summary>Si esa arena está retenida esperando a alguien (no empezó).</summary>
+    public static bool IsHeld(BattleScene battle) => !_firing && _active?._pending?.Start.Battle == battle && battle != null;
+
+    /// <summary>Una arena (o un jefe) va a empezar en este PC por su cuenta: como una escena, espera a todos.</summary>
+    private static bool BattlePrefix(BattleScene __instance) {
+        var active = _active;
+        // Una pelea en marcha que espera a que Hornet entre la pone en marcha EnemySync: no se retiene
+        if (active == null || _firing || EnemySync.StartingRemoteBattle || EnemySync.LateFightPending || __instance == null) {
+            return true;
+        }
+
+        try {
+            if (EnemySync.BattleStarted(__instance) || EnemySync.BattleCompleted(__instance) ||
+                !active.InRoom(__instance.gameObject.scene.name)) {
+                return true;
+            }
+
+            if (active._pending != null && active._pending.Start.Battle == __instance) {
+                return false;
+            }
+
+            var start = new Start {
+                Battle = __instance, IsBattle = true, Label = $"arena {__instance.name}",
+                Zones = __instance.GetComponents<Collider2D>().Where(c => c.isTrigger).ToArray()
+            };
+            return active.OnLocalStart(start);
+        } catch (Exception e) {
+            Log.Error("Escenas juntos: al empezar una arena", e);
             return true;
         }
     }
@@ -385,21 +591,30 @@ internal sealed class SharedScenes {
             return false;
         }
 
-        var missing = Missing();
+        var hero = HeroController.instance;
+        var origin = hero != null ? (Vector2) hero.transform.position : Vector2.zero;
+        var missing = Missing(start, origin);
         if (missing.Count > 0) {
-            var hero = HeroController.instance;
-            _pending = new Pending {
-                Start = start, Since = Time.unscaledTime,
-                Origin = hero != null ? (Vector2) hero.transform.position : Vector2.zero
-            };
+            _pending = new Pending { Start = start, Since = Time.unscaledTime, Origin = origin };
             _held++;
-            Log.Info($"Escenas juntos: {start.Label} en {_scene} espera a {string.Join(", ", missing)}");
+            Log.Info($"Escenas juntos: {start.Label} en {_scene} espera a {string.Join(", ", missing.Select(NameOf))}");
             return false;
         }
 
         _started++;
-        Log.Info($"Escenas juntos: {start.Label} empieza en {_scene} con todos");
-        SendStart(start);
+        // Un mismo aviso puede llegar varias veces seguidas (un evento por capullo): se anota una vez
+        if (_lastStartLogged != start || Time.unscaledTime - _lastStartLoggedAt > 2f) {
+            Log.Info($"Escenas juntos: {start.Label} empieza en {_scene} con todos");
+        }
+
+        _lastStartLogged = start;
+        _lastStartLoggedAt = Time.unscaledTime;
+        // Si alguien esperaba a este jugador para algo de esta sala, ya empezó con todos
+        _waitingForMe.Clear();
+        if (!start.IsBattle && !start.IsBossStart) {
+            SendStart(start);
+        }
+
         return true;
     }
 
@@ -409,23 +624,21 @@ internal sealed class SharedScenes {
         }
 
         var start = _pending.Start;
-        if (start.Fsm == null || start.Fsm.Fsm == null || start.Fsm.Fsm.ActiveStateName != start.State ||
-            !HostSettings.SharedScenes || !HasPartners()) {
-            var reason = start.Fsm == null || start.Fsm.Fsm == null ? "la escena ya no está"
-                : start.Fsm.Fsm.ActiveStateName != start.State ? "la escena cambió sola"
+        if (start.Gone || !start.StillWaiting || !HostSettings.SharedScenes || !HasPartners()) {
+            var reason = start.Gone ? "la escena ya no está"
+                : !start.StillWaiting ? "la escena cambió sola (o la empezó otro)"
                 : "ya no hay a quién esperar";
             Log.Info($"Escenas juntos: se deja de esperar ({reason})");
             SendSimple(KindClear);
-            var wasHeld = _pending;
             _pending = null;
-            if (start.Fsm != null && start.Fsm.Fsm != null && start.Fsm.Fsm.ActiveStateName == start.State) {
-                Fire(wasHeld.Start, broadcast: false);
+            if (!start.Gone && start.StillWaiting) {
+                Fire(start, broadcast: false);
             }
 
             return;
         }
 
-        if (!InZone(_pending)) {
+        if (!HeroInZone(_pending)) {
             Log.Info($"Escenas juntos: se deja de esperar en {_scene} (Hornet salió de la zona de la escena)");
             SendSimple(KindClear);
             _pending = null;
@@ -433,7 +646,7 @@ internal sealed class SharedScenes {
         }
 
         var now = Time.unscaledTime;
-        if (Missing().Count > 0) {
+        if (Missing(_pending.Start, _pending.Origin).Count > 0) {
             _pending.AllPresentSince = -1f;
             if (now >= _pending.NextAnnounce) {
                 _pending.NextAnnounce = now + WaitingRepeatSeconds;
@@ -459,6 +672,38 @@ internal sealed class SharedScenes {
     }
 
     private void Fire(Start start, bool broadcast) {
+        if (start.IsBossStart) {
+            // Solo aquí: el coop ya lleva la pelea del jefe a los demás de la sala
+            if (broadcast) {
+                SendSimple(KindClear);
+            }
+
+            _firing = true;
+            try {
+                start.Fsm.Fsm.Event(start.Event);
+            } finally {
+                _firing = false;
+            }
+
+            return;
+        }
+
+        if (start.IsBattle) {
+            // La arena avisa sola a la sala al empezar (EnemySync); a quien veía «te espera» se le quita el aviso
+            if (broadcast) {
+                SendSimple(KindClear);
+            }
+
+            _firing = true;
+            try {
+                start.Battle.StartBattle();
+            } finally {
+                _firing = false;
+            }
+
+            return;
+        }
+
         if (broadcast) {
             SendStart(start);
         }
@@ -472,23 +717,25 @@ internal sealed class SharedScenes {
     }
 
     /// <summary>Si Hornet sigue en la zona de la escena que espera (con un margen, para no cortar por un paso).</summary>
-    private static bool InZone(Pending pending) {
+    /// <summary>Si Hornet sigue en la zona de lo que espera (con margen, para no soltarlo por un paso o un empujón).</summary>
+    private static bool HeroInZone(Pending pending) {
         var hero = HeroController.instance;
-        if (hero == null) {
-            return false;
-        }
+        return hero != null && InZone(pending.Start, pending.Origin, hero.transform.position, 3f);
+    }
 
-        Vector2 position = hero.transform.position;
-        // Una zona apagada (algunas se apagan al dispararse) no tiene medidas: entonces cuenta la distancia al punto de
-        // donde se disparó
-        var zones = pending.Start.Zones?.Where(z => z != null && z.enabled && z.gameObject.activeInHierarchy).ToArray();
+    /// <summary>
+    /// Si un punto está en la zona de una escena o pelea (sus colliders con el margen dado). Una zona apagada (algunas se
+    /// apagan al dispararse) no tiene medidas: entonces cuenta la distancia al punto donde se disparó.
+    /// </summary>
+    private static bool InZone(Start start, Vector2 origin, Vector2 position, float margin) {
+        var zones = start.Zones?.Where(z => z != null && z.enabled && z.gameObject.activeInHierarchy).ToArray();
         if (zones == null || zones.Length == 0) {
-            return Vector2.Distance(position, pending.Origin) <= 8f;
+            return Vector2.Distance(position, origin) <= (start.IsBattle ? 10f : 6f) + margin;
         }
 
         foreach (var zone in zones) {
             var bounds = zone.bounds;
-            bounds.Expand(new Vector3(1.5f, 1.5f, 1000f));
+            bounds.Expand(new Vector3(margin * 2f, margin * 2f, 1000f));
             if (bounds.Contains(new Vector3(position.x, position.y, bounds.center.z))) {
                 return true;
             }
@@ -499,9 +746,14 @@ internal sealed class SharedScenes {
 
     private bool HasPartners() => _session.Players.Any(p => !p.IsLocal);
 
-    /// <summary>Los compañeros que no están en esta sala.</summary>
-    private List<string> Missing() =>
-        _session.Players.Where(p => !p.IsLocal && p.Scene != _scene).Select(NameOf).ToList();
+    /// <summary>
+    /// Los compañeros que faltan: no están en la sala o, si están, aún no llegaron a la zona de la escena o de la pelea
+    /// (estar en la sala no basta: la arena puede quedar lejos de la puerta).
+    /// </summary>
+    private List<SessionPlayer> Missing(Start start, Vector2 origin) =>
+        _session.Players.Where(p => !p.IsLocal && (p.Scene != _scene ||
+                                                   !Coop.TryGetPartnerPosition(p.Id, out var position) ||
+                                                   !InZone(start, origin, position, 1.5f))).ToList();
 
     // =====================================================================================================
     // Red
@@ -533,6 +785,16 @@ internal sealed class SharedScenes {
         var writer = _session.Begin(Message);
         writer.WriteByte(kind);
         writer.WriteString(_scene);
+        if (kind == KindWaiting) {
+            // Si lo que espera es una pelea (para decirlo así en el aviso) y a quiénes se espera (solo ellos ven el aviso)
+            writer.WriteBool(_pending != null && (_pending.Start.IsBattle || _pending.Start.IsBossStart));
+            var missing = _pending != null ? Missing(_pending.Start, _pending.Origin) : new List<SessionPlayer>();
+            writer.WriteByte((byte) Math.Min(missing.Count, 8));
+            foreach (var player in missing.Take(8)) {
+                writer.WriteUShort(player.Id);
+            }
+        }
+
         _session.End();
     }
 
@@ -540,9 +802,22 @@ internal sealed class SharedScenes {
         var kind = reader.ReadByte();
         var scene = reader.ReadString(64);
         switch (kind) {
-            case KindWaiting:
-                _waitingForMe[from.Id] = (scene, Time.unscaledTime);
+            case KindWaiting: {
+                var battle = reader.ReadBool();
+                var count = Math.Min((int) reader.ReadByte(), 8);
+                var forMe = false;
+                for (var i = 0; i < count; i++) {
+                    forMe |= reader.ReadUShort() == _session.LocalId;
+                }
+
+                if (forMe) {
+                    _waitingForMe[from.Id] = (scene, Time.unscaledTime, battle);
+                } else {
+                    _waitingForMe.Remove(from.Id);
+                }
+
                 return;
+            }
             case KindClear:
                 _waitingForMe.Remove(from.Id);
                 return;
@@ -597,7 +872,9 @@ internal sealed class SharedScenes {
         }
 
         if (_pending != null && _pending.Start == start) {
+            // Quien faltaba la empezó al llegar: ya no se espera (y se le quita el aviso)
             _pending = null;
+            SendSimple(KindClear);
         }
 
         var hero = HeroController.instance;
@@ -624,9 +901,11 @@ internal sealed class SharedScenes {
         }
 
         if (_pending != null) {
-            var missing = Missing();
+            var missing = Missing(_pending.Start, _pending.Origin).Select(NameOf).ToList();
             ShowNotice(missing.Count > 0
-                ? Lang.F("Esperando a {0} para la escena", "Waiting for {0} for the scene", string.Join(", ", missing))
+                ? _pending.Start.IsBattle || _pending.Start.IsBossStart
+                    ? Lang.F("Esperando a {0} para la pelea", "Waiting for {0} for the fight", string.Join(", ", missing))
+                    : Lang.F("Esperando a {0} para la escena", "Waiting for {0} for the scene", string.Join(", ", missing))
                 : null);
             return;
         }
@@ -636,9 +915,11 @@ internal sealed class SharedScenes {
             _waitingForMe.Remove(id);
         }
 
-        var waiting = _waitingForMe.Where(w => w.Value.Scene != _scene).Select(w => w.Key).FirstOrDefault();
+        var waiting = _waitingForMe.Select(w => w.Key).FirstOrDefault();
         ShowNotice(waiting != 0 && _session.TryGetPlayer(waiting, out var player)
-            ? Lang.F("{0} te espera para una escena", "{0} is waiting for you for a scene", NameOf(player))
+            ? _waitingForMe[waiting].Battle
+                ? Lang.F("{0} te espera para una pelea", "{0} is waiting for you for a fight", NameOf(player))
+                : Lang.F("{0} te espera para una escena", "{0} is waiting for you for a scene", NameOf(player))
             : null);
     }
 
@@ -661,8 +942,20 @@ internal sealed class SharedScenes {
         Notice.Keep(text);
     }
 
+    /// <summary>Dónde está la zona de una escena (centro y tamaño de la primera), para las pruebas.</summary>
+    private static string ZoneText(Start start) {
+        var zone = start.Zones?.FirstOrDefault(z => z != null);
+        if (zone == null) {
+            return "zona=-";
+        }
+
+        var bounds = zone.bounds;
+        return $"zona={zone.name}({bounds.center.x:0.#},{bounds.center.y:0.#} {bounds.size.x:0.#}x{bounds.size.y:0.#}" +
+               $"{(zone.enabled && zone.gameObject.activeInHierarchy ? "" : " apagada")})";
+    }
+
     public string Describe() =>
-        $"escenas[sala={_scene} encontradas={_starts.Count} esperando={(_pending != null ? _pending.Start.Label : "-")} " +
+        $"escenas[sala={_scene} encontradas={_byId.Count} esperando={(_pending != null ? _pending.Start.Label : "-")} " +
         $"me-esperan={_waitingForMe.Count} retenidas={_held} empezadas={_started} unidas={_joined}" +
-        (_starts.Count > 0 ? " | " + string.Join("; ", _starts.Values.Select(s => $"{s.Label} @{s.Fsm.Fsm.ActiveStateName}")) : "") + "]";
+        (_byId.Count > 0 ? " | " + string.Join("; ", _byId.Values.Select(s => $"{s.Label} @{s.Fsm?.Fsm?.ActiveStateName} {ZoneText(s)}")) : "") + "]";
 }

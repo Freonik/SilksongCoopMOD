@@ -5,11 +5,20 @@
 ## Unreleased (0.25.0)
 
 - **Scenes together:** story scenes that start when you walk into an area of the room (wounded Hornet fainting, meeting
-  the shamans, the Doctor, the Abyss dive, the Cradle challenge…) no longer start while someone is missing from the
-  room, whether the host or a guest sets them off. "Waiting for X for the scene" shows at the bottom right and the one
-  missing sees "X is waiting for you for a scene"; both stay until everyone arrives or the one waiting walks away from
-  the area. Once everyone is there, the scene starts on every screen at the same time. The host can turn it off in
-  Settings › Game ("Scenes: wait for everyone").
+  the shamans, the Doctor, the Abyss dive, the Cradle challenge…) no longer start while someone is missing, whether
+  the host or a guest sets them off. Being in the room is not enough: everyone has to reach the scene's area. "Waiting
+  for X for the scene" shows at the bottom right and the one missing sees "X is waiting for you for a scene"; both stay
+  until everyone arrives or the one waiting walks away from the area. Once everyone is there, the scene starts on every
+  screen at the same time. The host can turn it off in Settings › Game ("Scenes and bosses: wait for everyone").
+- **Bosses and arenas wait for everyone too:** the fight doesn't start (the boss doesn't wake up and the gates don't
+  close) until everyone is inside the arena, not just in the room. The notices say "for the fight". This covers bosses
+  that wake up when you come close, with the Needolin or when the gates close, and arenas with waves.
+- **Arriving at a fight that already started:** whoever arrives mid-fight sees the gates open and the camera follows
+  them until they're in; once they cross, the gates close behind them, the camera switches to the arena's and they join
+  the fight. They can come in to help, but once inside they can't leave, like everyone else.
+- **Fixed: a partner's courier package broke by itself.** Whoever hadn't picked up the package of a shared delivery
+  carried an "empty" one: the first hit they took broke it and cancelled the delivery for everyone (and the one really
+  carrying it saw it go as delivered). Now only whoever picked up the package carries one.
 - **Partners' conversations as subtitles:** when a partner talks to a character, everyone else in the room reads the
   same lines at the bottom of the screen, in their own language, while still playing (like in the Hollow Knight co-op).
   Nobody misses the story for not being the one talking.

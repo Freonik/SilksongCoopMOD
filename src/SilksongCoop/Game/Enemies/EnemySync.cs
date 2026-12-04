@@ -437,6 +437,7 @@ internal sealed partial class EnemySync {
         _battleIds.Clear();
         _fightMoved.Clear();
         _stickyAudio.Clear();
+        _deferredFight = null;
         _prefabs.Clear();
         _context = null;
         ContextStack.Clear();
@@ -493,6 +494,7 @@ internal sealed partial class EnemySync {
         SendDirectorSpawns(now);
         SweepLaunched(now);
         UpdateLifetimes();
+        CheckDeferredFight();
         if (_session.CanSend) {
             CheckRevived();
             CheckSpecialDeaths();

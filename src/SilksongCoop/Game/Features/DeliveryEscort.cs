@@ -22,6 +22,12 @@ namespace SilksongCoop.Game.Features;
 /// se apunta cuándo el juego rompe paquetes (<c>TakeHitForItem</c> con el último golpe y <c>BreakAllInternal</c>: morir,
 /// lava, viajar en campana o tubo); si no se rompió, se entregó.
 /// </para>
+/// <para>
+/// La misión del encargo es de todos (deseos compartidos), pero el paquete es un objeto del inventario de quien lo
+/// recogió. Los demás tenían la misión activa con un paquete de 0: el juego lo daba por llevado, el primer golpe lo
+/// «rompía» y eso cancelaba la misión para todos (y a quien sí lo llevaba se le iba como entregado). En coop, un paquete
+/// de misión sin nada (0) no cuenta como llevado (<c>GetActiveItems</c>): ni se golpea, ni se rompe, ni sale en el HUD.
+/// </para>
 /// </summary>
 internal sealed class DeliveryEscort {
     /// <summary>El paquete de un jugador (jugador → todos, fiable): qué pasó, cuánto aguanta y su máximo.</summary>
@@ -43,6 +49,9 @@ internal sealed class DeliveryEscort {
     }
 
     private static bool _brokeSinceCheck;
+
+    /// <summary>Hay partida coop: los paquetes de misión que este jugador no recogió no cuentan.</summary>
+    private static bool _coop;
 
     private readonly Dictionary<ushort, Carrier> _carriers = new();
     private GameSession _session;
@@ -68,6 +77,13 @@ internal sealed class DeliveryEscort {
 
             harmony.Patch(method, prefix: new HarmonyMethod(typeof(DeliveryEscort), nameof(TakeHitPrefix)));
             hits++;
+        }
+
+        var active = AccessTools.Method(type, nameof(DeliveryQuestItem.GetActiveItems));
+        if (active != null) {
+            harmony.Patch(active, postfix: new HarmonyMethod(typeof(DeliveryEscort), nameof(ActiveItemsPostfix)));
+        } else {
+            Log.Warn("Entregas: no está GetActiveItems; un compañero sin paquete podría romper el encargo de todos");
         }
 
         var breakAll = AccessTools.Method(type, "BreakAllInternal");
@@ -103,9 +119,25 @@ internal sealed class DeliveryEscort {
 
     private static void BreakAllPrefix() => _brokeSinceCheck = true;
 
+    /// <summary>En coop, fuera los paquetes de misión que este jugador no lleva (la misión llegó de otro).</summary>
+    private static void ActiveItemsPostfix(ref IEnumerable<DeliveryQuestItem.ActiveItem> __result) {
+        if (!_coop || __result == null) {
+            return;
+        }
+
+        try {
+            // Se filtra cada vez: la lista del juego puede leer las cantidades al recorrerla
+            __result = System.Linq.Enumerable.ToArray(
+                System.Linq.Enumerable.Where(__result, item => item.Quest == null || item.CurrentCount > 0));
+        } catch (Exception e) {
+            Log.Warn($"Entregas: no se pudieron filtrar los paquetes ({e.GetType().Name})");
+        }
+    }
+
     public void Attach(GameSession session, PlayerSync players) {
         _session = session;
         _players = players;
+        _coop = true;
         _current = _max = 0;
         _resend = true;
         _brokeSinceCheck = false;
@@ -122,6 +154,7 @@ internal sealed class DeliveryEscort {
         }
 
         _session = null;
+        _coop = false;
         foreach (var carrier in _carriers.Values) {
             DestroyLabel(carrier);
         }

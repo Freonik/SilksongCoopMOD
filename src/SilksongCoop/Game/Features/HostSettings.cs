@@ -141,11 +141,11 @@ internal static class HostSettings {
         "Show partners' map markers", YesNoEs, YesNoEn, 0);
 
     /// <summary>
-    /// Si las escenas de historia de una sala esperan a que estén todos y empiezan a la vez en todos (ver
-    /// <see cref="SharedScenes"/>). Por defecto sí.
+    /// Si las escenas de historia, los jefes y las arenas de una sala esperan a que estén todos y empiezan a la vez en
+    /// todos (ver <see cref="SharedScenes"/>). Por defecto sí.
     /// </summary>
-    public static readonly HostOption SharedScenesOption = new("sharedScenes", "Escenas: esperar a todos",
-        "Scenes: wait for everyone", YesNoEs, YesNoEn, 0);
+    public static readonly HostOption SharedScenesOption = new("sharedScenes", "Escenas y jefes: esperar a todos",
+        "Scenes and bosses: wait for everyone", YesNoEs, YesNoEn, 0);
 
     public static readonly HostOption[] Options = {
         PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench,

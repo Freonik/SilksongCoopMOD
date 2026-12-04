@@ -23,6 +23,14 @@ namespace SilksongCoop.Game.Enemies;
 /// <item>la última música y mezcla de audio que puso el jefe, si sigue vivo.</item>
 /// </list>
 /// No se repiten el título ni el rugido: eso es del principio de la pelea.
+/// <para>
+/// Quien llega con la pelea en marcha suele aparecer en la puerta, fuera de las rejas. Si se le aplicara todo de golpe,
+/// las rejas se le cerrarían delante y la cámara se quedaría fija en la arena con su Hornet fuera de la pantalla. Así que,
+/// mientras esté fuera (al otro lado de alguna reja que en la pelea está cerrada, respecto a quien pelea), se guarda: ve
+/// las rejas abiertas y la cámara lo sigue como siempre. En cuanto cruza (o toca el disparador de la arena) se aplica todo:
+/// las rejas se cierran detrás de él, la cámara pasa a la de la arena y suena la música. Puede entrar a ayudar, pero
+/// ya dentro no puede salir, igual que los demás.
+/// </para>
 /// </summary>
 internal sealed partial class EnemySync {
     /// <summary>Pedir el estado de una pelea, o mandarlo (a la sala).</summary>
@@ -51,6 +59,20 @@ internal sealed partial class EnemySync {
     private readonly Dictionary<string, EnemyFrame.RoomEvent> _stickyAudio = new(StringComparer.Ordinal);
 
     private int _lateJoins;
+
+    /// <summary>El estado de una pelea en marcha que espera a que Hornet entre en la arena (aún está fuera de las rejas).</summary>
+    private sealed class DeferredFight {
+        public SessionPlayer From;
+        public List<KeyValuePair<uint, string>> Fsms;
+        public List<KeyValuePair<uint, byte>> Battles;
+        public List<EnemyFrame.RoomEvent> Audio;
+        public List<Bounds> Gates;
+    }
+
+    private DeferredFight _deferredFight;
+
+    /// <summary>Hay una pelea en marcha que espera a que Hornet entre (para no retener la arena por otro lado).</summary>
+    internal static bool LateFightPending => _current?._deferredFight != null;
 
     /// <summary>Al escanear la sala: si hay pelea de jefe o arena y alguien más en la sala, se pide cómo va.</summary>
     private void RequestFightState() {
@@ -215,6 +237,98 @@ internal sealed partial class EnemySync {
             }
         }
 
+        var deferred = new DeferredFight { From = from, Fsms = fsms, Battles = battles, Audio = audio, Gates = ClosedGates(fsms) };
+        if (deferred.Gates.Count > 0 && !HeroInsideGates(deferred)) {
+            _deferredFight = deferred;
+            Log.Info($"Entra tarde: la pelea va en el PC de {from.Id}, pero Hornet está fuera de las rejas " +
+                     $"({deferred.Gates.Count}): las rejas siguen abiertas aquí hasta que entre");
+            return;
+        }
+
+        ApplyDeferred(deferred);
+    }
+
+    /// <summary>Cada frame: si quien llegó tarde ya cruzó las rejas, se le aplica la pelea.</summary>
+    private void CheckDeferredFight() {
+        var deferred = _deferredFight;
+        if (deferred == null || !HeroInsideGates(deferred)) {
+            return;
+        }
+
+        _deferredFight = null;
+        Log.Info("Entra tarde: Hornet ya está dentro de la arena; se cierran las rejas y empieza la pelea aquí");
+        ApplyDeferred(deferred);
+    }
+
+    /// <summary>Hornet tocó el disparador de la arena con la pelea guardada: se aplica ya (y no empieza otra de cero).</summary>
+    private static bool StartBattlePrefix(BattleScene __instance) {
+        var sync = _current;
+        if (sync?._deferredFight == null || _startingRemoteBattle) {
+            return true;
+        }
+
+        var deferred = sync._deferredFight;
+        sync._deferredFight = null;
+        Log.Info($"Entra tarde: Hornet tocó la arena {__instance.name}; se cierran las rejas y empieza la pelea aquí");
+        sync.ApplyDeferred(deferred);
+        return !BattleStarted(__instance);
+    }
+
+    /// <summary>Las rejas que en la pelea de los demás están cerradas (FSM «BG Control» que va a un estado de cierre).</summary>
+    private List<Bounds> ClosedGates(List<KeyValuePair<uint, string>> fsms) {
+        var gates = new List<Bounds>();
+        foreach (var pair in fsms) {
+            if (!_roomFsms.TryGetValue(pair.Key, out var fsm) || fsm == null || fsm.FsmName != "BG Control" ||
+                pair.Value.IndexOf("Close", StringComparison.OrdinalIgnoreCase) < 0) {
+                continue;
+            }
+
+            var colliders = fsm.GetComponentsInChildren<Collider2D>(true);
+            var bounds = new Bounds(fsm.transform.position, new Vector3(0.5f, 6f, 1f));
+            foreach (var collider in colliders) {
+                if (collider != null && !collider.isTrigger && collider.bounds.size.sqrMagnitude > 0.01f) {
+                    bounds.Encapsulate(collider.bounds);
+                }
+            }
+
+            gates.Add(bounds);
+        }
+
+        return gates;
+    }
+
+    /// <summary>
+    /// Si Hornet está del mismo lado de cada reja que quien le mandó la pelea (que está peleando dentro). Una reja más
+    /// alta que ancha separa izquierda y derecha; una más ancha que alta, arriba y abajo. Sin la posición de quien pelea,
+    /// se da por dentro (como antes).
+    /// </summary>
+    private bool HeroInsideGates(DeferredFight deferred) {
+        var hero = HeroController.instance;
+        if (hero == null || deferred.From == null || !_players.TryGetAvatarPosition(deferred.From.Id, out var inside)) {
+            return hero != null;
+        }
+
+        var position = hero.transform.position;
+        foreach (var gate in deferred.Gates) {
+            var vertical = gate.size.y >= gate.size.x;
+            var center = vertical ? gate.center.x : gate.center.y;
+            var half = (vertical ? gate.size.x : gate.size.y) * 0.5f + 0.5f;
+            var reference = vertical ? inside.x : inside.y;
+            var mine = vertical ? position.x : position.y;
+            // Del lado de quien pelea y ya pasada la reja (no encima de ella)
+            if (Mathf.Sign(reference - center) != Mathf.Sign(mine - center) || Mathf.Abs(mine - center) < half) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void ApplyDeferred(DeferredFight deferred) {
+        var from = deferred.From;
+        var fsms = deferred.Fsms;
+        var battles = deferred.Battles;
+        var audio = deferred.Audio;
         var caughtUp = false;
         foreach (var pair in battles) {
             caughtUp |= CatchUpBattle(from, pair.Key, pair.Value);

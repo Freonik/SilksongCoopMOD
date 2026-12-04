@@ -6,10 +6,20 @@
 
 - **Escenas juntos:** las escenas de historia que empiezan al entrar en una zona de la sala (Hornet herida que se
   desmaya, el encuentro con los chamanes, el Doctor, la inmersión del Abismo, el reto de la Cuna…) ya no empiezan si
-  falta alguien en la sala, la dispare el anfitrión o un invitado. Abajo a la derecha sale «Esperando a X para la
-  escena» y quien falta ve «X te espera para una escena»; los avisos se quedan hasta que llegan todos o hasta que quien
-  espera se aleja de la zona. Cuando están todos, la escena empieza a la vez en todas las pantallas. El anfitrión lo
-  puede apagar en Ajustes › Partida («Escenas: esperar a todos»).
+  falta alguien, la dispare el anfitrión o un invitado. No basta con estar en la sala: todos tienen que llegar a la
+  zona de la escena. Abajo a la derecha sale «Esperando a X para la escena» y quien falta ve «X te espera para una
+  escena»; los avisos se quedan hasta que llegan todos o hasta que quien espera se aleja de la zona. Cuando están todos,
+  la escena empieza a la vez en todas las pantallas. El anfitrión lo puede apagar en Ajustes › Partida («Escenas y
+  jefes: esperar a todos»).
+- **Los jefes y las arenas también esperan a todos:** la pelea no empieza (ni el jefe despierta ni se cierran las
+  rejas) hasta que todos están dentro de la arena, no solo en la sala. Los avisos dicen «para la pelea». Vale para los
+  jefes que despiertan al acercarse, con la aguja que canta o al cerrar las rejas, y para las arenas con oleadas.
+- **Llegar a una pelea ya empezada:** quien llega con la pelea en marcha ve las rejas abiertas y la cámara lo sigue
+  hasta que entra; al cruzarlas se cierran detrás de él, la cámara pasa a la de la arena y se une a la pelea. Puede
+  entrar a ayudar, pero ya dentro no puede salir, como los demás.
+- **Arreglado: el paquete del mensajero de un compañero se rompía solo.** Quien no había recogido el paquete de un
+  encargo compartido llevaba uno «vacío»: el primer golpe que recibía lo rompía y cancelaba el encargo de todos (y al
+  que sí lo llevaba se le iba como entregado). Ahora solo lleva paquete quien lo recogió.
 - **Las charlas de los compañeros en subtítulo:** cuando un compañero habla con un personaje, los demás de la sala leen
   lo mismo abajo en la pantalla, en su idioma, sin dejar de jugar (como en el coop de Hollow Knight). Nadie se pierde
   la historia por no ser quien habla.
