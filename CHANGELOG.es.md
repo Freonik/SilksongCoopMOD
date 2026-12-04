@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.20.0)
+
+- **Skins completas:** una skin con todas sus hojas (el cuerpo de Hornet y las armas de los blasones, como MaidHornet,
+  unos 60 MB) ya no se rechazaba entera por pesar demasiado: el máximo pasa de 60 a 120 MB por skin. Con la skin
+  completa, el tajo de cada blasón también lleva la skin.
+- **Menos espacio en disco:** de cada compañero se guardan como mucho sus dos últimas skins. Si vuelve a una de ellas no
+  se envía otra vez; si se pone una tercera, la más vieja se borra.
+- Protocolo 17: hace falta que todos tengan la 0.20.0.
+
 ## Sin publicar (0.19.0)
 
 - **Menú Multijugador de la pausa centrado:** títulos, código y filas de botones van centrados, y las listas (jugadores,

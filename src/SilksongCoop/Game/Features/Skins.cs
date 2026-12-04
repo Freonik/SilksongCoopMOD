@@ -53,19 +53,20 @@ internal sealed class Skins {
     private const byte LargeSkin = 4;
 
     /// <summary>
-    /// Tamaño máximo de las imágenes de una skin completa: una Hornet entera al estilo de Patchwork (las 6 hojas de «Knight»)
-    /// pesa unos 46 MB. Por debajo del máximo de una transferencia grande (64 MB), para que quepa con sus cabeceras.
+    /// Tamaño máximo de las imágenes de una skin completa: una Hornet entera al estilo de Patchwork pesa unos 46 MB en las 6
+    /// hojas de «Knight» y unos 61 MB con las armas de los blasones (MaidHornet). Por debajo del máximo de una transferencia
+    /// grande (128 MB), para que quepa con sus cabeceras.
     /// </summary>
-    public const int MaxSkinBytes = 60 * 1024 * 1024;
+    public const int MaxSkinBytes = 120 * 1024 * 1024;
 
     /// <summary>Ancho y alto máximos de cada imagen.</summary>
     private const int MaxImageSide = 4096;
 
     /// <summary>
     /// Píxeles máximos de todas las hojas de una skin (decodificadas ocupan 4 bytes cada uno). Las hojas de «Knight» suman
-    /// unos 70 millones; queda margen para las de las armas de los blasones.
+    /// unos 70 millones y con las armas de los blasones unos 101 (MaidHornet): con 96 se rechazaba la skin entera.
     /// </summary>
-    private const long MaxTotalPixels = 96L * 1024 * 1024;
+    private const long MaxTotalPixels = 160L * 1024 * 1024;
 
     /// <summary>Hojas máximas por skin.</summary>
     private const int MaxSheets = 256;
@@ -187,6 +188,15 @@ internal sealed class Skins {
 
     private readonly Dictionary<string, float> _forgetAt = new();
     private readonly List<string> _forgetDue = new();
+
+    /// <summary>Skins que se guardan en la caché por compañero: la que lleva y la anterior.</summary>
+    private const int CachedPerPlayer = 2;
+
+    /// <summary>
+    /// Las últimas skins de cada compañero en esta partida, la más reciente primero. Si vuelve a una de estas no se envía
+    /// otra vez (sale de la caché); si se pone una tercera, la más vieja se borra de la caché (si no la usa nadie más).
+    /// </summary>
+    private readonly Dictionary<ushort, List<string>> _recent = new();
 
     // ---- Skin propia ----
     private string _localFor;
@@ -339,6 +349,7 @@ internal sealed class Skins {
         _session = session;
         _active = this;
         _worn.Clear();
+        _recent.Clear();
         _requested.Clear();
         _waiting.Clear();
         _announced = null;
@@ -364,6 +375,7 @@ internal sealed class Skins {
         Reapply();
         Registry.Clear();
         _worn.Clear();
+        _recent.Clear();
         _requested.Clear();
         _waiting.Clear();
         _unpacking.Clear();
@@ -904,6 +916,10 @@ internal sealed class Skins {
             Forget(old);
         }
 
+        if (hash.Length > 0) {
+            Remember(player, hash);
+        }
+
         if (hash.Length > 0 && !_skins.ContainsKey(hash) && !_session.IsHost && ShowOthers && !_requested.Contains(hash)) {
             // De la caché si ya llegó en otra partida; si no, se pide al host (llega en segundo plano)
             if (TryLoadCached(hash)) {
@@ -913,6 +929,30 @@ internal sealed class Skins {
 
             Log.Info($"Recibiendo la skin {name} de {player.Name}");
             Request(hash);
+        }
+    }
+
+    /// <summary>
+    /// Apunta la skin nueva de un compañero y, si ya tenía <see cref="CachedPerPlayer"/>, borra de la caché la más vieja
+    /// (salvo que la lleve otro o esté entre las últimas de otro): así cada compañero ocupa como mucho dos skins en disco.
+    /// </summary>
+    private void Remember(SessionPlayer player, string hash) {
+        if (!_recent.TryGetValue(player.Id, out var list)) {
+            list = new List<string>();
+            _recent[player.Id] = list;
+        }
+
+        list.Remove(hash);
+        list.Insert(0, hash);
+        while (list.Count > CachedPerPlayer) {
+            var dropped = list[list.Count - 1];
+            list.RemoveAt(list.Count - 1);
+            if (InUse(dropped) || _recent.Values.Any(other => other.Contains(dropped))) {
+                continue;
+            }
+
+            DeleteCached(dropped);
+            Log.Info($"Skin {dropped} borrada de la caché: {player.Name} ya usó otras dos después");
         }
     }
 

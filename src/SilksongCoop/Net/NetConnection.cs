@@ -32,8 +32,11 @@ public sealed class NetConnection : ReliableReceiver.ISink {
 
     private int _droppedUnreliable;
 
-    /// <summary>Transferencia grande más grande que se acepta (protege la memoria).</summary>
-    public const int MaxLargeTransfer = 64 * 1024 * 1024;
+    /// <summary>
+    /// Transferencia grande más grande que se acepta (protege la memoria). 128 MB desde la 0.20.0: una Hornet completa de
+    /// Patchwork, con las armas de los blasones, pasa de los 60 MB y con 64 no cabía.
+    /// </summary>
+    public const int MaxLargeTransfer = 128 * 1024 * 1024;
 
     /// <summary>Bytes de datos por trozo de una transferencia grande.</summary>
     private const int LargeChunkData = NetConstants.MaxMessageSize - 16;
@@ -963,7 +966,7 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         var now = NetPeer.Now;
         if (!_largeIn.TryGetValue(id, out var transfer)) {
             // Cada transferencia reserva su tamaño entero con el primer trozo: sin límite, unos pocos paquetes de 1 KB con
-            // ids distintos agotaban la memoria (hasta 64 MB cada uno). Las abandonadas caducan
+            // ids distintos agotaban la memoria (hasta 128 MB cada uno). Las abandonadas caducan
             PruneLargeIncoming(now);
             if (_largeIn.Count >= MaxLargeIncoming) {
                 _peer.LogWarning($"Demasiadas transferencias grandes a la vez de {PeerLabel.Of(EndPoint)}: se ignora una más");

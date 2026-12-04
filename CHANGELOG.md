@@ -2,6 +2,15 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.20.0)
+
+- **Full skins:** a skin with all its sheets (Hornet's body and the crest weapons, like MaidHornet, about 60 MB) is no
+  longer rejected as too big: the limit goes from 60 to 120 MB per skin. With the full skin, every crest's slash wears
+  the skin too.
+- **Less disk space:** at most the last two skins of each partner are kept. Switching back to one of them doesn't send
+  it again; picking a third deletes the oldest.
+- Protocol 17: everyone needs 0.20.0.
+
 ## Unreleased (0.19.0)
 
 - **Centered pause Multiplayer menu:** titles, the code and button rows are centered, and lists (players, partners, Your

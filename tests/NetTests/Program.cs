@@ -373,7 +373,7 @@ public static partial class Program {
         pair.ConnectOrFail();
         GC.Collect();
         var before = GC.GetTotalMemory(true);
-        // 20 transferencias de 64 MB que nunca acaban: sin límite reservarían 1,28 GB con 20 KB enviados
+        // 20 transferencias del máximo (128 MB) que nunca acaban: sin límite reservarían 2,5 GB con 20 KB enviados
         for (ushort id = 100; id < 120; id++) {
             SendFakeChunk(pair.Client.Connection, id, NetConnection.MaxLargeTransfer, 0, 900);
         }

@@ -5,7 +5,7 @@
 **A co-op mod for Hollow Knight: Silksong: play the whole world with your friends, on your local network or over the
 internet.**
 
-![Version](https://img.shields.io/badge/version-0.19.0-7fb2ff)
+![Version](https://img.shields.io/badge/version-0.20.0-7fb2ff)
 ![Status](https://img.shields.io/badge/status-in%20development-f0a86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Platform](https://img.shields.io/badge/platform-Windows-2f5fb3)
@@ -73,7 +73,7 @@ If you already have Patchwork installed (`BepInEx\plugins\Patchwork`), its sheet
 - **Other players don't need to have your skin.** The mod sends it to them once when you join, and each PC keeps it in a
   cache for next time.
 - If you'd rather see everyone as the normal Hornet, set "Others' skins" to No. It only changes what you see.
-- Limits: up to 60 MB of images per skin, and each image up to 4096×4096. The HUD sheets are not sent.
+- Limits: up to 120 MB of images per skin (a full Hornet with the crest weapons is about 61), and each image up to 4096×4096. The HUD sheets are not sent.
 
 ## Requirements
 
