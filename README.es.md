@@ -37,7 +37,7 @@ mismo a la vez:
 - **Minijuegos juntos** donde el juego lo permite, cada uno con su puntuación y su premio.
 - **Nadie se mueve sin pedirlo:** viajar o entrar en una escena con el grupo siempre es una invitación.
 - **Colores de capa y skins** que ven los demás.
-- **Compañeros en el mapa y mensajes rápidos** («¡Aquí!», «¡A por él!», «¡Ayuda!», «¡Espera!») con marcas que ven todos.
+- **Compañeros en el mapa, chat con la T y mensajes rápidos** («¡Aquí!», «¡A por él!», «¡Ayuda!», «¡Espera!») con marcas que ven todos.
 - **«Multijugador» en la pausa:** la vida y la zona de cada compañero, dar rosarios, ir a su lado, desatascarse,
   ajustes de la partida y reportar un problema.
 - **Conexión cifrada con código de partida**, directa entre los PCs. Sin servidores propios ni puertos abiertos.

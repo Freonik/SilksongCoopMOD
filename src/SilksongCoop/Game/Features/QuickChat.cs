@@ -234,7 +234,7 @@ internal sealed class QuickChat {
     }
 
     /// <summary>Si el jugador asignó esa tecla a alguna acción del juego (entonces no es un mensaje).</summary>
-    private static bool BoundInGame(InputHandler input, InControl.Key key) {
+    internal static bool BoundInGame(InputHandler input, InControl.Key key) {
         foreach (var action in input.inputActions.Actions) {
             foreach (var binding in action.Bindings) {
                 if (binding is not InControl.KeyBindingSource keys) {

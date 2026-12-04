@@ -6,6 +6,10 @@
 
 - **Session summary:** when you return to the menu it shows how long you played, the bosses beaten, the rosaries
   earned and how many times you went down or died. It also goes to the log.
+- **Text chat:** T opens a field at the bottom left; Enter sends and Esc cancels. Messages show the name in each
+  player's color and fade after a while; with the field open the latest ones are shown. While you type, Hornet doesn't
+  move and the pause menu doesn't open. If T is bound to a game action, T keeps doing that action.
+- Protocol 12: everyone needs 0.14.0.
 
 ## Unreleased (0.13.0)
 

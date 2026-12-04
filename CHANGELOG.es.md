@@ -6,6 +6,10 @@
 
 - **Resumen de la partida:** al volver al menú sale cuánto se jugó, los jefes vencidos, los rosarios conseguidos y las
   veces que caíste o moriste. Queda también en el registro.
+- **Chat de texto:** la T abre un campo abajo a la izquierda; Enter envía y Esc cancela. Los mensajes salen con el nombre
+  en el color de cada jugador y se desvanecen al rato; con el campo abierto se ven los últimos. Mientras escribes, Hornet
+  no se mueve ni se abre la pausa. Si tienes la T puesta a una acción del juego, la T sigue siendo esa acción.
+- Protocolo 12: hace falta que todos tengan la 0.14.0.
 
 ## Sin publicar (0.13.0)
 

@@ -293,6 +293,25 @@ public static class Coop {
     public static string QuickMessage(byte kind) =>
         CoopRunner.Instance?.Chat == null ? "sin coop" : CoopRunner.Instance.Chat.Send(kind) ? "enviado" : "no se pudo (espera o sin sesión)";
 
+    /// <summary>Manda un mensaje de chat o abre y cierra el campo (órdenes de diagnóstico).</summary>
+    public static string ChatCommand(string text) {
+        var chat = CoopRunner.Instance?.Talk;
+        if (chat == null) {
+            return "sin coop";
+        }
+
+        switch (text) {
+            case "open":
+                chat.TestToggle(true);
+                return chat.IsOpen ? "abierto" : "no se pudo abrir";
+            case "close":
+                chat.TestToggle(false);
+                return "cerrado";
+            default:
+                return chat.Send(text) ? "enviado" : "no se pudo (vacío o sin sesión)";
+        }
+    }
+
     public static string DescribeRevive() =>
         CoopRunner.Instance != null && CoopRunner.Instance.Revive != null ? CoopRunner.Instance.Revive.Describe() : "sin coop";
 
