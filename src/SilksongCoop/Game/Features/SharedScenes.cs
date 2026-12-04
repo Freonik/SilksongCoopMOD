@@ -70,6 +70,12 @@ internal sealed class SharedScenes {
         "BG CLOSE", "BOSS GATES CLOSE", "StartBattle"
     };
 
+    /// <summary>Hasta dónde baja la zona de un disparador de C# que cuelga en el aire (el orbe a 19 de su plataforma).</summary>
+    private const float TriggerReachBelow = 24f;
+
+    /// <summary>Lo que se ensancha a los lados esa zona, para quien espera en la plataforma de abajo.</summary>
+    private const float TriggerReachSide = 6f;
+
     private static readonly string[] SkippedNames = { "bench", "bone beast", "door_", "tube", "caravan", "toll" };
 
     private sealed class Start {
@@ -92,6 +98,12 @@ internal sealed class SharedScenes {
 
         /// <summary>El estado al que lleva (para ponerlo en un PC donde la FSM espera en otro estado de inicio).</summary>
         public string ToState;
+
+        /// <summary>
+        /// Cuánto baja la zona por debajo del disparador. Un orbe que cuelga en el aire (el que cierra las memorias) se
+        /// toca de un salto: quien lo toca cae a la plataforma de abajo y el compañero llega por ahí.
+        /// </summary>
+        public float ReachBelow;
 
         /// <summary>Si sigue sin empezar (y se puede lanzar al estar todos).</summary>
         public bool StillWaiting => IsBattle
@@ -253,21 +265,41 @@ internal sealed class SharedScenes {
                 .Select(s => s != null ? ZoneAction(s) : null)
                 .FirstOrDefault(a => a != null && a.GetType().Name.IndexOf("PerformanceRegion", StringComparison.Ordinal) >= 0);
 
+            // Un disparador de C# que le manda el evento a la FSM sin acción propia (el orbe que cierra las memorias:
+            // «Handle Collect» con TriggerEnterEvent manda TOUCH y la FSM pasa de Idle a Take Control)
+            Collider2D[] triggerZones = null;
+
             foreach (var state in fsm.FsmStates ?? Array.Empty<FsmState>()) {
-                var zoneAction = state?.Transitions != null ? ZoneAction(state) : null;
+                if (state?.Transitions == null) {
+                    continue;
+                }
+
+                var zoneAction = ZoneAction(state);
                 var afterNeedolin = false;
+                Collider2D[] zones = null;
                 if (zoneAction == null) {
-                    if (needolinZone == null || state?.Transitions == null) {
-                        continue;
+                    if (needolinZone != null) {
+                        zoneAction = needolinZone;
+                    } else {
+                        triggerZones ??= TriggerComponentZones(fsm);
+                        if (triggerZones.Length == 0) {
+                            continue;
+                        }
+
+                        zones = triggerZones;
                     }
 
-                    zoneAction = needolinZone;
                     afterNeedolin = true;
                 }
 
                 foreach (var transition in state.Transitions) {
                     if (transition == null || string.IsNullOrEmpty(transition.EventName) ||
                         afterNeedolin && transition.EventName == "FINISHED") {
+                        continue;
+                    }
+
+                    // Con el disparador de C# solo cuentan las escenas, nunca un jefe
+                    if (zones != null && (health != null || !TakesControl(fsm.Fsm, transition.ToState, 0))) {
                         continue;
                     }
 
@@ -283,7 +315,8 @@ internal sealed class SharedScenes {
                         Id = LootSeeds.Fnv(path), Fsm = fsm, State = state.Name, Event = transition.EventName,
                         Label = (boss ? "jefe " : "") +
                                 $"{fsm.gameObject.name}/{fsm.FsmName} {state.Name} -{transition.EventName}-> {transition.ToState}",
-                        Zones = ZonesOf(fsm, zoneAction), IsBossStart = boss, ToState = transition.ToState
+                        Zones = zones ?? ZonesOf(fsm, zoneAction), IsBossStart = boss, ToState = transition.ToState,
+                        ReachBelow = zones != null ? TriggerReachBelow : 0f
                     };
                     if (_byId.ContainsKey(start.Id)) {
                         continue;
@@ -334,6 +367,18 @@ internal sealed class SharedScenes {
 
         return null;
     }
+
+    /// <summary>
+    /// Los colliders de los disparadores de C# (<c>TriggerEnterEvent</c>) dentro del objeto de la FSM, que le mandan su
+    /// evento al entrar Hornet. Vacío si no tiene.
+    /// </summary>
+    private static Collider2D[] TriggerComponentZones(PlayMakerFSM fsm) =>
+        fsm.GetComponentsInChildren<MonoBehaviour>(true)
+            .Where(m => m != null && m.GetType().Name == "TriggerEnterEvent")
+            .SelectMany(m => m.GetComponents<Collider2D>())
+            .Where(c => c != null && c.isTrigger)
+            .Distinct()
+            .ToArray();
 
     /// <summary>
     /// Los colliders de la zona: los del objeto al que mira la acción (su dueño, un objeto o el componente del disparador)
@@ -735,7 +780,6 @@ internal sealed class SharedScenes {
         }
     }
 
-    /// <summary>Si Hornet sigue en la zona de la escena que espera (con un margen, para no cortar por un paso).</summary>
     /// <summary>Si Hornet sigue en la zona de lo que espera (con margen, para no soltarlo por un paso o un empujón).</summary>
     private static bool HeroInZone(Pending pending) {
         var hero = HeroController.instance;
@@ -755,6 +799,10 @@ internal sealed class SharedScenes {
         foreach (var zone in zones) {
             var bounds = zone.bounds;
             bounds.Expand(new Vector3(margin * 2f, margin * 2f, 1000f));
+            if (start.ReachBelow > 0f) {
+                bounds.SetMinMax(bounds.min - new Vector3(TriggerReachSide, start.ReachBelow, 0f),
+                    bounds.max + new Vector3(TriggerReachSide, 0f, 0f));
+            }
             if (bounds.Contains(new Vector3(position.x, position.y, bounds.center.z))) {
                 return true;
             }

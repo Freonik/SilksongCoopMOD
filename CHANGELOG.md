@@ -28,7 +28,8 @@
   of waiting for it to end. And whoever reaches act 3 without having lived it (they joined later) gets their own
   wake-up when they enter the world.
 - **Memories together:** touching a silk heart or opening a thread memory with the Needolin also waits for everyone to
-  be close, and then everyone enters the same memory at once.
+  be close, and then everyone enters the same memory at once. The orb that closes it waits too: whoever touches it
+  first waits on the platform below, and when the others arrive everyone collects it together and returns at once.
 
 ## Unreleased (0.24.0)
 

@@ -29,7 +29,8 @@
   ve también, en vez de esperar a que acabe. Y quien llega al acto 3 sin haberlo vivido (se unió después) ve su propio
   despertar al entrar en el mundo.
 - **Memorias juntos:** tocar un corazón de seda o abrir una memoria del hilo con la aguja también espera a que todos
-  estén al lado, y después entran todos a la vez en la misma memoria.
+  estén al lado, y después entran todos a la vez en la misma memoria. El orbe que la cierra también espera: quien lo
+  toca primero aguarda en la plataforma de abajo, y al llegar los demás lo recogen todos juntos y vuelven a la vez.
 
 ## Sin publicar (0.24.0)
 
