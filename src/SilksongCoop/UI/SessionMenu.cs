@@ -72,6 +72,8 @@ internal sealed class SessionMenu : GameStyledMenu {
 
     private Text _ownRosaries;
     private MenuButton _amountButton;
+    private MenuButton _quickChatButton;
+    private MenuButton _capeButton;
     private int _amountIndex = 2;
     private readonly Text[] _partnerTexts = new Text[MaxPartnerRows];
     private readonly GameObject[] _partnerRows = new GameObject[MaxPartnerRows];
@@ -434,6 +436,17 @@ internal sealed class SessionMenu : GameStyledMenu {
         var help = AddRow(page, "Help", 84, RowSpacing);
         AddButton(help, Lang.T("Desatascar", "Unstuck"), () => Resume(CoopRunner.Instance?.Travel.RequestUnstuck()), 34, 420);
         AddButton(help, Lang.T("Recargar la sala", "Reload room"), () => Resume(CoopRunner.Instance?.Travel.RequestReload()), 34, 460);
+        // Ajuste de este PC, no del mundo: cada jugador decide si usa el stick derecho con el mapa para avisar
+        var own = AddRow(page, "Own", 84, RowSpacing);
+        _quickChatButton = AddButton(own, string.Empty, () => {
+            QuickChat.SetEnabled(!QuickChat.Enabled);
+            Refresh();
+        }, 34, 560);
+        // También de este PC: los demás lo ven en su marioneta
+        _capeButton = AddButton(own, string.Empty, () => {
+            CapeColor.Next();
+            Refresh();
+        }, 34, 560);
         _partnersMessage = AddParagraph(page, 30);
     }
 
@@ -668,6 +681,9 @@ internal sealed class SessionMenu : GameStyledMenu {
         var amount = RosaryAmounts[_amountIndex];
         SetButtonText(_amountButton, amount == 0 ? Lang.T("Cantidad: todos", "Amount: all")
             : Lang.F("Cantidad: {0}", "Amount: {0}", amount));
+        SetButtonText(_quickChatButton, QuickChat.Enabled ? Lang.T("Mensajes rápidos: Sí", "Quick messages: Yes")
+            : Lang.T("Mensajes rápidos: No", "Quick messages: No"));
+        SetButtonText(_capeButton, Lang.F("Color de la capa: {0}", "Cloak color: {0}", CapeColor.Name(CapeColor.Current)));
         // Cada resultado nuevo se muestra, aunque su texto sea igual al anterior (dos regalos iguales seguidos)
         if (runner.Gifts.MessageCount != _lastGiftCount) {
             _lastGiftCount = runner.Gifts.MessageCount;

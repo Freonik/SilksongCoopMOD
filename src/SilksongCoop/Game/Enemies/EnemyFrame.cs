@@ -347,19 +347,33 @@ internal static class EnemyFrame {
     }
 
     // =====================================================================================================
-    // Dueños: sceneHash, n × (id, jugador)
+    // Dueños: sceneHash, n × (id, jugador, número de asignación)
     // =====================================================================================================
 
-    public static bool ReadControl(PacketReader reader, out ushort sceneHash, List<KeyValuePair<uint, ushort>> into) {
+    /// <summary>Bytes de cada entrada del reparto: id (4), jugador (2) y número de asignación (4).</summary>
+    public const int ControlEntryBytes = 10;
+
+    public static void WriteControlHeader(PacketWriter writer, ushort sceneHash, int count) {
+        writer.WriteUShort(sceneHash);
+        writer.WriteByte((byte) count);
+    }
+
+    public static void WriteControl(PacketWriter writer, uint id, ushort controller, uint epoch) {
+        writer.WriteUInt(id);
+        writer.WriteUShort(controller);
+        writer.WriteUInt(epoch);
+    }
+
+    public static bool ReadControl(PacketReader reader, out ushort sceneHash, List<(uint Id, ushort Controller, uint Epoch)> into) {
         into.Clear();
         sceneHash = reader.ReadUShort();
         var count = reader.ReadByte();
-        if (count > MaxEntriesPerMessage) {
+        if (count > MaxEntriesPerMessage || reader.Remaining < count * ControlEntryBytes) {
             return false;
         }
 
         for (var i = 0; i < count; i++) {
-            into.Add(new KeyValuePair<uint, ushort>(reader.ReadUInt(), reader.ReadUShort()));
+            into.Add((reader.ReadUInt(), reader.ReadUShort(), reader.ReadUInt()));
         }
 
         return true;
@@ -550,6 +564,14 @@ internal static class EnemyFrame {
         /// <summary>A quién va (el nuevo dueño).</summary>
         public ushort To;
 
+        /// <summary>
+        /// Número de la asignación en la que el remitente movía el enemigo, si lo sabía (ver <c>OwnershipEpoch</c>): quien
+        /// lo recibe solo lo usa si es el de la asignación anterior a la suya.
+        /// </summary>
+        public bool EpochKnown;
+
+        public uint Epoch;
+
         public float VelocityX;
         public float VelocityY;
 
@@ -560,6 +582,8 @@ internal static class EnemyFrame {
             writer.WriteUShort(SceneHash);
             writer.WriteUInt(Id);
             writer.WriteUShort(To);
+            writer.WriteBool(EpochKnown);
+            writer.WriteUInt(Epoch);
             writer.WriteFloat(VelocityX);
             writer.WriteFloat(VelocityY);
             var count = Math.Min(States.Count, MaxHandoverFsms);
@@ -575,6 +599,8 @@ internal static class EnemyFrame {
             SceneHash = reader.ReadUShort();
             Id = reader.ReadUInt();
             To = reader.ReadUShort();
+            EpochKnown = reader.ReadBool();
+            Epoch = reader.ReadUInt();
             VelocityX = reader.ReadFloat();
             VelocityY = reader.ReadFloat();
             var count = reader.ReadByte();

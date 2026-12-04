@@ -57,6 +57,9 @@ public static partial class Program {
         RunLogSummaryTests();
         RunGameBuildTests();
         RunHostOptionTests();
+        RunPartnerMapTests();
+        RunOwnershipEpochTests();
+        RunDesyncTests();
         RunSoundTests();
         RunReviveTests();
         RunCocoonTests();

@@ -28,6 +28,12 @@ internal sealed class Settings {
     /// </summary>
     public string PlayerKey = string.Empty;
 
+    /// <summary>Si este PC envía mensajes rápidos con las teclas 1 a 4 o L3/R3 y el stick derecho (los de los demás siempre llegan).</summary>
+    public bool QuickMessages = true;
+
+    /// <summary>Color de la capa de la Hornet de este PC (índice de <see cref="Game.Features.CapeColor"/>; 0, el rojo de siempre).</summary>
+    public int CapeColor;
+
     public static Settings Current { get; private set; } = new();
 
     private static string FilePath => Path.Combine(Paths.BepInExRootPath, FileName);
@@ -80,6 +86,10 @@ internal sealed class Settings {
         LastAddress = (LastAddress ?? string.Empty).Trim();
         if (Port is <= 0 or >= 65536) {
             Port = Game.CoopRunner.DefaultPort;
+        }
+
+        if (CapeColor < 0 || CapeColor >= Game.Features.CapeColor.Count) {
+            CapeColor = 0;
         }
     }
 }

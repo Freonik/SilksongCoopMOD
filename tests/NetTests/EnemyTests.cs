@@ -42,15 +42,19 @@ public static partial class Program {
             "el segundo estado no llegó igual");
 
         writer = NewReviveWriter(buffer);
-        writer.WriteUShort(77);
-        writer.WriteByte(2);
-        writer.WriteUInt(10);
-        writer.WriteUShort(1);
-        writer.WriteUInt(11);
-        writer.WriteUShort(2);
-        var control = new List<KeyValuePair<uint, ushort>>();
+        EnemyFrame.WriteControlHeader(writer, 77, 2);
+        EnemyFrame.WriteControl(writer, 10, 1, 5);
+        EnemyFrame.WriteControl(writer, 11, 2, uint.MaxValue);
+        var control = new List<(uint Id, ushort Controller, uint Epoch)>();
         Assert(EnemyFrame.ReadControl(NewReviveReader(buffer, writer.Length), out scene, control) && control.Count == 2 &&
-               control[1].Key == 11 && control[1].Value == 2, "los dueños no llegaron igual");
+               control[0].Epoch == 5 && control[1].Id == 11 && control[1].Controller == 2 && control[1].Epoch == uint.MaxValue,
+            "los dueños no llegaron igual");
+
+        // Dice que trae 2 pero solo hay sitio para 1: se rechaza entero
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteControlHeader(writer, 77, 2);
+        EnemyFrame.WriteControl(writer, 10, 1, 5);
+        Assert(!EnemyFrame.ReadControl(NewReviveReader(buffer, writer.Length), out _, control), "aceptó un reparto cortado");
 
         var hit = new EnemyFrame.Hit {
             SceneHash = 77, Id = 9, Controller = 2, Damage = 13, AttackType = 4, NailElement = 1, SpecialType = 2,
@@ -205,14 +209,16 @@ public static partial class Program {
         Assert(!EnemyFrame.ReadHealth(NewReviveReader(buffer, writer.Length), out scene, out kind, health),
             "un tipo de vida desconocido no se rechazó");
 
-        var handover = new EnemyFrame.Handover { SceneHash = 77, Id = 3, To = 2, VelocityX = -4f, VelocityY = 1f };
+        var handover = new EnemyFrame.Handover {
+            SceneHash = 77, Id = 3, To = 2, EpochKnown = true, Epoch = 41, VelocityX = -4f, VelocityY = 1f
+        };
         handover.States.Add(new KeyValuePair<string, string>("Control", "Attack Antic"));
         handover.States.Add(new KeyValuePair<string, string>("Berry Sprite", ""));
         writer = NewReviveWriter(buffer);
         handover.Write(writer);
         var handoverRead = new EnemyFrame.Handover();
         Assert(handoverRead.Read(NewReviveReader(buffer, writer.Length)) && handoverRead.To == 2 &&
-               handoverRead.VelocityX == -4f && handoverRead.States.Count == 2 &&
+               handoverRead.EpochKnown && handoverRead.Epoch == 41 && handoverRead.VelocityX == -4f && handoverRead.States.Count == 2 &&
                handoverRead.States[0].Value == "Attack Antic" && handoverRead.States[1].Value == "",
             "el traspaso no llegó igual");
     }
@@ -279,6 +285,8 @@ public static partial class Program {
         writer.WriteUShort(1);
         writer.WriteUInt(1);
         writer.WriteUShort(1);
+        writer.WriteBool(false);
+        writer.WriteUInt(0);
         writer.WriteFloat(0f);
         writer.WriteFloat(0f);
         writer.WriteByte(EnemyFrame.MaxHandoverFsms + 1);

@@ -138,6 +138,10 @@ internal sealed partial class PlayerSync {
         return false;
     }
 
+    /// <summary>El sprite principal de la marioneta de un jugador remoto (para el color de la capa).</summary>
+    public tk2dSprite AvatarSprite(ushort id) =>
+        _remotes.TryGetValue(id, out var remote) && remote.Avatar != null ? remote.Avatar.MainSprite : null;
+
     /// <summary>El cuerpo de la marioneta de un jugador remoto (para quien pregunte quién golpeó).</summary>
     public GameObject AvatarBody(ushort id) =>
         _remotes.TryGetValue(id, out var remote) && remote.Avatar?.Body != null ? remote.Avatar.Body.gameObject : null;

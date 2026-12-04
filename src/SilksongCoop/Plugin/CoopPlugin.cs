@@ -18,7 +18,7 @@ public sealed class CoopPlugin : BaseUnityPlugin {
     public const string ModName = "SilksongCoop";
 
     /// <summary>Versión del mod; va a la par con <c>Version</c> del .csproj.</summary>
-    public const string ModVersion = "0.10.0";
+    public const string ModVersion = "0.11.0";
 
     /// <summary>Si el mod está activo (versión del juego comprobada y sin errores al arrancar).</summary>
     public static bool Active { get; private set; }
@@ -65,6 +65,7 @@ public sealed class CoopPlugin : BaseUnityPlugin {
         Settings.Load();
         Game.World.CoopSaves.Install(harmony);
         Game.CoopRunner.Create(harmony);
+        PatchAudit.Report(harmony);
         Active = true;
     }
 

@@ -240,8 +240,8 @@ internal static class CoopSaves {
     }
 
     /// <summary>
-    /// Lo que el juego hace con la partida antes de guardarla (<c>GameManager.PreparePlayerDataForSave</c>), sin la parte
-    /// de logros (que no es de la partida): tiempo jugado, versión y cuenta de completado.
+    /// Prepara la partida antes de guardarla como lo hace el juego, sin la parte de logros (que no es de la partida):
+    /// tiempo jugado, versión y cuenta de completado.
     /// </summary>
     private static void PreparePlayerData(GameManager gm, PlayerData playerData) {
         gm.FixUpSaveState();

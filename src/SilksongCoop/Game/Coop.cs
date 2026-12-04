@@ -184,6 +184,39 @@ public static class Coop {
         return CoopRunner.Instance != null && CoopRunner.Instance.Players.TryGetAvatarPosition(id, out position);
     }
 
+    /// <summary>Pone el color de la capa de este PC (índice; lo guarda como el botón del menú).</summary>
+    public static string SetCapeColor(int color) {
+        if (color < 0 || color >= Features.CapeColor.Count) {
+            return "color fuera de rango";
+        }
+
+        Util.Settings.Current.CapeColor = color;
+        Util.Settings.Save();
+        return Features.CapeColor.Name(color);
+    }
+
+    /// <summary>
+    /// Diagnóstico del color de la capa: gira el tono (-1 a 1) del sprite de Hornet (0) o de la marioneta de ese jugador con
+    /// la palabra clave <c>CAN_HUESHIFT</c> del propio sombreado del juego. NaN lo apaga.
+    /// </summary>
+    public static string TestHue(ushort id, float hue) {
+        var sprite = id == 0
+            ? HeroController.instance != null ? HeroController.instance.GetComponent<tk2dSprite>() : null
+            : CoopRunner.Instance?.Players.AvatarSprite(id);
+        if (sprite == null) {
+            return "sin sprite";
+        }
+
+        if (float.IsNaN(hue)) {
+            sprite.DisableKeyword("CAN_HUESHIFT");
+            return "apagado";
+        }
+
+        sprite.EnableKeyword("CAN_HUESHIFT");
+        sprite.SetFloat(UnityEngine.Shader.PropertyToID("_HueShift"), hue);
+        return $"tono {hue} en {sprite.name}";
+    }
+
     /// <summary>Si un renderer de este PC está en el espejo que ven los demás (Hornet o algo que ella creó).</summary>
     public static bool MirrorCovers(UnityEngine.Renderer renderer) =>
         CoopRunner.Instance != null && CoopRunner.Instance.Players.Visuals.Covers(renderer);
@@ -231,10 +264,24 @@ public static class Coop {
         return text.ToString();
     }
 
-    /// <summary>Resumen del espejo: lo que se envía y lo que se dibuja de los compañeros.</summary>
     /// <summary>Lo que se capturó de los sonidos de Hornet local (para el diagnóstico).</summary>
     public static string DescribeSounds() =>
         CoopRunner.Instance != null ? CoopRunner.Instance.Players.DescribeSounds() : "sin coop";
+
+    /// <summary>
+    /// Cambia una entrada solo en el resumen de desincronía de este PC (el juego no cambia), para ver que se detecta;
+    /// «clear» lo deshace.
+    /// </summary>
+    public static string DesyncBreak(string key, string value) =>
+        CoopRunner.Instance != null ? CoopRunner.Instance.Desync.TestBreak(key, value) : "sin coop";
+
+    /// <summary>Fuerza la comparación de desincronía y registra el resultado.</summary>
+    public static string DesyncCompare() =>
+        CoopRunner.Instance != null ? CoopRunner.Instance.Desync.TestCompare() : "sin coop";
+
+    /// <summary>Manda un mensaje rápido (0 aquí, 1 ayuda, 2 espera, 3 a por él) como si se eligiera con el stick.</summary>
+    public static string QuickMessage(byte kind) =>
+        CoopRunner.Instance?.Chat == null ? "sin coop" : CoopRunner.Instance.Chat.Send(kind) ? "enviado" : "no se pudo (espera o sin sesión)";
 
     public static string DescribeRevive() =>
         CoopRunner.Instance != null && CoopRunner.Instance.Revive != null ? CoopRunner.Instance.Revive.Describe() : "sin coop";

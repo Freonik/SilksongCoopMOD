@@ -41,6 +41,15 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Cómo está cada jugador (vida, seda, rosarios, zona) para el panel y los regalos.</summary>
     public PartnerVitals Vitals { get; } = new();
 
+    public PartnerMap Map { get; } = new();
+
+    /// <summary>Mensajes rápidos y marcas para los compañeros.</summary>
+    public QuickChat Chat { get; } = new();
+    public CapeColor Cape { get; } = new();
+
+    /// <summary>Detector de desincronía (solo diagnóstico).</summary>
+    public DesyncCheck Desync { get; } = new();
+
     /// <summary>HUD de los compañeros (vida, seda, estado y flechas), con la interfaz uGUI del mod.</summary>
     public PartnerHud Hud { get; } = new();
 
@@ -292,6 +301,10 @@ internal sealed class CoopRunner : MonoBehaviour {
         Players.Detach();
         World.Detach();
         Vitals.Detach();
+        Map.Detach();
+        Desync.Detach();
+        Chat.Detach();
+        Cape.Detach();
         Hud.Detach();
         Connection.Detach();
         Gifts.Detach();
@@ -313,6 +326,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         World.Attach(session);
         HostSettings.Attach(session);
         Vitals.Attach(session);
+        Map.Attach(session);
+        Desync.Attach(session);
         Hud.Attach(session, Vitals, Players);
         Connection.Attach(session);
         Gifts.Attach(session, Vitals);
@@ -321,6 +336,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         Cocoons.Attach(session);
         Captures.Attach(session);
         Enemies.Attach(session, Players, Vitals);
+        Chat.Attach(session, Enemies);
+        Cape.Attach(session, Players);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {
@@ -440,6 +457,30 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         try {
+            Map.LateUpdate();
+        } catch (Exception e) {
+            Log.Error("Los compañeros en el mapa", e);
+        }
+
+        try {
+            Desync.Update(scene);
+        } catch (Exception e) {
+            Log.Error("El detector de desincronía", e);
+        }
+
+        try {
+            Chat.Update(scene);
+        } catch (Exception e) {
+            Log.Error("Los mensajes rápidos", e);
+        }
+
+        try {
+            Cape.LateUpdate();
+        } catch (Exception e) {
+            Log.Error("El color de la capa", e);
+        }
+
+        try {
             Players.SendLocalState(Time.unscaledTimeAsDouble);
         } catch (Exception e) {
             Log.Error("El estado local", e);
@@ -466,6 +507,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         try {
             HostSettings.Update();
             Vitals.Update();
+            Map.Update();
             Travel.Update();
         } catch (Exception e) {
             Log.Error("El estado de los compañeros o los viajes", e);

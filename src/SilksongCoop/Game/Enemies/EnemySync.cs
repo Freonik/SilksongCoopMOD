@@ -104,6 +104,12 @@ internal sealed partial class EnemySync {
 
     private sealed class Enemy {
         public uint Id;
+
+        /// <summary>Número de asignación (ver <see cref="OwnershipEpoch"/>): decide qué traspaso vale en cada cambio.</summary>
+        public OwnershipEpoch Ownership;
+
+        /// <summary>Invocado o creado después de mirar la sala: viene y va, no entra en el resumen de desincronía.</summary>
+        public bool CameLater;
         public string Path;
         public HealthManager Health;
         public GameObject Root;
@@ -296,11 +302,11 @@ internal sealed partial class EnemySync {
 
     private readonly Dictionary<uint, Enemy> _enemies = new();
     private readonly Dictionary<HealthManager, Enemy> _byHealth = new();
-    private readonly Dictionary<uint, ushort> _pendingControl = new();
+    private readonly Dictionary<uint, (ushort Controller, uint Epoch)> _pendingControl = new();
     private readonly HashSet<uint> _pendingDead = new();
     private readonly Dictionary<tk2dSpriteAnimation, Dictionary<tk2dSpriteAnimationClip, ushort>> _clipIndex = new();
     private readonly List<EnemyFrame.Entry> _readStates = new();
-    private readonly List<KeyValuePair<uint, ushort>> _readControl = new();
+    private readonly List<(uint Id, ushort Controller, uint Epoch)> _readControl = new();
     private readonly List<EnemyFrame.Health> _readHealth = new();
     private readonly List<Enemy> _batch = new();
     private readonly EnemyFrame.Hit _readHit = new();
@@ -642,7 +648,8 @@ internal sealed partial class EnemySync {
             Body = health.GetComponent<Rigidbody2D>(),
             Collider = health.GetComponent<Collider2D>(),
             Thread = health.GetComponent<BlackThreadState>(),
-            Controller = summonId != 0 ? summonController : OwnerOfScene()
+            Controller = summonId != 0 ? summonController : OwnerOfScene(),
+            CameLater = summonId != 0 || _scanned
         };
         AdoptChildSprite(enemy);
         _enemies[id] = enemy;
@@ -668,9 +675,10 @@ internal sealed partial class EnemySync {
             // Uno que aparece después del escaneo (los demás se clasifican al terminar, con la sala ya mirada)
             ClassifyBoss(enemy);
         }
-        if (summonId == 0 && _pendingControl.TryGetValue(id, out var controller)) {
+        if (summonId == 0 && _pendingControl.TryGetValue(id, out var pendingControl)) {
             _pendingControl.Remove(id);
-            enemy.Controller = controller;
+            enemy.Ownership.Observe(pendingControl.Epoch);
+            enemy.Controller = pendingControl.Controller;
         }
 
         if (_pendingDead.Remove(id)) {
@@ -1405,17 +1413,41 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        foreach (var pair in _readControl) {
-            if (!_session.TryGetPlayer(pair.Value, out _)) {
+        foreach (var entry in _readControl) {
+            if (!_session.TryGetPlayer(entry.Controller, out _)) {
                 continue;
             }
 
-            if (_enemies.TryGetValue(pair.Key, out var enemy)) {
-                SetController(enemy, pair.Value);
-            } else if (_pendingControl.Count < MaxPending) {
-                _pendingControl[pair.Key] = pair.Value;
+            if (_enemies.TryGetValue(entry.Id, out var enemy)) {
+                ApplyControl(enemy, entry.Controller, entry.Epoch);
+            } else {
+                // Aún no creado aquí: se aplica al crearse (si ya había uno pendiente, vale el más nuevo)
+                var hasPending = _pendingControl.TryGetValue(entry.Id, out var pending);
+                if ((hasPending && OwnershipEpoch.Compare(entry.Epoch, pending.Epoch) >= 0) ||
+                    (!hasPending && _pendingControl.Count < MaxPending)) {
+                    _pendingControl[entry.Id] = (entry.Controller, entry.Epoch);
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// Un reparto que llega del dueño de la sala, con su número de asignación: uno más viejo que el conocido se ignora
+    /// (llegó tarde, tras otro cambio).
+    /// </summary>
+    private void ApplyControl(Enemy enemy, ushort controller, uint epoch) {
+        var verdict = enemy.Ownership.Observe(epoch);
+        if (verdict == EpochVerdict.Stale) {
+            Log.Info($"{enemy.Root.name}: reparto con número {epoch}, pero ya se conocía el {enemy.Ownership.Current}: se ignora");
+            return;
+        }
+
+        // Número nuevo sin cambio de controlador según este PC: no se sabe cuál fue la asignación anterior
+        if (verdict == EpochVerdict.Newer && enemy.Controller == controller) {
+            enemy.Ownership.ForgetPrevious();
+        }
+
+        SetController(enemy, controller);
     }
 
     private void SetController(Enemy enemy, ushort controller) {
@@ -1431,7 +1463,8 @@ internal sealed partial class EnemySync {
         }
 
         if (previous == me && controller != me && !enemy.Puppet) {
-            SendHandoverTo(enemy, controller);
+            // El traspaso lleva el número de la asignación en la que este PC lo movía: la anterior a la que empieza
+            SendHandoverTo(enemy, controller, enemy.Ownership.PreviousKnown, enemy.Ownership.Previous);
             MakePuppet(enemy);
             Log.Info($"Suelto {enemy.Root.name} → {controller}");
         } else if (controller == me && enemy.Puppet) {
@@ -1494,8 +1527,14 @@ internal sealed partial class EnemySync {
     /// </summary>
     private static string HandoverKey(PlayMakerFSM fsm) => fsm.name + "/" + fsm.FsmName;
 
-    private void SendHandoverTo(Enemy enemy, ushort to) {
-        var handover = new EnemyFrame.Handover { SceneHash = _sceneHash, Id = enemy.Id, To = to };
+    /// <summary>
+    /// Sin número (<paramref name="epochKnown"/> falso) el que lo recibe lo acepta siempre: así va el de un enemigo que
+    /// vuelve a la vida aquí y lo sigue moviendo otro PC, que no es un cambio de asignación.
+    /// </summary>
+    private void SendHandoverTo(Enemy enemy, ushort to, bool epochKnown = false, uint epoch = 0) {
+        var handover = new EnemyFrame.Handover {
+            SceneHash = _sceneHash, Id = enemy.Id, To = to, EpochKnown = epochKnown, Epoch = epoch
+        };
         if (enemy.Body != null) {
             handover.VelocityX = enemy.Body.linearVelocity.x;
             handover.VelocityY = enemy.Body.linearVelocity.y;
@@ -1517,9 +1556,20 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        if (_enemies.TryGetValue(_readHandover.Id, out var enemy) && enemy.Controller == _session.LocalId) {
-            TakeControl(enemy, _readHandover, $"traspaso de {from.Id}");
+        if (!_enemies.TryGetValue(_readHandover.Id, out var enemy) || enemy.Controller != _session.LocalId) {
+            return;
         }
+
+        // El mismo remitente puede aparecer dos veces como anterior (A→B→A→D rápido): solo vale el traspaso de la
+        // asignación inmediatamente anterior a la de este PC; si no, se sigue sin traspaso al acabar la espera
+        if (!enemy.Ownership.AcceptsHandover(_readHandover.EpochKnown, _readHandover.Epoch)) {
+            _staleHandovers++;
+            Log.Info($"{enemy.Root.name}: traspaso de {from.Id} de la asignación {_readHandover.Epoch}, pero la anterior " +
+                     $"era la {enemy.Ownership.Previous}: se descarta");
+            return;
+        }
+
+        TakeControl(enemy, _readHandover, $"traspaso de {from.Id}");
     }
 
     private void OnHealth(SessionPlayer from, PacketReader reader) {
@@ -1679,7 +1729,8 @@ internal sealed partial class EnemySync {
     // =====================================================================================================
 
     private readonly List<KeyValuePair<ushort, Vector2>> _candidates = new();
-    private readonly List<KeyValuePair<uint, ushort>> _changes = new();
+    private readonly List<(uint Id, ushort Controller, uint Epoch)> _changes = new();
+    private int _staleHandovers;
 
     private void Assign(float now) {
         _candidates.Clear();
@@ -1729,20 +1780,20 @@ internal sealed partial class EnemySync {
             }
 
             if (target != enemy.Controller) {
-                _changes.Add(new KeyValuePair<uint, ushort>(enemy.Id, target));
-            } else if (resendAll) {
-                _changes.Add(new KeyValuePair<uint, ushort>(enemy.Id, enemy.Controller));
+                // Cambio de controlador: estrena un número de asignación (sigue la cuenta del más alto que conoce)
+                _changes.Add((enemy.Id, target, enemy.Ownership.Advance()));
+            } else if (resendAll && enemy.Ownership.Known) {
+                // Sin número no hay ningún cambio que repetir: nadie lo movió aparte de quien lo tiene desde el principio
+                _changes.Add((enemy.Id, enemy.Controller, enemy.Ownership.Current));
             }
         }
 
         for (var start = 0; start < _changes.Count; start += EnemyFrame.MaxEntriesPerMessage) {
             var count = Math.Min(EnemyFrame.MaxEntriesPerMessage, _changes.Count - start);
             var writer = _session.Begin(Control);
-            writer.WriteUShort(_sceneHash);
-            writer.WriteByte((byte) count);
+            EnemyFrame.WriteControlHeader(writer, _sceneHash, count);
             for (var i = start; i < start + count; i++) {
-                writer.WriteUInt(_changes[i].Key);
-                writer.WriteUShort(_changes[i].Value);
+                EnemyFrame.WriteControl(writer, _changes[i].Id, _changes[i].Controller, _changes[i].Epoch);
             }
 
             _session.End();
@@ -1750,12 +1801,12 @@ internal sealed partial class EnemySync {
 
         // Y aquí mismo (el mensaje no vuelve a quien lo manda)
         foreach (var change in _changes) {
-            if (_enemies.TryGetValue(change.Key, out var enemy)) {
-                if (enemy.Controller != change.Value) {
-                    Log.Info($"Reparto: {enemy.Root.name} {enemy.Controller} → {change.Value}");
+            if (_enemies.TryGetValue(change.Id, out var enemy)) {
+                if (enemy.Controller != change.Controller) {
+                    Log.Info($"Reparto: {enemy.Root.name} {enemy.Controller} → {change.Controller} (asignación {change.Epoch})");
                 }
 
-                SetController(enemy, change.Value);
+                SetController(enemy, change.Controller);
             }
         }
     }
@@ -1844,7 +1895,7 @@ internal sealed partial class EnemySync {
         }
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
-                    $"aplicados {_hitsApplied}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, golpes pasados al director {_directorEventsForwarded}, creados por directores seguidos {_directorSpawnsShown}, sobrantes {_directorSpawnsHidden}, muertes recibidas {_deathsReceived}, tomas {_takeovers}, jefes empezados por zona {_rangeStarts}, FSM de marionetas reapagadas {_puppetFsmsStopped}, carpetas encendidas como en el dueño {_ancestorsActivated}, escondidos como en el dueño {_hiddenByOwner}, elecciones de la sala avisadas {_choicesSent}, tomadas {_choicesApplied}; sonidos enviados {_soundsSent}, " +
+                    $"aplicados {_hitsApplied}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, golpes pasados al director {_directorEventsForwarded}, creados por directores seguidos {_directorSpawnsShown}, sobrantes {_directorSpawnsHidden}, muertes recibidas {_deathsReceived}, tomas {_takeovers}, jefes empezados por zona {_rangeStarts}, FSM de marionetas reapagadas {_puppetFsmsStopped}, carpetas encendidas como en el dueño {_ancestorsActivated}, escondidos como en el dueño {_hiddenByOwner}, traspasos viejos descartados {_staleHandovers}, elecciones de la sala avisadas {_choicesSent}, tomadas {_choicesApplied}; sonidos enviados {_soundsSent}, " +
                     $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}; de marionetas al dueño {_eventsToOwner}, recibidos {_eventsFromPuppets}; reclamos enviados {_claimsSent}, recibidos {_claimsReceived}; marcas de jefe enviadas {_flagsSent}, puestas {_flagsApplied}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {

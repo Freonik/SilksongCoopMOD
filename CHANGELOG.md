@@ -2,6 +2,30 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.11.0)
+
+- **Partners on the map:** with the map open (the quick map or the inventory map, zoomed into the area), each partner
+  shows up as a compass in their color with their name below, in the room and spot where they are, and in red when they
+  are down. Like your own compass, it has to be equipped: whoever wears it shows up on the others' maps and sees the
+  ones who wear it too. Only in rooms you have already mapped. The host can drop the compass requirement ("Partners on the
+  map without a compass") or turn it off ("Show partners on the map").
+- **Safer changes of who moves an enemy:** each change carries a number, so a late message from an earlier change can no
+  longer leave the enemy in an old state when it changes hands several times in a row.
+- **Desync detector:** every few seconds, the host compares with each guest in their room what has to be the same for
+  everyone (which enemies are still alive and who moves each one). If something differs twice in a row, the log says
+  exactly what. Diagnostics only: it changes nothing in the game, but it helps a lot when fixing a reported bug.
+- **The log tells you if a hook into the game is missing:** at startup it counts the game methods the mod uses and
+  names any that are missing (for example, after a game update).
+- **Quick messages:** with keys 1 to 4, or on a controller by clicking a stick (L3 or R3) and tilting the right one, you
+  can alert your partners: "Over here!" marks your spot, "Get it!" marks the nearest enemy (the mark follows it), and
+  "Help!" and "Wait!" are just the alert. Everyone sees the alert with your name, and those in your room see the mark in
+  your color for a few seconds. A key or button you bound to a game action sends nothing. Turn them off in Multiplayer →
+  Partners → "Quick messages".
+- **Cloak color:** in Multiplayer › Partners, everyone picks the color of their Hornet's cloak (red, orange, yellow,
+  green, teal, blue, purple or pink) and the others see it that way, including anyone who joins later. It helps tell
+  everyone apart. Only the cloak changes: the mask and body stay the same.
+- Protocol 9: everyone needs 0.11.0.
+
 ## Unreleased (0.10.0)
 
 - **Joining a boss fight or an arena late now catches you up:** when you enter the room, the fight's controller moves

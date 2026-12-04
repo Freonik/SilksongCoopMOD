@@ -2,6 +2,30 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.11.0)
+
+- **Compañeros en el mapa:** con el mapa abierto (el rápido o el del inventario, ampliado en la zona), cada compañero sale
+  como una brújula de su color con su nombre debajo, en la sala y el sitio en que está, y en rojo si está caído. Como la
+  brújula propia, hace falta llevarla puesta: el que la lleva sale en el mapa de los demás y ve a los que también la
+  llevan. Solo en salas que ya tienes dibujadas. El anfitrión puede quitar lo de la brújula («Compañeros en el mapa sin
+  brújula») o apagarlo («Ver a los compañeros en el mapa»).
+- **Cambios de quién mueve a un enemigo más seguros:** cada cambio lleva un número, y un aviso de un cambio anterior que
+  llega tarde ya no puede dejar al enemigo en un estado viejo cuando cambia de manos varias veces seguidas.
+- **Detector de desincronía:** cada pocos segundos, el anfitrión compara con cada invitado de su sala lo que debe ser
+  igual en todos (qué enemigos siguen vivos y quién mueve cada uno). Si algo difiere dos veces seguidas, el registro dice
+  exactamente qué. Solo diagnóstico: no cambia nada del juego, pero ayuda mucho a arreglar un fallo reportado.
+- **El registro dice si falta algún enlace con el juego:** al arrancar cuenta los métodos del juego que usa el mod y
+  avisa con su nombre si alguno no está (por ejemplo, tras una actualización del juego).
+- **Mensajes rápidos:** con las teclas 1 a 4, o en el mando pulsando un stick hacia dentro (L3 o R3) e inclinando el
+  derecho, se avisa a los compañeros: «¡Aquí!» marca tu sitio, «¡A por él!» marca el enemigo más cercano (la marca lo
+  sigue), y «¡Ayuda!» y «¡Espera!» son solo el aviso. Todos ven el aviso con tu nombre, y los de tu sala, la marca de tu
+  color durante unos segundos. Una tecla o un botón que asignaste a una acción del juego no envía nada. Se apagan en
+  Multijugador → Compañeros → «Mensajes rápidos».
+- **Color de la capa:** en Multijugador › Compañeros cada uno elige el color de la capa de su Hornet (rojo, naranja,
+  amarillo, verde, turquesa, azul, morado o rosa) y los demás la ven así, también quien entra después. Ayuda a
+  distinguir a cada una. Solo cambia la capa: la máscara y el cuerpo quedan igual.
+- Protocolo 9: hace falta que todos tengan la 0.11.0.
+
 ## Sin publicar (0.10.0)
 
 - **Quien entra tarde en una pelea de jefe o en una arena se pone al día:** al llegar a la sala, el control de la pelea

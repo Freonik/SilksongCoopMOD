@@ -5,7 +5,7 @@
 **A co-op mod for Hollow Knight: Silksong: play the whole world with your friends, on your local network or over the
 internet.**
 
-![Version](https://img.shields.io/badge/version-0.10.0-7fb2ff)
+![Version](https://img.shields.io/badge/version-0.11.0-7fb2ff)
 ![Status](https://img.shields.io/badge/status-in%20development-f0a86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Platform](https://img.shields.io/badge/platform-Windows-2f5fb3)
@@ -37,6 +37,7 @@ same thing at the same time:
 - **Minigames together** where the game allows it, with each player keeping their own score and prize.
 - **Nobody is moved without asking:** travelling or entering a cutscene with the group is always an offer.
 - **Cloak colors and skins** that the other players can see.
+- **Partners on the map and quick messages** ("Over here!", "Get it!", "Help!", "Wait!") with marks everyone sees.
 - **"Multiplayer" in the pause menu:** each partner's health and area, giving rosaries, going to a partner, getting
   unstuck, game settings and reporting a problem.
 - **Encrypted connection with a room code**, directly between the PCs. No servers of its own, no open ports.

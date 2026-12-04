@@ -112,9 +112,21 @@ internal static class HostSettings {
     public static readonly HostOption WholePartyOption = new("wholeParty", "Vida extra igual para toda la partida",
         "Same extra health for the whole party", YesNoEs, YesNoEn, 0);
 
+    /// <summary>Si cada compañero sale en el mapa de los demás (ver <see cref="PartnerMap"/>).</summary>
+    public static readonly HostOption PartnersOnMapOption = new("partnersOnMap", "Ver a los compañeros en el mapa",
+        "Show partners on the map", YesNoEs, YesNoEn, 0);
+
+    /// <summary>
+    /// Si se ven en el mapa aunque no lleven la brújula. Por defecto no: como la propia posición, la de un compañero la
+    /// da su brújula.
+    /// </summary>
+    public static readonly HostOption PartnersOnMapWithoutCompassOption = new("partnersOnMapNoCompass",
+        "Compañeros en el mapa sin brújula", "Partners on the map without a compass", YesNoEs, YesNoEn, 1);
+
     public static readonly HostOption[] Options = {
         PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench,
-        RespawnWithHostOption, GroupCaptureOption, BossHealthOption, EnemyHealthOption, WholePartyOption
+        RespawnWithHostOption, GroupCaptureOption, BossHealthOption, EnemyHealthOption, WholePartyOption, PartnersOnMapOption,
+        PartnersOnMapWithoutCompassOption
     };
 
     private static readonly int[] ReviveSeconds = { 1, 2, 3, 5 };
@@ -172,6 +184,12 @@ internal static class HostSettings {
 
     /// <summary>Si la vida extra cuenta a toda la partida (si no, a los compañeros de la sala).</summary>
     public static bool WholeParty => Values[IndexOf(WholePartyOption)] == 0;
+
+    /// <summary>Si los compañeros salen en el mapa.</summary>
+    public static bool PartnersOnMap => Values[IndexOf(PartnersOnMapOption)] == 0;
+
+    /// <summary>Si salen en el mapa aunque no lleven la brújula.</summary>
+    public static bool PartnersOnMapWithoutCompass => Values[IndexOf(PartnersOnMapWithoutCompassOption)] == 0;
 
     private static int Clamp(int value, int length) => Math.Max(0, Math.Min(length - 1, value));
 

@@ -20,6 +20,7 @@
         <Compile Include="..\..\src\SilksongCoop\Util\Log.cs" Link="Util\Log.cs" />
         <Compile Include="..\..\src\SilksongCoop\Plugin\GameBuild.cs" Link="Plugin\GameBuild.cs" />
         <Compile Include="..\..\src\SilksongCoop\Game\Features\HostOptionCodec.cs" Link="Game\HostOptionCodec.cs" />
+        <Compile Include="..\..\src\SilksongCoop\Game\Features\PartnerMapCodec.cs" Link="Game\PartnerMapCodec.cs" />
         <Compile Include="..\..\src\SilksongCoop\Game\Features\ReviveFrame.cs" Link="Game\ReviveFrame.cs" />
         <Compile Include="..\..\src\SilksongCoop\Game\Features\CocoonFrame.cs" Link="Game\CocoonFrame.cs" />
         <Compile Include="..\..\src\SilksongCoop\Game\Players\Sounds\SoundFrame.cs" Link="Game\SoundFrame.cs" />

@@ -5,7 +5,7 @@
 **Un mod cooperativo para Hollow Knight: Silksong: juega todo el mundo con tus amigos, en tu red local o por
 internet.**
 
-![Versión](https://img.shields.io/badge/versión-0.10.0-7fb2ff)
+![Versión](https://img.shields.io/badge/versión-0.11.0-7fb2ff)
 ![Estado](https://img.shields.io/badge/estado-en%20desarrollo-f0a86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows-2f5fb3)
@@ -37,6 +37,7 @@ mismo a la vez:
 - **Minijuegos juntos** donde el juego lo permite, cada uno con su puntuación y su premio.
 - **Nadie se mueve sin pedirlo:** viajar o entrar en una escena con el grupo siempre es una invitación.
 - **Colores de capa y skins** que ven los demás.
+- **Compañeros en el mapa y mensajes rápidos** («¡Aquí!», «¡A por él!», «¡Ayuda!», «¡Espera!») con marcas que ven todos.
 - **«Multijugador» en la pausa:** la vida y la zona de cada compañero, dar rosarios, ir a su lado, desatascarse,
   ajustes de la partida y reportar un problema.
 - **Conexión cifrada con código de partida**, directa entre los PCs. Sin servidores propios ni puertos abiertos.

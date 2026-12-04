@@ -1,0 +1,128 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
+using SilksongCoop.Util;
+
+namespace SilksongCoop.Plugin;
+
+/// <summary>
+/// Al arrancar, cuenta los métodos del juego que el mod parchea con Harmony y los compara con los que se esperan en las
+/// versiones comprobadas. Si falta alguno (una actualización del juego lo cambió de nombre o lo quitó), lo dice como error
+/// con su nombre: lo que dependa de él no funcionará, y así se sabe qué. Los que se ponen más tarde, al hacer falta, no
+/// cuentan aquí.
+/// </summary>
+internal static class PatchAudit {
+    /// <summary>Métodos parcheados al arrancar en las versiones comprobadas del juego (tipo.método).</summary>
+    private static readonly string[] Expected = {
+        "ActivateRandomChild.DoActivateRandomChildren",
+        "ActivatorPlatform.Hit",
+        "BasicSpikes.Hit",
+        "BattleScene.StartBattle",
+        "BattleSceneEnemy.SetActive",
+        "BlackThreadState.BecomeThreaded",
+        "BlackThreadState.BecomeThreadedNoSing",
+        "BlackThreadState.DoAttack",
+        "BlackThreadState.StartAttackTest",
+        "BounceBalloon.Hit",
+        "BouncePod.Hit",
+        "Breakable.Hit",
+        "BreakableHolder.Hit",
+        "BreakablePole.Hit",
+        "BreakablePoleSimple.Hit",
+        "ChainAttackForce.Hit",
+        "ChainInteraction.Hit",
+        "DamageEffectTicker.Update",
+        "DamageHero.TryClashTinkCollider",
+        "EventRegister.SendEvent",
+        "FireballProjectile.Break",
+        "FireballProjectile.Hit",
+        "GameManager.ContinueGame",
+        "GameManager.CreateRestorePoint",
+        "GameManager.PositionHeroAtSceneEntrance",
+        "GameManager.ReturnToMainMenu",
+        "GameManager.SaveGame",
+        "GameManager.SaveGameData",
+        "GameManager.SetLoadedGameData",
+        "GameManager.SetPausedState",
+        "GameManager.StartNewGame",
+        "Grass.Hit",
+        "HealthCocoon.Hit",
+        "HealthFlyer.Hit",
+        "HealthManager.ApplyDamageScaling",
+        "HealthManager.ApplyExtraDamage",
+        "HealthManager.ApplyTagDamage",
+        "HealthManager.Die",
+        "HealthManager.Hit",
+        "HealthManager.TakeDamage",
+        "HeroController.AddHealth",
+        "HeroController.Die",
+        "HeroController.NailHitEnemy",
+        "HeroController.RestoreTempStoredCurrency",
+        "HeroController.SilkGain",
+        "HeroController.TakeDamage",
+        "HeroSlabCapture.ApplyCaptured",
+        "HitResponse.Hit",
+        "HitRigidbody2D.Hit",
+        "HutongGames.PlayMaker.Actions.ActivateGameObject.OnEnter",
+        "HutongGames.PlayMaker.Actions.ActivateGameObject.OnExit",
+        "HutongGames.PlayMaker.Actions.AnimatorPlay.OnEnter",
+        "HutongGames.PlayMaker.Actions.ApplyMusicCue.OnEnter",
+        "HutongGames.PlayMaker.Actions.DisplayBossTitle.OnEnter",
+        "HutongGames.PlayMaker.Actions.GetRandomChild.OnEnter",
+        "HutongGames.PlayMaker.Actions.RandomFloat.OnEnter",
+        "HutongGames.PlayMaker.Actions.RandomFloatEither.OnEnter",
+        "HutongGames.PlayMaker.Actions.RandomInt.OnEnter",
+        "HutongGames.PlayMaker.Actions.SetPlayerDataBool.OnEnter",
+        "HutongGames.PlayMaker.Actions.SetRandomRotation.OnEnter",
+        "HutongGames.PlayMaker.Actions.StartRoarEmitter.OnEnter",
+        "HutongGames.PlayMaker.Actions.StartRoarEmitter.OnExit",
+        "HutongGames.PlayMaker.Actions.StopRoarEmitter.OnEnter",
+        "HutongGames.PlayMaker.Actions.Tk2dPlayAnimationChildren.OnEnter",
+        "HutongGames.PlayMaker.Actions.TransitionToAudioSnapshot.OnEnter",
+        "HutongGames.PlayMaker.Fsm.EnterState",
+        "HutongGames.PlayMaker.Fsm.Event",
+        "HutongGames.PlayMaker.Fsm.ExitState",
+        "HutongGames.PlayMaker.Fsm.FixedUpdateState",
+        "HutongGames.PlayMaker.Fsm.LateUpdateState",
+        "HutongGames.PlayMaker.Fsm.ProcessEvent",
+        "HutongGames.PlayMaker.Fsm.UpdateState",
+        "Lever.Hit",
+        "Lever_tk2d.Hit",
+        "LifebloodPustule.Hit",
+        "ObjectPool.Spawn",
+        "ReceivedDamageProxy.Hit",
+        "Recoil.RecoilByDirection",
+        "RosaryCache.Hit",
+        "ScuttlerControl.Hit",
+        "SilkcatcherPlant.Hit",
+        "SimpleProjectile.Break",
+        "SpikeSlashReaction.Hit",
+        "SuspendedPlatformCut.Hit",
+        "ThreadSpinner.Hit",
+        "TinkEffect.Hit",
+        "ToolBoomerang.Hit",
+        "UnityEngine.AudioSource.PlayOneShot",
+        "UnityEngine.Object.Instantiate",
+        "UnityEngine.UI.PauseMenuButton.OnSubmit",
+    };
+
+    public static void Report(Harmony harmony) {
+        var patched = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var method in harmony.GetPatchedMethods()) {
+            patched.Add($"{method.DeclaringType?.FullName ?? "?"}.{method.Name}");
+        }
+
+        var missing = Expected.Where(name => !patched.Contains(name)).ToList();
+        var extra = patched.Where(name => Array.IndexOf(Expected, name) < 0).ToList();
+        Log.Info($"Parches de Harmony: {patched.Count} métodos ({Expected.Length} esperados)");
+        if (missing.Count > 0) {
+            Log.Error($"Faltan {missing.Count} parches de Harmony (esta versión del juego no tiene esos métodos): " +
+                      string.Join(", ", missing));
+        }
+
+        if (extra.Count > 0) {
+            Log.Info($"Parches fuera de la lista esperada: {string.Join(", ", extra)}");
+        }
+    }
+}
