@@ -31,6 +31,7 @@
 - **Act 3 in co-op:** the host starts it when loading the world. Anyone joining while they wake up waits until it ends
   and enters with the world already in act 3, without playing the scene on their own. If the world moves to act 3
   mid-game (another player reached that ending), everyone gets a notice: it starts when the host loads the world again.
+- Protocol 10: everyone needs 0.12.0.
 
 ## Unreleased (0.11.0)
 

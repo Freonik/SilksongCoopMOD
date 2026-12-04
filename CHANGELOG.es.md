@@ -31,6 +31,7 @@
 - **Acto 3 en coop:** lo empieza el anfitrión al cargar el mundo. Quien se une mientras despierta espera a que acabe y
   entra con el mundo ya en el acto 3, sin ver la escena por su cuenta. Si el mundo pasa al acto 3 en plena partida
   (otro jugador llegó a ese final), todos reciben un aviso: empieza cuando el anfitrión vuelve a cargar el mundo.
+- Protocolo 10: hace falta que todos tengan la 0.12.0.
 
 ## Sin publicar (0.11.0)
 

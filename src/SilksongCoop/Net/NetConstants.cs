@@ -14,9 +14,10 @@ public static class NetConstants {
     /// 0.7.0 (captura en grupo: mensaje 72, ajuste nuevo del anfitrión y bit de agarre en el estado de los enemigos); 7
     /// desde la 0.8.0 (peleas de jefe: mensaje 73 de eventos de sala y bit de jefe a mitad de un ataque); 8 desde la
     /// 0.10.0 (quien entra tarde en una pelea: mensaje 74); 9 desde la 0.11.0 (compañeros en el mapa: mensaje 77; número de
-    /// asignación en el reparto y el traspaso de enemigos).
+    /// asignación en el reparto y el traspaso de enemigos); 10 desde la 0.12.0 (mundo compartido en vivo, cerraduras, viajar
+    /// juntos y finales: mensajes 83 a 91).
     /// </summary>
-    public const ushort ProtocolVersion = 9;
+    public const ushort ProtocolVersion = 10;
 
     /// <summary>
     /// Tamaño máximo de un datagrama. 1200 bytes caben sin fragmentarse en casi cualquier red (también por VPN).
