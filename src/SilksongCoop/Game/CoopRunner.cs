@@ -62,6 +62,8 @@ internal sealed class CoopRunner : MonoBehaviour {
     public FriendlyDuel Duel { get; } = new();
 
     public SharedScenes StoryScenes { get; } = new();
+
+    public PartnerConversations Conversations { get; } = new();
     public DeliveryEscort Deliveries { get; } = new();
     public KeyDoors Keys { get; } = new();
 
@@ -244,6 +246,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             GuestPrologue.Install(harmony);
         } catch (Exception e) {
             Log.Error("El prólogo de los invitados (entrarán sin verlo)", e);
+        }
+
+        try {
+            PartnerConversations.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Las charlas de los compañeros en subtítulo", e);
         }
 
         try {
@@ -461,6 +469,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Markers.Detach();
         Duel.Detach();
         StoryScenes.Detach();
+        Conversations.Detach();
         Deliveries.Detach();
         Keys.Detach();
         Loot.Detach();
@@ -517,6 +526,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Markers.Attach(session);
         Duel.Attach(session, Players);
         StoryScenes.Attach(session);
+        Conversations.Attach(session);
         Deliveries.Attach(session, Players);
         Keys.Attach(session, World);
         Loot.Attach(session);
@@ -710,6 +720,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             StoryScenes.Update(scene);
         } catch (Exception e) {
             Log.Error("Escenas juntos", e);
+        }
+
+        try {
+            Conversations.Update(scene);
+        } catch (Exception e) {
+            Log.Error("Las charlas de los compañeros", e);
         }
 
         try {

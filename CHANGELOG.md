@@ -10,6 +10,9 @@
   missing sees "X is waiting for you for a scene"; both stay until everyone arrives or the one waiting walks away from
   the area. Once everyone is there, the scene starts on every screen at the same time. The host can turn it off in
   Settings › Game ("Scenes: wait for everyone").
+- **Partners' conversations as subtitles:** when a partner talks to a character, everyone else in the room reads the
+  same lines at the bottom of the screen, in their own language, while still playing (like in the Hollow Knight co-op).
+  Nobody misses the story for not being the one talking.
 - **The prologue for whoever joins, too:** joining a world for the first time plays the game's opening (skippable as
   usual) and then you appear where the host is.
 - **Waking up in act 3 together:** joining while the host is in the act 3 wake-up lets you in to see it too, instead of

@@ -10,6 +10,9 @@
   escena» y quien falta ve «X te espera para una escena»; los avisos se quedan hasta que llegan todos o hasta que quien
   espera se aleja de la zona. Cuando están todos, la escena empieza a la vez en todas las pantallas. El anfitrión lo
   puede apagar en Ajustes › Partida («Escenas: esperar a todos»).
+- **Las charlas de los compañeros en subtítulo:** cuando un compañero habla con un personaje, los demás de la sala leen
+  lo mismo abajo en la pantalla, en su idioma, sin dejar de jugar (como en el coop de Hollow Knight). Nadie se pierde
+  la historia por no ser quien habla.
 - **El prólogo también para quien se une:** quien entra por primera vez en un mundo ve la introducción del juego (se
   puede saltar como siempre) y luego aparece donde está el anfitrión.
 - **El despertar del acto 3 juntos:** quien se une mientras el anfitrión está en el despertar del acto 3 entra y lo ve
