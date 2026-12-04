@@ -21,6 +21,9 @@
   sin aceptarlo. Los que están en otra sala solo ven adónde fue.
 - **Contadores del mundo que suman lo de todos:** las bayas vendidas, las bebidas compradas, la amistad de un personaje
   o lo comprado al mensajero cuentan lo que hizo cada uno, aunque lo hagan a la vez.
+- **Finales en coop:** cuando alguien llega a un final, los demás lo saben al momento. Si es el anfitrión, el aviso dice
+  que al acabar sus créditos se cerrará la partida; cada personaje queda guardado en el mundo antes de cerrarla. Los
+  finales vistos se suman: el mundo recuerda los de todos.
 
 ## Sin publicar (0.11.0)
 

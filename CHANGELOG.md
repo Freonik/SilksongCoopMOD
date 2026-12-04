@@ -21,6 +21,9 @@
   travels without accepting. Those in another room only see where they went.
 - **World counters add up everyone's part:** berries sold, drinks bought, a character's friendship or what was bought
   from the courier count what each player did, even at the same time.
+- **Endings in co-op:** when someone reaches an ending, the others know right away. If it's the host, the notice says
+  the game will close when their credits end; every character is saved in the world before it closes. Endings seen add
+  up: the world remembers everyone's.
 
 ## Unreleased (0.11.0)
 

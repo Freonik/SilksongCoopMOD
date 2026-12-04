@@ -68,6 +68,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Viajar juntos en campana o en tubo, aceptándolo.</summary>
     public TravelInvite Invites { get; } = new();
 
+    /// <summary>Avisar a todos cuando alguien llega a un final.</summary>
+    public EndingNotice Endings { get; } = new();
+
     /// <summary>Caer en vez de morir y levantar a los compañeros caídos con bind.</summary>
     public Revive Revive { get; } = new();
 
@@ -334,6 +337,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Gifts.Detach();
         Travel.Detach();
         Invites.Detach();
+        Endings.Detach();
         Cocoons.Detach();
         Captures.Detach();
         Enemies.Detach();
@@ -358,6 +362,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Gifts.Attach(session, Vitals);
         Travel.Attach(session);
         Invites.Attach(session);
+        Endings.Attach(session);
         Revive.Attach(session, Vitals, Players);
         Cocoons.Attach(session);
         Captures.Attach(session);
@@ -557,6 +562,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             Map.Update();
             Travel.Update();
             Invites.Update();
+            Endings.Update();
         } catch (Exception e) {
             Log.Error("El estado de los compañeros o los viajes", e);
         }

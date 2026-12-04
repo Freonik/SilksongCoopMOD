@@ -172,6 +172,11 @@ internal sealed class PartnerMap {
 
             return _isEquipped != null && (bool) _isEquipped.GetValue(tool);
         } catch (Exception e) {
+            // Al salir al menú (créditos, salir de la partida) las herramientas ya no están: no es un fallo
+            if (GameManager.instance is not { GameState: GlobalEnums.GameState.PLAYING }) {
+                return false;
+            }
+
             if (!_compassFailed) {
                 _compassFailed = true;
                 Log.Warn($"Mapa: no se pudo leer la brújula: {e.Message}");

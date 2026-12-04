@@ -99,8 +99,11 @@ internal sealed partial class SharedProgress {
         "pinGalleriesCompleted", "songChevalierEncounters", "vampireGnatDeaths", "PinGalleryWallet", "dicePilgrimBank"
     };
 
-    /// <summary>Máscaras de bits del mundo (lo comprado al mensajero): los bits de cada uno se unen.</summary>
-    private static readonly HashSet<string> BitMasks = new() { "BelltownCouriersPurchasedDlgBitmask" };
+    /// <summary>
+    /// Máscaras de bits del mundo: lo comprado al mensajero y los finales vistos (<c>CompletionState</c>: A=1, D=2, C=4,
+    /// E=8). Los bits de cada uno se unen.
+    /// </summary>
+    private static readonly HashSet<string> BitMasks = new() { "BelltownCouriersPurchasedDlgBitmask", "CompletedEndings" };
 
     private static readonly FieldInfo[] BoolFields;
     private static readonly Func<PlayerData, bool>[] BoolGetters;
