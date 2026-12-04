@@ -69,8 +69,9 @@ internal static class CharacterData {
     private static readonly string[] InventoryFields = {
         "Collectables", "Relics", "MateriumCollected", "EnemyJournalKillData", "hasJournal", "hasQuill", "QuillState",
         "hasGodfinder", "HasSlabKeyA", "HasSlabKeyB", "HasSlabKeyC", "CollectedDustCageKey", "collectedWardKey",
-        "CollectedHeartFlower", "CollectedHeartCoral", "CollectedHeartHunter",
-        "CollectedHeartClover", "CollectedMementoGrey", "CollectedMementoSprintmaster", "gotPickledRoachEgg",
+        // Los corazones (CollectedHeartFlower, Coral, Hunter, Clover) no van aquí: son del mundo y los tienen todos
+        // (SharedUniqueItems). Con ellos por jugador, el corazón que el anfitrión ya tenía seguía en el suelo del invitado
+        "CollectedMementoGrey", "CollectedMementoSprintmaster", "gotPickledRoachEgg",
         "GotGourmandReward", "tookRestroomRosaries", "tookGreymoor17Spool", "pilgrimQuestSpoolCollected",
         "CollectedToolMetal"
     };

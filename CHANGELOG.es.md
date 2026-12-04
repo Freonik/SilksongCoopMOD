@@ -35,6 +35,10 @@
   de la pelea se mandaba igual y la empezaba en los otros PC aunque estuvieran lejos (pasaba con la Reina Flor de la
   memoria de Shellwood). Y si quien llegaba la empezaba en su PC, el que esperaba se quedaba fuera: ahora empieza en los
   dos.
+- **Los corazones los recoge uno y los tienen todos:** los corazones de Flor, Coral, Cazador y Trébol (y los demás
+  objetos únicos del mundo) eran de cada personaje: el que el anfitrión ya tenía seguía en el suelo para el invitado.
+  Ahora son del mundo: si ya se recogió no sale para nadie, y al recogerlo uno desaparece del suelo de los demás y
+  todos lo tienen, así cualquiera puede hacer el ritual.
 
 ## Sin publicar (0.24.0)
 

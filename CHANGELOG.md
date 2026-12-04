@@ -34,6 +34,10 @@
   the fight's signal was still sent and started it on the other PCs even if they were far away (it happened with the
   Flower Queen in the Shellwood memory). And if the arriving player started it on their PC, the one waiting was left
   out: now it starts on both.
+- **One player picks up a heart and everyone has it:** the Flower, Coral, Hunter and Clover hearts (and the other
+  unique world items) belonged to each character: the one the host already had was still on the guest's floor. Now
+  they belong to the world: if it was already collected nobody sees it, and when one player picks it up it disappears
+  from the others' floor and everyone has it, so anyone can do the ritual.
 
 ## Unreleased (0.24.0)
 

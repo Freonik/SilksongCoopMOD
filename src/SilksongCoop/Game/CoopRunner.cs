@@ -52,6 +52,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public SharedProgress Progress { get; } = new();
     public RoomRecheck Rooms { get; } = new();
     public ChallengeNotices Challenges { get; } = new();
+    public SharedUniqueItems UniqueItems { get; } = new();
     public FleaScoreboard Fleas { get; } = new();
     public RunnerMirror Runner { get; } = new();
     public LavaSync Lava { get; } = new();
@@ -460,6 +461,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Skins.Detach();
         Rooms.Detach();
         Challenges.Detach();
+        UniqueItems.Detach();
         Fleas.Detach();
         Runner.Detach();
         Lava.Detach();
@@ -517,6 +519,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Progress.Attach(session);
         Rooms.Attach(session, Progress);
         Challenges.Attach(session, Progress);
+        UniqueItems.Attach(session, Progress);
         Fleas.Attach(session);
         Runner.Attach(session);
         Lava.Attach(session, Players, Revive);
