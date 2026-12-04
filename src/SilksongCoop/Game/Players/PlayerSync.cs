@@ -59,6 +59,7 @@ internal sealed partial class PlayerSync {
 
     /// <summary>Lo que reacciona al paso de las marionetas en este PC, sin red: pasto y oscuridad.</summary>
     private readonly PartnerGrass _grass = new();
+    private readonly PartnerPlatforms _platforms = new();
 
     private readonly PartnerDarkness _darkness = new();
     private readonly List<Vector3> _darknessPartners = new();
@@ -159,6 +160,7 @@ internal sealed partial class PlayerSync {
         _localScene = scene;
         _localSceneHash = PlayerSnapshot.HashScene(scene);
         _grass.SetScene(scene);
+        _platforms.SetScene(scene);
         _hasLastSent = false;
         HeroOwnership.Clear();
         Sounds.Reset();
@@ -344,7 +346,7 @@ internal sealed partial class PlayerSync {
     /// <summary>Lo que suena de Hornet local y lo que se oye de cada compañero (para el diagnóstico).</summary>
     /// <summary>Lo que reacciona al paso de las marionetas (diagnóstico).</summary>
     public string DescribeSurroundings() =>
-        $"pasto={_grass.GrassCount} empujes={_grass.Pushes} oscuridad con agujeros={(_darkness.Active ? 1 : 0)}";
+        $"pasto={_grass.GrassCount} empujes={_grass.Pushes} plataformas={_platforms.Count} oscuridad con agujeros={(_darkness.Active ? 1 : 0)}";
 
     public string DescribeSounds() {
         var text = Sounds.Describe();
@@ -388,6 +390,7 @@ internal sealed partial class PlayerSync {
             var sameScene = heroReady && _localScene.Length > 0 && remote.Player.Scene == _localScene;
             if (!sameScene) {
                 if (remote.Avatar != null) {
+                    _platforms.Forget(remote.Player.Id, AvatarTransform(remote.Player.Id));
                     DestroyAvatar(remote);
                     remote.Buffer.Clear();
                 }
@@ -420,6 +423,7 @@ internal sealed partial class PlayerSync {
 
             if (state.Visible) {
                 _grass.Touch(remote.Player.Id, remote.Avatar.Position);
+                _platforms.Touch(remote.Player.Id, remote.Avatar.Root != null ? remote.Avatar.Root.transform : null);
                 _darknessPartners.Add(remote.Avatar.Position);
             }
 
@@ -463,8 +467,13 @@ internal sealed partial class PlayerSync {
         }
     }
 
+    /// <summary>Raíz de la marioneta de un jugador, si está dibujada.</summary>
+    private Transform AvatarTransform(ushort playerId) =>
+        _remotes.TryGetValue(playerId, out var remote) && remote.Avatar?.Root != null ? remote.Avatar.Root.transform : null;
+
     private void OnPlayerLeft(SessionPlayer player) {
         _grass.Forget(player.Id);
+        _platforms.Forget(player.Id, AvatarTransform(player.Id));
         if (_remotes.TryGetValue(player.Id, out var remote)) {
             DestroyAvatar(remote);
             remote.Sounds?.Destroy();
@@ -475,6 +484,7 @@ internal sealed partial class PlayerSync {
     private void OnPlayerSceneChanged(SessionPlayer player) {
         if (!player.IsLocal && _remotes.TryGetValue(player.Id, out var remote)) {
             _grass.Forget(player.Id);
+            _platforms.Forget(player.Id, AvatarTransform(player.Id));
             remote.Buffer.Clear();
             DestroyAvatar(remote);
             // Entra en la sala de esta Hornet: puede no conocer los nombres ya anunciados

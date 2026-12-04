@@ -10,7 +10,8 @@
   open doors, and trap plates with blades), trapdoors and hatches, trap bridges (the flipping ones turn to the same
   side), hanging platforms that fall when landed on, coral platforms that break after several hits, and spots that
   set something off when touched (like the lava bursts in the Abyss).
-- **Moss under partners:** the moss on the floor sinks under a partner's Hornet too, not only under yours.
+- **Moss and platforms under partners:** the moss on the floor sinks under a partner's Hornet too, not only under
+  yours, and the platforms that tilt or dip when stood on do the same under a partner (same angle on every screen).
 
 ## Unreleased (0.21.0)
 

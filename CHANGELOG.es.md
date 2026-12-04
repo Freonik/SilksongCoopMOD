@@ -11,8 +11,9 @@
   tapas, puentes de trampa (los que giran lo hacen hacia el mismo lado), plataformas colgantes que caen al aterrizar
   encima, plataformas de coral que se rompen tras varios golpes y lo que se dispara al tocarlo (como los chorros de lava
   del Abismo).
-- **El musgo bajo los compañeros:** el musgo del suelo también se hunde bajo la Hornet de un compañero, no solo bajo
-  la tuya.
+- **El musgo y las plataformas bajo los compañeros:** el musgo del suelo también se hunde bajo la Hornet de un
+  compañero, no solo bajo la tuya, y las plataformas que se inclinan o se hunden al pisarlas hacen lo mismo bajo un
+  compañero (con el mismo ángulo en todas las pantallas).
 
 ## Sin publicar (0.21.0)
 
