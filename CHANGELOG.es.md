@@ -6,7 +6,13 @@
 
 - **El mismo escenario para todos (por contacto):** lo que un jugador dispara solo con tocarlo ahora también pasa en
   todas las pantallas: plataformas de hueso que se desmoronan al pisarlas, plataformas de musgo y de lava que se hunden,
-  suelos que se derrumban, rocas y estalactitas que caen y paredes de ramas que explotan.
+  suelos que se derrumban, rocas y estalactitas que caen y paredes de ramas que explotan. También las placas de presión
+  (las que vuelven a subir, las que se quedan hundidas y abren puertas, y las de trampa con cuchillas), trampillas y
+  tapas, puentes de trampa (los que giran lo hacen hacia el mismo lado), plataformas colgantes que caen al aterrizar
+  encima, plataformas de coral que se rompen tras varios golpes y lo que se dispara al tocarlo (como los chorros de lava
+  del Abismo).
+- **El musgo bajo los compañeros:** el musgo del suelo también se hunde bajo la Hornet de un compañero, no solo bajo
+  la tuya.
 
 ## Sin publicar (0.21.0)
 

@@ -9,7 +9,8 @@ namespace SilksongCoop.Game.Players;
 /// <summary>
 /// Pasto y plantas que se mueven al paso de los compañeros, sin red: en cada PC, lo que toca la marioneta de otro
 /// jugador se empuja como lo empuja Hornet local al entrar en él (<see cref="GrassBehaviour"/>,
-/// <see cref="GrassSpriteBehaviour"/> y <see cref="Grass"/>). El corte no: es del golpe y del mundo.
+/// <see cref="GrassSpriteBehaviour"/> y <see cref="Grass"/>), y el musgo (<see cref="MossClump"/>) se hunde mientras está
+/// encima. El corte no: es del golpe y del mundo.
 /// <para>
 /// La marioneta no tiene colisión ni la etiqueta <c>Player</c> (muchas cosas del juego reaccionan a ella), así que se mira
 /// cada poco qué pasto toca su caja (la de Hornet local) y se llama a la misma entrada del juego con una caja apagada,
@@ -47,16 +48,29 @@ internal sealed class PartnerGrass {
         /// <summary>Si vuelve a moverse al andar por dentro (solo <see cref="GrassBehaviour"/>, como con Hornet).</summary>
         public readonly bool Repeats;
 
-        public Plant(Component component, MethodInfo enter, bool repeats) {
+        /// <summary>Su salida del juego (el musgo vuelve a subir), o null si no la necesita.</summary>
+        public readonly MethodInfo Exit;
+
+        /// <summary>Capa que debe tener quien entra (el musgo solo reacciona a Hornet o enemigos); -1, cualquiera.</summary>
+        public readonly int ProbeLayer;
+
+        public Plant(Component component, MethodInfo enter, bool repeats, MethodInfo exit = null, int probeLayer = -1) {
             Component = component;
             Enter = enter;
             Repeats = repeats;
+            Exit = exit;
+            ProbeLayer = probeLayer;
         }
     }
 
     private static readonly MethodInfo BehaviourEnter = AccessTools.Method(typeof(GrassBehaviour), "OnTriggerEnter2D");
     private static readonly MethodInfo SpriteEnter = AccessTools.Method(typeof(GrassSpriteBehaviour), "OnTriggerEnter2D");
     private static readonly MethodInfo RagEnter = AccessTools.Method(typeof(Grass), "OnTriggerEnter2D");
+    private static readonly MethodInfo MossEnter = AccessTools.Method(typeof(MossClump), "OnTriggerEnter2D");
+    private static readonly MethodInfo MossExit = AccessTools.Method(typeof(MossClump), "OnTriggerExit2D");
+
+    /// <summary>Capa de Hornet: el musgo solo se hunde con algo en las capas 9, 11 o 26.</summary>
+    private const int HeroLayer = 9;
 
     /// <summary>Colisión de cada pasto de la sala y quién reacciona a ella.</summary>
     private readonly Dictionary<Collider2D, Plant> _grass = new();
@@ -133,7 +147,15 @@ internal sealed class PartnerGrass {
             next.Add(hit);
             // Al entrar, como OnTriggerEnter2D; andando por dentro, GrassBehaviour se vuelve a mover (como con Hornet)
             if (!walker.Inside.Contains(hit) || (moving && plant.Repeats)) {
-                Push(plant, position);
+                Push(plant, plant.Enter, position);
+            }
+        }
+
+        // Lo que dejó de tocar: el musgo vuelve a subir
+        foreach (var left in walker.Inside) {
+            if (!next.Contains(left) && left != null && _grass.TryGetValue(left, out var plant) && plant.Exit != null &&
+                plant.Component != null) {
+                Push(plant, plant.Exit, position);
             }
         }
 
@@ -142,7 +164,17 @@ internal sealed class PartnerGrass {
     }
 
     /// <summary>La marioneta de un jugador dejó la sala (o el jugador se fue).</summary>
-    public void Forget(ushort playerId) => _walkers.Remove(playerId);
+    public void Forget(ushort playerId) {
+        if (_walkers.TryGetValue(playerId, out var walker)) {
+            foreach (var left in walker.Inside) {
+                if (left != null && _grass.TryGetValue(left, out var plant) && plant.Exit != null && plant.Component != null) {
+                    Push(plant, plant.Exit, Vector3.zero);
+                }
+            }
+        }
+
+        _walkers.Remove(playerId);
+    }
 
     public void Destroy() {
         if (_probe != null) {
@@ -154,7 +186,7 @@ internal sealed class PartnerGrass {
         _walkers.Clear();
     }
 
-    private void Push(Plant plant, Vector3 position) {
+    private void Push(Plant plant, MethodInfo entry, Vector3 position) {
         if (_probe == null) {
             var probe = new GameObject("SilksongCoop paso del compañero");
             Object.DontDestroyOnLoad(probe);
@@ -164,10 +196,11 @@ internal sealed class PartnerGrass {
         }
 
         _probe.transform.position = position;
+        _probe.gameObject.layer = plant.ProbeLayer >= 0 ? plant.ProbeLayer : 0;
         _enterArgs[0] = _probe;
         SoundCapture.MuteLocal = true;
         try {
-            plant.Enter.Invoke(plant.Component, _enterArgs);
+            entry.Invoke(plant.Component, _enterArgs);
             Pushes++;
         } catch (System.Exception e) {
             // Un pasto que falla se quita de la lista (no se vuelve a intentar en cada paso)
@@ -176,6 +209,7 @@ internal sealed class PartnerGrass {
         } finally {
             SoundCapture.MuteLocal = false;
             _enterArgs[0] = null;
+            _probe.gameObject.layer = 0;
         }
     }
 
@@ -207,13 +241,16 @@ internal sealed class PartnerGrass {
         layers |= Add(Object.FindObjectsByType<GrassBehaviour>(FindObjectsSortMode.None), BehaviourEnter, true);
         layers |= Add(Object.FindObjectsByType<GrassSpriteBehaviour>(FindObjectsSortMode.None), SpriteEnter, false);
         layers |= Add(Object.FindObjectsByType<Grass>(FindObjectsSortMode.None), RagEnter, false);
+        if (MossExit != null) {
+            layers |= Add(Object.FindObjectsByType<MossClump>(FindObjectsSortMode.None), MossEnter, false, MossExit, HeroLayer);
+        }
         _filter = new ContactFilter2D { useTriggers = true, useLayerMask = true, layerMask = layers };
         if (_grass.Count > 0) {
             Util.Log.Info($"Pasto de la sala para los compañeros: {_grass.Count} colisiones");
         }
     }
 
-    private int Add<T>(T[] found, MethodInfo enter, bool repeats) where T : Component {
+    private int Add<T>(T[] found, MethodInfo enter, bool repeats, MethodInfo exit = null, int probeLayer = -1) where T : Component {
         if (enter == null) {
             return 0;
         }
@@ -230,7 +267,7 @@ internal sealed class PartnerGrass {
                     continue;
                 }
 
-                _grass[collider] = new Plant(grass, enter, repeats);
+                _grass[collider] = new Plant(grass, enter, repeats, exit, probeLayer);
                 layers |= 1 << collider.gameObject.layer;
             }
         }

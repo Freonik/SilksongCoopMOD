@@ -50,7 +50,10 @@ internal sealed class SceneryBreaks {
     private enum Entry : byte {
         Hit,
         Trigger,
-        Cut
+        Cut,
+
+        /// <summary>Un método propio del objeto que lo activa (pisar una placa, abrir una trampilla): se vigila ese método.</summary>
+        Method
     }
 
     /// <summary>Un tipo de cosa del escenario: cómo se ve su estado y cómo se repite su corte.</summary>
@@ -77,6 +80,17 @@ internal sealed class SceneryBreaks {
         public bool Seed;
 
         public string Short;
+
+        /// <summary>Con <see cref="Entry.Method"/>: el método vigilado y sus parámetros.</summary>
+        public string MethodName;
+
+        public Type[] MethodArgs;
+
+        /// <summary>El número que viaja sacado de los argumentos (p. ej. hacia dónde se abre); sin esto, el estado.</summary>
+        public Func<object[], int> ArgTarget;
+
+        /// <summary>Dónde está quien lo dispara, sacado de los argumentos; sin esto, el propio objeto.</summary>
+        public Func<object[], Vector2> ArgSource;
     }
 
     private sealed class Pending {
@@ -103,6 +117,12 @@ internal sealed class SceneryBreaks {
         public int Before;
         public string Path;
         public LootSeeds.Scope Scope;
+
+        /// <summary>Con <see cref="Entry.Method"/>: lo que se manda de los argumentos (dirección, quién golpeó).</summary>
+        public bool HasArg;
+
+        public int Arg;
+        public Vector2 ArgSource;
     }
 
     private static SceneryBreaks _active;
@@ -295,6 +315,166 @@ internal sealed class SceneryBreaks {
         AddBool(harmony, "BreakableObject", Entry.Trigger, "activated", false, "rompible", apply: (c, p) => InvokeTrigger(c, p, SpellTag));
         AddBool(harmony, "BreakableInfectedVine", Entry.Trigger, "activated", false, "enredadera",
             apply: (c, p) => InvokeTrigger(c, p, SpellTag));
+
+        DefineContact(harmony);
+    }
+
+    /// <summary>
+    /// Placas, trampillas, puentes y plataformas que solo activa la Hornet de cada PC (pisarlas, chocar): se vigila el método
+    /// que las activa y en el otro PC se llama al mismo, o a su versión sin espera.
+    /// </summary>
+    private static void DefineContact(Harmony harmony) {
+        // Placas que se hunden y vuelven a subir (abren puertas o trampas un rato)
+        var tempPlate = AccessTools.TypeByName("TempPressurePlate");
+        var tempActivated = Field(tempPlate, "isActivated");
+        Add(harmony, new Kind {
+            Name = "TempPressurePlate", Short = "placa que se hunde", Entry = Entry.Method, MethodName = "Activate",
+            State = c => Flag(Bool(tempActivated, c)),
+            Fired = BrokenFired,
+            Apply = (c, _) => Call(c, "ActivateSilent")
+        });
+
+        // Placas que se quedan hundidas (se guardan y abren puertas)
+        var persistentPlate = AccessTools.TypeByName("PersistentPressurePlate");
+        var persistentActivated = Field(persistentPlate, "activated");
+        Add(harmony, new Kind {
+            Name = "PersistentPressurePlate", Short = "placa que abre una puerta", Entry = Entry.Method, MethodName = "Activate",
+            State = c => Flag(Bool(persistentActivated, c)),
+            Fired = BrokenFired,
+            Apply = (c, _) => Call(c, "Activate")
+        });
+
+        // Placas de trampa (sueltan cuchillas, abren puentes): se hunden con algo encima y suben solas
+        var trapPlate = AccessTools.TypeByName("TrapPressurePlate");
+        var trapDrop = Field(trapPlate, "dropRoutine");
+        Add(harmony, new Kind {
+            Name = "TrapPressurePlate", Short = "placa de trampa", Entry = Entry.Method, MethodName = "OnInsideStateChanged",
+            MethodArgs = new[] { typeof(bool) },
+            State = c => Flag(trapDrop?.GetValue(c) != null),
+            Fired = BrokenFired,
+            // Pisar y soltar: se hunde, dispara y vuelve a subir como cuando Hornet sale
+            Apply = (c, _) => Call(c, "OnInsideStateChanged", true) && Call(c, "OnInsideStateChanged", false)
+        });
+
+        // Puentes de trampa que se abren un rato; los que giran eligen el lado por dónde está Hornet: se usa el del que lo abrió
+        var bridge = AccessTools.TypeByName("TrapBridge");
+        var bridgeRoutine = Field(bridge, "openBehaviourRoutine");
+        var flip = AccessTools.TypeByName("TrapBridgeFlip");
+        var heroOnLeft = flip != null ? AccessTools.Method(flip, "IsHeroOnLeft") : null;
+        if (heroOnLeft != null) {
+            try {
+                harmony.Patch(heroOnLeft, prefix: new HarmonyMethod(typeof(SceneryBreaks), nameof(BridgeSidePrefix)));
+            } catch (Exception e) {
+                Log.Warn($"Escenario: no se pudo vigilar el lado de los puentes que giran ({e.Message})");
+            }
+        }
+
+        Add(harmony, new Kind {
+            Name = "TrapBridge", Short = "puente de trampa", Entry = Entry.Method, MethodName = "Open",
+            State = c => bridgeRoutine?.GetValue(c) == null ? 0 : 1 + Flag(heroOnLeft != null && flip.IsInstanceOfType(c) && heroOnLeft.Invoke(c, null) is true),
+            Fired = (before, after) => before == 0 && after > 0,
+            Reached = (c, _) => bridgeRoutine?.GetValue(c) != null,
+            Apply = (c, p) => {
+                if (flip != null && flip.IsInstanceOfType(c)) {
+                    BridgeSides[c] = (p.Target == 2, Time.unscaledTime + BridgeSideSeconds);
+                }
+
+                return Call(c, "Open");
+            }
+        });
+
+        // Trampillas y tapas que se abren hacia un lado (las abre una palanca, una placa o un contacto de la escena)
+        var trapdoor = AccessTools.TypeByName("Trapdoor");
+        var trapdoorOpen = Field(trapdoor, "isOpen");
+        var trapdoorRoutine = Field(trapdoor, "openDoorRoutine");
+        Add(harmony, new Kind {
+            Name = "Trapdoor", Short = "trampilla", Entry = Entry.Method, MethodName = "OpenDoor", MethodArgs = new[] { typeof(int) },
+            State = c => Flag(Bool(trapdoorOpen, c) || trapdoorRoutine?.GetValue(c) != null),
+            Fired = BrokenFired,
+            // La dirección viaja como 1..3 (−1, 0, 1)
+            ArgTarget = args => args is { Length: > 0 } && args[0] is int direction ? Mathf.Clamp(direction, -1, 1) + 2 : 2,
+            Reached = (c, _) => Bool(trapdoorOpen, c) || trapdoorRoutine?.GetValue(c) != null,
+            Apply = (c, p) => Call(c, "OpenDoor", Mathf.Clamp(p.Target - 2, -1, 1))
+        });
+
+        // Plataformas colgantes que caen al aterrizar encima (cortarlas ya va con SuspendedPlatformCut). El aterrizaje arranca
+        // BreakDrop con «activated» aún sin poner; en el otro PC, CutDown hace la misma caída sin la espera
+        var sway = AccessTools.TypeByName("SuspendedSwayPlat");
+        var swayActivated = Field(sway, "activated");
+        Add(harmony, new Kind {
+            Name = "SuspendedSwayPlat", Short = "plataforma colgante que cae", Entry = Entry.Method, MethodName = "BreakDrop",
+            MethodArgs = new[] { typeof(float) },
+            State = c => Flag(Bool(swayActivated, c)),
+            Fired = (before, _) => before == 0,
+            Reached = (c, _) => Bool(swayActivated, c),
+            Apply = (c, _) => Call(c, "CutDown")
+        });
+
+        // Plataformas que se deslizan de nodo en nodo con cada golpe: viajan la dirección y dónde estaba quien golpeó
+        var slide = AccessTools.TypeByName("HitSlidePlatform");
+        var slideMove = Field(slide, "moveRoutine");
+        Add(harmony, new Kind {
+            Name = "HitSlidePlatform", Short = "plataforma que se desliza", Entry = Entry.Method, MethodName = "OnHit",
+            MethodArgs = new[] { typeof(GameObject), typeof(HitInstance.HitDirection) },
+            State = c => Flag(slideMove?.GetValue(c) != null),
+            Fired = BrokenFired,
+            ArgTarget = args => args is { Length: > 1 } && args[1] is HitInstance.HitDirection direction ? (int) direction : 0,
+            ArgSource = args => args is { Length: > 0 } && args[0] is GameObject { } source && source != null
+                ? (Vector2) source.transform.position
+                : Vector2.zero,
+            Reached = (_, _) => false,
+            Apply = (c, p) => {
+                // Aún moviéndose aquí: se espera a que termine (como el golpe real, que se ignora a medio camino)
+                if (slideMove?.GetValue(c) != null) {
+                    return false;
+                }
+
+                var probe = Probe(p.Source, c.transform.position.z, null);
+                return Call(c, "OnHit", probe, (HitInstance.HitDirection) p.Target);
+            }
+        });
+
+        // Plataformas que se rompen tras varios golpes
+        var activator = AccessTools.TypeByName("ActivatorPlatform");
+        var activatorHits = Field(activator, "hits");
+        var activatorBroken = Field(activator, "isBroken");
+        Add(harmony, new Kind {
+            Name = "ActivatorPlatform", Short = "plataforma de varios golpes", Entry = Entry.Hit,
+            State = c => Bool(activatorBroken, c) ? 1000 : activatorHits?.GetValue(c) is int hits ? hits : 0,
+            Fired = (before, after) => after > before,
+            Reached = (c, target) => Bool(activatorBroken, c) || activatorHits?.GetValue(c) is int hits && hits >= target,
+            Apply = (c, p) => {
+                InvokeHit(c, p, forceGeneric: false);
+                return Bool(activatorBroken, c) || activatorHits?.GetValue(c) is int hits && hits >= p.Target;
+            }
+        });
+
+        // Lo que enciende o apaga sus hijos al tocarlo una vez (p. ej. polvo o piedras que caen al pasar)
+        Add(harmony, new Kind {
+            Name = "ActivateChildrenOnContact", Short = "contacto que enciende algo", Entry = Entry.Trigger,
+            State = c => Flag(c.GetComponent<Collider2D>() is { enabled: false }),
+            Fired = BrokenFired,
+            Apply = (c, p) => InvokeTrigger(c, p, "Player")
+        });
+    }
+
+    /// <summary>Lado del que se abrió cada puente que gira en el PC que lo abrió (lo leen sus animaciones de abrir y cerrar).</summary>
+    private static readonly Dictionary<Component, (bool Left, float Until)> BridgeSides = new();
+
+    private const float BridgeSideSeconds = 20f;
+
+    private static bool BridgeSidePrefix(Component __instance, ref bool __result) {
+        if (BridgeSides.Count == 0 || !BridgeSides.TryGetValue(__instance, out var side)) {
+            return true;
+        }
+
+        if (Time.unscaledTime > side.Until) {
+            BridgeSides.Remove(__instance);
+            return true;
+        }
+
+        __result = side.Left;
+        return false;
     }
 
     /// <summary>Si el objeto es parte de una palanca (el nombre o el de un padre la nombra, o lleva <c>Lever</c>).</summary>
@@ -335,11 +515,12 @@ internal sealed class SceneryBreaks {
         kind.Method = kind.Entry switch {
             Entry.Hit => AccessTools.Method(kind.Type, "Hit", new[] { typeof(HitInstance) }),
             Entry.Trigger => AccessTools.Method(kind.Type, "OnTriggerEnter2D", new[] { typeof(Collider2D) }),
+            Entry.Method => AccessTools.Method(kind.Type, kind.MethodName, kind.MethodArgs ?? Type.EmptyTypes),
             // DoCut es el que corta (también los hijos) y pone isCut; Cut solo cambia los sprites
             _ => AccessTools.Method(kind.Type, "DoCut", new[] { typeof(Collider2D) })
         };
-        if (kind.Method == null || kind.Method.DeclaringType != kind.Type) {
-            Log.Warn($"Escenario: {kind.Name} no tiene su propio {(kind.Entry == Entry.Hit ? "Hit" : kind.Entry == Entry.Trigger ? "OnTriggerEnter2D" : "DoCut")}; no se comparte");
+        if (kind.Method == null || kind.Method.DeclaringType != kind.Type && kind.Entry != Entry.Method || ByMethod.ContainsKey(kind.Method)) {
+            Log.Warn($"Escenario: {kind.Name} no tiene su propio {(kind.Entry switch { Entry.Hit => "Hit", Entry.Trigger => "OnTriggerEnter2D", Entry.Method => kind.MethodName, _ => "DoCut" })}; no se comparte");
             return;
         }
 
@@ -350,6 +531,9 @@ internal sealed class SceneryBreaks {
             if (kind.Entry == Entry.Hit) {
                 harmony.Patch(kind.Method, prefix: new HarmonyMethod(typeof(SceneryBreaks), nameof(HitPrefix)),
                     finalizer: new HarmonyMethod(typeof(SceneryBreaks), nameof(HitFinalizer)));
+            } else if (kind.Entry == Entry.Method) {
+                harmony.Patch(kind.Method, prefix: new HarmonyMethod(typeof(SceneryBreaks), nameof(MethodPrefix)),
+                    finalizer: new HarmonyMethod(typeof(SceneryBreaks), nameof(MethodFinalizer)));
             } else {
                 harmony.Patch(kind.Method, prefix: new HarmonyMethod(typeof(SceneryBreaks), nameof(TouchPrefix)),
                     finalizer: new HarmonyMethod(typeof(SceneryBreaks), nameof(TouchFinalizer)));
@@ -472,6 +656,58 @@ internal sealed class SceneryBreaks {
         return __exception;
     }
 
+    private static void MethodPrefix(Component __instance, MethodBase __originalMethod, object[] __args, out Snap __state) {
+        __state = default;
+        try {
+            if (!Watching(__instance, __originalMethod, out var kind)) {
+                return;
+            }
+
+            __state.Active = true;
+            __state.Before = kind.State(__instance);
+            if (kind.ArgTarget != null) {
+                __state.HasArg = true;
+                __state.Arg = kind.ArgTarget(__args);
+            }
+
+            __state.ArgSource = kind.ArgSource != null ? kind.ArgSource(__args) : (Vector2) __instance.transform.position;
+        } catch (Exception e) {
+            Warn("al mirar una activación", e);
+        }
+    }
+
+    private static Exception MethodFinalizer(Exception __exception, Component __instance, MethodBase __originalMethod, Snap __state) {
+        try {
+            if (__exception == null && __state.Active && ByMethod.TryGetValue(__originalMethod, out var kind)) {
+                var after = kind.State(__instance);
+                if (kind.Fired(__state.Before, after)) {
+                    _active?.Send(kind, __instance, null, 0, __state.ArgSource, 0f, 0, 0, false, false, 1f,
+                        __state.HasArg ? __state.Arg : after);
+                }
+            }
+        } catch (Exception e) {
+            Warn("al avisar de una activación", e);
+        }
+
+        return __exception;
+    }
+
+    /// <summary>Llama a un método (también privado) del objeto; false si no existe.</summary>
+    private static bool Call(Component c, string name, params object[] args) {
+        var types = new Type[args.Length];
+        for (var i = 0; i < args.Length; i++) {
+            types[i] = args[i].GetType();
+        }
+
+        var method = AccessTools.Method(c.GetType(), name, types);
+        if (method == null) {
+            return false;
+        }
+
+        method.Invoke(c, args);
+        return true;
+    }
+
     private static bool _warned;
 
     private static void Warn(string what, Exception e) {
@@ -558,6 +794,7 @@ internal sealed class SceneryBreaks {
         _map.Clear();
         _fsmMap.Clear();
         Expected.Clear();
+        BridgeSides.Clear();
         _mapStale = true;
         _applying = false;
         _scene = string.Empty;
@@ -1416,7 +1653,49 @@ internal sealed class SceneryBreaks {
 
         var right = best.transform.position.x >= hero.transform.position.x;
         var before = bestKind.State(best);
-        if (bestKind.Entry == Entry.Hit) {
+        if (bestKind.Entry == Entry.Method) {
+            // Como la entrada del juego desde Hornet local (pisar, aterrizar, la palanca de la escena)
+            switch (bestKind.Name) {
+                case "TempPressurePlate":
+                    Call(best, "StartDrop", true);
+                    break;
+                case "TrapPressurePlate":
+                    Call(best, "OnInsideStateChanged", true);
+                    Call(best, "OnInsideStateChanged", false);
+                    break;
+                case "Trapdoor":
+                    Call(best, "OpenDoor", right ? 1 : -1);
+                    break;
+                case "SuspendedSwayPlat":
+                    if (AccessTools.Method(best.GetType(), "BreakDrop", new[] { typeof(float) })?.Invoke(best, new object[] { 0.5f }) is
+                        System.Collections.IEnumerator drop) {
+                        ((MonoBehaviour) best).StartCoroutine(drop);
+                    }
+
+                    break;
+                case "HitSlidePlatform":
+                    // Desde justo al lado (el juego mira dónde está quien golpea respecto a la plataforma); según sus nodos
+                    // solo valen algunas direcciones: se prueba cada una hasta que se mueva
+                    foreach (var (direction, from) in new[] {
+                                 (HitInstance.HitDirection.Right, new Vector2(-1.5f, 0f)), (HitInstance.HitDirection.Left, new Vector2(1.5f, 0f)),
+                                 (HitInstance.HitDirection.Up, new Vector2(0f, -1.5f)), (HitInstance.HitDirection.Down, new Vector2(0f, 1.5f))
+                             }) {
+                        try {
+                            Call(best, "OnHit", Probe((Vector2) best.transform.position + from, best.transform.position.z, null), direction);
+                        } catch (TargetInvocationException) {
+                            continue;
+                        }
+
+                        if (bestKind.State(best) != before) {
+                            break;
+                        }
+                    }
+                    break;
+                default:
+                    Call(best, bestKind.MethodName);
+                    break;
+            }
+        } else if (bestKind.Entry == Entry.Hit) {
             bestKind.Method.Invoke(best, new object[] {
                 new HitInstance {
                     Source = hero.gameObject, AttackType = AttackTypes.Nail, Direction = right ? 0f : 180f, DamageDealt = 5,

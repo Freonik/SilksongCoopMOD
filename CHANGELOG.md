@@ -6,7 +6,11 @@
 
 - **Same scenery for everyone (contact):** what a player sets off just by touching it now happens on every screen too:
   bone platforms that crumble when stepped on, moss and lava platforms that sink, floors that collapse, falling rocks and
-  stalactites, and branch walls that explode.
+  stalactites, and branch walls that explode. Also pressure plates (the ones that rise again, the ones that stay down and
+  open doors, and trap plates with blades), trapdoors and hatches, trap bridges (the flipping ones turn to the same
+  side), hanging platforms that fall when landed on, coral platforms that break after several hits, and spots that
+  set something off when touched (like the lava bursts in the Abyss).
+- **Moss under partners:** the moss on the floor sinks under a partner's Hornet too, not only under yours.
 
 ## Unreleased (0.21.0)
 
