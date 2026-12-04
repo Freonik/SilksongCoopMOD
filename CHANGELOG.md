@@ -6,9 +6,9 @@
 
 - **Session summary:** when you return to the menu it shows how long you played, the bosses beaten, the rosaries
   earned and how many times you went down or died. It also goes to the log.
-- **Text chat:** T opens a field at the bottom left; Enter sends and Esc cancels. Messages show the name in each
+- **Text chat:** Enter opens a field at the bottom left; Enter sends and Esc cancels. Messages show the name in each
   player's color and fade after a while; with the field open the latest ones are shown. While you type, Hornet doesn't
-  move and the pause menu doesn't open. If T is bound to a game action, T keeps doing that action.
+  move and the pause menu doesn't open. If Enter is bound to a game action, Enter keeps doing that action.
 - **Shared map markers:** the markers each player places on their map also show on everyone else's, in the quick map
   and the inventory map. They're only for looking: they don't use up your markers and aren't saved in your game. The
   host can turn this off in the settings ("Show partners' map markers").

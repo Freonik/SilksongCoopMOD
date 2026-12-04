@@ -234,7 +234,11 @@ internal sealed class QuickChat {
     }
 
     /// <summary>Si el jugador asignó esa tecla a alguna acción del juego (entonces no es un mensaje).</summary>
-    internal static bool BoundInGame(InputHandler input, InControl.Key key) {
+    internal static bool BoundInGame(InputHandler input, InControl.Key key) => BoundActions(input, key).Count > 0;
+
+    /// <summary>Las acciones del juego que tienen asignada esa tecla (por su nombre).</summary>
+    internal static System.Collections.Generic.List<string> BoundActions(InputHandler input, InControl.Key key) {
+        var names = new System.Collections.Generic.List<string>();
         foreach (var action in input.inputActions.Actions) {
             foreach (var binding in action.Bindings) {
                 if (binding is not InControl.KeyBindingSource keys) {
@@ -244,13 +248,13 @@ internal sealed class QuickChat {
                 var combo = keys.Control;
                 for (var i = 0; i < combo.IncludeCount; i++) {
                     if (combo.GetInclude(i) == key) {
-                        return true;
+                        names.Add(action.Name);
                     }
                 }
             }
         }
 
-        return false;
+        return names;
     }
 
     /// <summary>Envía un mensaje rápido de la Hornet local (también lo usan las órdenes de diagnóstico).</summary>

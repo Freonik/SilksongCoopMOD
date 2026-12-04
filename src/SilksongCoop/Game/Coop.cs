@@ -307,6 +307,8 @@ public static class Coop {
             case "close":
                 chat.TestToggle(false);
                 return "cerrado";
+            case "keys":
+                return Features.PartyChat.DescribeKeys();
             default:
                 return chat.Send(text) ? "enviado" : "no se pudo (vacío o sin sesión)";
         }

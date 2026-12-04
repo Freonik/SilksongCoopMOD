@@ -11,11 +11,11 @@ using UnityEngine.UI;
 namespace SilksongCoop.Game.Features;
 
 /// <summary>
-/// Chat de texto durante la partida (audit §16, traído de HK). La T abre un campo abajo a la izquierda; Enter envía y Esc
-/// cancela. Mientras se escribe, ni Hornet ni la pausa leen las teclas (si no, escribir movía a Hornet o abría el menú).
+/// Chat de texto durante la partida (audit §16, traído de HK). Enter abre un campo abajo a la izquierda; Enter envía y Esc
+/// cancela (la T de HK no sirve: Silksong la usa). Mientras se escribe, ni Hornet ni la pausa leen las teclas (si no, escribir movía a Hornet o abría el menú).
 /// Los mensajes salen encima del campo con el nombre en el color del jugador y se desvanecen al rato; con el campo abierto
-/// se ven los últimos aunque ya se hubieran ido. Si el jugador puso la T a una acción del juego, la T es esa acción y el
-/// chat no se abre con ella.
+/// se ven los últimos aunque ya se hubieran ido. Si el jugador puso Enter a una acción del juego, Enter es esa acción y
+/// el chat no se abre con ella.
 /// <para>
 /// Lo recibido es de otro PC y se trata como texto sin más: se quitan los caracteres de control y las marcas de formato
 /// (&lt; y &gt;) y se corta a <see cref="MaxLength"/>.
@@ -30,7 +30,6 @@ internal sealed class PartyChat {
     private const int MaxLines = 6;
     private const float LineSeconds = 10f;
     private const float FadeSeconds = 1.5f;
-    private const KeyCode OpenKey = KeyCode.T;
 
     private sealed class Line {
         public string Text;
@@ -52,7 +51,7 @@ internal sealed class PartyChat {
     /// <summary>Si Hornet aceptaba teclas al abrir (sentada en un banco no: al cerrar no se le dan).</summary>
     private bool _heroWasAccepting;
 
-    /// <summary>Frame en que se abrió: la T que lo abrió no debe escribirse en el campo.</summary>
+    /// <summary>Frame en que se abrió: el Enter que lo abrió no debe enviar ni escribirse en el campo.</summary>
     private int _openedFrame;
 
     static PartyChat() {
@@ -63,7 +62,7 @@ internal sealed class PartyChat {
 
     public int Received { get; private set; }
 
-    /// <summary>Abre o cierra el campo como la T y Esc, sin teclado (para las órdenes de diagnóstico).</summary>
+    /// <summary>Abre o cierra el campo como Enter y Esc, sin teclado (para las órdenes de diagnóstico).</summary>
     public void TestToggle(bool open) {
         if (open && !_open && CanType()) {
             Open();
@@ -97,19 +96,46 @@ internal sealed class PartyChat {
         if (_open) {
             if (Input.GetKeyDown(KeyCode.Escape) || !CanType()) {
                 Close();
-            } else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) {
+            } else if (Time.frameCount > _openedFrame && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))) {
                 Send(_input.text);
                 Close();
             } else if (Time.frameCount > _openedFrame && !_input.isFocused) {
                 _input.ActivateInputField();
             }
-        } else if (Input.GetKeyDown(OpenKey) && CanType() && InputHandler.Instance is { } input &&
-                   !QuickChat.BoundInGame(input, InControl.Key.T)) {
+        } else if ((Input.GetKeyDown(KeyCode.Return) && !BoundInGame(InControl.Key.Return) ||
+                    Input.GetKeyDown(KeyCode.KeypadEnter) && !BoundInGame(InControl.Key.PadEnter)) && CanType()) {
             Open();
         }
 
         RefreshLog();
     }
+
+    /// <summary>Diagnóstico: si Enter y el Enter del teclado numérico abren el chat (no están puestos a una acción).</summary>
+    public static string DescribeKeys() =>
+        $"enter={(BoundInGame(InControl.Key.Return) ? "del juego" : "abre el chat")} " +
+        $"({(InputHandler.Instance is { } input ? string.Join(",", QuickChat.BoundActions(input, InControl.Key.Return)) : "-")}) " +
+        $"enter-numérico={(BoundInGame(InControl.Key.PadEnter) ? "del juego" : "abre el chat")}";
+
+    /// <summary>
+    /// Si la tecla está puesta a una acción que sirve jugando. Las de los menús (Submit, Cancel… : Enter es «aceptar» en
+    /// los menús del juego) no cuentan: el chat solo se abre jugando, sin ningún menú abierto.
+    /// </summary>
+    private static bool BoundInGame(InControl.Key key) {
+        if (InputHandler.Instance is not { } input) {
+            return true;
+        }
+
+        foreach (var action in QuickChat.BoundActions(input, key)) {
+            if (!IsMenuAction(action)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsMenuAction(string action) =>
+        action.StartsWith("Menu", System.StringComparison.Ordinal) || action is "Submit" or "Cancel" or "Extra" or "Super";
 
     /// <summary>
     /// Solo jugando: sin pausa, sin cambio de sala y con Hornet libre (aceptando teclas) o sentada en un banco, que es donde
@@ -138,7 +164,7 @@ internal sealed class PartyChat {
         _openedFrame = Time.frameCount;
         _input.text = string.Empty;
         _input.gameObject.SetActive(true);
-        // Se activa en el frame siguiente (Update): activado ya, recogía la T que lo abrió
+        // Se activa en el frame siguiente (Update): activado ya, el Enter que lo abrió lo cerraba
         EventSystem.current?.SetSelectedGameObject(_input.gameObject);
     }
 
