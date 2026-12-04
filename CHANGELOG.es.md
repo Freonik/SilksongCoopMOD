@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.19.0)
+
+- **Menú Multijugador de la pausa centrado:** títulos, código y filas de botones van centrados, y las listas (jugadores,
+  compañeros, Tu Hornet, grupos y ajustes de la partida, pasos de «Reportar un problema») van en una columna centrada con
+  sus elementos alineados a la izquierda. El código va en su línea y sus botones debajo.
+- **Las skins ya no parpadean:** al cambiar de sala o al hacer una acción (como un tajo), Hornet y los compañeros ya no
+  se ven un instante con el aspecto normal: lo que aparece en ese momento lleva la skin desde el primer frame. Ojo: lo que
+  la skin no trae (por ejemplo, el arma de un blasón) se sigue viendo normal.
+
 ## Sin publicar (0.18.0)
 
 - **El escenario se rompe igual en todas las pantallas:** lo que un compañero corta, rompe o golpea en tu sala lo ves

@@ -43,7 +43,7 @@ internal sealed class SessionMenu : GameStyledMenu {
     /// <summary>Separación entre botones de una fila: los cursores del juego asoman a los lados del texto.</summary>
     private const float RowSpacing = LeftRowSpacing;
 
-    /// <summary>Separación entre los botones de cada compañero (cuatro en una fila: con más no caben en 1920 desde el margen).</summary>
+    /// <summary>Separación entre los botones de cada compañero (cuatro en una fila: con más no caben en 1920).</summary>
     private const float PartnerSpacing = LeftRowSpacing;
 
     /// <summary>Un grupo de ajustes del anfitrión: su botón en «Ajustes de la partida» y su subpágina.</summary>
@@ -442,30 +442,32 @@ internal sealed class SessionMenu : GameStyledMenu {
     // =====================================================================================================
 
     private void BuildPages() {
-        // Todas las páginas van alineadas a la izquierda, con los tres tamaños de letra de la base
-        var main = NewPage(MainPage, left: true);
+        // Todas las páginas son del menú: centradas, con los tres tamaños de letra de la base, y lo que es una lista va en
+        // una columna centrada con sus elementos a la izquierda (AddList)
+        var main = NewPage(MainPage, menu: true);
         _header = AddText(main, string.Empty, HeadingSize, title: true);
-        // El código y sus dos botones en una fila: con una fila más la página no cabe con cuatro jugadores
-        _codeButtons = AddLeftRow(main, "Code", spacing: RowSpacing);
-        _code = AddText(_codeButtons, string.Empty, InfoSize);
-        // Ancho fijo: el código a la vista y tapado no miden lo mismo, y los botones no deben moverse al pulsar
-        _code.GetComponent<LayoutElement>().preferredWidth = 620;
-        _showCode = AddButton(_codeButtons, Lang.T("Mostrar código", "Show code"), ToggleCode, width: 380);
-        AddButton(_codeButtons, Lang.T("Copiar código", "Copy code"), CopyCode, width: 380);
+        // El código en su línea y, debajo, sus dos botones en una fila: con el texto y los botones en la misma fila, el
+        // texto tenía un ancho fijo y al mostrar el código no cabía
+        _code = AddText(main, string.Empty, InfoSize);
+        _codeButtons = AddMenuRow(main, "Code", spacing: RowSpacing);
+        _showCode = AddButton(_codeButtons, Lang.T("Mostrar código", "Show code"), ToggleCode);
+        AddButton(_codeButtons, Lang.T("Copiar código", "Copy code"), CopyCode);
         AddSection(main);
         _playersTitle = AddText(main, Lang.T("Jugadores", "Players"), HeadingSize, title: true);
-        _players = AddParagraph(main, InfoSize);
+        // La lista de jugadores, a la izquierda dentro de su columna: centradas, unas líneas más largas que otras no se
+        // veían alineadas
+        _players = AddParagraph(AddList(main, "Players"), InfoSize, natural: true);
         AddSection(main);
-        var pages = AddLeftRow(main, "Pages", spacing: RowSpacing);
+        var pages = AddMenuRow(main, "Pages", spacing: RowSpacing);
         _pagesRow = pages;
         // Tres botones en una fila; cada uno mide su texto (FitToText) y el aire entre ellos es RowSpacing
-        AddButton(pages, Lang.T("Compañeros", "Partners"), () => ShowPage(PartnersPage), width: 300);
-        AddButton(pages, Lang.T("Tu Hornet", "Your Hornet"), () => ShowPage(HornetPage), width: 260);
-        AddButton(pages, Lang.T("Ajustes de la partida", "Game settings"), () => ShowPage(SettingsPage), width: 480);
+        AddButton(pages, Lang.T("Compañeros", "Partners"), () => ShowPage(PartnersPage));
+        AddButton(pages, Lang.T("Tu Hornet", "Your Hornet"), () => ShowPage(HornetPage));
+        AddButton(pages, Lang.T("Ajustes de la partida", "Game settings"), () => ShowPage(SettingsPage));
         AddButton(main, Lang.T("Reportar un problema", "Report a problem"), () => ShowReportPage(ReportPage));
         _leave = AddButton(main, Lang.T("Cerrar partida", "Close game"), OnLeaveButton);
 
-        var leave = NewPage(LeavePage, left: true);
+        var leave = NewPage(LeavePage, menu: true);
         _leaveQuestion = AddText(leave, string.Empty, HeadingSize, title: true);
         _leaveDetail = AddParagraph(leave, InfoSize);
         AddSection(leave);
@@ -475,67 +477,73 @@ internal sealed class SessionMenu : GameStyledMenu {
         BuildPartnersPage();
         BuildHornetPage();
         BuildSettingsPage();
-        BuildReportPage(ReportPage, left: true);
+        BuildReportPage(ReportPage, menu: true);
         ShowPage(MainPage, instant: true);
     }
 
     private void BuildPartnersPage() {
-        var page = NewPage(PartnersPage, left: true);
-        var top = AddLeftRow(page, "Rosaries", spacing: 90f);
+        var page = NewPage(PartnersPage, menu: true);
+        // Tus rosarios y cuántos se dan, en una fila centrada (la cantidad pasa a la siguiente al pulsarla)
+        // Con el aire de las filas: la flecha de selección del botón cabe sin tapar el texto
+        var top = AddMenuRow(page, "Rosaries");
         _ownRosaries = AddText(top, string.Empty, InfoSize);
-        _ownRosaries.GetComponent<LayoutElement>().preferredWidth = 460;
-        _amountButton = AddButton(top, string.Empty, NextAmount, width: 520);
+        _amountButton = AddButton(top, string.Empty, NextAmount);
+        // Los compañeros, una lista: su estado a la izquierda y, debajo, sus botones
+        var partners = AddList(page, "Partners");
         for (var i = 0; i < MaxPartnerRows; i++) {
             var row = i;
             // El aire entre bloques (arriba de cada compañero) se oculta con el compañero que no está
-            AddSection(page);
-            _partnerGaps[i] = page.transform.GetChild(page.transform.childCount - 1).gameObject;
+            AddSection(partners);
+            _partnerGaps[i] = partners.transform.GetChild(partners.transform.childCount - 1).gameObject;
             // Su estado cabe en una línea casi siempre; si no, el texto parte en dos
-            _partnerTexts[i] = AddParagraph(page, InfoSize);
-            _partnerRows[i] = AddLeftRow(page, $"Partner{i + 1}", spacing: PartnerSpacing);
+            _partnerTexts[i] = AddParagraph(partners, InfoSize, natural: true);
+            _partnerRows[i] = AddMenuRow(partners, $"Partner{i + 1}", spacing: PartnerSpacing);
             // Sin el nombre: va en la línea de encima, y con él los botones no cabían en la fila
-            _giveButtons[i] = AddButton(_partnerRows[i], Lang.T("Dar rosarios", "Give rosaries"), () => Give(row), width: 330);
-            _goToButtons[i] = AddButton(_partnerRows[i], Lang.T("Ir a su lado", "Go to them"), () => GoTo(row), width: 330);
-            _duelButtons[i] = AddButton(_partnerRows[i], Lang.T("Duelo", "Duel"), () => Duel(row), width: 280);
-            _kickButtons[i] = AddButton(_partnerRows[i], Lang.T("Expulsar", "Kick"), () => Kick(row), width: 220);
+            _giveButtons[i] = AddButton(_partnerRows[i], Lang.T("Dar rosarios", "Give rosaries"), () => Give(row));
+            _goToButtons[i] = AddButton(_partnerRows[i], Lang.T("Ir a su lado", "Go to them"), () => GoTo(row));
+            _duelButtons[i] = AddButton(_partnerRows[i], Lang.T("Duelo", "Duel"), () => Duel(row));
+            _kickButtons[i] = AddButton(_partnerRows[i], Lang.T("Expulsar", "Kick"), () => Kick(row));
         }
 
         AddSection(page);
         AddText(page, Lang.T("Ayuda", "Help"), HeadingSize, title: true);
-        var help = AddLeftRow(page, "Help", spacing: RowSpacing);
-        AddButton(help, Lang.T("Desatascar", "Unstuck"), () => Resume(CoopRunner.Instance?.Travel.RequestUnstuck()), width: 340);
-        AddButton(help, Lang.T("Recargar la sala", "Reload room"), () => Resume(CoopRunner.Instance?.Travel.RequestReload()), width: 420);
+        var help = AddMenuRow(page, "Help", spacing: RowSpacing);
+        AddButton(help, Lang.T("Desatascar", "Unstuck"), () => Resume(CoopRunner.Instance?.Travel.RequestUnstuck()));
+        AddButton(help, Lang.T("Recargar la sala", "Reload room"), () => Resume(CoopRunner.Instance?.Travel.RequestReload()));
         _partnersMessage = AddParagraph(page, InfoSize);
     }
 
-    /// <summary>Ajustes de este PC (no del mundo), uno debajo de otro y pegados a la izquierda.</summary>
+    /// <summary>Ajustes de este PC (no del mundo), dos listas: aspecto y sonido.</summary>
     private void BuildHornetPage() {
-        var page = NewPage(HornetPage, left: true);
-        // Aspecto, ajustes de este PC que los demás ven en su marioneta: capa y skin
-        _capeButton = AddButton(page, string.Empty, () => {
+        var page = NewPage(HornetPage, menu: true);
+        // Aspecto, ajustes de este PC que los demás ven en su marioneta: capa y skin (una lista: a la izquierda dentro de
+        // su columna)
+        var look = AddList(page, "Look");
+        _capeButton = AddButton(look, string.Empty, () => {
             CapeColor.Next();
             Refresh();
         });
-        _skinButton = AddButton(page, string.Empty, () => {
+        _skinButton = AddButton(look, string.Empty, () => {
             Skins.NextLocalSkin();
             Refresh();
         });
-        _othersSkinsButton = AddButton(page, string.Empty, () => {
+        _othersSkinsButton = AddButton(look, string.Empty, () => {
             Skins.SetShowOthers(!Skins.ShowOthers);
             Refresh();
         });
-        AddButton(page, Lang.T("Abrir la carpeta de skins", "Open the skins folder"), OpenSkinsFolder);
-        var note = AddParagraph(page, InfoSize);
+        AddButton(look, Lang.T("Abrir la carpeta de skins", "Open the skins folder"), OpenSkinsFolder);
+        var note = AddParagraph(look, InfoSize, natural: true);
         note.text = Lang.T("Skins con el formato de Patchwork. Cómo ponerlas: en el README.",
             "Skins in Patchwork's format. How to add them: see the README.");
         note.color = new Color(1f, 1f, 1f, 0.7f);
-        // Sonido y mensajes, aparte
-        AddSection(page);
-        _reviveVolumeButton = AddButton(page, string.Empty, () => {
+        // Sonido y mensajes, aparte pero en la misma columna: en dos listas centradas cada una por su cuenta, sus bordes
+        // izquierdos no coincidían
+        AddSection(look);
+        _reviveVolumeButton = AddButton(look, string.Empty, () => {
             ReviveAudio.NextVolume();
             Refresh();
         });
-        _quickChatButton = AddButton(page, string.Empty, () => {
+        _quickChatButton = AddButton(look, string.Empty, () => {
             QuickChat.SetEnabled(!QuickChat.Enabled);
             Refresh();
         });
@@ -560,20 +568,22 @@ internal sealed class SessionMenu : GameStyledMenu {
             Log.Warn($"Ajustes de la partida sin grupo en el menú: {string.Join(", ", extra.Select(o => o.Key))}");
         }
 
-        var page = NewPage(SettingsPage, left: true);
+        var page = NewPage(SettingsPage, menu: true);
         _settingsNotes.Add(AddParagraph(page, InfoSize));
         AddSection(page);
+        var groups = AddList(page, "Groups");
         foreach (var group in SettingsGroups) {
             var target = group.Page;
-            AddButton(page, Lang.T(group.Title, group.TitleEn), () => ShowPage(target));
+            AddButton(groups, Lang.T(group.Title, group.TitleEn), () => ShowPage(target));
 
-            var groupPage = NewPage(group.Page, left: true);
+            var groupPage = NewPage(group.Page, menu: true);
             _settingsNotes.Add(AddParagraph(groupPage, InfoSize));
             AddSection(groupPage);
             var options = group.Page == MatchGroupPage ? group.Options.Concat(extra) : group.Options;
+            var list = AddList(groupPage, "Options");
             foreach (var option in options) {
                 var chosen = option;
-                _settingButtons[option] = AddButton(groupPage, string.Empty, () => {
+                _settingButtons[option] = AddButton(list, string.Empty, () => {
                     HostSettings.Set(chosen, (HostSettings.Get(chosen) + 1) % chosen.Choices);
                     Refresh();
                 });

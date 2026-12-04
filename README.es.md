@@ -5,7 +5,7 @@
 **Un mod cooperativo para Hollow Knight: Silksong: juega todo el mundo con tus amigos, en tu red local o por
 internet.**
 
-![Versión](https://img.shields.io/badge/versión-0.18.0-7fb2ff)
+![Versión](https://img.shields.io/badge/versión-0.19.0-7fb2ff)
 ![Estado](https://img.shields.io/badge/estado-en%20desarrollo-f0a86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows-2f5fb3)

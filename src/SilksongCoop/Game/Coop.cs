@@ -383,6 +383,10 @@ public static class Coop {
             return Features.Skins.ListSkins();
         }
 
+        if (arg == "watch on" || arg == "watch off") {
+            return Features.Skins.Watch(arg == "watch on");
+        }
+
         if (arg == "none") {
             Features.Skins.SelectLocalSkin(string.Empty);
             return "sin skin";

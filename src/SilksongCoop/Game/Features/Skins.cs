@@ -240,6 +240,78 @@ internal sealed class Skins {
         }
 
         harmony.Patch(method, postfix: new HarmonyMethod(typeof(Skins), nameof(UpdateMaterialPostfix)));
+        Camera.onPreCull -= PreCull;
+        Camera.onPreCull += PreCull;
+    }
+
+    private static int _preCullFrame = -1;
+    private static readonly List<tk2dSprite> PreCullScratch = new();
+
+    /// <summary>
+    /// Justo antes de dibujar cada frame: los sprites encendidos de Hornet y de las marionetas con skin que aún no están
+    /// registrados (los que se crean al cambiar de sala o al hacer una acción, como los del tajo) se registran y reciben su
+    /// copia del material y su hoja en ese mismo frame. Con solo el registro de cada segundo, se veían con la hoja normal
+    /// hasta un segundo: el parpadeo a la skin normal. Sin nadie con skin no hace nada.
+    /// </summary>
+    private static void PreCull(Camera camera) {
+        var skins = _active;
+        if (skins == null || skins._session == null || Time.frameCount == _preCullFrame) {
+            return;
+        }
+
+        _preCullFrame = Time.frameCount;
+        try {
+            var hero = HeroController.instance;
+            if (hero != null) {
+                skins.EnsureSkinned(hero.gameObject, skins._session.LocalId);
+            }
+
+            var players = CoopRunner.Instance?.Players;
+            if (players != null) {
+                foreach (var player in skins._session.Players) {
+                    if (!player.IsLocal) {
+                        skins.EnsureSkinned(players.AvatarRoot(player.Id), player.Id);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // Un fallo aquí se repetiría cada frame: se avisa una vez y las skins se apagan
+            Log.Error("Poner la skin en los sprites nuevos (las skins se apagan hasta la próxima partida)", e);
+            _active = null;
+        }
+    }
+
+    private void EnsureSkinned(GameObject root, ushort owner) {
+        if (root == null || SkinOf(owner) == null) {
+            return;
+        }
+
+        root.GetComponentsInChildren(false, PreCullScratch);
+        foreach (var sprite in PreCullScratch) {
+            if (sprite == null) {
+                continue;
+            }
+
+            // Los registrados apagados (efectos que se encienden al hacer algo) se fuerzan aquí al encenderse
+            if (Registry.TryGetValue(sprite, out var entry)) {
+                if (entry.Forced) {
+                    continue;
+                }
+
+                entry.Owner = owner;
+            } else {
+                entry = new Entry { Owner = owner, Seen = true };
+                Registry[sprite] = entry;
+            }
+
+            entry.Forced = true;
+            try {
+                // Encendido: ya pasó por su Awake. SetFloat llama a UpdateMaterial y el postfijo pone la hoja
+                sprite.SetFloat(ForceCopyId, 1f);
+            } catch (Exception e) {
+                Log.Warn($"Skins: no se pudo dar una copia propia del material a {sprite.name}: {e.Message}");
+            }
+        }
     }
 
     private static void UpdateMaterialPostfix(tk2dSprite __instance) {
@@ -1452,6 +1524,109 @@ internal sealed class Skins {
     // =====================================================================================================
     // Diagnóstico
     // =====================================================================================================
+
+    // ---- Vigilancia: sprites que se dibujan con la hoja original teniendo la de la skin ----
+
+    private static bool _watching;
+    private static int _watchFrame = -1;
+    private static int _watchLines;
+    private static readonly List<tk2dSprite> WatchScratch = new();
+    private static readonly HashSet<SheetKey> WatchMissing = new();
+
+    /// <summary>
+    /// Enciende o apaga la vigilancia: justo antes de dibujar cada frame, mira todos los sprites de Hornet y de las
+    /// marionetas y apunta (hasta 60 líneas) cuál se va a dibujar con la textura original aunque su dueño lleve una skin
+    /// con esa hoja, y por qué (sin registrar, sin copia propia, con el material compartido).
+    /// </summary>
+    public static string Watch(bool on) {
+        if (on && !_watching) {
+            Camera.onPreRender += WatchPreRender;
+        } else if (!on && _watching) {
+            Camera.onPreRender -= WatchPreRender;
+        }
+
+        _watching = on;
+        _watchLines = 0;
+        WatchMissing.Clear();
+        return $"vigilancia de skins: {(on ? "on" : "off")}";
+    }
+
+    private static void WatchPreRender(Camera camera) {
+        var skins = _active;
+        if (skins == null || skins._session == null || Time.frameCount == _watchFrame || _watchLines >= 60) {
+            return;
+        }
+
+        _watchFrame = Time.frameCount;
+        try {
+            var hero = HeroController.instance;
+            if (hero != null) {
+                skins.WatchRoot(hero.gameObject, skins._session.LocalId);
+            }
+
+            var players = CoopRunner.Instance?.Players;
+            if (players != null) {
+                foreach (var player in skins._session.Players) {
+                    if (!player.IsLocal) {
+                        skins.WatchRoot(players.AvatarRoot(player.Id), player.Id);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            _watchLines = 60;
+            Log.Warn($"Vigilancia de skins: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    private void WatchRoot(GameObject root, ushort owner) {
+        var skin = SkinOf(owner);
+        if (root == null || skin == null) {
+            return;
+        }
+
+        root.GetComponentsInChildren(false, WatchScratch);
+        foreach (var sprite in WatchScratch) {
+            var renderer = sprite != null ? sprite.GetComponent<MeshRenderer>() : null;
+            if (renderer == null || !renderer.enabled || !renderer.isVisible) {
+                continue;
+            }
+
+            var collection = sprite.Collection;
+            var definitions = collection != null ? collection.spriteDefinitions : null;
+            var id = sprite.spriteId;
+            if (definitions == null || id < 0 || id >= definitions.Length || definitions[id] == null) {
+                continue;
+            }
+
+            var definition = definitions[id];
+            var key = new SheetKey(NameOf(collection), definition.materialId);
+            if (!skin.Sheets.TryGetValue(key, out var sheet) || sheet.Texture == null) {
+                // Lo que la skin no trae se ve normal: se apunta una vez por hoja
+                if (sheet == null && WatchMissing.Add(key)) {
+                    _watchLines++;
+                    Log.Info($"Vigilancia de skins: {sprite.name} usa {key.Collection}/atlas{key.Atlas}, que la skin {skin.Name} no trae");
+                }
+
+                continue;
+            }
+
+            var shared = renderer.sharedMaterial;
+            if (shared != null && shared.mainTexture == sheet.Texture) {
+                continue;
+            }
+
+            Registry.TryGetValue(sprite, out var entry);
+            var why = entry == null ? "sin registrar"
+                : !entry.Forced ? "sin copia propia"
+                : shared == definition.materialInst ? "con el material compartido"
+                : "copia con otra textura";
+            var animator = sprite.GetComponent<tk2dSpriteAnimator>();
+            var clip = animator != null && animator.CurrentClip != null ? animator.CurrentClip.name : "-";
+            _watchLines++;
+            Log.Info($"Vigilancia de skins: frame {Time.frameCount} {sprite.name} ({key.Collection}/atlas{key.Atlas}, " +
+                     $"clip {clip}) se dibuja con {(shared != null && shared.mainTexture != null ? shared.mainTexture.name : "?")}: {why}");
+        }
+    }
 
     public string Describe() {
         var forced = 0;

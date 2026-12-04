@@ -2,6 +2,15 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.19.0)
+
+- **Centered pause Multiplayer menu:** titles, the code and button rows are centered, and lists (players, partners, Your
+  Hornet, game setting groups and settings, the "Report a problem" steps) sit in a centered column with their items
+  aligned left. The code has its own line with its buttons below.
+- **Skins no longer flicker:** when changing rooms or doing an action (like a slash), Hornet and partners no longer show
+  the normal look for an instant: whatever appears at that moment wears the skin from the first frame. Note: what the
+  skin doesn't include (for example, a crest's weapon) still looks normal.
+
 ## Unreleased (0.18.0)
 
 - **The scenery breaks the same on every screen:** what a partner cuts, breaks or hits in your room you see happen in
