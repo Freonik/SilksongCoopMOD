@@ -38,7 +38,9 @@
 - **Los corazones los recoge uno y los tienen todos:** los corazones de Flor, Coral, Cazador y Trébol (y los demás
   objetos únicos del mundo) eran de cada personaje: el que el anfitrión ya tenía seguía en el suelo para el invitado.
   Ahora son del mundo: si ya se recogió no sale para nadie, y al recogerlo uno desaparece del suelo de los demás y
-  todos lo tienen, así cualquiera puede hacer el ritual.
+  todos lo tienen, así cualquiera puede hacer el ritual. A quien está en la misma sala también le sale la pantalla del
+  corazón; a quien está en otra, el aviso de objeto conseguido. Quien se une después recibe los corazones que ya tiene el
+  mundo (mientras el ritual no se haya hecho).
 
 ## Sin publicar (0.24.0)
 

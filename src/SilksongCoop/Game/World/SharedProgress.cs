@@ -321,6 +321,12 @@ internal sealed partial class SharedProgress {
             _pending.Clear();
             _pendingJson.Clear();
             Log.Info($"Mundo compartido activo: {Describe()}");
+            try {
+                Loaded?.Invoke();
+            } catch (Exception e) {
+                Log.Warn($"Mundo: al avisar de que se cargó: {e.GetType().Name}: {e.Message}");
+            }
+
             return;
         }
 
@@ -601,6 +607,9 @@ internal sealed partial class SharedProgress {
     /// sí/no y quién lo cambió. Lo usa <see cref="RoomRecheck"/> para que la sala actual lo vea sin volver a cargarla.
     /// </summary>
     public event Action<string, int, bool, ushort> RemoteChanged;
+
+    /// <summary>La partida del mundo se cargó y ya tiene lo llegado mientras cargaba (una vez por partida cargada).</summary>
+    public event Action Loaded;
 
     /// <summary>Un sí/no de una sala (escena, id) se activó con lo llegado de otro PC (palanca, pared, puerta...).</summary>
     public event Action<string, string> RemoteSceneChanged;

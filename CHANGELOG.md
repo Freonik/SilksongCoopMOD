@@ -37,7 +37,9 @@
 - **One player picks up a heart and everyone has it:** the Flower, Coral, Hunter and Clover hearts (and the other
   unique world items) belonged to each character: the one the host already had was still on the guest's floor. Now
   they belong to the world: if it was already collected nobody sees it, and when one player picks it up it disappears
-  from the others' floor and everyone has it, so anyone can do the ritual.
+  from the others' floor and everyone has it, so anyone can do the ritual. Players in the same room also get the heart
+  screen; players elsewhere get the item-obtained notice. Whoever joins later receives the hearts the world already has
+  (as long as the ritual hasn't been done).
 
 ## Unreleased (0.24.0)
 
