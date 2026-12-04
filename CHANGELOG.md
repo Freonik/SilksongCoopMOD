@@ -30,6 +30,10 @@
 - **Memories together:** touching a silk heart or opening a thread memory with the Needolin also waits for everyone to
   be close, and then everyone enters the same memory at once. The orb that closes it waits too: whoever touches it
   first waits on the platform below, and when the others arrive everyone collects it together and returns at once.
+- **No boss starts on the PC of someone who hasn't arrived:** while one player waited for the others before a fight,
+  the fight's signal was still sent and started it on the other PCs even if they were far away (it happened with the
+  Flower Queen in the Shellwood memory). And if the arriving player started it on their PC, the one waiting was left
+  out: now it starts on both.
 
 ## Unreleased (0.24.0)
 

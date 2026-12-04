@@ -62,6 +62,9 @@ internal sealed partial class EnemySync {
     /// <summary>Se está aplicando un evento que llegó de otro PC: no se vuelve a avisar.</summary>
     private static bool _applyingRoomEvent;
 
+    /// <summary>Si se está repitiendo aquí un evento que pasó en otro PC de la sala.</summary>
+    internal static bool ApplyingRoomEvent => _applyingRoomEvent;
+
     private readonly EnemyFrame.RoomEvent _readRoomEvent = new();
     private readonly EnemyFrame.RoomEvent _writeRoomEvent = new();
 
@@ -353,7 +356,9 @@ internal sealed partial class EnemySync {
                 return;
             }
 
-            if (_applyingRoomEvent) {
+            // Un arranque que «Escenas juntos» retiene hasta que lleguen todos no ha pasado: avisarlo lo empezaría en los
+            // demás PC (el TRY EXIT de la Reina Flor empezaba la pelea en el de quien aún no había llegado)
+            if (_applyingRoomEvent || Features.SharedScenes.IsHolding(__instance)) {
                 return;
             }
 

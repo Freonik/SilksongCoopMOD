@@ -166,7 +166,8 @@ internal sealed class SharedScenes {
             return;
         }
 
-        harmony.Patch(hooked, prefix: new HarmonyMethod(typeof(SharedScenes), nameof(EventPrefix)));
+        // Antes que los eventos de sala de EnemySync: un arranque retenido aquí no se le avisa a la sala
+        harmony.Patch(hooked, prefix: new HarmonyMethod(typeof(SharedScenes), nameof(EventPrefix)) { priority = Priority.First });
         Log.Info($"Escenas juntos: gancho en Fsm.{hooked.Name}");
 
         var battle = AccessTools.Method(typeof(BattleScene), nameof(BattleScene.StartBattle));
@@ -385,8 +386,12 @@ internal sealed class SharedScenes {
     /// o, si no tiene campos así, los del objeto de la FSM. Vacío si no hay ninguno.
     /// </summary>
     private static Collider2D[] ZonesOf(PlayMakerFSM fsm, FsmStateAction action) {
-        // Un rango por nombre (CheckAlertRangeByName): el objeto con ese nombre dentro del dueño
-        foreach (var field in action.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance)) {
+        // Un rango por nombre (CheckAlertRangeByName): el objeto con ese nombre dentro del dueño. Solo en acciones de
+        // rango: en otras un texto puede nombrar otra cosa de la sala (el taladro de Coral_27 tomaba «Fly Tinker»)
+        var typeName = action.GetType().Name;
+        var byName = typeName.IndexOf("AlertRange", StringComparison.Ordinal) >= 0 ||
+                     typeName.IndexOf("ByName", StringComparison.Ordinal) >= 0;
+        foreach (var field in byName ? action.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance) : Array.Empty<FieldInfo>()) {
             var rangeName = field.GetValue(action) switch {
                 FsmString { Value: { Length: > 0 } text } => text,
                 string { Length: > 0 } text => text,
@@ -647,6 +652,19 @@ internal sealed class SharedScenes {
     /// <summary>La escena va a empezar en este PC: si falta alguien se retiene; si no, empieza en todos.</summary>
     private bool OnLocalStart(Start start) {
         if (_session == null || !HostSettings.SharedScenes || !HasPartners()) {
+            return true;
+        }
+
+        // Lo repite un evento de sala: en el otro PC ya empezó (allí estaban todos, o lo dejó pasar). Si aquí se esperaba
+        // lo mismo, la espera acaba: la Reina Flor empezaba en el PC del que llegó y el que esperaba se quedaba fuera
+        if (EnemySync.ApplyingRoomEvent) {
+            if (_pending != null && _pending.Start.Fsm == start.Fsm && start.Fsm != null) {
+                Log.Info($"Escenas juntos: {start.Label} empieza también aquí (empezó en otro PC)");
+                _pending = null;
+                _started++;
+                SendSimple(KindClear);
+            }
+
             return true;
         }
 

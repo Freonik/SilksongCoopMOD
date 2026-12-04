@@ -31,6 +31,10 @@
 - **Memorias juntos:** tocar un corazón de seda o abrir una memoria del hilo con la aguja también espera a que todos
   estén al lado, y después entran todos a la vez en la misma memoria. El orbe que la cierra también espera: quien lo
   toca primero aguarda en la plataforma de abajo, y al llegar los demás lo recogen todos juntos y vuelven a la vez.
+- **Ningún jefe empieza en el PC de quien no ha llegado:** mientras uno esperaba a los demás para una pelea, el aviso
+  de la pelea se mandaba igual y la empezaba en los otros PC aunque estuvieran lejos (pasaba con la Reina Flor de la
+  memoria de Shellwood). Y si quien llegaba la empezaba en su PC, el que esperaba se quedaba fuera: ahora empieza en los
+  dos.
 
 ## Sin publicar (0.24.0)
 
