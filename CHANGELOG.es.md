@@ -22,7 +22,8 @@
   que toca cerca de ellos, no solo al tuyo: un enemigo se pone a cantar aunque lo toque otro, y oyes lo que piensa.
 - **Dados y juegos de las pulgas de cada uno:** cada jugador tiene su propia banca contra el peregrino de los dados (y
   puede vencerlo aunque otro ya lo hiciera) y sus propios récords en los juegos de las pulgas, que deciden su premio. Antes
-  la banca era una sola para todos y el récord del invitado no se guardaba.
+  la banca era una sola para todos y el récord del invitado no se guardaba. Los que están en la sala ven cada ronda que
+  gana o pierde un compañero, y cuándo deja al peregrino sin banca.
 
 - Protocolo 11: hace falta que todos tengan la 0.13.0.
 

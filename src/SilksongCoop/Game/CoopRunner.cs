@@ -52,6 +52,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public FleaScoreboard Fleas { get; } = new();
     public RunnerMirror Runner { get; } = new();
     public LavaSync Lava { get; } = new();
+    public DiceNotices Dice { get; } = new();
     public KeyDoors Keys { get; } = new();
 
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
@@ -377,6 +378,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Fleas.Detach();
         Runner.Detach();
         Lava.Detach();
+        Dice.Detach();
         Keys.Detach();
         Progress.Detach();
         Hud.Detach();
@@ -422,6 +424,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Fleas.Attach(session);
         Runner.Attach(session);
         Lava.Attach(session, Players, Revive);
+        Dice.Attach(session);
         Keys.Attach(session, World);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
@@ -575,6 +578,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Lava.Update(scene);
         } catch (Exception e) {
             Log.Error("La lava compartida", e);
+        }
+
+        try {
+            Dice.Update(scene);
+        } catch (Exception e) {
+            Log.Error("Los dados a la vista", e);
         }
 
         try {

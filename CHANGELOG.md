@@ -22,7 +22,8 @@
   near them, not just yours: an enemy starts singing even if someone else plays, and you hear what it thinks.
 - **Dice and flea games for each player:** every player has their own bank against the dice pilgrim (and can beat him
   even if someone else already did) and their own flea game records, which decide their prize. Before, the bank was
-  shared and the guest's record wasn't saved.
+  shared and the guest's record wasn't saved. Whoever is in the room sees each round a partner wins or loses, and when
+  they break the pilgrim's bank.
 
 - Protocol 11: everyone needs 0.13.0.
 
