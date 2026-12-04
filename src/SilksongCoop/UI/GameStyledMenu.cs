@@ -25,6 +25,41 @@ internal abstract class GameStyledMenu : MonoBehaviour {
     private readonly Dictionary<int, GameObject> _pages = new();
     private readonly Dictionary<int, Selectable> _firstSelectable = new();
 
+    /// <summary>Títulos de sección (letra de títulos).</summary>
+    protected const int HeadingSize = 44;
+
+    /// <summary>Todos los botones de las páginas alineadas a la izquierda (letra de títulos).</summary>
+    protected const int ButtonSize = 40;
+
+    /// <summary>
+    /// Textos informativos (estado de los compañeros, código, jugadores, notas). Van con la letra de títulos, un poco más
+    /// pequeña que la de los botones: con la letra de texto (Perpetua) salían a la mitad de alto que los botones.
+    /// </summary>
+    protected const int InfoSize = 35;
+
+    /// <summary>Margen izquierdo del contenido de las páginas alineadas a la izquierda, en unidades de un lienzo de 1920.</summary>
+    protected const float LeftMargin = 420f;
+
+    /// <summary>Hueco entre filas de una página alineada a la izquierda.</summary>
+    protected const float RowGap = 32f;
+
+    /// <summary>Hueco entre bloques de una página alineada a la izquierda.</summary>
+    protected const float SectionGap = 84f;
+
+    private const float LeftButtonHeight = 76f;
+
+    /// <summary>
+    /// Aire entre los textos de dos botones de una misma fila: el cursor del juego (la flor de cada lado) asoma unos 90 px
+    /// y no debe tapar el texto del vecino.
+    /// </summary>
+    protected const float LeftRowSpacing = 150f;
+    private const float LeftButtonWidth = 1000f;
+    private const float ParagraphWidth = 1800f;
+    private const float ReferenceWidth = 1920f;
+
+    /// <summary>Cuánto más abajo llega el contenido que en la pantalla de extras del juego (ver Prepare).</summary>
+    private const float ContentExtraBottom = 50f;
+
     protected int CurrentPage { get; private set; }
     protected bool Busy { get; set; }
 
@@ -72,6 +107,8 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         }
 
         ConfigureVertical(_content.GetComponent<VerticalLayoutGroup>());
+        // El contenido baja hasta cerca de "Volver": las páginas del mod tienen más filas que la de extras del juego
+        _content.offsetMin = new Vector2(_content.offsetMin.x, _content.offsetMin.y - ContentExtraBottom);
 
         BackButton = transform.Find("Controls").GetComponentInChildren<MenuButton>(true);
         Screen.backButton = BackButton;
@@ -86,12 +123,49 @@ internal abstract class GameStyledMenu : MonoBehaviour {
     // Páginas
     // =====================================================================================================
 
-    protected GameObject NewPage(int page) {
+    /// <summary>
+    /// Crea una página. Con <paramref name="left"/>, su contenido va a la izquierda (desde <see cref="LeftMargin"/>) y con
+    /// aire entre filas; si no, centrado y sin separación, como en el menú del título.
+    /// </summary>
+    protected GameObject NewPage(int page, bool left = false) {
         var pageObject = new GameObject($"Page{page}", typeof(RectTransform), typeof(VerticalLayoutGroup));
         pageObject.transform.SetParent(_content, false);
-        ConfigureVertical(pageObject.GetComponent<VerticalLayoutGroup>());
+        ConfigureVertical(pageObject.GetComponent<VerticalLayoutGroup>(), left);
+        if (left) {
+            pageObject.AddComponent<PageMargin>();
+        }
+
         _pages[page] = pageObject;
         return pageObject;
+    }
+
+    /// <summary>
+    /// Pone el margen izquierdo de la página para que su contenido empiece a <see cref="LeftMargin"/> del borde del lienzo,
+    /// sea cual sea el ancho del contenedor (se mide su posición real, no se supone).
+    /// </summary>
+    private sealed class PageMargin : MonoBehaviour {
+        private void LateUpdate() {
+            var layout = GetComponent<VerticalLayoutGroup>();
+            var canvas = GetComponentInParent<Canvas>();
+            if (layout == null || canvas == null) {
+                return;
+            }
+
+            var root = canvas.rootCanvas.transform as RectTransform;
+            var rect = (RectTransform) transform;
+            var rootScale = root != null ? root.lossyScale.x : 0f;
+            if (root == null || rootScale < 0.0001f || rect.lossyScale.x < 0.0001f) {
+                return;
+            }
+
+            var edge = root.InverseTransformPoint(rect.TransformPoint(new Vector3(rect.rect.xMin, rect.rect.center.y, 0f)));
+            var fromCenter = edge.x - root.rect.center.x;
+            var wanted = -(ReferenceWidth / 2f - LeftMargin);
+            var padding = Mathf.RoundToInt((wanted - fromCenter) / (rect.lossyScale.x / rootScale));
+            if (padding != layout.padding.left) {
+                layout.padding = new RectOffset(padding, 0, 0, 0);
+            }
+        }
     }
 
     protected void ShowPage(int page, bool instant = false) {
@@ -247,25 +321,102 @@ internal abstract class GameStyledMenu : MonoBehaviour {
     // Piezas
     // =====================================================================================================
 
+    /// <summary>
+    /// Botón copiado del juego. En una página alineada a la izquierda va con <see cref="ButtonSize"/> (se ignora
+    /// <paramref name="fontSize"/>), con el texto pegado al borde izquierdo del botón y con un ancho por defecto.
+    /// </summary>
     protected MenuButton AddButton(GameObject parent, string text, Action action, int fontSize = 0, float width = 0) {
+        var left = IsLeft(parent);
+        return CreateButton(parent, text, action, left ? ButtonSize : fontSize, width, left);
+    }
+
+    private MenuButton CreateButton(GameObject parent, string text, Action action, int fontSize, float width, bool alignLeft) {
         var buttonObject = Instantiate(_buttonTemplate, parent.transform, false);
         buttonObject.name = text;
         buttonObject.SetActive(true);
         var button = buttonObject.GetComponent<MenuButton>();
         MakeCustom(button, text, action);
         CancelGoesBack(button);
+        if (alignLeft) {
+            // El botón del juego vuelve a su tamaño de letra (45) cada vez que se muestra; en estas páginas manda ButtonSize
+            foreach (var scaler in buttonObject.GetComponentsInChildren<ChangeTextFontScaleOnHandHeld>(true)) {
+                DestroyImmediate(scaler);
+            }
+        }
+
         if (fontSize > 0) {
             buttonObject.GetComponentInChildren<Text>(true).fontSize = fontSize;
         }
 
         var element = buttonObject.AddComponent<LayoutElement>();
-        element.preferredHeight = 84;
+        element.preferredHeight = alignLeft ? LeftButtonHeight : 84;
         if (width > 0) {
             element.preferredWidth = width;
+        } else if (alignLeft) {
+            element.preferredWidth = LeftButtonWidth;
+        }
+
+        if (alignLeft) {
+            AlignLabelLeft(button);
+            FitToText(button);
         }
 
         return button;
     }
+
+    /// <summary>
+    /// En una fila de varios botones alineada a la izquierda, el botón mide lo que su texto: así el aire entre textos es
+    /// siempre <see cref="LeftRowSpacing"/>, cambie el texto o el idioma. Los botones sueltos conservan su ancho.
+    /// </summary>
+    private static void FitToText(MenuButton button) {
+        if (button == null || button.transform.parent == null ||
+            button.transform.parent.GetComponent<HorizontalLayoutGroup>() == null) {
+            return;
+        }
+
+        var label = button.GetComponentInChildren<Text>(true);
+        var element = button.GetComponent<LayoutElement>();
+        if (label != null && element != null) {
+            element.preferredWidth = Mathf.Ceil(label.preferredWidth) + 4f;
+        }
+    }
+
+    /// <summary>
+    /// Pega el texto del botón a su borde izquierdo: el texto se ancla y se pivota a la izquierda (conserva la parte
+    /// vertical) y los adornos de selección, que cuelgan de sus bordes, lo siguen.
+    /// </summary>
+    private static void AlignLabelLeft(MenuButton button) {
+        var label = button.GetComponentInChildren<Text>(true);
+        if (label == null) {
+            return;
+        }
+
+        var rect = label.rectTransform;
+        rect.anchorMin = new Vector2(0f, rect.anchorMin.y);
+        rect.anchorMax = new Vector2(0f, rect.anchorMax.y);
+        rect.pivot = new Vector2(0f, rect.pivot.y);
+        rect.anchoredPosition = new Vector2(0f, rect.anchoredPosition.y);
+        label.alignment = TextAnchor.MiddleLeft;
+    }
+
+    /// <summary>Si lo que se añade a este padre va alineado a la izquierda (página o fila creadas así).</summary>
+    protected static bool IsLeft(GameObject parent) {
+        if (parent == null) {
+            return false;
+        }
+
+        var vertical = parent.GetComponent<VerticalLayoutGroup>();
+        if (vertical != null) {
+            return vertical.childAlignment == TextAnchor.UpperLeft;
+        }
+
+        var horizontal = parent.GetComponent<HorizontalLayoutGroup>();
+        return horizontal != null && horizontal.childAlignment == TextAnchor.MiddleLeft;
+    }
+
+    /// <summary>Aire entre bloques de una página: <see cref="SectionGap"/> en total entre las dos filas vecinas.</summary>
+    protected static void AddSection(GameObject parent) =>
+        AddSpace(parent, IsLeft(parent) ? SectionGap - 2f * RowGap : SectionGap);
 
     // =====================================================================================================
     // Cartel de Discord
@@ -290,8 +441,10 @@ internal abstract class GameStyledMenu : MonoBehaviour {
     /// </summary>
     protected MenuButton AddDiscordBanner(GameObject parent, string title, string subtitle, Action action) {
         // En una fila propia: la página estira a todo el ancho lo que va suelto
-        var row = AddRow(parent, "DiscordBanner", BannerHeight + 16f, 0f);
-        var button = AddButton(row, title, action, 36, BannerWidth);
+        var left = IsLeft(parent);
+        var row = left ? AddLeftRow(parent, "DiscordBanner", BannerHeight, 0f) : AddRow(parent, "DiscordBanner", BannerHeight + 16f, 0f);
+        // El título del cartel va centrado en el cartel (con el logo a un lado), no pegado a la izquierda
+        var button = CreateButton(row, title, action, left ? ButtonSize : 36, BannerWidth, false);
         button.GetComponent<LayoutElement>().preferredHeight = BannerHeight;
         var root = (RectTransform) button.transform;
 
@@ -328,7 +481,7 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         Stretch((RectTransform) line.transform, 0.06f, 0.44f);
         var text = line.GetComponent<Text>();
         text.font = BodyFont;
-        text.fontSize = Mathf.RoundToInt(26 * BodyScale);
+        text.fontSize = Mathf.RoundToInt((left ? InfoSize : 26) * BodyScale);
         text.alignment = TextAnchor.MiddleCenter;
         text.color = new Color(1f, 1f, 1f, 0.92f);
         text.text = subtitle;
@@ -391,8 +544,11 @@ internal abstract class GameStyledMenu : MonoBehaviour {
     /// <summary>Cambia el texto de un botón ya creado.</summary>
     protected static void SetButtonText(MenuButton button, string text) {
         var label = button.GetComponentInChildren<Text>(true);
-        if (label != null) {
+        if (label != null && label.text != text) {
             label.text = text;
+            if (IsLeft(button.transform.parent != null ? button.transform.parent.gameObject : null)) {
+                FitToText(button);
+            }
         }
     }
 
@@ -400,22 +556,33 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         var textObject = new GameObject("Text", typeof(RectTransform), typeof(Text), typeof(LayoutElement));
         textObject.transform.SetParent(parent.transform, false);
         var label = textObject.GetComponent<Text>();
-        label.font = title ? TitleFont : BodyFont;
+        // Los informativos de las páginas a la izquierda van con la letra de títulos (ver InfoSize)
+        var titleFont = title || size == InfoSize && IsLeft(parent);
+        label.font = titleFont ? TitleFont : BodyFont;
         // La letra del texto normal (Perpetua) sale mucho más pequeña que la de los títulos al mismo tamaño
-        label.fontSize = title ? size : Mathf.RoundToInt(size * BodyScale);
-        label.alignment = TextAnchor.MiddleCenter;
+        label.fontSize = titleFont ? size : Mathf.RoundToInt(size * BodyScale);
+        var left = IsLeft(parent);
+        label.alignment = left ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
         label.color = new Color(1f, 1f, 1f, 0.9f);
         label.text = text;
         label.raycastTarget = false;
         label.horizontalOverflow = HorizontalWrapMode.Wrap;
-        textObject.GetComponent<LayoutElement>().preferredHeight = label.fontSize * 1.6f;
+        textObject.GetComponent<LayoutElement>().preferredHeight = label.fontSize * (left ? 1.3f : 1.6f);
         return label;
     }
 
-    /// <summary>Texto de varias líneas: su alto sale del propio texto (el de <see cref="AddText"/> es de una línea).</summary>
+    /// <summary>
+    /// Texto de varias líneas: su alto sale del propio texto (el de <see cref="AddText"/> es de una línea). En una página
+    /// alineada a la izquierda tiene un ancho fijo, para que parta las líneas.
+    /// </summary>
     protected Text AddParagraph(GameObject parent, int size) {
         var label = AddText(parent, string.Empty, size);
-        label.GetComponent<LayoutElement>().preferredHeight = -1f;
+        var element = label.GetComponent<LayoutElement>();
+        element.preferredHeight = -1f;
+        if (IsLeft(parent)) {
+            element.preferredWidth = ParagraphWidth;
+        }
+
         label.verticalOverflow = VerticalWrapMode.Overflow;
         return label;
     }
@@ -426,20 +593,35 @@ internal abstract class GameStyledMenu : MonoBehaviour {
 
     private Text _reportIntro;
     private readonly Text[] _reportSteps = new Text[4];
+
+    /// <summary>Hueco entre filas de la página de reporte alineada a la izquierda (ver BuildReportPage).</summary>
+    private const float ReportRowGap = 12f;
     private Text _reportStatus;
     private Text _reportPrivacy;
 
-    protected void BuildReportPage(int page) {
-        var report = NewPage(page);
-        AddText(report, Lang.T("Reportar un problema", "Report a problem"), 46, title: true);
-        _reportIntro = AddParagraph(report, 36);
-        AddSpace(report, 8);
+    /// <summary>Con <paramref name="left"/>, alineada a la izquierda y con los tres tamaños de letra del menú.</summary>
+    protected void BuildReportPage(int page, bool left = false) {
+        var report = NewPage(page, left);
+        if (left) {
+            // Es casi toda texto: con el aire de las demás páginas no cabe y el diseño aplastaría los párrafos
+            report.GetComponent<VerticalLayoutGroup>().spacing = ReportRowGap;
+        }
+
+        AddText(report, Lang.T("Reportar un problema", "Report a problem"), left ? HeadingSize : 46, title: true);
+        _reportIntro = AddParagraph(report, left ? InfoSize : 36);
+        if (!left) {
+            AddSpace(report, 8);
+        }
+
         for (var i = 0; i < _reportSteps.Length; i++) {
-            _reportSteps[i] = AddParagraph(report, 32);
+            _reportSteps[i] = AddParagraph(report, left ? InfoSize : 32);
             _reportSteps[i].alignment = TextAnchor.MiddleLeft;
         }
 
-        AddSpace(report, 14);
+        if (!left) {
+            AddSpace(report, 14);
+        }
+
         // Solo Discord (ver BugReport): el cartel abre el servidor y la carpeta con el registro limpio; debajo, la carpeta sola
         AddDiscordBanner(report, Lang.T("Reportar en Discord", "Report on Discord"),
             Lang.T("Abre el servidor y tu registro limpio", "Opens the server and your clean log"), () => {
@@ -454,8 +636,8 @@ internal abstract class GameStyledMenu : MonoBehaviour {
                     "Couldn't open the folder. The README says where SilksongCoop.log is."), false);
             }
         }, 34);
-        _reportStatus = AddText(report, string.Empty, 34);
-        _reportPrivacy = AddParagraph(report, 28);
+        _reportStatus = AddText(report, string.Empty, left ? InfoSize : 34);
+        _reportPrivacy = AddParagraph(report, left ? InfoSize : 28);
         _reportPrivacy.color = new Color(1f, 1f, 1f, 0.6f);
     }
 
@@ -502,7 +684,14 @@ internal abstract class GameStyledMenu : MonoBehaviour {
     }
 
     /// <summary>Fila horizontal centrada.</summary>
-    protected static GameObject AddRow(GameObject parent, string name, float height, float spacing = 30) {
+    protected static GameObject AddRow(GameObject parent, string name, float height, float spacing = 30) =>
+        BuildRow(parent, name, height, spacing, TextAnchor.MiddleCenter);
+
+    /// <summary>Fila horizontal pegada a la izquierda: su primera pieza empieza en el margen de la página.</summary>
+    protected static GameObject AddLeftRow(GameObject parent, string name, float height = LeftButtonHeight, float spacing = LeftRowSpacing) =>
+        BuildRow(parent, name, height, spacing, TextAnchor.MiddleLeft);
+
+    private static GameObject BuildRow(GameObject parent, string name, float height, float spacing, TextAnchor alignment) {
         var row = new GameObject(name, typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
         row.transform.SetParent(parent.transform, false);
         row.GetComponent<LayoutElement>().preferredHeight = height;
@@ -511,7 +700,7 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         layout.childControlWidth = true;
         layout.childForceExpandWidth = false;
         layout.childForceExpandHeight = false;
-        layout.childAlignment = TextAnchor.MiddleCenter;
+        layout.childAlignment = alignment;
         layout.spacing = spacing;
         return row;
     }
@@ -631,13 +820,13 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         }
     }
 
-    private static void ConfigureVertical(VerticalLayoutGroup layout) {
+    private static void ConfigureVertical(VerticalLayoutGroup layout, bool left = false) {
         layout.childControlHeight = true;
         layout.childControlWidth = true;
         layout.childForceExpandHeight = false;
-        layout.childForceExpandWidth = true;
-        layout.childAlignment = TextAnchor.UpperCenter;
-        layout.spacing = 0f;
+        layout.childForceExpandWidth = !left;
+        layout.childAlignment = left ? TextAnchor.UpperLeft : TextAnchor.UpperCenter;
+        layout.spacing = left ? RowGap : 0f;
     }
 
     // =====================================================================================================

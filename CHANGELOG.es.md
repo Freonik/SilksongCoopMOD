@@ -2,6 +2,19 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.16.0)
+
+- **El botín cae igual para todos:** lo que sueltan enemigos y jefes, vasijas y otros rompibles, rocas de rosarios, hilos
+  de rosarios y cofres sale en el mismo sitio y en la misma cantidad en todas las pantallas. Cada uno recoge lo suyo: lo
+  que tú recoges no se lo quita a nadie.
+- **Lo que rompe un compañero se ve en el momento:** si rompe algo, golpea una roca o un hilo de rosarios o abre un cofre
+  en tu sala, lo ves pasar en tu pantalla, con su botín.
+- **Menú «Multijugador» más ordenado:** todo alineado a la izquierda, con más aire entre filas y el mismo tamaño de letra
+  en botones y títulos. Los ajustes de la partida van por grupos, con la vida y la dificultad primero.
+- **Caído y cambio de sala:** quien está caído y cambia de sala ya no se queda atascado al entrar; llega tendido y sigue
+  esperando a que lo levanten.
+- Protocolo 14: hace falta que todos tengan la 0.16.0.
+
 ## Sin publicar (0.15.0)
 
 - **Skins de Hornet que ven todos**, en el formato de hojas de Patchwork: una carpeta en

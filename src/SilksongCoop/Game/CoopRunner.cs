@@ -63,6 +63,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     public DeliveryEscort Deliveries { get; } = new();
     public KeyDoors Keys { get; } = new();
 
+    /// <summary>Botín igual en todas las pantallas: semillas del azar y sucesos en vivo (romper, golpear, abrir).</summary>
+    public LootSync Loot { get; } = new();
+
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
     public DesyncCheck Desync { get; } = new();
 
@@ -201,6 +204,13 @@ internal sealed class CoopRunner : MonoBehaviour {
             CoopSaves.GuestSaving += _ => SharedProgress.FlushNow();
         } catch (Exception e) {
             Log.Error("Los objetos de sala compartidos (se compartirán al volver a entrar al mundo)", e);
+        }
+
+        // El botín sale igual en todas las pantallas: si falla, cada PC sortea el suyo como siempre
+        try {
+            LootHooks.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("El botín igual en todas las pantallas (cada PC sorteará el suyo)", e);
         }
 
         // Caer en vez de morir y levantar con bind: si falla, el juego muere como siempre
@@ -413,6 +423,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Duel.Detach();
         Deliveries.Detach();
         Keys.Detach();
+        Loot.Detach();
         Progress.Detach();
         Hud.Detach();
         Connection.Detach();
@@ -465,6 +476,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Duel.Attach(session, Players);
         Deliveries.Attach(session, Players);
         Keys.Attach(session, World);
+        Loot.Attach(session);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {
@@ -671,6 +683,13 @@ internal sealed class CoopRunner : MonoBehaviour {
             Progress.Update();
         } catch (Exception e) {
             Log.Error("El mundo compartido", e);
+        }
+
+        // Antes que la sala: el rompible que llega por un aviso en vivo se rompe con su botín antes de que el cambio guardado lo rompa sin él
+        try {
+            Loot.Update(scene);
+        } catch (Exception e) {
+            Log.Error("El botín compartido", e);
         }
 
         try {

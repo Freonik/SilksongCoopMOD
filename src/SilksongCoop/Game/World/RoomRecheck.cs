@@ -154,12 +154,17 @@ internal sealed partial class RoomRecheck {
             Recheck(field);
         }
 
+        // Un rompible con un aviso de botín en cola espera (ver LootSync.BreakPending): el aviso lo rompe con su botín
+        var deferred = new List<string>();
         foreach (var id in _pendingItems) {
-            ApplyLiveItem(id);
+            if (ApplyLiveItem(id)) {
+                deferred.Add(id);
+            }
         }
 
         _pending.Clear();
         _pendingItems.Clear();
+        _pendingItems.AddRange(deferred);
     }
 
     // =====================================================================================================
@@ -179,7 +184,8 @@ internal sealed partial class RoomRecheck {
     /// unidas); si no, se pone en su estado final, como al cargar la sala. Las cerraduras las abre <see cref="KeyDoors"/>,
     /// y los enemigos, arenas y objetos que se recogen van por su propia sincronía.
     /// </summary>
-    private void ApplyLiveItem(string id) {
+    /// <returns>True si hay que esperar: el rompible tiene un aviso de botín en cola (<see cref="LootSync"/>).</returns>
+    private bool ApplyLiveItem(string id) {
         foreach (var item in All<PersistentBoolItem>()) {
             if (!InGameScene(item) || item.GetId() != id || item.GetSceneName() != _scene) {
                 continue;
@@ -189,13 +195,26 @@ internal sealed partial class RoomRecheck {
             try {
                 if (item.GetCurrentValue() || go.GetComponent<ItemReceptacle>() != null || go.GetComponent<HealthManager>() != null ||
                     go.GetComponent<BattleScene>() != null || go.GetComponent<CollectableItemPickup>() != null) {
-                    return;
+                    return false;
                 }
 
                 string how;
                 if (go.TryGetComponent<Breakable>(out var breakable)) {
-                    breakable.BreakSelf();
+                    // El aviso en vivo (con la semilla y los ángulos del golpe) llega antes por el mismo canal y ya lo rompió con su
+                    // botín; si aún está en cola, el cambio guardado espera, y si no hubo aviso se rompe aquí sin botín compartido
+                    if (LootSync.IsBroken(breakable)) {
+                        return false;
+                    }
+
+                    if (LootSync.BreakPending(breakable)) {
+                        return true;
+                    }
+
+                    LootSync.Quiet(breakable.BreakSelf);
                     how = "se rompe";
+                } else if (LootSync.OpenChest(go)) {
+                    // Por su estado «Open», que lleva a «Spawn Items»: este PC recibe su botín del cofre
+                    how = "se abre por su estado Open, con su botín";
                 } else if (go.TryGetComponent<JoinedLevers>(out var joined)) {
                     joined.ForceActivateLevers();
                     how = "se accionan sus palancas";
@@ -220,8 +239,10 @@ internal sealed partial class RoomRecheck {
                 Log.Warn($"{_scene}/{id} ({go.name}): no se pudo poner como en el otro PC: {e.GetType().Name}: {e.Message}");
             }
 
-            return;
+            return false;
         }
+
+        return false;
     }
 
     /// <summary>Solo con Hornet con control y sin la entrada bloqueada: en una conversación o cinemática de este jugador no se

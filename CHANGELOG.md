@@ -2,6 +2,19 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.16.0)
+
+- **Loot drops the same for everyone:** what enemies and bosses, pots and other breakables, rosary rocks, rosary strings
+  and chests drop lands in the same place and in the same amount on every screen. Each player picks up their own: what
+  you pick up doesn't take it from anyone else.
+- **What a partner breaks shows up right away:** if they break something, hit a rosary rock or string, or open a chest
+  in your room, you see it happen on your screen, with its loot.
+- **Tidier "Multiplayer" menu:** everything is aligned to the left, with more room between rows and the same font size
+  for buttons and headings. Game settings are grouped, with health and difficulty first.
+- **Downed and changing rooms:** a downed player who changes rooms no longer gets stuck on the way in; they arrive lying
+  down and keep waiting to be lifted up.
+- Protocol 14: everyone needs 0.16.0.
+
 ## Unreleased (0.15.0)
 
 - **Hornet skins that everyone sees**, in Patchwork's spritesheet format: a folder in

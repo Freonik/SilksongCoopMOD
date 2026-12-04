@@ -82,6 +82,13 @@ internal sealed partial class Revive {
     private static int _savedLayer = 9;
     private static float _fellAt;
 
+    /// <summary>
+    /// La caída cambió de sala (viaje con el grupo, ir con un amigo, la orden de pruebas…). Quieta y sin choques, Hornet
+    /// seguía de largo con el empujón de la puerta y la sala no terminaba de entrar: durante el cambio vuelve al mundo y,
+    /// ya en la sala nueva, se tiende otra vez.
+    /// </summary>
+    private static bool _downedTransition;
+
     private static Revive _instance;
     private static bool _installed;
     private static bool _quitting;
@@ -346,6 +353,7 @@ internal sealed partial class Revive {
     private void BeginFall(HeroController hero, PlayerData pd, string scene) {
         LocalDowned = true;
         _fellAt = Time.unscaledTime;
+        _downedTransition = false;
         pd.health = 1;
         hero.AddInvulnerabilitySource(InvulnerabilitySource);
         var body = hero.GetComponent<Rigidbody2D>();
@@ -438,8 +446,31 @@ internal sealed partial class Revive {
                 pd.health = 1;
             }
 
+            var inTransition = gm != null && (gm.IsInSceneTransition || gm.GameState is GameState.ENTERING_LEVEL or
+                GameState.EXITING_LEVEL or GameState.LOADING);
+            if (LocalDowned && hero != null && inTransition) {
+                if (_hidden) {
+                    Log.Info("Caída: cambia de sala; vuelve al mundo para entrar por la puerta");
+                    ShowToEnemies(hero);
+                }
+
+                _downedTransition = true;
+            } else if (LocalDowned && hero != null && _downedTransition && gm is { GameState: GameState.PLAYING }) {
+                // Al terminar de entrar, el juego le devuelve el mando: se tiende otra vez
+                _downedTransition = false;
+                _fellAt = Time.unscaledTime;
+                try {
+                    hero.RelinquishControl();
+                    hero.StopAnimationControl();
+                    hero.AnimCtrl.PlayClipForced("Prostrate");
+                    Log.Info($"Caída: en {CoopRunner.CurrentScene()}, tendida otra vez");
+                } catch (Exception e) {
+                    Log.Warn($"Al tender a la caída tras cambiar de sala: {e.Message}");
+                }
+            }
+
             // En el suelo (o pasado un momento, si quedó en el agua o enganchada), fuera del alcance de los enemigos
-            if (LocalDowned && !_hidden && hero != null && !hero.cState.dead &&
+            if (LocalDowned && !_hidden && !inTransition && hero != null && !hero.cState.dead &&
                 (hero.cState.onGround || Time.unscaledTime - _fellAt > 2f)) {
                 HideFromEnemies(hero);
             }

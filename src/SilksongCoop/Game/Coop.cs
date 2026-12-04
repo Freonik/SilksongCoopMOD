@@ -409,6 +409,13 @@ public static class Coop {
         return $"no hay una skin llamada {arg} (list las muestra)";
     }
 
+    /// <summary>
+    /// El botín en vivo (para las órdenes de diagnóstico): <c>info</c>, <c>seed</c>, <c>break|rock|chest &lt;ruta&gt;</c> y
+    /// <c>near</c> (rompibles, rocas, depósitos y cofres de la sala con su estado).
+    /// </summary>
+    public static string LootCommand(string arg) =>
+        CoopRunner.Instance != null ? CoopRunner.Instance.Loot.Command(arg) : "sin coop";
+
     public static string DescribeRevive() =>
         CoopRunner.Instance != null && CoopRunner.Instance.Revive != null ? CoopRunner.Instance.Revive.Describe() : "sin coop";
 

@@ -32,19 +32,59 @@ internal sealed class SessionMenu : GameStyledMenu {
     private const int ReportPage = 4;
     private const int HornetPage = 5;
 
+    // Subpáginas de «Ajustes de la partida»: «Volver» desde ellas va a SettingsPage
+    private const int HealthGroupPage = 6;
+    private const int ReviveGroupPage = 7;
+    private const int MatchGroupPage = 8;
+    private const int MapGroupPage = 9;
+
     private const int MaxPartnerRows = 3;
 
     /// <summary>Separación entre botones de una fila: los cursores del juego asoman a los lados del texto.</summary>
-    private const float RowSpacing = 110f;
+    private const float RowSpacing = LeftRowSpacing;
 
-    /// <summary>Separación entre los botones de cada compañero (cuatro en una fila: con más no caben en 1920).</summary>
-    private const float PartnerSpacing = 80f;
+    /// <summary>Separación entre los botones de cada compañero (cuatro en una fila: con más no caben en 1920 desde el margen).</summary>
+    private const float PartnerSpacing = LeftRowSpacing;
 
-    /// <summary>Alto de cada fila de la página «Tu Hornet» (el aire va dentro: todas quedan igual de separadas).</summary>
-    private const float HornetRowHeight = 92f;
+    /// <summary>Un grupo de ajustes del anfitrión: su botón en «Ajustes de la partida» y su subpágina.</summary>
+    private sealed class SettingsGroup {
+        public int Page;
+        public string Name;
+        public string Title;
+        public string TitleEn;
+        public HostOption[] Options;
+    }
 
-    /// <summary>Aire entre el aspecto (capa y skins) y el resto en la página «Tu Hornet».</summary>
-    private const float HornetSectionGap = 40f;
+    /// <summary>Grupos en el orden en que se ven: lo de más peso (vida) primero y, dentro de cada uno, también.</summary>
+    private static readonly SettingsGroup[] SettingsGroups = {
+        new() {
+            Page = HealthGroupPage, Name = "vida", Title = "Vida y dificultad", TitleEn = "Health and difficulty",
+            Options = new[] { HostSettings.BossHealthOption, HostSettings.EnemyHealthOption, HostSettings.WholePartyOption }
+        },
+        new() {
+            Page = ReviveGroupPage, Name = "revivir", Title = "Caer y revivir", TitleEn = "Falling and reviving",
+            Options = new[] {
+                HostSettings.ReviveFallen, HostSettings.ReviveHealth, HostSettings.ReviveInvulnerability,
+                HostSettings.ReviveBench, HostSettings.RespawnWithHostOption
+            }
+        },
+        new() {
+            Page = MatchGroupPage, Name = "partida", Title = "Partida", TitleEn = "Game",
+            Options = new[] {
+                HostSettings.PauseStopsGame, HostSettings.AllowRosaryGifts, HostSettings.AllowPartnerTravel,
+                HostSettings.GroupCaptureOption
+            }
+        },
+        new() {
+            Page = MapGroupPage, Name = "mapa", Title = "Mapa", TitleEn = "Map",
+            Options = new[] {
+                HostSettings.PartnersOnMapOption, HostSettings.PartnersOnMapWithoutCompassOption,
+                HostSettings.PartnerMarkersOption
+            }
+        }
+    };
+
+    private static bool IsGroupPage(int page) => page is HealthGroupPage or ReviveGroupPage or MatchGroupPage or MapGroupPage;
 
     private const string ButtonName = "MultiplayerButton";
 
@@ -103,8 +143,8 @@ internal sealed class SessionMenu : GameStyledMenu {
     private Text _partnersMessage;
     private int _lastGiftCount;
 
-    private readonly MenuButton[] _settingButtons = new MenuButton[HostSettings.Options.Length];
-    private Text _settingsNote;
+    private readonly Dictionary<HostOption, MenuButton> _settingButtons = new();
+    private readonly List<Text> _settingsNotes = new();
 
     // =====================================================================================================
     // Botón de la pausa
@@ -402,110 +442,103 @@ internal sealed class SessionMenu : GameStyledMenu {
     // =====================================================================================================
 
     private void BuildPages() {
-        var main = NewPage(MainPage);
-        _header = AddText(main, string.Empty, 44, title: true);
-        AddSpace(main, 6);
-        _code = AddText(main, string.Empty, 38);
-        _codeButtons = AddRow(main, "Code", 84, RowSpacing);
-        _showCode = AddButton(_codeButtons, Lang.T("Mostrar código", "Show code"), ToggleCode, 34, 420);
-        AddButton(_codeButtons, Lang.T("Copiar código", "Copy code"), CopyCode, 34, 420);
-        AddSpace(main, 6);
-        _playersTitle = AddText(main, Lang.T("Jugadores", "Players"), 40, title: true);
-        _players = AddParagraph(main, 34);
-        AddSpace(main, 10);
-        var pages = AddRow(main, "Pages", 84, 90f);
+        // Todas las páginas van alineadas a la izquierda, con los tres tamaños de letra de la base
+        var main = NewPage(MainPage, left: true);
+        _header = AddText(main, string.Empty, HeadingSize, title: true);
+        // El código y sus dos botones en una fila: con una fila más la página no cabe con cuatro jugadores
+        _codeButtons = AddLeftRow(main, "Code", spacing: RowSpacing);
+        _code = AddText(_codeButtons, string.Empty, InfoSize);
+        // Ancho fijo: el código a la vista y tapado no miden lo mismo, y los botones no deben moverse al pulsar
+        _code.GetComponent<LayoutElement>().preferredWidth = 620;
+        _showCode = AddButton(_codeButtons, Lang.T("Mostrar código", "Show code"), ToggleCode, width: 380);
+        AddButton(_codeButtons, Lang.T("Copiar código", "Copy code"), CopyCode, width: 380);
+        AddSection(main);
+        _playersTitle = AddText(main, Lang.T("Jugadores", "Players"), HeadingSize, title: true);
+        _players = AddParagraph(main, InfoSize);
+        AddSection(main);
+        var pages = AddLeftRow(main, "Pages", spacing: RowSpacing);
         _pagesRow = pages;
-        // Tres botones en una fila (1440 px + 2 × 90 de aire, en 1920): caben con espacio entre ellos
-        AddButton(pages, Lang.T("Compañeros", "Partners"), () => ShowPage(PartnersPage), 36, 440);
-        AddButton(pages, Lang.T("Tu Hornet", "Your Hornet"), () => ShowPage(HornetPage), 36, 400);
-        AddButton(pages, Lang.T("Ajustes de la partida", "Game settings"), () => ShowPage(SettingsPage), 36, 600);
-        AddButton(main, Lang.T("Reportar un problema", "Report a problem"), () => ShowReportPage(ReportPage), 34);
+        // Tres botones en una fila; cada uno mide su texto (FitToText) y el aire entre ellos es RowSpacing
+        AddButton(pages, Lang.T("Compañeros", "Partners"), () => ShowPage(PartnersPage), width: 300);
+        AddButton(pages, Lang.T("Tu Hornet", "Your Hornet"), () => ShowPage(HornetPage), width: 260);
+        AddButton(pages, Lang.T("Ajustes de la partida", "Game settings"), () => ShowPage(SettingsPage), width: 480);
+        AddButton(main, Lang.T("Reportar un problema", "Report a problem"), () => ShowReportPage(ReportPage));
         _leave = AddButton(main, Lang.T("Cerrar partida", "Close game"), OnLeaveButton);
 
-        var leave = NewPage(LeavePage);
-        _leaveQuestion = AddText(leave, string.Empty, 44, title: true);
-        _leaveDetail = AddParagraph(leave, 34);
-        AddSpace(leave, 30);
+        var leave = NewPage(LeavePage, left: true);
+        _leaveQuestion = AddText(leave, string.Empty, HeadingSize, title: true);
+        _leaveDetail = AddParagraph(leave, InfoSize);
+        AddSection(leave);
         AddButton(leave, Lang.T("Cancelar", "Cancel"), () => ShowPage(MainPage));
         _leaveConfirm = AddButton(leave, Lang.T("Cerrar partida", "Close game"), Leave);
 
         BuildPartnersPage();
         BuildHornetPage();
         BuildSettingsPage();
-        BuildReportPage(ReportPage);
+        BuildReportPage(ReportPage, left: true);
         ShowPage(MainPage, instant: true);
     }
 
     private void BuildPartnersPage() {
-        var page = NewPage(PartnersPage);
-        var top = AddRow(page, "Rosaries", 84, 90f);
-        _ownRosaries = AddText(top, string.Empty, 34);
-        _ownRosaries.GetComponent<LayoutElement>().preferredWidth = 520;
-        _amountButton = AddButton(top, string.Empty, NextAmount, 34, 520);
-        AddSpace(page, 24);
+        var page = NewPage(PartnersPage, left: true);
+        var top = AddLeftRow(page, "Rosaries", spacing: 90f);
+        _ownRosaries = AddText(top, string.Empty, InfoSize);
+        _ownRosaries.GetComponent<LayoutElement>().preferredWidth = 460;
+        _amountButton = AddButton(top, string.Empty, NextAmount, width: 520);
         for (var i = 0; i < MaxPartnerRows; i++) {
             var row = i;
-            // El aire entre un compañero y el siguiente se oculta con el compañero que no está
-            AddSpace(page, 30);
+            // El aire entre bloques (arriba de cada compañero) se oculta con el compañero que no está
+            AddSection(page);
             _partnerGaps[i] = page.transform.GetChild(page.transform.childCount - 1).gameObject;
-            _partnerTexts[i] = AddText(page, string.Empty, 32);
-            _partnerRows[i] = AddRow(page, $"Partner{i + 1}", 84, PartnerSpacing);
+            // Su estado cabe en una línea casi siempre; si no, el texto parte en dos
+            _partnerTexts[i] = AddParagraph(page, InfoSize);
+            _partnerRows[i] = AddLeftRow(page, $"Partner{i + 1}", spacing: PartnerSpacing);
             // Sin el nombre: va en la línea de encima, y con él los botones no cabían en la fila
-            _giveButtons[i] = AddButton(_partnerRows[i], Lang.T("Dar rosarios", "Give rosaries"), () => Give(row), 32, 380);
-            _goToButtons[i] = AddButton(_partnerRows[i], Lang.T("Ir a su lado", "Go to them"), () => GoTo(row), 32, 380);
-            _duelButtons[i] = AddButton(_partnerRows[i], Lang.T("Duelo", "Duel"), () => Duel(row), 32, 340);
-            _kickButtons[i] = AddButton(_partnerRows[i], Lang.T("Expulsar", "Kick"), () => Kick(row), 32, 300);
+            _giveButtons[i] = AddButton(_partnerRows[i], Lang.T("Dar rosarios", "Give rosaries"), () => Give(row), width: 330);
+            _goToButtons[i] = AddButton(_partnerRows[i], Lang.T("Ir a su lado", "Go to them"), () => GoTo(row), width: 330);
+            _duelButtons[i] = AddButton(_partnerRows[i], Lang.T("Duelo", "Duel"), () => Duel(row), width: 280);
+            _kickButtons[i] = AddButton(_partnerRows[i], Lang.T("Expulsar", "Kick"), () => Kick(row), width: 220);
         }
 
-        AddSpace(page, 36);
-        AddText(page, Lang.T("Ayuda", "Help"), 34, title: true);
-        var help = AddRow(page, "Help", 84, 90f);
-        AddButton(help, Lang.T("Desatascar", "Unstuck"), () => Resume(CoopRunner.Instance?.Travel.RequestUnstuck()), 34, 420);
-        AddButton(help, Lang.T("Recargar la sala", "Reload room"), () => Resume(CoopRunner.Instance?.Travel.RequestReload()), 34, 460);
-        _partnersMessage = AddParagraph(page, 30);
+        AddSection(page);
+        AddText(page, Lang.T("Ayuda", "Help"), HeadingSize, title: true);
+        var help = AddLeftRow(page, "Help", spacing: RowSpacing);
+        AddButton(help, Lang.T("Desatascar", "Unstuck"), () => Resume(CoopRunner.Instance?.Travel.RequestUnstuck()), width: 340);
+        AddButton(help, Lang.T("Recargar la sala", "Reload room"), () => Resume(CoopRunner.Instance?.Travel.RequestReload()), width: 420);
+        _partnersMessage = AddParagraph(page, InfoSize);
     }
 
-    /// <summary>
-    /// Ajustes de este PC (no del mundo), uno debajo de otro y centrados. Cada botón va en su propia fila: la página estira
-    /// a todo el ancho lo que va suelto.
-    /// </summary>
+    /// <summary>Ajustes de este PC (no del mundo), uno debajo de otro y pegados a la izquierda.</summary>
     private void BuildHornetPage() {
-        var page = NewPage(HornetPage);
+        var page = NewPage(HornetPage, left: true);
         // Aspecto, ajustes de este PC que los demás ven en su marioneta: capa y skin
-        _capeButton = AddCentered(page, "Cape", () => {
+        _capeButton = AddButton(page, string.Empty, () => {
             CapeColor.Next();
             Refresh();
         });
-        _skinButton = AddCentered(page, "Skin", () => {
+        _skinButton = AddButton(page, string.Empty, () => {
             Skins.NextLocalSkin();
             Refresh();
         });
-        _othersSkinsButton = AddCentered(page, "OthersSkins", () => {
+        _othersSkinsButton = AddButton(page, string.Empty, () => {
             Skins.SetShowOthers(!Skins.ShowOthers);
             Refresh();
         });
-        SetButtonText(AddCentered(page, "SkinsFolder", OpenSkinsFolder), Lang.T("Abrir la carpeta de skins", "Open the skins folder"));
-        AddSpace(page, 6);
-        var note = AddParagraph(page, 28);
+        AddButton(page, Lang.T("Abrir la carpeta de skins", "Open the skins folder"), OpenSkinsFolder);
+        var note = AddParagraph(page, InfoSize);
         note.text = Lang.T("Skins con el formato de Patchwork. Cómo ponerlas: en el README.",
             "Skins in Patchwork's format. How to add them: see the README.");
         note.color = new Color(1f, 1f, 1f, 0.7f);
         // Sonido y mensajes, aparte
-        AddSpace(page, HornetSectionGap);
-        _reviveVolumeButton = AddCentered(page, "ReviveVolume", () => {
+        AddSection(page);
+        _reviveVolumeButton = AddButton(page, string.Empty, () => {
             ReviveAudio.NextVolume();
             Refresh();
         });
-        _quickChatButton = AddCentered(page, "QuickChat", () => {
+        _quickChatButton = AddButton(page, string.Empty, () => {
             QuickChat.SetEnabled(!QuickChat.Enabled);
             Refresh();
         });
-    }
-
-    /// <summary>Un botón centrado en su propia fila, todos del mismo alto y con el mismo aire.</summary>
-    private MenuButton AddCentered(GameObject page, string name, Action action) {
-        var row = AddRow(page, name, HornetRowHeight, 0f);
-        return AddButton(row, string.Empty, action, 34, 760);
     }
 
     /// <summary>Abre la carpeta de skins (la crea si no existe).</summary>
@@ -520,16 +553,31 @@ internal sealed class SessionMenu : GameStyledMenu {
     }
 
     private void BuildSettingsPage() {
-        var page = NewPage(SettingsPage);
-        _settingsNote = AddParagraph(page, 32);
-        AddSpace(page, 10);
-        var options = HostSettings.Options;
-        for (var i = 0; i < options.Length; i++) {
-            var option = options[i];
-            _settingButtons[i] = AddButton(page, string.Empty, () => {
-                HostSettings.Set(option, (HostSettings.Get(option) + 1) % option.Choices);
-                Refresh();
-            }, 36, 1000);
+        // Las opciones que no estén en ningún grupo (por si se añade una a HostSettings.Options) van al grupo de «Partida»
+        var grouped = SettingsGroups.SelectMany(g => g.Options).ToHashSet();
+        var extra = HostSettings.Options.Where(o => !grouped.Contains(o)).ToArray();
+        if (extra.Length > 0) {
+            Log.Warn($"Ajustes de la partida sin grupo en el menú: {string.Join(", ", extra.Select(o => o.Key))}");
+        }
+
+        var page = NewPage(SettingsPage, left: true);
+        _settingsNotes.Add(AddParagraph(page, InfoSize));
+        AddSection(page);
+        foreach (var group in SettingsGroups) {
+            var target = group.Page;
+            AddButton(page, Lang.T(group.Title, group.TitleEn), () => ShowPage(target));
+
+            var groupPage = NewPage(group.Page, left: true);
+            _settingsNotes.Add(AddParagraph(groupPage, InfoSize));
+            AddSection(groupPage);
+            var options = group.Page == MatchGroupPage ? group.Options.Concat(extra) : group.Options;
+            foreach (var option in options) {
+                var chosen = option;
+                _settingButtons[option] = AddButton(groupPage, string.Empty, () => {
+                    HostSettings.Set(chosen, (HostSettings.Get(chosen) + 1) % chosen.Choices);
+                    Refresh();
+                });
+            }
         }
     }
 
@@ -568,6 +616,11 @@ internal sealed class SessionMenu : GameStyledMenu {
 
     protected override void OnBack() {
         if (Busy) {
+            return;
+        }
+
+        if (IsGroupPage(CurrentPage)) {
+            ShowPage(SettingsPage);
             return;
         }
 
@@ -704,7 +757,7 @@ internal sealed class SessionMenu : GameStyledMenu {
 
         // Las páginas de compañeros, ajustes y salir solo tienen sentido con partida. Solo desde el refresco de cada medio
         // segundo: al cambiar de página, ShowPage refresca antes de cambiar CurrentPage y se volvería a llamar sin fin
-        if (!_showingPage && CurrentPage is PartnersPage or HornetPage or SettingsPage or LeavePage) {
+        if (!_showingPage && (CurrentPage is PartnersPage or HornetPage or SettingsPage or LeavePage || IsGroupPage(CurrentPage))) {
             ShowPage(MainPage);
             return;
         }
@@ -795,7 +848,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnerTexts[row].text = line.ToString();
             _partnerTexts[row].gameObject.SetActive(true);
             _partnerRows[row].SetActive(true);
-            _partnerGaps[row].SetActive(row > 0);
+            _partnerGaps[row].SetActive(true);
             SetButtonText(_giveButtons[row], Lang.T("Dar rosarios", "Give rosaries"));
             SetEnabled(_giveButtons[row], HostSettings.RosaryGifts);
             // Si acaba de viajar desde esta sala, el botón lleva al mismo destino; si está viendo un final, a verlo con él
@@ -815,8 +868,11 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnerTexts[i].gameObject.SetActive(i == 0);
             _partnerTexts[i].text = i == 0 ? Lang.T("No hay compañeros conectados", "No partners connected") : string.Empty;
             _partnerRows[i].SetActive(false);
-            _partnerGaps[i].SetActive(false);
+            _partnerGaps[i].SetActive(i == 0);
         }
+
+        // El mensaje de abajo solo ocupa sitio si dice algo
+        _partnersMessage.gameObject.SetActive(!string.IsNullOrEmpty(_partnersMessage.text));
     }
 
     /// <summary>Los textos de la página «Tu Hornet» (ajustes de este PC).</summary>
@@ -831,16 +887,17 @@ internal sealed class SessionMenu : GameStyledMenu {
     }
 
     private void RefreshSettings(bool editable) {
-        var options = HostSettings.Options;
-        for (var i = 0; i < options.Length; i++) {
-            var option = options[i];
-            SetButtonText(_settingButtons[i], $"{option.Label}: {option.ValueLabel(HostSettings.Get(option))}");
-            SetEnabled(_settingButtons[i], editable);
+        foreach (var pair in _settingButtons) {
+            SetButtonText(pair.Value, $"{pair.Key.Label}: {pair.Key.ValueLabel(HostSettings.Get(pair.Key))}");
+            SetEnabled(pair.Value, editable);
         }
 
-        _settingsNote.text = editable
+        var note = editable
             ? Lang.T("Se aplican a todos al momento y se guardan en este mundo.", "They apply to everyone right away and are saved in this world.")
             : Lang.T("Los decide el host: aquí solo se ven.", "The host decides them: here you can only see them.");
+        foreach (var label in _settingsNotes) {
+            label.text = note;
+        }
     }
 
     private static void SetEnabled(MenuButton button, bool enabled) {
@@ -971,7 +1028,10 @@ internal sealed class SessionMenu : GameStyledMenu {
 
     internal void TestBack() => OnBack();
 
-    /// <summary>Muestra una página: partida, compañeros, tuhornet, ajustes, salir, reportar.</summary>
+    /// <summary>
+    /// Muestra una página: partida, compañeros, tuhornet, ajustes, salir, reportar, o una subpágina de ajustes
+    /// (ajustes-vida, ajustes-revivir, ajustes-partida, ajustes-mapa; también vida, revivir y mapa).
+    /// </summary>
     internal bool TestPage(string name) {
         var page = name switch {
             "partida" => MainPage,
@@ -980,7 +1040,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             "ajustes" => SettingsPage,
             "salir" => LeavePage,
             "reportar" => ReportPage,
-            _ => -1
+            _ => SettingsGroups.FirstOrDefault(g => name == "ajustes-" + g.Name || name == g.Name)?.Page ?? -1
         };
         if (page < 0) {
             return false;
