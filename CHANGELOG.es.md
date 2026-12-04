@@ -9,6 +9,9 @@
 - **Chat de texto:** la T abre un campo abajo a la izquierda; Enter envía y Esc cancela. Los mensajes salen con el nombre
   en el color de cada jugador y se desvanecen al rato; con el campo abierto se ven los últimos. Mientras escribes, Hornet
   no se mueve ni se abre la pausa. Si tienes la T puesta a una acción del juego, la T sigue siendo esa acción.
+- **Marcas del mapa compartidas:** las marcas que cada uno pone en su mapa salen también en el de los demás, en el mapa
+  rápido y en el del inventario. Son solo para ver: no gastan marcas ni se guardan en tu partida. El anfitrión puede
+  apagarlo en los ajustes («Ver las marcas de los compañeros»).
 - Protocolo 12: hace falta que todos tengan la 0.14.0.
 
 ## Sin publicar (0.13.0)

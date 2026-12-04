@@ -123,10 +123,14 @@ internal static class HostSettings {
     public static readonly HostOption PartnersOnMapWithoutCompassOption = new("partnersOnMapNoCompass",
         "Compañeros en el mapa sin brújula", "Partners on the map without a compass", YesNoEs, YesNoEn, 1);
 
+    /// <summary>Si las marcas que pone cada uno en su mapa salen en el de los demás (ver <see cref="SharedMapMarkers"/>).</summary>
+    public static readonly HostOption PartnerMarkersOption = new("partnerMarkers", "Ver las marcas de los compañeros",
+        "Show partners' map markers", YesNoEs, YesNoEn, 0);
+
     public static readonly HostOption[] Options = {
         PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench,
         RespawnWithHostOption, GroupCaptureOption, BossHealthOption, EnemyHealthOption, WholePartyOption, PartnersOnMapOption,
-        PartnersOnMapWithoutCompassOption
+        PartnersOnMapWithoutCompassOption, PartnerMarkersOption
     };
 
     private static readonly int[] ReviveSeconds = { 1, 2, 3, 5 };
@@ -190,6 +194,9 @@ internal static class HostSettings {
 
     /// <summary>Si salen en el mapa aunque no lleven la brújula.</summary>
     public static bool PartnersOnMapWithoutCompass => Values[IndexOf(PartnersOnMapWithoutCompassOption)] == 0;
+
+    /// <summary>Si las marcas del mapa de los compañeros se ven en el propio.</summary>
+    public static bool PartnerMarkers => Values[IndexOf(PartnerMarkersOption)] == 0;
 
     private static int Clamp(int value, int length) => Math.Max(0, Math.Min(length - 1, value));
 

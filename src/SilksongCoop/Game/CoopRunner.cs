@@ -55,6 +55,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public DiceNotices Dice { get; } = new();
     public SessionSummary Summary { get; } = new();
     public PartyChat Talk { get; } = new();
+    public SharedMapMarkers Markers { get; } = new();
     public KeyDoors Keys { get; } = new();
 
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
@@ -161,6 +162,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             MazeSync.Install(harmony);
         } catch (Exception e) {
             Log.Error("Laberinto común (cada PC sorteará su propio laberinto)", e);
+        }
+
+        try {
+            SharedMapMarkers.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Marcas del mapa compartidas (no se verán las de los compañeros)", e);
         }
 
         try {
@@ -383,6 +390,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Dice.Detach();
         Summary.Detach();
         Talk.Detach();
+        Markers.Detach();
         Keys.Detach();
         Progress.Detach();
         Hud.Detach();
@@ -431,6 +439,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Dice.Attach(session);
         Summary.Attach(session);
         Talk.Attach(session);
+        Markers.Attach(session);
         Keys.Attach(session, World);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
@@ -602,6 +611,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Talk.Update();
         } catch (Exception e) {
             Log.Error("El chat", e);
+        }
+
+        try {
+            Markers.Update();
+        } catch (Exception e) {
+            Log.Error("Las marcas del mapa", e);
         }
 
         try {
