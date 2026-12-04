@@ -2,6 +2,10 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.15.0)
+
+- In progress: Hornet skins that everyone sees.
+
 ## Unreleased (0.14.0)
 
 - **Session summary:** when you return to the menu it shows how long you played, the bosses beaten, the rosaries

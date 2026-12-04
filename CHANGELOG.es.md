@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.15.0)
+
+- En curso: skins de Hornet que ven los demás.
+
 ## Sin publicar (0.14.0)
 
 - **Resumen de la partida:** al volver al menú sale cuánto se jugó, los jefes vencidos, los rosarios conseguidos y las
