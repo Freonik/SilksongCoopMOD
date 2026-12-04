@@ -10,6 +10,10 @@
   escena» y quien falta ve «X te espera para una escena»; los avisos se quedan hasta que llegan todos o hasta que quien
   espera se aleja de la zona. Cuando están todos, la escena empieza a la vez en todas las pantallas. El anfitrión lo
   puede apagar en Ajustes › Partida («Escenas: esperar a todos»).
+- **El prólogo también para quien se une:** quien entra por primera vez en un mundo ve la introducción del juego (se
+  puede saltar como siempre) y luego aparece donde está el anfitrión.
+- **El despertar del acto 3 juntos:** quien se une mientras el anfitrión está en el despertar del acto 3 entra y lo ve
+  también, en vez de esperar a que acabe.
 
 ## Sin publicar (0.24.0)
 

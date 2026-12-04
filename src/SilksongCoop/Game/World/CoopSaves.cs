@@ -337,8 +337,8 @@ internal static class CoopSaves {
     }
 
     /// <summary>
-    /// Juega el mundo de otro (recibido del host) desde el menú principal. Aquí no se guarda nada. Pendiente: el invitado
-    /// nuevo no ve la introducción del juego; entra directo donde reaparece el host.
+    /// Juega el mundo de otro (recibido del host) desde el menú principal. Aquí no se guarda nada. Un invitado con personaje
+    /// nuevo ve antes el prólogo del juego (<see cref="GuestPrologue"/>) y entra donde reaparece el host.
     /// </summary>
     public static bool StartGuest(SaveGameData world) {
         if (!CanStart) {
@@ -351,6 +351,7 @@ internal static class CoopSaves {
         _enteredGame = false;
         _worldStartedAt = Time.unscaledTime;
         Log.Info("Entrando en el mundo del host");
+        GuestPrologue.QueueIfNew(world);
         GameManager.instance.LoadGameFromUI(CoopSlot, world);
         return true;
     }

@@ -241,6 +241,12 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         try {
+            GuestPrologue.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("El prólogo de los invitados (entrarán sin verlo)", e);
+        }
+
+        try {
             SharedScenes.Install(harmony);
         } catch (Exception e) {
             Log.Error("Escenas juntos (cada PC vivirá las escenas por su cuenta)", e);

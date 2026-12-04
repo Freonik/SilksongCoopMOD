@@ -422,13 +422,17 @@ internal sealed class WorldSync {
     /// partida lleva el estado de la memoria y no el del personaje). También con la pausa abierta, desde la que el juego
     /// también guarda: así quien entra no espera a que el host la cierre (por ejemplo, tras copiar el código desde ella).
     /// </summary>
+    /// <summary>La sala del despertar del acto 3 (el juego la carga tras la cinemática del acto 3).</summary>
+    private const string Act3IntroScene = "Song_Tower_Destroyed";
+
     private static bool CanSendWorld() {
         var gm = GameManager.instance;
         return gm != null && HeroController.instance != null &&
                gm.GameState is GlobalEnums.GameState.PLAYING or GlobalEnums.GameState.PAUSED &&
                !gm.IsInSceneTransition && !gm.IsMemoryScene() &&
-               // El acto 3 lo empieza el anfitrión: hasta que despierte, quien se une espera (no ve la intro por su cuenta)
-               gm.playerData is { IsAct3IntroQueued: false };
+               // El acto 3 lo empieza el anfitrión: hasta que despierte, quien se une espera (no ve la intro por su cuenta).
+               // Mientras el anfitrión está en el despertar (la sala de la intro), quien se une entra y lo ve también
+               (gm.playerData is { IsAct3IntroQueued: false } || gm.sceneName == Act3IntroScene);
     }
 
     /// <summary>
