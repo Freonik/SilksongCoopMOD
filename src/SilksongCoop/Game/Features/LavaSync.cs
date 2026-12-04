@@ -26,6 +26,8 @@ namespace SilksongCoop.Game.Features;
 /// <item>Si cae cualquiera: en su PC le pasa lo de siempre (vida y reaparecer en su último punto). Si no es el dueño,
 /// avisa al dueño, que para la lava, la baja a 6 u por debajo de donde cayó y la vuelve a subir: los mismos
 /// eventos que manda el juego cuando cae su Hornet.</item>
+/// <item>Si alguien queda caído sin vida y la lava va a cubrir su cuerpo, este sube junto al compañero en pie más bajo,
+/// donde lo pueden levantar.</item>
 /// </list>
 /// </summary>
 internal sealed class LavaSync {
@@ -48,6 +50,9 @@ internal sealed class LavaSync {
 
     /// <summary>Entre «reaparece» y «ya puede moverse»: lo que tarda el fundido de reaparecer.</summary>
     private const float RespawnedDelay = 0.6f;
+
+    /// <summary>A esta distancia de la lava, el cuerpo de un caído sube con un compañero.</summary>
+    private const float BodyMargin = 3f;
 
     private static readonly string[] RisingStates = { "Rise Slow", "Rise Normal", "Rise Near", "Catchup" };
 
@@ -72,6 +77,7 @@ internal sealed class LavaSync {
     private bool _lockLocal;
     private float _lockUntil;
     private float _lastLocalFall = float.NegativeInfinity;
+    private float _nextBodyRaise;
 
     /// <summary>Eventos para la FSM de la lava que esperan su momento (los de una caída de otro).</summary>
     private readonly List<(float At, string Event)> _queued = new();
@@ -152,6 +158,7 @@ internal sealed class LavaSync {
 
         var now = Time.unscaledTime;
         PlaceTarget(now);
+        RaiseDownedBody(now);
         if (IsOwner) {
             RunQueued(now);
             Send(now);
@@ -265,6 +272,42 @@ internal sealed class LavaSync {
         }
 
         _target.transform.position = best ?? hero.transform.position;
+    }
+
+    /// <summary>
+    /// Quien queda caído sin vida no puede apartarse: si la lava va a cubrir su cuerpo, sube junto al compañero en pie más
+    /// bajo, que está por encima de la lava y puede levantarlo allí. La lava ya no lo persigue (no cuenta como en pie).
+    /// </summary>
+    private void RaiseDownedBody(float now) {
+        var hero = HeroController.instance;
+        if (!Revive.LocalDowned || hero == null || _players == null || now < _nextBodyRaise) {
+            return;
+        }
+
+        var lavaY = _fsm.transform.position.y;
+        if (lavaY < hero.transform.position.y - BodyMargin) {
+            return;
+        }
+
+        Vector3? best = null;
+        foreach (var player in _session.Players) {
+            if (player.IsLocal || player.Scene != _scene || (_revive != null && _revive.IsDowned(player.Id)) ||
+                !_players.TryGetAvatarPosition(player.Id, out var position) || position.y < lavaY + BodyMargin) {
+                continue;
+            }
+
+            if (best == null || position.y < best.Value.y) {
+                best = position;
+            }
+        }
+
+        _nextBodyRaise = now + 2f;
+        if (best is not { } target) {
+            return;
+        }
+
+        SceneTravel.PlaceHere(hero, target);
+        Log.Info($"Lava: el cuerpo de la Hornet local, caída, sube junto a un compañero en pie ({target.x:0.0}, {target.y:0.0})");
     }
 
     // =====================================================================================================

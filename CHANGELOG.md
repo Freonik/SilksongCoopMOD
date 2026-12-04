@@ -6,7 +6,8 @@
 
 - **One lava in the lava challenge:** the rising lava is the same for everyone and chases the lowest player still
   standing. If anyone falls in, the lava stops and drops like in single player, for everyone. Before, each player had
-  their own lava that only chased them.
+  their own lava that only chased them. If someone is downed, their body moves up next to the lowest partner still
+  standing before the lava covers it, so they can be revived.
 - **Races against the runner are seen in the room:** when someone races the runner, the others in the cave see him run
   next to their partner. Before, he stood still while the other Hornet ran alone.
 - **Flea games as a competition:** if several players play the same flea game at once, each plays their own round and
