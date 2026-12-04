@@ -4,6 +4,9 @@
 
 ## Unreleased (0.26.0)
 
+- **The heart ritual, together:** whoever sits on the shamans' bench waits seated for the others ("Waiting for X for a
+  scene"). Once everyone is there the ritual starts on every screen at once, everyone sees the video and they enter the
+  Red Memory together. On the way out each one wakes up on the bench with their own scene.
 - **Damage from rapid repeated hits is the same on every screen:** the game reduces rapid hits on the same enemy (pins
   landing together, bombs, silk storm). When hitting an enemy controlled by another PC that reduction was applied
   twice: the second Tri Pin pin did 5 damage on your screen and 2 for real. It now deals the same as in single player.

@@ -4,6 +4,9 @@
 
 ## Sin publicar (0.26.0)
 
+- **El ritual de los corazones, juntos:** quien se sienta en el banco de los chamanes espera sentado a que lleguen los
+  demás («Esperando a X para la escena»). Cuando están todos, el ritual empieza a la vez en todas las pantallas, todos
+  ven el vídeo y entran juntos en la Memoria Roja. Al salir, cada uno despierta en el banco con su escena.
 - **El daño de los golpes rápidos seguidos, igual en todas las pantallas:** el juego reduce los golpes rápidos al mismo
   enemigo (los alfileres que llegan juntos, las bombas, la tormenta de seda). Al pegarle a un enemigo que mueve otro PC,
   esa reducción se aplicaba dos veces: el segundo alfiler del Tri Pin hacía 5 de daño en tu pantalla y 2 de verdad.

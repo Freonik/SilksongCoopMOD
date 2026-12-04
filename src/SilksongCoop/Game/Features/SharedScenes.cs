@@ -78,6 +78,39 @@ internal sealed class SharedScenes {
 
     private static readonly string[] SkippedNames = { "bench", "bone beast", "door_", "tube", "caravan", "toll" };
 
+    /// <summary>
+    /// Escenas que el buscador no ve (no empiezan por una zona ni le quitan el control a Hornet en su primer paso) y que
+    /// todos tienen que vivir juntos. En los demás PC su FSM puede estar en cualquier estado anterior: se la pone en el
+    /// estado al que lleva, salvo si ya pasó por él (<see cref="KnownStart.After"/>).
+    /// </summary>
+    private sealed class KnownStart {
+        public string Object;
+        public string FsmName;
+        public string State;
+        public string Event;
+        public string ToState;
+
+        /// <summary>Estados en los que la escena ya empezó o terminó en ese PC (no se repite).</summary>
+        public string[] After;
+
+        public string Label;
+
+        /// <summary>Quien la sigue en otro PC tiene que poder hacerla (el juego no deja a un maldito).</summary>
+        public bool NotWhenCursed;
+    }
+
+    private static readonly KnownStart[] KnownStarts = {
+        // El ritual de los corazones (Tut_04, acto 3): quien se sienta en el banco falso de los chamanes lo empieza; el
+        // banco manda FAKE BENCH SIT ya con Hornet sentada. «Memory Bench Sit» no depende de Hornet (precarga
+        // Memory_Red, quita el HUD y cuenta 1,3 s) y lleva al vídeo, a quitar los corazones y a la memoria roja
+        new() {
+            Object = "Snail Shamans Set", FsmName = "Dialogue", State = "Can Sit?", Event = "FAKE BENCH SIT",
+            ToState = "Memory Bench Sit",
+            After = new[] { "Memory Bench Sit", "Play Ritual", "Cinematic", "Advance Quest", "Load Memory Scene" },
+            Label = "ritual de los corazones", NotWhenCursed = true
+        }
+    };
+
     private sealed class Start {
         public int Id;
         public PlayMakerFSM Fsm;
@@ -104,6 +137,9 @@ internal sealed class SharedScenes {
         /// toca de un salto: quien lo toca cae a la plataforma de abajo y el compañero llega por ahí.
         /// </summary>
         public float ReachBelow;
+
+        /// <summary>De <see cref="KnownStarts"/>: en los demás PC se sigue desde cualquier estado anterior.</summary>
+        public KnownStart Known;
 
         /// <summary>Si sigue sin empezar (y se puede lanzar al estar todos).</summary>
         public bool StillWaiting => IsBattle
@@ -256,6 +292,7 @@ internal sealed class SharedScenes {
                 continue;
             }
 
+            AddKnownStarts(fsm);
             var health = fsm.GetComponentInParent<HealthManager>(true);
             // En un enemigo solo cuenta si la FSM es de jefe (título, arena o rejas) o el coop ya lo tiene por jefe
             var bossFsm = health == null || LooksLikeBoss(fsm.Fsm) || EnemySync.IsBoss(health);
@@ -335,6 +372,33 @@ internal sealed class SharedScenes {
 
         if (_starts.Count > 0) {
             Log.Info($"Escenas juntos en {_scene}: {_byId.Count} ({string.Join("; ", _byId.Values.Select(s => s.Label))})");
+        }
+    }
+
+    /// <summary>Las escenas de <see cref="KnownStarts"/> que tiene esta FSM.</summary>
+    private void AddKnownStarts(PlayMakerFSM fsm) {
+        foreach (var known in KnownStarts) {
+            if (fsm.FsmName != known.FsmName || fsm.gameObject.name != known.Object || fsm.Fsm.GetState(known.State) == null ||
+                fsm.Fsm.GetState(known.ToState) == null) {
+                continue;
+            }
+
+            var path = LootSeeds.RoomPath(fsm.transform) + "|" + fsm.FsmName + "|" + known.State + "|" + known.Event;
+            var start = new Start {
+                Id = LootSeeds.Fnv(path), Fsm = fsm, State = known.State, Event = known.Event, ToState = known.ToState,
+                Label = $"{known.Label} ({fsm.gameObject.name}/{fsm.FsmName} {known.State} -{known.Event}-> {known.ToState})",
+                Known = known
+            };
+            if (_byId.ContainsKey(start.Id)) {
+                continue;
+            }
+
+            _byId[start.Id] = start;
+            if (!_starts.TryGetValue(fsm.Fsm, out var list)) {
+                _starts[fsm.Fsm] = list = new List<Start>();
+            }
+
+            list.Add(start);
         }
     }
 
@@ -952,6 +1016,11 @@ internal sealed class SharedScenes {
         }
 
         var current = start.Fsm.Fsm.ActiveStateName;
+        if (start.Known != null) {
+            FollowKnown(start, current, remote, from);
+            return;
+        }
+
         var jumpTo = (string) null;
         if (current != remote.State || start.Event != remote.Event) {
             // El mismo arranque desde otro estado de espera (el corazón de seda sube y baja: «Bob Up» / «Bob Down»)
@@ -991,6 +1060,52 @@ internal sealed class SharedScenes {
         _firing = true;
         try {
             start.Fsm.SetState(jumpTo);
+        } finally {
+            _firing = false;
+        }
+    }
+
+    /// <summary>
+    /// Una escena de <see cref="KnownStarts"/> que empezó en otro PC: aquí se pone en su estado de inicio desde donde esté
+    /// la FSM (quien no se sentó en el banco está de pie o hablando), con Hornet quieta donde la empezó el otro.
+    /// </summary>
+    private void FollowKnown(Start start, string current, RemoteStart remote, SessionPlayer from) {
+        var who = from != null ? NameOf(from) : "otro";
+        if (Array.IndexOf(start.Known.After, current) >= 0) {
+            Log.Info($"Escenas juntos: {start.Label}: aquí ya está en {current}, no se repite");
+            return;
+        }
+
+        if (start.Known.NotWhenCursed && PlayerData.instance is { IsAnyCursed: true }) {
+            // El juego no deja hacerlo con el blasón maldito: aquí no empieza (lo hace quien no lo está)
+            Log.Warn($"Escenas juntos: {start.Label} la empezó {who}, pero aquí Hornet está maldita y el juego no la deja");
+            return;
+        }
+
+        if (_pending != null && _pending.Start == start) {
+            _pending = null;
+            SendSimple(KindClear);
+        }
+
+        var hero = HeroController.instance;
+        if (hero != null) {
+            if (Vector2.Distance(hero.transform.position, remote.Position) > PlaceDistance) {
+                hero.transform.position = new Vector3(remote.Position.x, remote.Position.y, hero.transform.position.z);
+            }
+
+            // Como quien se sienta: sin control hasta la memoria (la escena oculta a Hornet y la devuelve al cambiar de sala)
+            hero.RelinquishControl();
+        }
+
+        _joined++;
+        Log.Info($"Escenas juntos: {start.Label} empieza también aquí (la empezó {who}), desde {current}");
+        _firing = true;
+        try {
+            if (current == start.State) {
+                start.Fsm.Fsm.Event(start.Event);
+            } else {
+                start.Fsm.SetState(start.ToState);
+            }
         } finally {
             _firing = false;
         }
