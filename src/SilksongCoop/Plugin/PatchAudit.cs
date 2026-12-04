@@ -45,6 +45,7 @@ internal static class PatchAudit {
         "GameManager.SaveGameData",
         "GameManager.SetLoadedGameData",
         "GameManager.SetPausedState",
+        "GameManager.SkipCutscene",
         "GameManager.StartNewGame",
         "Grass.Hit",
         "HealthCocoon.Hit",

@@ -69,7 +69,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public TravelInvite Invites { get; } = new();
 
     /// <summary>Avisar a todos cuando alguien llega a un final.</summary>
-    public EndingNotice Endings { get; } = new();
+    public SharedEndings Endings { get; } = new();
 
     /// <summary>Caer en vez de morir y levantar a los compañeros caídos con bind.</summary>
     public Revive Revive { get; } = new();
@@ -85,6 +85,9 @@ internal sealed class CoopRunner : MonoBehaviour {
 
     /// <summary>Tiempo máximo que el host espera el personaje de cada invitado antes de cerrar.</summary>
     private const float CollectTimeout = 4f;
+
+    /// <summary>Lo más que espera el anfitrión, tras su final, a que los demás acaben el suyo.</summary>
+    private const float EndingWaitTimeout = 180f;
 
     /// <summary>Se acabó de recoger a los invitados: ya se puede cerrar el juego.</summary>
     private static bool _quitReady;
@@ -133,6 +136,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             TravelInvite.Install(harmony);
         } catch (Exception e) {
             Log.Error("Viajar juntos en campana o en tubo (cada uno viajará por su cuenta)", e);
+        }
+
+        try {
+            SharedEndings.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Saltar los finales por votación (cada uno saltará por su cuenta)", e);
         }
 
         // Enemigos compartidos: golpes a las marionetas y muertes
@@ -191,13 +200,25 @@ internal sealed class CoopRunner : MonoBehaviour {
         };
     }
 
-    private static void ReturnToMainMenuPostfix(ref IEnumerator __result) {
+    private static void ReturnToMainMenuPostfix(ref IEnumerator __result, bool isEndGame) {
         if (Instance != null) {
-            __result = Instance.CollectGuestsThen(__result);
+            __result = Instance.CollectGuestsThen(__result, isEndGame);
         }
     }
 
-    private IEnumerator CollectGuestsThen(IEnumerator next) {
+    private IEnumerator CollectGuestsThen(IEnumerator next, bool isEndGame) {
+        World.MarkLeaving();
+        // Tras el final del anfitrión, los que lo ven con él acaban sus créditos antes de cerrar la partida
+        if (isEndGame && Endings.OthersWatching) {
+            Log.Info("Final: esperando a que los demás acaben el final antes de cerrar");
+            Notice.Show(Lang.T("Esperando a que los demás acaben el final...", "Waiting for the others to finish the ending..."),
+                EndingWaitTimeout);
+            var until = Time.unscaledTime + EndingWaitTimeout;
+            while (Endings.OthersWatching && Time.unscaledTime < until) {
+                yield return null;
+            }
+        }
+
         if (World.HasGuestsToSave) {
             yield return World.CollectGuests(CollectTimeout);
         }

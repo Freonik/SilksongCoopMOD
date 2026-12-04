@@ -21,9 +21,13 @@
   sin aceptarlo. Los que están en otra sala solo ven adónde fue.
 - **Contadores del mundo que suman lo de todos:** las bayas vendidas, las bebidas compradas, la amistad de un personaje
   o lo comprado al mensajero cuentan lo que hizo cada uno, aunque lo hagan a la vez.
-- **Finales en coop:** cuando alguien llega a un final, los demás lo saben al momento. Si es el anfitrión, el aviso dice
-  que al acabar sus créditos se cerrará la partida; cada personaje queda guardado en el mundo antes de cerrarla. Los
-  finales vistos se suman: el mundo recuerda los de todos.
+- **Los finales se ven juntos:** cuando alguien llega a un final, los que estaban en su sala lo ven a la vez; los de otra
+  sala reciben un aviso y pueden ir a verlo desde la pausa (Compañeros → «Ver el final»). Saltar el final, los créditos
+  o los resultados es por votación: se salta cuando todos los que lo ven lo pulsan. Si es el final del anfitrión, la
+  partida se cierra cuando los demás acaban el suyo, con cada personaje guardado. Los finales vistos se suman: el mundo
+  recuerda los de todos.
+- **Arreglado:** si el anfitrión cerraba la partida justo cuando un invitado salía al menú, el personaje del invitado
+  podía guardarse vacío (como una partida nueva).
 - **Acto 3 en coop:** lo empieza el anfitrión al cargar el mundo. Quien se une mientras despierta espera a que acabe y
   entra con el mundo ya en el acto 3, sin ver la escena por su cuenta. Si el mundo pasa al acto 3 en plena partida
   (otro jugador llegó a ese final), todos reciben un aviso: empieza cuando el anfitrión vuelve a cargar el mundo.

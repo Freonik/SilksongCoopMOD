@@ -269,7 +269,7 @@ public static class Coop {
         }
 
         var gm = GameManager.instance;
-        text.Append($" pausado={gm != null && gm.isPaused} escala={TimeManager.TimeScale:0.##} viaje[{runner.Travel.Describe()}]");
+        text.Append($" pausado={gm != null && gm.isPaused} escala={TimeManager.TimeScale:0.##} viaje[{runner.Travel.Describe()}] finales[{runner.Endings.Describe()}]");
         return text.ToString();
     }
 

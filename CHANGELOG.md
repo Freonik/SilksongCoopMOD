@@ -21,9 +21,13 @@
   travels without accepting. Those in another room only see where they went.
 - **World counters add up everyone's part:** berries sold, drinks bought, a character's friendship or what was bought
   from the courier count what each player did, even at the same time.
-- **Endings in co-op:** when someone reaches an ending, the others know right away. If it's the host, the notice says
-  the game will close when their credits end; every character is saved in the world before it closes. Endings seen add
-  up: the world remembers everyone's.
+- **Endings are watched together:** when someone reaches an ending, those in their room watch it at the same time;
+  those in another room get a notice and can go watch it from the pause menu (Partners → "Watch the ending"). Skipping
+  the ending, the credits or the results is by vote: it skips when everyone watching presses it. If it's the host's
+  ending, the game closes once the others finish theirs, with every character saved. Endings seen add up: the world
+  remembers everyone's.
+- **Fixed:** if the host closed the game right as a guest was quitting to the menu, the guest's character could be saved
+  empty (like a new game).
 - **Act 3 in co-op:** the host starts it when loading the world. Anyone joining while they wake up waits until it ends
   and enters with the world already in act 3, without playing the scene on their own. If the world moves to act 3
   mid-game (another player reached that ending), everyone gets a notice: it starts when the host loads the world again.

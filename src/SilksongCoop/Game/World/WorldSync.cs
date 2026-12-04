@@ -62,6 +62,13 @@ internal sealed class WorldSync {
     private float _lastWorldSave;
     private bool _saveSoon;
 
+    /// <summary>
+    /// Este invitado ya está saliendo al menú: su personaje se envió al empezar (<c>ReturnToMainMenu</c> guarda) y poco
+    /// después el juego vacía el <see cref="PlayerData"/>. Un «guarda ya» del host que llegue entonces enviaría un personaje
+    /// en blanco que pisaría el bueno.
+    /// </summary>
+    private bool _leaving;
+
     /// <summary>Pasado este tiempo esperando el mundo, el menú dice por qué puede tardar.</summary>
     private const float SlowWorldSeconds = 8f;
 
@@ -111,6 +118,7 @@ internal sealed class WorldSync {
         session.PlayerLeft += OnPlayerLeft;
         CoopSaves.GuestSaving += OnGuestSaving;
         _nextAutosave = Time.unscaledTime + (session.IsHost ? HostAutosaveSeconds : GuestAutosaveSeconds);
+        _leaving = false;
         JoinStatus = string.Empty;
     }
 
@@ -165,9 +173,21 @@ internal sealed class WorldSync {
         _awaitingSave.Clear();
     }
 
+    /// <summary>Este jugador sale del mundo al menú (lo llama el parche de <c>ReturnToMainMenu</c>).</summary>
+    public void MarkLeaving() {
+        if (_session != null && !_session.IsHost) {
+            _leaving = true;
+        }
+    }
+
     /// <summary>El host va a cerrar: se envía el personaje tal como está ahora.</summary>
     private void OnSaveNow(SessionPlayer from, PacketReader reader) {
         var gm = GameManager.instance;
+        if (_leaving) {
+            Log.Info("El host pidió el personaje, pero ya se envió al salir: no se vuelve a enviar");
+            return;
+        }
+
         if (_session == null || _session.IsHost || CoopSaves.ActiveWorld == null || CoopSaves.IsHostWorld ||
             gm == null || gm.playerData == null || HeroController.instance == null) {
             return;

@@ -730,10 +730,13 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnerRows[row].SetActive(true);
             SetButtonText(_giveButtons[row], Lang.T("Dar rosarios", "Give rosaries"));
             SetEnabled(_giveButtons[row], HostSettings.RosaryGifts);
-            // Si acaba de viajar desde esta sala, el botón lleva al mismo destino (siempre aceptándolo aquí)
+            // Si acaba de viajar desde esta sala, el botón lleva al mismo destino; si está viendo un final, a verlo con él
+            // (siempre aceptándolo aquí)
             var invited = runner.Invites.HasInvite(player.Id);
-            SetButtonText(_goToButtons[row], invited ? Lang.T("Viajar también", "Travel too") : Lang.T("Ir a su lado", "Go to them"));
-            SetEnabled(_goToButtons[row], invited || HostSettings.PartnerTravel);
+            var ending = runner.Endings.HasInvite(player.Id);
+            SetButtonText(_goToButtons[row], ending ? Lang.T("Ver el final", "Watch the ending")
+                : invited ? Lang.T("Viajar también", "Travel too") : Lang.T("Ir a su lado", "Go to them"));
+            SetEnabled(_goToButtons[row], ending || invited || HostSettings.PartnerTravel);
             _kickButtons[row].gameObject.SetActive(session.IsHost);
             SetButtonText(_kickButtons[row], _kickArmed == row ? Lang.T("¿Seguro?", "Sure?") : Lang.T("Expulsar", "Kick"));
             row++;
@@ -796,7 +799,10 @@ internal sealed class SessionMenu : GameStyledMenu {
     private void GoTo(int row) {
         var runner = CoopRunner.Instance;
         var id = _partnerIds[row];
-        Resume(runner != null && runner.Invites.HasInvite(id) ? runner.Invites.Accept(id) : runner?.Travel.Request(id));
+        Resume(runner == null ? null
+            : runner.Endings.HasInvite(id) ? runner.Endings.Accept(id)
+            : runner.Invites.HasInvite(id) ? runner.Invites.Accept(id)
+            : runner.Travel.Request(id));
     }
 
     /// <summary>El anfitrión expulsa a ese compañero: la primera pulsación pide confirmar y la segunda lo expulsa.</summary>
