@@ -1172,6 +1172,19 @@ internal sealed class SceneryBreaks {
             var bellState = best.FsmName == "Break Threads" ? best.FsmVariables.FindFsmInt("State") : null;
             if (bellState != null) {
                 bellState.Value = 0;
+                // Campana ya soltada: vuelven la campana colgada y sus hilos, se quitan las de física, y «Init» la deja
+                // como al entrar en la sala (solo con «Inert» se quedaba sin la campana colgada en una copia)
+                foreach (var (child, on) in new[] { ("silk_threads", true), ("Threaded Bell", true), ("Physics Bell", false),
+                             ("Physics Bell Return", false) }) {
+                    var found = best.transform.Find(child);
+                    if (found != null) {
+                        found.gameObject.SetActive(on);
+                    }
+                }
+
+                if (best.Fsm.GetState("Init") != null) {
+                    idle = "Init";
+                }
             }
 
             var activated = best.FsmVariables.FindFsmBool(ActivatedVariable);
