@@ -281,6 +281,8 @@ internal sealed partial class RoomRecheck {
                     how = "se abre";
                 } else if (SendIfListening(go, QuickBreak)) {
                     how = "se rompe";
+                } else if (PlayBellBenchUnlock(go)) {
+                    how = "el banco con campana se abre con su animación";
                 } else {
                     // Su estado guardado (los componentes que lo escuchan se ponen en su estado final) y, si lo lleva una FSM
                     // (variable «Activated»), esta vuelve a empezar: lo lee y salta al final
@@ -393,6 +395,27 @@ internal sealed partial class RoomRecheck {
     private const string QuickBreak = "QUICK BREAK";
 
     /// <summary>Si una FSM del objeto atiende ese evento en su estado actual, se lo manda.</summary>
+    /// <summary>
+    /// La máquina de peaje de un banco con campana (FSM «Unlock Behaviour»): pagar la lleva a «Retract Animation», que sube
+    /// el banco y lo abre al acabar. Reiniciarla con el valor guardado lo dejaba usable pero bajado: se repite la animación.
+    /// </summary>
+    private static bool PlayBellBenchUnlock(GameObject go) {
+        foreach (var fsm in go.GetComponents<PlayMakerFSM>()) {
+            if (fsm == null || fsm.FsmName != "Unlock Behaviour" || fsm.Fsm?.GetState("Retract Animation") == null) {
+                continue;
+            }
+
+            if (fsm.ActiveStateName is not ("Inert" or "Prompt")) {
+                return false;
+            }
+
+            fsm.SetState("Retract Animation");
+            return true;
+        }
+
+        return false;
+    }
+
     private static bool SendIfListening(GameObject go, string eventName) {
         foreach (var fsm in go.GetComponents<PlayMakerFSM>()) {
             var state = fsm.Fsm?.ActiveState;

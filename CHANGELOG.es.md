@@ -6,6 +6,8 @@
 
 - **Arreglado: un caído podía caer sin fin a través del suelo** si algo lo movía mientras estaba tendido (el rugido de un
   jefe). Ahora se queda donde cayó.
+- **Arreglado: un banco con campana que abría un compañero** quedaba bajado en tu pantalla (aunque se podía usar). Ahora
+  sube con su animación para todos.
 - **Los rosarios de un depósito que se vacía de un golpe** (una explosión) caen en el mismo sitio en todas las pantallas.
 - **El mod habla todos los idiomas del juego**: además de español e inglés, francés, alemán, italiano, portugués de
   Brasil, ruso, japonés, coreano y chino (simplificado y tradicional). Sale en el idioma que tenga el juego.
