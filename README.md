@@ -16,6 +16,12 @@ internet.**
 
 [Español](README.es.md) · **English** · [Changes per version](CHANGELOG.md)
 
+<img src="docs/media/coop-phantom.png" alt="Two players in the same game fighting the Phantom" width="966">
+
+<sub>Two players in the same game against the Phantom: on the left, one player's screen; on the right, the other's.
+Both see the same moment, each with their own cloak and their partner's name above them. Hollow Knight: Silksong
+belongs to Team Cherry.</sub>
+
 </div>
 
 > [!WARNING]

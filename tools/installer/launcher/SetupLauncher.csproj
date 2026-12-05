@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!--
+      "SilksongCoop Setup.exe": el instalador del paquete (ventana para instalar, actualizar o desinstalar, y /install o
+      /uninstall en la consola). Todo el trabajo lo hace este programa, sin scripts por debajo. .NET Framework 4.7.2 viene
+      con Windows 10 y 11, así que no hace falta instalar nada. tools/package.sh lo compila y lo pone en el paquete.
+
+      El .exe es el mismo archivo en todas las versiones del mod mientras no cambie su código: no lleva la versión del mod
+      (la lee del SilksongCoop.dll del paquete) y se compila de forma determinista, sin ruta de depuración ni el commit.
+      Su propia versión (Version) solo sube cuando cambia el instalador.
+    -->
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net472</TargetFramework>
+        <LangVersion>latest</LangVersion>
+        <Nullable>disable</Nullable>
+        <AssemblyName>SilksongCoop Setup</AssemblyName>
+        <RootNamespace>SilksongCoop.Setup</RootNamespace>
+        <Version>1.0.0</Version>
+        <Product>SilksongCoop</Product>
+        <AssemblyTitle>SilksongCoop Setup</AssemblyTitle>
+        <Description>Instalador de SilksongCoop, mod cooperativo para Hollow Knight: Silksong</Description>
+        <Company>Yesid Robayo</Company>
+        <Authors>Yesid Robayo</Authors>
+        <Copyright>Copyright (c) 2026 Yesid Robayo. MIT License.</Copyright>
+        <ApplicationIcon>setup.ico</ApplicationIcon>
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <!-- Proceso de 64 bits en Windows de 64 bits: lee el registro sin redirecciones y la ruta del juego abierto -->
+        <PlatformTarget>AnyCPU</PlatformTarget>
+        <Prefer32Bit>false</Prefer32Bit>
+        <!-- El mismo .exe con el mismo código -->
+        <Deterministic>true</Deterministic>
+        <DebugType>none</DebugType>
+        <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+        <EnableSourceLink>false</EnableSourceLink>
+        <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+        <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Reference Include="System.Windows.Forms" />
+        <Reference Include="System.Web.Extensions" />
+        <EmbeddedResource Include="setup.ico" LogicalName="SilksongCoop.Setup.setup.ico" />
+        <!-- Logo oficial de Discord (blanco, sin modificar): el mismo archivo que usa el mod; ver THIRD_PARTY_NOTICES.txt -->
+        <EmbeddedResource Include="..\..\..\src\SilksongCoop\Assets\Discord-Symbol-White.png" LogicalName="SilksongCoop.Setup.discord-symbol-white.png" />
+    </ItemGroup>
+</Project>

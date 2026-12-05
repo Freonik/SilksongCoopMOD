@@ -15,6 +15,12 @@
 
 **Español** · [English](README.md) · [Cambios por versión](CHANGELOG.es.md)
 
+<img src="docs/media/coop-phantom.png" alt="Dos jugadores en la misma partida peleando contra el Fantasma" width="966">
+
+<sub>Dos jugadores en la misma partida contra el Fantasma: a la izquierda, la pantalla de uno; a la derecha, la del otro.
+Los dos ven el mismo instante, cada uno con su capa y el nombre del compañero encima. Hollow Knight: Silksong es de Team
+Cherry.</sub>
+
 </div>
 
 > [!WARNING]

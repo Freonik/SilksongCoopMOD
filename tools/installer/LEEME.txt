@@ -1,0 +1,212 @@
+﻿SilksongCoop @VERSION@ - mod cooperativo para Hollow Knight: Silksong
+=====================================================================
+
+Un jugador hostea un mundo coop y sus compañeros se unen por Steam (con una invitación, sin abrir
+puertos) o con la dirección del host y el código de la partida: comparten el mundo, se ven en tiempo
+real y pelean juntos contra los mismos enemigos y jefes. Hasta 4 jugadores. Es un plugin de BepInEx 5.
+
+Necesitas:
+  - Hollow Knight: Silksong 1.0.30000 en Windows (la versión comprobada). Con otra versión del
+    juego el mod se apaga solo y el juego va normal, sin errores.
+    No hace falta abrir el juego desde Steam.
+    En Linux con Proton (Steam Play) debería funcionar como en Windows, pero nadie lo ha probado.
+  - Que todos los jugadores tengan instalada la MISMA versión de SilksongCoop.
+
+El mod sale en el idioma del juego (los mismos 11 idiomas que el juego).
+
+(English instructions: README.txt)
+
+
+1. INSTALAR (con el instalador)
+-------------------------------
+
+  1. Cierra Hollow Knight: Silksong.
+  2. Descomprime el .zip entero en cualquier carpeta (clic derecho > Extraer todo). No lo ejecutes
+     desde dentro del .zip.
+  3. Abre la carpeta y haz doble clic en "SilksongCoop Setup.exe".
+  4. Se abre el instalador. Comprueba que la carpeta del juego es la buena (si no la encuentra,
+     pulsa "Buscar…") y pulsa "Instalar".
+
+El instalador:
+  - Busca la carpeta del juego (Steam, sus bibliotecas y las rutas típicas). Si hay varias, elige
+    la tuya en la lista. Para encontrarla a mano: en Steam, clic derecho en Hollow Knight: Silksong >
+    Administrar > Ver archivos locales.
+  - Comprueba que el paquete está completo y sin cambios (SHA256SUMS.txt) y, al terminar, que lo
+    copiado es igual.
+  - Instala BepInEx 5.4.23.6 (la release oficial, sin cambios) si no tienes ningún cargador de
+    mods. Si ya tienes un BepInEx 5, lo deja como está y te lo dice. Si hay BepInEx 6 u otro
+    cargador (MelonLoader...), no instala nada y te explica por qué: no se mezclan dos cargadores.
+  - Copia el mod a <carpeta del juego>\BepInEx\plugins\SilksongCoop.
+  - Apunta lo que puso en la carpeta "SilksongCoop-install" dentro de la del juego. No la borres:
+    la usa la desinstalación.
+  - No cambia ningún archivo del juego.
+
+Después abre Hollow Knight: Silksong: en el menú principal aparece "Multijugador".
+
+Windows puede avisar al abrir "SilksongCoop Setup.exe" ("¿Quieres ejecutar este archivo?" o
+"Windows protegió tu PC"): pasa con cualquier archivo descargado de internet que no esté firmado.
+Pulsa "Ejecutar" (o "Más información" > "Ejecutar de todas formas"). El instalador es de código
+abierto: su código está en GitHub (tools/installer/launcher). Si prefieres no usarlo, instala a mano
+(punto 2).
+
+Si Windows no deja escribir en la carpeta del juego, haz clic derecho en "SilksongCoop Setup.exe"
+y elige "Ejecutar como administrador".
+
+Para actualizar a una versión nueva del mod, abre el instalador del paquete nuevo y pulsa
+"Actualizar": instala encima y conserva tus skins y tus ajustes.
+
+¿Hay una versión nueva? El instalador lo mira en GitHub al abrirse y, si la hay, sale un cartel
+arriba con un enlace para descargarla; "Novedades" (abajo a la derecha) enseña lo que trae. Si no hay
+internet, no pasa nada. Para jugar juntos, todos necesitan la misma versión.
+
+
+2. INSTALAR A MANO (sin el instalador)
+--------------------------------------
+
+Si prefieres no usar el instalador, o no funciona en tu PC:
+
+  1. Cierra Hollow Knight: Silksong.
+  2. Busca la carpeta del juego: en Steam, clic derecho en Hollow Knight: Silksong > Administrar >
+     Ver archivos locales. Dentro está "Hollow Knight Silksong.exe".
+  3. Si NO tienes BepInEx 5: copia el contenido de la carpeta "files" del paquete (winhttp.dll,
+     doorstop_config.ini, .doorstop_version, changelog.txt y la carpeta BepInEx) dentro de la
+     carpeta del juego, junto a "Hollow Knight Silksong.exe". Cuando Windows pregunte, elige
+     "Reemplazar los archivos en el destino".
+  4. Si YA tienes BepInEx 5: copia solo la carpeta "files\BepInEx\plugins\SilksongCoop" del
+     paquete a <carpeta del juego>\BepInEx\plugins. No mezcles BepInEx 6 con este mod.
+  5. Abre el juego: en el menú principal aparece "Multijugador".
+
+Para quitarlo a mano: borra la carpeta <carpeta del juego>\BepInEx\plugins\SilksongCoop (si tienes
+dentro una carpeta Skins con skins tuyas, guárdalas antes). Si no usas otros mods de BepInEx,
+borra también la carpeta BepInEx y los archivos winhttp.dll, doorstop_config.ini, .doorstop_version
+y changelog.txt de la carpeta del juego.
+
+
+3. HOSTEAR UN MUNDO (el que invita)
+-----------------------------------
+
+  1. Menú principal > Multijugador. Escribe tu nombre.
+  2. "Hostear una partida" > "Nuevo mundo" (o elige uno que ya tengas) > "Crear".
+  3. Con Steam, tus amigos de Steam ya pueden unirse. Para invitar a alguien: Pausa >
+     Multijugador > "Invitar por Steam".
+  4. Por IP, pasa a tus compañeros:
+       - tu dirección (IP),
+       - el puerto (26960),
+       - el código de la partida que sale en pantalla.
+     El código y la IP también salen en Pausa > Multijugador.
+
+Qué dirección dar:
+  - Misma casa (misma red o wifi): la IP que sale en Pausa > Multijugador (suele ser 192.168.x.x).
+  - Por internet: tu IP pública. La ves buscando "cuál es mi IP" en el navegador. Además tienes que
+    abrir el puerto (punto 5).
+
+
+4. UNIRSE A UN MUNDO (el invitado)
+----------------------------------
+
+Por Steam (sin abrir puertos):
+  - Acepta la invitación del host o pulsa "Unirse a la partida" en tu lista de amigos de Steam.
+    También en Multijugador > "Unirse a una partida" > "Amigos de Steam".
+
+Por IP:
+  - Menú principal > Multijugador > "Unirse a una partida": escribe la dirección del host, el
+    puerto y el código de la partida. Las siguientes veces, desde "Partidas recientes".
+
+En una misma partida unos pueden entrar por Steam y otros por IP.
+
+Tu personaje se guarda en el mundo del host, en su PC. Si vuelves a unirte a ese mundo, lo
+recuperas.
+
+
+5. JUGAR POR INTERNET POR IP: ABRIR EL PUERTO UDP (solo el host)
+----------------------------------------------------------------
+
+Por Steam no hace falta: este punto es solo para los que entran por IP.
+
+El juego usa el puerto 26960 por UDP.
+
+  a) Firewall de Windows: la primera vez que hosteas, Windows puede preguntar si el juego puede
+     usar la red. Marca "Redes privadas" y "Redes públicas" y pulsa "Permitir".
+  b) Router: entra en la configuración del router (la dirección, el usuario y la clave suelen
+     venir en una etiqueta del router) y busca
+     "Redirección de puertos", "Port forwarding", "NAT" o "Servidor virtual". Crea una regla:
+       - Protocolo: UDP
+       - Puerto externo e interno: 26960
+       - IP del equipo: la IP local de tu PC (la de Pausa > Multijugador, 192.168.x.x)
+     Guarda los cambios.
+
+Si no puedes tocar el router (o tu proveedor no lo permite), usen un programa de red local virtual
+como Radmin VPN, ZeroTier o Tailscale: el invitado se une con la IP que el programa da al host.
+
+En la misma red (misma casa) no hace falta abrir nada.
+
+
+6. DÓNDE SE GUARDAN LOS MUNDOS Y LOS AJUSTES
+--------------------------------------------
+
+Los mundos coop (hasta 4) se guardan solo en el PC del host, aparte de tus partidas normales, en la
+carpeta de datos del juego:
+
+  C:\Users\<tu usuario>\AppData\LocalLow\Team Cherry\Hollow Knight Silksong\SilksongCoop\Worlds
+
+Para hacer una copia de seguridad o pasar un mundo a otro PC, copia su carpeta. Tus ajustes del mod
+están en <carpeta del juego>\BepInEx\SilksongCoop.settings.json.
+
+
+7. COLOR DE LA CAPA Y SKINS
+---------------------------
+
+En Pausa > Multijugador > "Tu Hornet": "Color de la capa" para elegir un color y "Tono" para hacerlo
+más claro o más oscuro. Lo ven todos.
+
+Skins: pon cada skin (una carpeta con sus hojas) en
+  <carpeta del juego>\BepInEx\plugins\SilksongCoop\Skins
+(el botón "Abrir la carpeta de skins" del mismo menú la abre) y elígela con "Skin". Los demás la
+ven aunque no la tengan: la reciben solos al entrar a la partida.
+
+
+8. DESINSTALAR
+--------------
+
+Cierra el juego, abre "SilksongCoop Setup.exe" (del mismo paquete) y pulsa "Desinstalar". Quita el
+mod y solo lo que puso el instalador:
+  - BepInEx se quita únicamente si lo puso el instalador y no quedan otros plugins. Si quedan, se
+    deja y el instalador te lo dice (cuando los quites, "Desinstalar" otra vez quita BepInEx).
+  - Si ya tenías BepInEx antes de instalar, se queda como estaba.
+  - Tus skins, tus ajustes, tus mundos coop y tus partidas no se borran.
+
+Si algo se queda mal, Steam lo arregla: clic derecho en Hollow Knight: Silksong > Propiedades >
+Archivos instalados > Verificar integridad de los archivos del juego.
+
+
+9. SI ALGO FALLA
+----------------
+
+  - El instalador no se abre: haz clic derecho en "SilksongCoop Setup.exe" > "Ejecutar como
+    administrador", o instala a mano (punto 2).
+  - No aparece "Multijugador" en el menú: comprueba que el juego es la versión 1.0.30000 y vuelve a
+    instalar. El registro del mod dice si se apagó por la versión del juego.
+  - El invitado no conecta: comprueben la dirección, el puerto y el código; que los dos tienen la
+    misma versión del mod; y, por internet, que el host abrió el puerto UDP (punto 5).
+  - Si Steam actualiza el juego a otra versión, el mod se apaga solo hasta que salga una versión
+    del mod para la nueva (el juego sigue normal).
+
+El registro del mod está en:
+  <carpeta del juego>\BepInEx\SilksongCoop.log
+(y el de la vez anterior, SilksongCoop.prev.log, en la misma carpeta). No lleva tu nombre de
+usuario, el del PC, direcciones IP ni códigos de partida.
+
+Para avisar de un problema: en el juego, Multijugador > "Reportar un problema" (en el menú principal
+o en la pausa) abre el servidor de Discord y una carpeta con una copia limpia del registro, lista
+para adjuntarla. No se envía nada hasta que lo publiques tú. El servidor está en inglés:
+  https://discord.gg/xAa9xr9P8h
+También puedes escribir ahí si necesitas ayuda o quieres encontrar con quién jugar.
+
+
+10. LICENCIA Y GARANTÍA
+----------------------
+
+SilksongCoop tiene licencia MIT (LICENSE.txt). Se entrega tal cual, SIN NINGUNA GARANTÍA: úsalo bajo
+tu propia responsabilidad y haz copia de tus partidas antes de jugar. Es un proyecto no oficial de
+aficionados, sin relación con Team Cherry. Los componentes de terceros (BepInEx, HarmonyX,
+BouncyCastle) y sus licencias están en THIRD_PARTY_NOTICES.txt.
