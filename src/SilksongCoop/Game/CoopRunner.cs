@@ -76,6 +76,7 @@ internal sealed class CoopRunner : MonoBehaviour {
 
     /// <summary>Los temblores del mundo a la vez en todas las pantallas de la sala.</summary>
     public RumbleSync Rumble { get; } = new();
+    public LiftSync Lifts { get; } = new();
 
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
     public DesyncCheck Desync { get; } = new();
@@ -236,6 +237,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             RumbleSync.Install(harmony);
         } catch (Exception e) {
             Log.Error("Los temblores del mundo compartidos (cada PC temblará por su cuenta)", e);
+        }
+
+        try {
+            LiftSync.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Los ascensores compartidos (cada PC moverá el suyo)", e);
         }
 
         try {
@@ -479,6 +486,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Loot.Detach();
         Scenery.Detach();
         Rumble.Detach();
+        Lifts.Detach();
         Progress.Detach();
         Hud.Detach();
         Connection.Detach();
@@ -539,6 +547,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Loot.Attach(session);
         Scenery.Attach(session);
         Rumble.Attach(session);
+        Lifts.Attach(session);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {

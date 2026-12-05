@@ -1200,24 +1200,39 @@ internal sealed partial class EnemySync {
     /// <summary>Qué partes hijas están encendidas (las que enciende y apaga su FSM: brillos, ondas, cajas de daño).</summary>
     /// <summary>
     /// Qué partes van en la máscara. Caben 64 y hay jefes con más (la Primera Pecadora tiene 98): con las 64 primeras de la
-    /// jerarquía, sus garras («Slice Effect», la 93) no se encendían nunca en la marioneta. Van primero las que guardan las
-    /// variables de sus FSM (las que su FSM enciende y apaga: el látigo diagonal de Lace perdida, «Whip Attack A», no tiene
-    /// collider ni dibujo propio, solo hijos, y se quedaba fuera), luego las que cuentan (con collider, daño, FSM o algo que
-    /// se ve), en el orden de la jerarquía, y luego las demás hasta llenarla. Sale de sus componentes y de las FSM tal como
-    /// vienen en la sala, no de su estado: es la misma en todos los PC.
+    /// jerarquía, sus garras («Slice Effect», la 93) no se encendían nunca en la marioneta. Van primero las que sus FSM
+    /// encienden y apagan con «ActivateGameObject» (el látigo diagonal de Lace perdida, «Whip Attack A», no tiene collider
+    /// ni dibujo propio, solo hijos, y se quedaba fuera), luego las que cuentan (con collider, daño, FSM o algo que se ve),
+    /// en el orden de la jerarquía, y luego las demás hasta llenarla. Sale de sus componentes y de sus FSM tal como vienen
+    /// en la sala, no de su estado: es la misma en todos los PC.
     /// </summary>
     private static void ChooseMaskParts(Enemy enemy) {
         var driven = new HashSet<Transform>();
         foreach (var fsm in enemy.Root.GetComponentsInChildren<PlayMakerFSM>(true)) {
-            var variables = fsm.FsmVariables?.GameObjectVariables;
-            if (variables == null) {
+            if (fsm.Fsm == null || fsm.FsmStates == null) {
                 continue;
             }
 
-            foreach (var variable in variables) {
-                var go = variable?.Value;
-                if (go != null) {
-                    driven.Add(go.transform);
+            foreach (var state in fsm.FsmStates) {
+                if (state?.Actions == null) {
+                    continue;
+                }
+
+                foreach (var action in state.Actions) {
+                    if (action == null || action.GetType().Name != "ActivateGameObject") {
+                        continue;
+                    }
+
+                    foreach (var field in FieldsOf(action.GetType())) {
+                        var target = field.GetValue(action) switch {
+                            HutongGames.PlayMaker.FsmOwnerDefault owner => fsm.Fsm.GetOwnerDefaultTarget(owner),
+                            HutongGames.PlayMaker.FsmGameObject variable => variable.Value,
+                            _ => null
+                        };
+                        if (target != null) {
+                            driven.Add(target.transform);
+                        }
+                    }
                 }
             }
         }
@@ -1245,8 +1260,16 @@ internal sealed partial class EnemySync {
         first.AddRange(important);
         first.AddRange(rest);
         if (first.Count > EnemyFrame.MaxStateParts) {
-            Log.Info($"{enemy.Root.name}: {first.Count} partes; en la máscara van {EnemyFrame.MaxStateParts} " +
-                     $"({driven.Count} de sus FSM primero)");
+            var fromFsm = first.Count - important.Count - rest.Count;
+            var left = new List<string>();
+            for (var i = EnemyFrame.MaxStateParts; i < first.Count && left.Count < 12; i++) {
+                if (!rest.Contains(first[i])) {
+                    left.Add(first[i].name);
+                }
+            }
+
+            Log.Info($"{enemy.Root.name}: {first.Count} partes; en la máscara van {EnemyFrame.MaxStateParts} ({fromFsm} que " +
+                     $"encienden sus FSM primero){(left.Count > 0 ? "; fuera, con collider o dibujo: " + string.Join(", ", left) : string.Empty)}");
             first.RemoveRange(EnemyFrame.MaxStateParts, first.Count - EnemyFrame.MaxStateParts);
         }
 

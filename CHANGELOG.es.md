@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.28.0)
+
+- **Ascensores compartidos:** cuando alguien usa un ascensor, se mueve igual en las pantallas de todos los que están en
+  la sala y lleva a quien esté dentro. Antes cada uno veía el suyo: quien bajaba lo hacía solo en su pantalla y el
+  compañero lo veía flotar en el hueco. Quien entra en la sala lo encuentra en la parada en que está.
+- **El diario del cazador y los deseos de cazar cuentan para todos:** la muerte de un enemigo suma en el diario de cada
+  jugador de la sala, la dé quien la dé. Antes solo contaba si el último golpe era tuyo y el enemigo lo movía tu PC.
 ## Sin publicar (0.27.0)
 
 - **Entrar tarde a la pelea con Lace perdida:** quien vuelve a la sala (al morir, o porque llegó después) mientras los

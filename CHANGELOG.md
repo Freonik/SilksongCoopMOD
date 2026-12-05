@@ -2,6 +2,14 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.28.0)
+
+- **Shared lifts:** when someone uses a lift, it moves the same way on the screens of everyone in the room and carries
+  whoever is inside. Before, each player saw their own: whoever rode down did so only on their screen and the other
+  player saw them floating in the shaft. Whoever enters the room finds it at the stop it is at.
+- **The hunter's journal and hunting wishes count for everyone:** an enemy's death counts in the journal of every
+  player in the room, whoever lands the blow. Before, it only counted if the last hit was yours and your PC controlled
+  the enemy.
 ## Unreleased (0.27.0)
 
 - **Joining the Lost Lace fight late:** whoever comes back into the room (after dying, or arriving later) while the
