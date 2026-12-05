@@ -495,6 +495,7 @@ internal sealed partial class EnemySync {
         }
 
         UpdateTakeovers(now);
+        RefreshAlerts();
         UpdatePuppets();
         GuardPuppetFsms(now);
         UpdateFinalFollow();
@@ -781,7 +782,11 @@ internal sealed partial class EnemySync {
         }
 
         if (enemy.Body != null) {
-            enemy.BodyType = enemy.Body.bodyType;
+            // Ya marioneta (se repite): lo guardado es el de antes, no el Kinematic que puso el mod
+            if (!enemy.BodyChanged) {
+                enemy.BodyType = enemy.Body.bodyType;
+            }
+
             enemy.BodyChanged = true;
             enemy.Body.linearVelocity = Vector2.zero;
             enemy.Body.angularVelocity = 0f;
@@ -825,7 +830,7 @@ internal sealed partial class EnemySync {
         }
 
         if (enemy.BodyChanged && enemy.Body != null) {
-            enemy.Body.bodyType = enemy.BodyType;
+            enemy.Body.bodyType = handover != null && handover.BodyType <= 2 ? (RigidbodyType2D) handover.BodyType : enemy.BodyType;
             enemy.BodyChanged = false;
             if (handover != null) {
                 enemy.Body.linearVelocity = new Vector2(handover.VelocityX, handover.VelocityY);
@@ -840,6 +845,7 @@ internal sealed partial class EnemySync {
 
         enemy.Disabled.Clear();
         RestorePropBodies(enemy);
+        QueueAlertRefresh(enemy);
         var setStates = 0;
         foreach (var pair in enemy.Paused) {
             var fsm = pair.Key;
@@ -1608,6 +1614,8 @@ internal sealed partial class EnemySync {
         if (enemy.Body != null) {
             handover.VelocityX = enemy.Body.linearVelocity.x;
             handover.VelocityY = enemy.Body.linearVelocity.y;
+            // El de verdad: si ya es marioneta aquí, el que tenía al dejar de moverlo
+            handover.BodyType = (byte) (enemy.BodyChanged ? enemy.BodyType : enemy.Body.bodyType);
         }
 
         foreach (var fsm in FsmsOf(enemy)) {

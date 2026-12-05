@@ -5,6 +5,8 @@
 ## Sin publicar (0.35.0)
 
 - **Los aros con cadena del arpón se balancean en todas las pantallas** cuando alguien se cuelga de ellos.
+- **Arreglado: un enemigo que pasaba a perseguir a otro jugador** podía salir volando sin gravedad hasta perderse, o
+  quedarse caminando a su lado sin atacarle. Ahora sigue igual que antes del cambio y ve a su nuevo objetivo.
 - **Arreglado: el invitado podía quedarse sin máscaras ni seda en pantalla** al entrar en un mundo del acto 3 y salir de
   su despertar con el grupo. El HUD vuelve a salir solo.
 

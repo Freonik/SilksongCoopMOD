@@ -582,6 +582,14 @@ internal static class EnemyFrame {
         /// <summary>(nombre de la FSM, estado activo).</summary>
         public readonly List<KeyValuePair<string, string>> States = new();
 
+        /// <summary>
+        /// El tipo de cuerpo que tenía en el PC que lo movía (<c>RigidbodyType2D</c>; 255 = no se sabe, de un mensaje de
+        /// antes). Lo que se guardó al hacerlo marioneta puede ser viejo: el del escudo de Dock_08 se guardó dormido en su
+        /// arena (Kinematic), el juego lo despertó solo en el PC del dueño, y al pasar a otro PC saltaba sin gravedad ni
+        /// choques hasta perderse.
+        /// </summary>
+        public byte BodyType = 255;
+
         public void Write(PacketWriter writer) {
             writer.WriteUShort(SceneHash);
             writer.WriteUInt(Id);
@@ -596,6 +604,8 @@ internal static class EnemyFrame {
                 writer.WriteString(ClipName(States[i].Key));
                 writer.WriteString(ClipName(States[i].Value));
             }
+
+            writer.WriteByte(BodyType);
         }
 
         public bool Read(PacketReader reader) {
@@ -617,6 +627,11 @@ internal static class EnemyFrame {
                 var fsm = reader.ReadString(MaxNameBytes);
                 var state = reader.ReadString(MaxNameBytes);
                 States.Add(new KeyValuePair<string, string>(fsm, state));
+            }
+
+            BodyType = reader.Remaining > 0 ? reader.ReadByte() : (byte) 255;
+            if (BodyType > 2 && BodyType != 255) {
+                BodyType = 255;
             }
 
             return true;
