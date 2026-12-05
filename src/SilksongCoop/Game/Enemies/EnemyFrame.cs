@@ -593,11 +593,22 @@ internal static class EnemyFrame {
         /// <summary>La gravedad del cuerpo en el PC que lo movía (las FSM la cambian: voladores, saltos); NaN = no se sabe.</summary>
         public float GravityScale = float.NaN;
 
+        /// <summary>
+        /// Qué IA en C# de la raíz (Walker, Crawler…) y qué FSM estaban encendidas en el PC que lo movía, por su orden; con
+        /// cuántas había (255 = no se sabe). Lo que el juego enciende o apaga después de hacerse marioneta no se veía aquí.
+        /// </summary>
+        public byte RootCount = 255;
+
+        public ulong RootMask;
+        public byte FsmCount = 255;
+        public ulong FsmMask;
+
         /// <summary>Una copia para guardarla (el que se lee se reutiliza en cada mensaje).</summary>
         public Handover Clone() {
             var copy = new Handover {
                 SceneHash = SceneHash, Id = Id, To = To, EpochKnown = EpochKnown, Epoch = Epoch, VelocityX = VelocityX,
-                VelocityY = VelocityY, BodyType = BodyType, GravityScale = GravityScale
+                VelocityY = VelocityY, BodyType = BodyType, GravityScale = GravityScale, RootCount = RootCount,
+                RootMask = RootMask, FsmCount = FsmCount, FsmMask = FsmMask
             };
             copy.States.AddRange(States);
             return copy;
@@ -620,6 +631,10 @@ internal static class EnemyFrame {
 
             writer.WriteByte(BodyType);
             writer.WriteFloat(GravityScale);
+            writer.WriteByte(RootCount);
+            writer.WriteULong(RootMask);
+            writer.WriteByte(FsmCount);
+            writer.WriteULong(FsmMask);
         }
 
         public bool Read(PacketReader reader) {
@@ -651,6 +666,16 @@ internal static class EnemyFrame {
             GravityScale = reader.Remaining >= 4 ? reader.ReadFloat() : float.NaN;
             if (float.IsInfinity(GravityScale) || Math.Abs(GravityScale) > 100f) {
                 GravityScale = float.NaN;
+            }
+
+            if (reader.Remaining >= 18) {
+                RootCount = reader.ReadByte();
+                RootMask = reader.ReadULong();
+                FsmCount = reader.ReadByte();
+                FsmMask = reader.ReadULong();
+            } else {
+                RootCount = FsmCount = 255;
+                RootMask = FsmMask = 0;
             }
 
             return true;

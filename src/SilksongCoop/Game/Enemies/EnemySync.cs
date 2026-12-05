@@ -753,6 +753,64 @@ internal sealed partial class EnemySync {
     // Marioneta
     // =====================================================================================================
 
+    /// <summary>La IA en C# de la raíz que apaga la marioneta (en el orden de GetComponents, igual en todos los PC).</summary>
+    private static List<MonoBehaviour> RootAi(Enemy enemy) {
+        var list = new List<MonoBehaviour>();
+        if (enemy.Root == null) {
+            return list;
+        }
+
+        foreach (var behaviour in enemy.Root.GetComponents<MonoBehaviour>()) {
+            if (behaviour != null && !(behaviour is PlayMakerFSM) && !Keep(behaviour)) {
+                list.Add(behaviour);
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Al tomarlo: la IA en C# y las FSM, encendidas o apagadas como en el PC que lo movía (si las cuentas coinciden). Lo
+    /// guardado al hacerlo marioneta podía ser viejo: un Walker que su FSM encendió al despertar seguía apagado aquí.
+    /// </summary>
+    private void ApplyEnabledMasks(Enemy enemy, EnemyFrame.Handover handover) {
+        var changed = 0;
+        try {
+            var behaviours = RootAi(enemy);
+            if (handover.RootCount != 255 && handover.RootCount == behaviours.Count) {
+                for (var i = 0; i < behaviours.Count; i++) {
+                    var on = (handover.RootMask & (1UL << i)) != 0;
+                    if (behaviours[i] != null && behaviours[i].enabled != on) {
+                        behaviours[i].enabled = on;
+                        changed++;
+                    }
+                }
+            }
+
+            var fsms = new List<PlayMakerFSM>(FsmsOf(enemy));
+            if (handover.FsmCount != 255 && handover.FsmCount == fsms.Count) {
+                for (var i = 0; i < fsms.Count; i++) {
+                    var on = (handover.FsmMask & (1UL << i)) != 0;
+                    if (fsms[i] != null && fsms[i].enabled != on) {
+                        if (on) {
+                            // Sigue desde su estado, no desde el inicial
+                            fsms[i].Fsm.RestartOnEnable = false;
+                        }
+
+                        fsms[i].enabled = on;
+                        changed++;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.Warn($"Traspaso de {enemy.Path}: no se pudo poner lo encendido como en el dueño ({e.Message})");
+        }
+
+        if (changed > 0) {
+            Log.Info($"Traspaso de {enemy.Root.name}: {changed} componentes o FSM encendidos o apagados como en el dueño");
+        }
+    }
+
     private static bool Keep(Behaviour behaviour) {
         var name = behaviour.GetType().Name;
         var space = behaviour.GetType().Namespace;
@@ -909,6 +967,8 @@ internal sealed partial class EnemySync {
         enemy.Paused.Clear();
         if (handover == null) {
             ResumeStaleBoss(enemy);
+        } else {
+            ApplyEnabledMasks(enemy, handover);
         }
 
         enemy.PausedPosition = null;
@@ -1675,6 +1735,27 @@ internal sealed partial class EnemySync {
             // El de verdad: si ya es marioneta aquí, el que tenía al dejar de moverlo
             handover.BodyType = (byte) (enemy.BodyChanged ? enemy.BodyType : enemy.Body.bodyType);
             handover.GravityScale = enemy.Body.gravityScale;
+        }
+
+        // Qué estaba encendido aquí (IA en C# de la raíz y FSM), por su orden
+        var behaviours = RootAi(enemy);
+        if (behaviours.Count <= 64) {
+            handover.RootCount = (byte) behaviours.Count;
+            for (var i = 0; i < behaviours.Count; i++) {
+                if (behaviours[i] != null && behaviours[i].enabled) {
+                    handover.RootMask |= 1UL << i;
+                }
+            }
+        }
+
+        var allFsms = new List<PlayMakerFSM>(FsmsOf(enemy));
+        if (allFsms.Count <= 64) {
+            handover.FsmCount = (byte) allFsms.Count;
+            for (var i = 0; i < allFsms.Count; i++) {
+                if (allFsms[i] != null && allFsms[i].enabled) {
+                    handover.FsmMask |= 1UL << i;
+                }
+            }
         }
 
         // La principal primero: caben como mucho MaxHandoverFsms y un jefe con armazón tiene muchas
