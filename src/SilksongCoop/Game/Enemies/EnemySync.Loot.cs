@@ -14,4 +14,8 @@ internal sealed partial class EnemySync {
     /// <summary>Si <c>HealthManager.Die</c> de este enemigo va a correr aquí (lo mismo que decide <see cref="DiePrefix"/>).</summary>
     internal static bool DieRuns(HealthManager health) =>
         _current == null || _allowDie || health == null || !_current._byHealth.TryGetValue(health, out var enemy) || !enemy.Puppet;
+
+    /// <summary>Si este PC mueve al enemigo (su muerte de aquí es la de verdad; las marionetas la repiten).</summary>
+    internal static bool OwnedHere(HealthManager health) =>
+        _current != null && health != null && _current._byHealth.TryGetValue(health, out var enemy) && !enemy.Puppet;
 }

@@ -15,6 +15,10 @@
   personaje.
 - Las plantas de seda y lo demás que vuelve al morir ahora vuelve para todo el grupo.
 - **Recompensas de misión para todos**: cuando un jugador entrega una misión, cada uno recibe la recompensa.
+- **Lo que muere lejos se cobra al llegar**: si un compañero mata a un enemigo en una sala donde no estás, su botín te
+  espera allí y cae donde murió cuando entras. Se guarda con el mundo, también si se cierra el juego.
+- **El golpe fuerte a una roca de rosarios** la rompe para todos, con los rosarios en el mismo sitio (antes en el compañero
+  no pasaba nada). Lo que sueltan los demás rompibles también cae igual en todas las pantallas.
 - **Los péndulos de pinchos y los chorros de vapor se mueven a la vez** en todas las pantallas, aunque llegues después.
 - La oscuridad de los jefes, el cadáver de Lace y la espada de la Guerrera Gris, y las máquinas de las salas (como la de
   raciones de seda) se ven igual en todas las pantallas.

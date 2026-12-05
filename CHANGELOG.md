@@ -14,6 +14,10 @@
   character.
 - Silk plants and other things that come back when you die now come back for the whole group.
 - **Quest rewards for everyone**: when one player turns in a quest, each player gets the reward.
+- **What dies far away is collected on arrival**: if a partner kills an enemy in a room you're not in, its loot waits for
+  you there and drops where it died when you walk in. It's saved with the world, even if the game is closed.
+- **A heavy hit on a rosary rock** breaks it for everyone, with the rosaries in the same places (before, nothing happened
+  on the partner's screen). What other breakables drop also lands the same on every screen.
 - **Spike pendulums and steam vents move in step** on every screen, even if you arrive later.
 - Boss darkness, Lace's corpse and the Grey Warrior's sword, and room machines (like the silk ration machine) now look the
   same on every screen.

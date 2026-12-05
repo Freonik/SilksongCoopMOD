@@ -38,6 +38,7 @@ internal sealed class LootSync {
     private const string RockHitState = "Hit";
     private const string RockHeavyState = "Heavy Break";
     private const string RockHitEvent = "TAKE DAMAGE";
+    private const string RockHeavyEvent = "HEAVY";
     private const string RockHitsVariable = "Hits";
     private const string ChestFsm = "Chest Control";
     private const string ChestOpenState = "Open";
@@ -96,9 +97,6 @@ internal sealed class LootSync {
         Lookup("Breakable.Break", () => AccessTools.Method(typeof(Breakable), "Break", new[] { typeof(float), typeof(float), typeof(float) }));
 
     private static readonly FieldInfo IsBrokenField = Lookup("Breakable.isBroken", () => AccessTools.Field(typeof(Breakable), "isBroken"));
-    private static readonly Type GeoRockType = Lookup("GeoRock", () => AccessTools.TypeByName("GeoRock"));
-    private static readonly MethodInfo BreakFromBreaker =
-        GeoRockType != null ? Lookup("GeoRock.BreakFromBreaker", () => AccessTools.Method(GeoRockType, "BreakFromBreaker")) : null;
     private static readonly PropertyInfo StateProperty = Lookup("RosaryCache.State", () => AccessTools.Property(typeof(RosaryCache), "State"));
     private static readonly FieldInfo StateField =
         StateProperty == null ? Lookup("RosaryCache.State (campo)", () => AccessTools.Field(typeof(RosaryCache), "State")) : null;
@@ -474,18 +472,17 @@ internal sealed class LootSync {
                     return true;
                 }
 
-                if (!ListensTo(fsm, RockHitEvent)) {
+                // El golpe fuerte va por el mismo evento que el del juego («HEAVY» → «Heavy Break»): con el mismo contador de
+                // golpes sortea con la misma semilla
+                var rockEvent = p.Heavy && ListensTo(fsm, RockHeavyEvent) ? RockHeavyEvent : RockHitEvent;
+                if (!ListensTo(fsm, rockEvent)) {
                     return false;
                 }
 
                 _applying = true;
                 Expected[fsm.Fsm] = Time.unscaledTime + ExpectSeconds;
                 try {
-                    if (p.Heavy && BreakFromBreaker != null && fsm.GetComponent(GeoRockType) is { } rock) {
-                        BreakFromBreaker.Invoke(rock, DefaultArguments(BreakFromBreaker));
-                    } else {
-                        fsm.SendEvent(RockHitEvent);
-                    }
+                    fsm.SendEvent(rockEvent);
                 } finally {
                     _applying = false;
                 }
@@ -639,17 +636,6 @@ internal sealed class LootSync {
             MagnitudeMultiplier = 1f,
             IsFirstHit = true
         };
-    }
-
-    private static object[] DefaultArguments(MethodBase method) {
-        var parameters = method.GetParameters();
-        var args = new object[parameters.Length];
-        for (var i = 0; i < parameters.Length; i++) {
-            args[i] = parameters[i].HasDefaultValue ? parameters[i].DefaultValue
-                : parameters[i].ParameterType.IsValueType ? Activator.CreateInstance(parameters[i].ParameterType) : null;
-        }
-
-        return args;
     }
 
     private static bool ListensTo(PlayMakerFSM fsm, string eventName) {

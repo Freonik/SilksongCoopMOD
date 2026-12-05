@@ -89,6 +89,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public LoopPhaseSync Loops { get; } = new();
     public SemiPersistentSync SemiPersistent { get; } = new();
     public QuestRewardSync QuestRewards { get; } = new();
+    public FarLootSync FarLoot { get; } = new();
 
     /// <summary>«Ponerme al nivel del host»: un invitado iguala su personaje al del anfitrión desde un banco, con Deshacer.</summary>
     public MatchHostLevel MatchHost { get; } = new();
@@ -272,6 +273,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             LoopPhaseSync.Install(harmony);
             SemiPersistentSync.Install(harmony);
             QuestRewardSync.Install(harmony);
+            FarLootSync.Install(harmony);
         } catch (Exception e) {
             Log.Error("El ascensor manual compartido (cada PC moverá el suyo)", e);
         }
@@ -752,6 +754,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Loops.Detach();
         SemiPersistent.Detach();
         QuestRewards.Detach();
+        FarLoot.Detach();
         MatchHost.Detach();
         Progress.Detach();
         Hud.Detach();
@@ -830,6 +833,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Loops.Attach(session);
         SemiPersistent.Attach(session);
         QuestRewards.Attach(session);
+        FarLoot.Attach(session, World);
         MatchHost.Attach(session);
         Presence.Attach(session);
         session.Connected += () => {
@@ -1092,6 +1096,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             Rings.Update();
             Loops.Update(scene);
             QuestRewards.Update();
+            FarLoot.Update(scene);
         } catch (Exception e) {
             Log.Error("Los aros con cadena", e);
         }

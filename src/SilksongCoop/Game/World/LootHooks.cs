@@ -31,7 +31,7 @@ namespace SilksongCoop.Game.World;
 /// son sus golpes restantes (<c>Hits</c>), que es el mismo en todos los PC aunque uno llegara tarde.</item>
 /// <item><c>CollectableItemPickup.FlingSelf</c>: cada objeto recogible que sale despedido.</item>
 /// </list>
-/// Fuera de esta versión (se anotan en la bitácora): <c>BreakablePole*</c>, <c>BreakableHolder</c> y <c>BreakableObject</c>.
+/// <c>BreakablePole</c>, <c>BreakableHolder</c> y <c>BreakableObject</c> se siembran en <see cref="SceneryBreaks"/>.
 /// </summary>
 internal static class LootHooks {
     private static readonly string[] ActionPrefixes = { "FlingObjectsFromGlobalPool", "SpawnRandomObjects" };

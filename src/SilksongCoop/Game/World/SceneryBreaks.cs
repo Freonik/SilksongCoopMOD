@@ -312,7 +312,7 @@ internal sealed class SceneryBreaks {
             Fired = BrokenFired,
             Apply = (c, p) => InvokeTrigger(c, p, SharpTag)
         });
-        AddBool(harmony, "BreakableObject", Entry.Trigger, "activated", false, "rompible", apply: (c, p) => InvokeTrigger(c, p, SpellTag));
+        AddBool(harmony, "BreakableObject", Entry.Trigger, "activated", true, "rompible", apply: (c, p) => InvokeTrigger(c, p, SpellTag));
         AddBool(harmony, "BreakableInfectedVine", Entry.Trigger, "activated", false, "enredadera",
             apply: (c, p) => InvokeTrigger(c, p, SpellTag));
 
@@ -638,8 +638,9 @@ internal sealed class SceneryBreaks {
 
             __state.Active = true;
             __state.Before = kind.State(__instance);
-            // El contacto salta cada vez que algo entra en la hierba: solo se siembra el corte de verdad
-            if (kind.Seed && kind.Entry == Entry.Cut && __state.Before == 0) {
+            // El contacto salta cada vez que algo entra en la hierba: solo se siembra el corte de verdad (o el rompible por
+            // contacto que aún está entero: lo que suelta sale igual en todos los PC)
+            if (kind.Seed && kind.Entry is Entry.Cut or Entry.Trigger && __state.Before == 0) {
                 __state.Path = LootSeeds.RoomPath(__instance.transform);
                 __state.Scope = LootSeeds.Begin("scenery|" + kind.Name + "|" + __state.Path);
             }
