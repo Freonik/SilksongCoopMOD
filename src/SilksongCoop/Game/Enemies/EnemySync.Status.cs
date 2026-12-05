@@ -54,6 +54,17 @@ internal sealed partial class EnemySync {
             Log.Warn("No se encontró DamageEffectTicker.Update: el daño de sus nubes a enemigos de otro PC no contará");
         }
 
+        var tagger = AccessTools.Method(typeof(TagDamager), "OnTriggerEnter2D");
+        if (tagger != null) {
+            try {
+                harmony.Patch(tagger, prefix: new HarmonyMethod(typeof(EnemySync), nameof(TaggerEnterPrefix)));
+            } catch (Exception e) {
+                Log.Warn($"Zonas dañinas del escenario: no se pudo poner el filtro de marionetas ({e.GetType().Name}: {e.Message})");
+            }
+        } else {
+            Log.Warn("No se encontró TagDamager.OnTriggerEnter2D: las zonas dañinas del escenario podrían contar dos veces");
+        }
+
         var clash = AccessTools.Method(typeof(DamageHero), "TryClashTinkCollider");
         Patch(harmony, clash, nameof(ClashPrefix), nameof(ClashPostfix), "DamageHero.TryClashTinkCollider (paradas)");
     }
@@ -61,6 +72,24 @@ internal sealed partial class EnemySync {
     // =====================================================================================================
     // Daño sin golpe
     // =====================================================================================================
+
+    /// <summary>
+    /// Una zona dañina del escenario (<c>TagDamager</c>: charcos, nubes de la sala) no le pone su daño a un enemigo que mueve
+    /// otro PC: allí su enemigo está en la misma zona y lo recibe; contarlo aquí también lo mandaba al dueño como daño de
+    /// este PC (dos veces). Las de Hornet (nubes de sus herramientas) sí, porque solo están en este PC.
+    /// </summary>
+    private static bool TaggerEnterPrefix(TagDamager __instance, Collider2D __0) {
+        try {
+            if (_current == null || __instance == null || __0 == null || HeroOwnership.IsOwned(__instance.transform)) {
+                return true;
+            }
+
+            var health = __0.GetComponentInParent<HealthManager>();
+            return health == null || !IsPuppet(health);
+        } catch (Exception) {
+            return true;
+        }
+    }
 
     private static void TagDamagePrefix(HealthManager __instance) => _inTagDamage = IsPuppet(__instance);
 

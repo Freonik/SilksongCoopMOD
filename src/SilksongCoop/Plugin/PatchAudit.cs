@@ -175,6 +175,7 @@ internal static class PatchAudit {
         "SpikeSlashReaction.Hit",
         "SuspendedPlatformCut.Hit",
         "SuspendedSwayPlat.BreakDrop",
+        "TagDamager.OnTriggerEnter2D",
         "TeamCherry.SharedUtils.VariableExtensions.GetVariable",
         "TeamCherry.SharedUtils.VariableExtensions.SetVariable",
         "TempPressurePlate.Activate",
