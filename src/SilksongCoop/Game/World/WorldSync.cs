@@ -51,9 +51,6 @@ internal sealed class WorldSync {
     private GameSession _session;
     private readonly Dictionary<ushort, string> _keys = new();
 
-    /// <summary>Invitados que, si no tienen personaje en este mundo, empiezan al nivel del host (lo eligen al unirse).</summary>
-    private readonly HashSet<ushort> _atHostLevel = new();
-
     /// <summary>Jugadores que ya se identificaron y esperan el mundo porque el host aún no lo tenía abierto.</summary>
     private readonly List<ushort> _waitingForWorld = new();
 
@@ -208,8 +205,6 @@ internal sealed class WorldSync {
         // La clave de personaje es lo único propio del jugador que se envía, y solo al host
         var writer = _session.Begin(Identify);
         writer.WriteString(Settings.Current.PlayerKey);
-        // Cómo empieza su Hornet si aún no tiene personaje en este mundo (1 = al nivel del host)
-        writer.WriteByte(Settings.Current.StartAtHostLevel ? (byte) 1 : (byte) 0);
         _session.End();
         JoinStatus = Lang.T("Conectado. Recibiendo el mundo del host...", "Connected. Receiving the host's world...");
         _waitingWorldSince = Time.unscaledTime;
@@ -273,7 +268,6 @@ internal sealed class WorldSync {
 
     private void OnIdentify(SessionPlayer from, PacketReader reader) {
         var key = reader.ReadString(64);
-        var atHostLevel = reader.Remaining > 0 && reader.ReadByte() == 1;
         if (!CharacterKey.IsValid(key)) {
             Log.Warn($"El jugador {from.Id} envió una clave de personaje no válida");
             return;
@@ -302,12 +296,6 @@ internal sealed class WorldSync {
         }
 
         _keys[from.Id] = key;
-        if (atHostLevel) {
-            _atHostLevel.Add(from.Id);
-        } else {
-            _atHostLevel.Remove(from.Id);
-        }
-
         if (!CoopSaves.IsHostWorld || CoopSaves.ActiveWorld == null || !CanSendWorld()) {
             // El mundo del host aún se está abriendo (o cambia de sala, o está en una memoria): se le envía en cuanto se pueda
             Log.Info($"El jugador {from.Id} se unió, pero el mundo aún no se puede enviar: se le enviará en cuanto se pueda");
@@ -335,13 +323,11 @@ internal sealed class WorldSync {
 
         var json = JObject.Parse(SaveDataUtility.SerializeSaveData(new SaveGameData(gm.playerData, gm.sceneData)));
         var fresh = CharacterData.CreateNew(gm.playerData);
-        var atHostLevel = character == null && _atHostLevel.Contains(target.Id);
-        var created = atHostLevel ? CharacterData.CreateAtHostLevel(gm.playerData) : fresh;
-        CharacterData.ApplyToWorld(json, character ?? created, fresh, sharedMap);
+        CharacterData.ApplyToWorld(json, character ?? fresh, fresh, sharedMap);
         var data = GzipText.Compress(json.ToString(Formatting.None));
         _session.SendLargeTo(target, LargeWorld, data);
         Log.Info($"Mundo enviado al jugador {target.Id} ({data.Length / 1024} KB, personaje " +
-                 $"{(character != null ? "guardado" : atHostLevel ? "nuevo al nivel del host" : "nuevo desde cero")})");
+                 $"{(character != null ? "guardado" : "nuevo desde cero")})");
     }
 
     private void ReceiveCharacter(SessionPlayer from, byte[] data) {
@@ -373,7 +359,6 @@ internal sealed class WorldSync {
 
     private void OnPlayerLeft(SessionPlayer player) {
         _keys.Remove(player.Id);
-        _atHostLevel.Remove(player.Id);
         _awaitingSave.Remove(player.Id);
         _waitingForWorld.Remove(player.Id);
         if (_session != null && _session.IsHost) {

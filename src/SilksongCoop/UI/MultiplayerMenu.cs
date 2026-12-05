@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Globalization;
+using System.Linq;
 using GlobalEnums;
 using SilksongCoop.Game;
 using SilksongCoop.Game.World;
@@ -51,7 +52,6 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private GameObject _worldList;
     private InputField _newName;
     private MenuButton _modeButton;
-    private MenuButton _startLevelButton;
     private Text _newStatus;
     private bool _steelSoul;
     private InputField _slotName;
@@ -67,6 +67,10 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private MenuButton _showCodeButton;
     private MenuButton _leaveButton;
     private bool _codeVisible;
+    private Text _updateText;
+    private MenuButton _updateButton;
+    private MenuButton _checkUpdatesButton;
+    private string _updateUrl;
 
     /// <summary>Añade el botón y la pantalla si el menú principal aún no los tiene. Barato: llamar cada frame.</summary>
     public static void EnsureInstalled() {
@@ -152,6 +156,13 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
             }
         });
         AddSpace(start, 10);
+        // Si hay una versión nueva en GitHub: el aviso y su página (nunca se descarga nada). Con el repositorio privado o sin
+        // red la consulta falla en silencio y aquí solo sale la versión instalada
+        _updateText = AddText(start, string.Empty, 28);
+        _updateButton = AddButton(start, string.Empty, OpenUpdatePage, 34);
+        _checkUpdatesButton = AddButton(start, CheckUpdatesLabel(), ToggleCheckUpdates, 30, 900);
+        UpdateCheck.Changed += RefreshUpdate;
+        RefreshUpdate();
         _startStatus = AddText(start, string.Empty, 36);
         // El código del host: oculto por defecto, con su botón para mostrarlo y otro para copiarlo
         _codeRow = new GameObject("CodeRow", typeof(RectTransform), typeof(VerticalLayoutGroup));
@@ -173,6 +184,7 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         AddSpace(host, 10);
         _worldList = NewBox(host, "Worlds");
         AddSpace(host, 10);
+        AddButton(host, Lang.T("Abrir carpeta de los mundos", "Open worlds folder"), OpenWorldsFolder, 34);
         var hostButtons = AddRow(host, "WorldButtons", 84, 30);
         AddButton(hostButtons, Lang.T("Nuevo mundo", "New world"), () => ShowPage(NewWorldPage), 34, 480);
         AddButton(hostButtons, Lang.T("Desde una partida", "From a save"), () => ShowPage(FromSavePage), 34, 560);
@@ -211,11 +223,8 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         _joinPort = AddInput(join, Lang.T("Puerto", "Port"), settings.Port.ToString(), 5, InputField.ContentType.IntegerNumber);
         _joinCode = AddInput(join, Lang.T("Código", "Code"), string.Empty, 9, InputField.ContentType.Custom);
         _joinCode.onValidateInput = (_, _, c) => c == '-' || char.IsLetterOrDigit(c) ? char.ToUpperInvariant(c) : '\0';
+        AddButton(join, Lang.T("Pegar dirección y código", "Paste address and code"), PasteInvite, 34);
         AddSpace(join, 10);
-        _startLevelButton = AddButton(join, StartLevelLabel(), ToggleStartLevel, 30, 900);
-        AddText(join, Lang.T("Solo la primera vez en ese mundo. Tus partidas no se tocan.",
-            "Only your first time in that world. Your saves are not touched."), 26);
-        AddSpace(join, 20);
         AddButton(join, Lang.T("Unirse", "Join"), JoinGame);
         _joinStatus = AddText(join, string.Empty, 34);
 
@@ -390,15 +399,63 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         ? Lang.T("Modo: Acero (si caes, el mundo se pierde)", "Mode: Steel (if you fall, the world is lost)")
         : Lang.T("Modo: Clásico", "Mode: Classic");
 
-    private static string StartLevelLabel() => Settings.Current.StartAtHostLevel
-        ? Lang.T("Personaje nuevo: al nivel del host", "New character: at the host's level")
-        : Lang.T("Personaje nuevo: desde cero", "New character: from scratch");
+    // =====================================================================================================
+    // Versiones
+    // =====================================================================================================
 
-    /// <summary>Cómo empieza su Hornet si es su primera vez en el mundo del host (se guarda en los ajustes).</summary>
-    private void ToggleStartLevel() {
-        Settings.Current.StartAtHostLevel = !Settings.Current.StartAtHostLevel;
+    private static string CheckUpdatesLabel() => Settings.Current.CheckForUpdates
+        ? Lang.T("Buscar actualizaciones: Sí", "Check for updates: Yes")
+        : Lang.T("Buscar actualizaciones: No", "Check for updates: No");
+
+    /// <summary>Opción del jugador (Sí por defecto): se guarda en los ajustes y, al activarla, consulta otra vez.</summary>
+    private void ToggleCheckUpdates() {
+        Settings.Current.CheckForUpdates = !Settings.Current.CheckForUpdates;
         Settings.Save();
-        SetButtonText(_startLevelButton, StartLevelLabel());
+        SetButtonText(_checkUpdatesButton, CheckUpdatesLabel());
+        if (Settings.Current.CheckForUpdates) {
+            UpdateCheck.CheckAgain(UIManager.instance);
+        }
+
+        RefreshUpdate();
+    }
+
+    /// <summary>
+    /// Lo que se sabe de las versiones: una nueva para descargar a mano (todos tienen que llevar la misma para jugar
+    /// juntos), que se tiene la más nueva, o solo la versión instalada.
+    /// </summary>
+    private void RefreshUpdate() {
+        if (_updateText == null) {
+            return;
+        }
+
+        var current = Plugin.CoopPlugin.ModVersion;
+        string button = null;
+        _updateUrl = null;
+        if (UpdateCheck.NewerAvailable) {
+            _updateText.text = Lang.F("Hay una versión nueva: la {0} (tienes la {1}). Para jugar juntos, todos necesitan la misma.",
+                "A new version is out: {0} (you have {1}). To play together, everyone needs the same one.", UpdateCheck.Latest, current);
+            button = Lang.F("Ver la {0} en GitHub", "See {0} on GitHub", UpdateCheck.Latest);
+            _updateUrl = UpdateCheck.LatestUrl;
+        } else if (UpdateCheck.Latest != null) {
+            _updateText.text = Lang.F("Tienes la versión más nueva ({0}).", "You have the newest version ({0}).", current);
+        } else {
+            _updateText.text = Lang.F("Versión {0}", "Version {0}", current);
+        }
+
+        if (button != null) {
+            SetButtonText(_updateButton, button);
+        }
+
+        if (_updateButton.gameObject.activeSelf != (button != null)) {
+            _updateButton.gameObject.SetActive(button != null);
+        }
+    }
+
+    private void OpenUpdatePage() {
+        if (!string.IsNullOrEmpty(_updateUrl)) {
+            Log.Info($"Abriendo {_updateUrl}");
+            Application.OpenURL(_updateUrl);
+        }
     }
 
     private void ToggleMode() {
@@ -522,6 +579,107 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         // El código no se guarda: se borra del campo en cuanto se usa. La página se queda mostrando el estado hasta entrar
         _joinCode.text = string.Empty;
         _joinTried = true;
+    }
+
+    /// <summary>Abre en el explorador la carpeta de los mundos coop (la crea si aún no existe).</summary>
+    private static void OpenWorldsFolder() {
+        try {
+            System.IO.Directory.CreateDirectory(WorldStore.Root);
+            Application.OpenURL(new Uri(WorldStore.Root + System.IO.Path.DirectorySeparatorChar).AbsoluteUri);
+        } catch (Exception e) {
+            Log.Warn($"No se pudo abrir la carpeta de los mundos ({WorldStore.Root}): {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Rellena la dirección, el puerto y el código con lo copiado (el «Copiar código» del panel de la pausa copia solo el
+    /// código; también vale algo como "203.0.113.7:26950 ABCD-EFGH" que mande el host por el chat): basta con uno de ellos, y
+    /// lo que no venga se deja como estaba.
+    /// </summary>
+    private void PasteInvite() {
+        if (!TryParseInvite(GUIUtility.systemCopyBuffer, out var address, out var port, out var code)) {
+            _joinStatus.text = Lang.T("No hay una dirección ni un código copiados", "No address or code copied");
+            return;
+        }
+
+        if (address != null) {
+            _joinAddress.text = address;
+        }
+
+        if (port is { } value) {
+            _joinPort.text = value.ToString();
+        }
+
+        if (code != null) {
+            _joinCode.text = code.Substring(0, RoomCode.Length / 2) + "-" + code.Substring(RoomCode.Length / 2);
+        }
+
+        SaveFields();
+        _joinStatus.text = code != null && address != null
+            ? Lang.T("Dirección y código pegados", "Address and code pasted")
+            : code != null
+                ? Lang.T("Código pegado", "Code pasted")
+                : Lang.T("Dirección pegada", "Address pasted");
+        // Solo qué se pegó, nunca su contenido (el código no va al registro)
+        var pasted = new[] { address != null ? "dirección" : null, port != null ? "puerto" : null, code != null ? "código" : null };
+        Log.Info($"Pegado del portapapeles: {string.Join(", ", pasted.Where(p => p != null))}");
+    }
+
+    /// <summary>
+    /// Saca de un texto la dirección del host (con su puerto si lo lleva: "host:puerto" o "[IPv6]:puerto") y el código de
+    /// la partida. Cada palabra cuenta como código si tiene su formato y no parece una dirección.
+    /// </summary>
+    internal static bool TryParseInvite(string text, out string address, out int? port, out string code) {
+        address = null;
+        port = null;
+        code = null;
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 512) {
+            return false;
+        }
+
+        foreach (var raw in text.Split(new[] { ' ', '\t', '\r', '\n', ',', ';' }, StringSplitOptions.RemoveEmptyEntries)) {
+            var token = raw.Trim();
+            var looksLikeAddress = token.IndexOf('.') >= 0 || token.IndexOf(':') >= 0 ||
+                                   token.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+            var normalized = RoomCode.Normalize(token);
+            if (!looksLikeAddress && code == null && RoomCode.IsValid(normalized)) {
+                code = normalized;
+                continue;
+            }
+
+            if (!looksLikeAddress || address != null) {
+                continue;
+            }
+
+            var host = token;
+            string portText = null;
+            if (token.StartsWith("[", StringComparison.Ordinal)) {
+                // IPv6 con puerto: [::1]:26950
+                var close = token.IndexOf(']');
+                if (close > 1) {
+                    host = token.Substring(1, close - 1);
+                    if (close + 1 < token.Length && token[close + 1] == ':') {
+                        portText = token.Substring(close + 2);
+                    }
+                }
+            } else if (token.IndexOf(':') == token.LastIndexOf(':') && token.IndexOf(':') > 0) {
+                // host:puerto (con varios ":" es una IPv6 sin puerto)
+                var colon = token.IndexOf(':');
+                host = token.Substring(0, colon);
+                portText = token.Substring(colon + 1);
+            }
+
+            if (host.Length == 0 || host.Length > 64) {
+                continue;
+            }
+
+            address = host;
+            if (portText != null && int.TryParse(portText, out var value) && value is > 0 and < 65536) {
+                port = value;
+            }
+        }
+
+        return address != null || code != null;
     }
 
     private void LeaveGame() {

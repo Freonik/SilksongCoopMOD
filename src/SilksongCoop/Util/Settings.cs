@@ -34,6 +34,12 @@ internal sealed class Settings {
     /// <summary>Color de la capa de la Hornet de este PC (índice de <see cref="Game.Features.CapeColor"/>; 0, el rojo de siempre).</summary>
     public int CapeColor;
 
+    /// <summary>Tono de Hornet de este PC (índice de <see cref="Game.Features.CapeColor"/>; 0, el normal).</summary>
+    public int CapeTone;
+
+    /// <summary>Si al abrir el juego se mira en GitHub si hay una versión nueva del mod (solo avisa; no descarga nada).</summary>
+    public bool CheckForUpdates = true;
+
     /// <summary>Skin de Hornet de este PC (nombre de su carpeta; vacío = la normal). Ver <see cref="Game.Features.Skins"/>.</summary>
     public string SkinName = string.Empty;
 
@@ -42,13 +48,6 @@ internal sealed class Settings {
 
     /// <summary>Volumen en % del sonido de revivir en este PC (uno de <see cref="Game.Features.ReviveAudio.VolumeSteps"/>; 100 = el del juego, sin añadir nada).</summary>
     public int ReviveVolume = 100;
-
-    /// <summary>
-    /// Al entrar por primera vez en el mundo de otro (sin personaje guardado allí): si su Hornet empieza al nivel del
-    /// anfitrión (máscaras, seda, aguja, habilidades, blasones y herramientas) o de cero. Solo cuenta para un personaje
-    /// nuevo; el que ya existe en ese mundo no cambia.
-    /// </summary>
-    public bool StartAtHostLevel = true;
 
     public static Settings Current { get; private set; } = new();
 

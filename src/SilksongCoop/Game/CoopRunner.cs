@@ -78,6 +78,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     public RumbleSync Rumble { get; } = new();
     public LiftSync Lifts { get; } = new();
 
+    /// <summary>«Ponerme al nivel del host»: un invitado iguala su personaje al del anfitrión desde un banco, con Deshacer.</summary>
+    public MatchHostLevel MatchHost { get; } = new();
+
     /// <summary>Detector de desincronía (solo diagnóstico).</summary>
     public DesyncCheck Desync { get; } = new();
 
@@ -493,6 +496,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Scenery.Detach();
         Rumble.Detach();
         Lifts.Detach();
+        MatchHost.Detach();
         Progress.Detach();
         Hud.Detach();
         Bosses.Detach();
@@ -556,6 +560,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Scenery.Attach(session);
         Rumble.Attach(session);
         Lifts.Attach(session);
+        MatchHost.Attach(session);
         session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
         session.Disconnected += reason => {
             if (Session != session) {
@@ -592,6 +597,22 @@ internal sealed class CoopRunner : MonoBehaviour {
         _ => spanish ? "La partida se cerró" : "The game was closed"
     };
 
+    /// <summary>
+    /// Direcciones IPv4 de este PC en la red local (las que debe usar un compañero de la misma red para unirse). Solo se
+    /// enseña en el panel de la pausa cuando el anfitrión lo pide; no va al registro ni a la red.
+    /// </summary>
+    public static string LocalAddresses() {
+        try {
+            var addresses = Dns.GetHostAddresses(Dns.GetHostName())
+                .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a))
+                .Select(a => a.ToString())
+                .ToList();
+            return addresses.Count > 0 ? string.Join(" / ", addresses) : "127.0.0.1";
+        } catch (SocketException) {
+            return "?";
+        }
+    }
+
     private void SetStatus(string status) {
         _status = status;
         Log.Info(status);
@@ -618,6 +639,13 @@ internal sealed class CoopRunner : MonoBehaviour {
     }
 
     private void Update() {
+        // Una sola consulta de versiones por sesión (si el jugador no la apagó); sin red o con el repositorio privado, solo el registro
+        try {
+            UpdateCheck.Begin(this);
+        } catch (Exception e) {
+            Log.Error("La búsqueda de actualizaciones", e);
+        }
+
         // El botón «Multijugador» del título: se añade en cuanto el menú principal existe (y se rehace si el juego lo recrea)
         try {
             UI.MultiplayerMenu.EnsureInstalled();

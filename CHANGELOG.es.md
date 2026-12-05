@@ -4,6 +4,14 @@
 
 ## Sin publicar (0.29.0)
 
+- **Ponerse al nivel del host, sentado en un banco:** en Pausa › Multijugador › Compañeros, un invitado puede igualar
+  su personaje al del host (máscaras, seda, aguja, habilidades, blasones y herramientas); antes ve un resumen y confirma.
+  **Deshacer** lo deja como estaba. El host puede no permitirlo. Sustituye a la opción «Personaje nuevo: al nivel del
+  host» de la página para unirse: un personaje nuevo empieza desde cero.
+- **Tono de Hornet:** normal, más claro, mucho más claro, más oscuro o mucho más oscuro, y los demás lo ven igual.
+- **Buscar actualizaciones** al abrir el juego (se puede apagar), **Abrir carpeta de los mundos**, **Pegar dirección
+  y código** (para unirse con lo que te mandó el host) y **Mostrar mi IP** para el host.
+- **La barra del jefe lleva el nombre que muestra el juego**, en tu idioma («Lace Perdida»).
 - **Ajustes de la partida nuevos** (los decide el anfitrión, en seis grupos):
   - *Vida y dificultad:* **Daño recibido** (0,5× a 2×) y **Más vida solo con compañero en la sala**.
   - *Caer y revivir:* **Seda para revivir** (3, 6 o 9) y **Tiempo para revivir** (como el bind, 2, 3 o 5 s).

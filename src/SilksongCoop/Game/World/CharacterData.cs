@@ -299,10 +299,10 @@ internal static class CharacterData {
     }
 
     /// <summary>
-    /// Lo que copia del host un personaje nuevo «al nivel del host»: lo que mide cuánto ha avanzado (máscaras, seda,
-    /// aguja, habilidades, blasones y herramientas con sus mejoras, las memorias de blasón hechas) y los avisos de ayuda
-    /// ya vistos. No copia lo que es suyo de verdad: rosarios, fragmentos, inventario, compras, mapas, el capullo ni las
-    /// escenas que vive cada uno (el despertar del acto 3).
+    /// Lo que mide cuánto ha avanzado un personaje y puede igualar «Ponerme al nivel del host» (ver
+    /// <see cref="Features.MatchHostLevel"/>): máscaras, seda, aguja, habilidades, blasones y herramientas con sus mejoras,
+    /// las memorias de blasón hechas y los avisos de ayuda ya vistos. No incluye lo que es suyo de verdad: rosarios,
+    /// fragmentos, inventario, compras, mapas, el capullo ni las escenas que vive cada uno (el despertar del acto 3).
     /// </summary>
     private static readonly string[] HostLevelFields = StateLevelFields().Concat(NeedleFields).Concat(AbilityFields)
         .Concat(TutorialFields).Concat(new[] {
@@ -316,34 +316,221 @@ internal static class CharacterData {
         new[] { "maxHealth", "maxHealthBase", "heartPieces", "silkMax", "silkRegenMax", "silkSpoolParts", "IsSilkSpoolBroken" };
 
     /// <summary>
-    /// Personaje nuevo al nivel del host (lo elige el invitado al unirse): como <see cref="CreateNew"/>, con lo que mide
-    /// el avance copiado del host. Si el host lleva el blasón maldito, el nuevo empieza con el de partida: la maldición es
-    /// de quien la recibe (ver <see cref="Features.SharedCurse"/>).
+    /// Lo de <see cref="HostLevelFields"/> que no se iguala con la regla general (mayor / «lo tiene cualquiera»): lo
+    /// equipado y las preferencias se quedan como las tenga cada uno (también el blasón Maldito: la maldición es de quien la
+    /// recibe, ver <see cref="Features.SharedCurse"/>); máscaras y seda van por parejas y las herramientas y blasones por
+    /// nombre.
     /// </summary>
-    public static JObject CreateAtHostLevel(PlayerData host) {
-        var data = CreateNew(host);
-        if (host == null) {
-            return data;
-        }
+    private static readonly HashSet<string> HostLevelSpecial = new() {
+        "CurrentCrestID", "PreviousCrestID", "ExtraToolEquips", "ToolLiquids", "LightningToolToggle", "IsSilkSpoolBroken",
+        "maxHealth", "maxHealthBase", "heartPieces", "silkMax", "silkRegenMax", "silkSpoolParts", "ToolEquips", "Tools"
+    };
 
-        var hostData = Extract(host);
+    /// <summary>Lo que cambiaría (o cambió) en un personaje al ponerlo al nivel del host.</summary>
+    public sealed class HostLevelChange {
+        /// <summary>Campos del personaje con su valor nuevo (solo los que cambian).</summary>
+        public readonly JObject Fields = new();
+
+        public int Masks;
+        public int SilkSpools;
+        public int NeedleUpgrades;
+        public int Abilities;
+        public int Tools;
+        public int Crests;
+
+        /// <summary>Otras mejoras: huecos de blasón, bolsas de herramientas, memorias y avisos de ayuda.</summary>
+        public int Other;
+
+        public bool Any => Fields.Count > 0;
+    }
+
+    /// <summary>Los campos de <see cref="HostLevelFields"/> de un personaje (lo que el host manda a quien lo pide).</summary>
+    public static JObject ExtractHostLevel(PlayerData player) {
+        var all = Extract(player);
+        var data = new JObject();
         foreach (var name in HostLevelFields) {
-            if (hostData[name] != null && hostData[name].Type != JTokenType.Null) {
-                data[name] = hostData[name].DeepClone();
+            if (all[name] != null && all[name].Type != JTokenType.Null) {
+                data[name] = all[name];
             }
         }
 
-        if (host.IsAnyCursed) {
-            var fresh = CreateNew(null);
-            data["CurrentCrestID"] = fresh["CurrentCrestID"];
-            data["PreviousCrestID"] = fresh["PreviousCrestID"];
+        return data;
+    }
+
+    private static int IntOf(JObject data, string name) =>
+        // El valor puede venir de la red (long) o de los datos del propio personaje (int): Convert sirve para los dos
+        data[name] is JValue { Type: JTokenType.Integer } value ? (int) Convert.ToInt64(value.Value) : 0;
+
+    /// <summary>Si la pareja (principal, parte) del host es mayor que la del personaje (3 máscaras y media > 3).</summary>
+    private static bool Beats(JObject host, JObject mine, string main, string part) =>
+        IntOf(host, main) > IntOf(mine, main) || IntOf(host, main) == IntOf(mine, main) && IntOf(host, part) > IntOf(mine, part);
+
+    /// <summary>
+    /// Lo que ganaría <paramref name="local"/> con los datos de nivel de un host (de <see cref="ExtractHostLevel"/>): nadie
+    /// pierde nada. De cada número se queda el mayor, de cada habilidad o aviso el que tenga cualquiera de los dos, y de las
+    /// herramientas y blasones se suman los que el host tiene y el personaje aún no. Lo equipado no se toca.
+    /// </summary>
+    public static HostLevelChange MergeHostLevel(JObject host, PlayerData local) {
+        var change = new HostLevelChange();
+        var mine = ExtractHostLevel(local);
+        if (Beats(host, mine, "maxHealthBase", "heartPieces")) {
+            change.Masks = Math.Max(0, IntOf(host, "maxHealthBase") - IntOf(mine, "maxHealthBase"));
+            change.Fields["maxHealthBase"] = IntOf(host, "maxHealthBase");
+            change.Fields["heartPieces"] = IntOf(host, "heartPieces");
+            change.Fields["maxHealth"] = Math.Max(IntOf(host, "maxHealth"), IntOf(mine, "maxHealth"));
         }
 
-        // Vida y seda llenas con las del host
-        data["health"] = host.maxHealthBase;
-        data["maxHealth"] = host.maxHealthBase;
-        data["silk"] = host.silkMax;
-        return data;
+        if (Beats(host, mine, "silkMax", "silkSpoolParts")) {
+            change.SilkSpools = Math.Max(0, IntOf(host, "silkMax") - IntOf(mine, "silkMax"));
+            change.Fields["silkMax"] = IntOf(host, "silkMax");
+            change.Fields["silkSpoolParts"] = IntOf(host, "silkSpoolParts");
+            change.Fields["silkRegenMax"] = Math.Max(IntOf(host, "silkRegenMax"), IntOf(mine, "silkRegenMax"));
+        }
+
+        foreach (var name in HostLevelFields) {
+            if (HostLevelSpecial.Contains(name) || host[name] is not JValue hostValue || mine[name] is not JValue mineValue) {
+                continue;
+            }
+
+            if (hostValue.Type == JTokenType.Boolean && mineValue.Type == JTokenType.Boolean) {
+                if ((bool) hostValue && !(bool) mineValue) {
+                    change.Fields[name] = true;
+                    if (Array.IndexOf(AbilityFields, name) >= 0) {
+                        change.Abilities++;
+                    } else if (Array.IndexOf(TutorialFields, name) < 0) {
+                        change.Other++;
+                    }
+                }
+            } else if (hostValue.Type is JTokenType.Integer or JTokenType.Float &&
+                       mineValue.Type is JTokenType.Integer or JTokenType.Float &&
+                       Convert.ToDouble(hostValue.Value) > Convert.ToDouble(mineValue.Value)) {
+                change.Fields[name] = hostValue.DeepClone();
+                if (name == "nailUpgrades") {
+                    change.NeedleUpgrades = Convert.ToInt32(hostValue.Value) - Convert.ToInt32(mineValue.Value);
+                } else if (name is "ToolPouchUpgrades" or "ToolKitUpgrades") {
+                    change.Other++;
+                }
+            }
+        }
+
+        MergeNamed(host["Tools"], mine["Tools"], change, "Tools", added => change.Tools += added, (hostData, mineData) => {
+            // Una herramienta que el host tiene y el personaje no: se copia desbloqueada
+            return IsTrue(hostData, "IsUnlocked") && !IsTrue(mineData, "IsUnlocked") ? hostData : null;
+        });
+        MergeNamed(host["ToolEquips"], mine["ToolEquips"], change, "ToolEquips", added => change.Crests += added,
+            MergeCrest, skipName: name => name.IndexOf("Curse", StringComparison.OrdinalIgnoreCase) >= 0, otherCount: slots => change.Other += slots);
+        return change;
+    }
+
+    private static bool IsTrue(JToken data, string field) => data?[field] is JValue { Type: JTokenType.Boolean } value && (bool) value;
+
+    /// <summary>
+    /// Un blasón del host frente al del personaje: si el personaje no lo tiene, el del host sin nada equipado; si lo tiene,
+    /// el suyo con los huecos que el host desbloqueó. Null si no hay nada que ganar.
+    /// </summary>
+    private static JToken MergeCrest(JToken hostData, JToken mineData) {
+        if (!IsTrue(hostData, "IsUnlocked")) {
+            return null;
+        }
+
+        var result = hostData.DeepClone();
+        if (result["Slots"] is JArray clearing) {
+            foreach (var slot in clearing) {
+                slot["EquippedTool"] = null;
+            }
+        }
+
+        if (!IsTrue(mineData, "IsUnlocked")) {
+            result["DisplayNewIndicator"] = true;
+            return result;
+        }
+
+        var mineSlots = mineData["Slots"] as JArray;
+        var hostSlots = hostData["Slots"] as JArray;
+        if (mineSlots == null || hostSlots == null) {
+            return null;
+        }
+
+        var merged = (JObject) mineData.DeepClone();
+        var changed = false;
+        for (var i = 0; i < Math.Min(mineSlots.Count, hostSlots.Count); i++) {
+            if (IsTrue(hostSlots[i], "IsUnlocked") && !IsTrue(mineSlots[i], "IsUnlocked")) {
+                merged["Slots"][i]["IsUnlocked"] = true;
+                changed = true;
+            }
+        }
+
+        return changed ? merged : null;
+    }
+
+    /// <summary>
+    /// Suma a una lista con nombre del personaje (<c>savedData</c>: nombre + datos) lo que el host tiene de más.
+    /// <paramref name="pick"/> devuelve los datos nuevos de una entrada, o null si no hay nada que ganar.
+    /// </summary>
+    private static void MergeNamed(JToken host, JToken mine, HostLevelChange change, string field, Action<int> count,
+        Func<JToken, JToken, JToken> pick, Func<string, bool> skipName = null, Action<int> otherCount = null) {
+        if (host?["savedData"] is not JArray hostList) {
+            return;
+        }
+
+        var result = mine?["savedData"] is JArray ? (JObject) mine.DeepClone() : new JObject { ["savedData"] = new JArray() };
+        var list = (JArray) result["savedData"];
+        var added = 0;
+        var other = 0;
+        foreach (var entry in hostList) {
+            var name = entry?["Name"]?.Value<string>();
+            if (string.IsNullOrEmpty(name) || skipName != null && skipName(name) || entry["Data"] == null) {
+                continue;
+            }
+
+            var existing = list.FirstOrDefault(e => e?["Name"]?.Value<string>() == name);
+            var picked = pick(entry["Data"], existing?["Data"]);
+            if (picked == null) {
+                continue;
+            }
+
+            if (existing == null) {
+                list.Add(new JObject { ["Name"] = name, ["Data"] = picked });
+                added++;
+            } else {
+                var wasUnlocked = IsTrue(existing["Data"], "IsUnlocked");
+                existing["Data"] = picked;
+                if (wasUnlocked) {
+                    other++;
+                } else {
+                    added++;
+                }
+            }
+        }
+
+        if (added + other > 0) {
+            change.Fields[field] = result;
+            count(added);
+            otherCount?.Invoke(other);
+        }
+    }
+
+    /// <summary>
+    /// Pone en <paramref name="local"/> los campos de <paramref name="fields"/> (los de <see cref="HostLevelChange.Fields"/>
+    /// o los de una copia de seguridad), cada uno leído con su tipo; lo que no se pueda leer se salta. Devuelve cuántos
+    /// puso. No guarda la partida ni refresca el HUD: eso lo hace quien llama.
+    /// </summary>
+    public static int ApplyHostLevel(JObject fields, PlayerData local) {
+        var applied = 0;
+        foreach (var property in fields.Properties()) {
+            if (Array.IndexOf(HostLevelFields, property.Name) < 0 || !Fields.TryGetValue(property.Name, out var field)) {
+                continue;
+            }
+
+            try {
+                field.SetValue(local, property.Value.ToObject(field.FieldType, Serializer));
+                applied++;
+            } catch (Exception e) when (e is JsonException or ArgumentException or FormatException or InvalidCastException) {
+                Log.Warn($"Dato de nivel no válido en {property.Name}: se ignora");
+            }
+        }
+
+        return applied;
     }
 
     /// <summary>

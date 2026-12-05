@@ -91,6 +91,16 @@ internal sealed partial class EnemySync {
             Log.Error("No se encontró Fsm.ProcessEvent ni Fsm.Event: las peleas de jefe no se repetirán en los otros PC");
         }
 
+        // El título de jefe que muestra cualquier FSM (la del jefe o la intro de la sala, como la de Lace perdida), para el
+        // nombre de su barra
+        var displayTitle = AccessTools.TypeByName("DisplayBossTitle");
+        var titleEnter = displayTitle != null ? AccessTools.Method(displayTitle, "OnEnter") : null;
+        if (titleEnter != null) {
+            harmony.Patch(titleEnter, postfix: new HarmonyMethod(typeof(EnemySync), nameof(DisplayBossTitlePostfix)));
+        } else {
+            Log.Warn("No se encontró DisplayBossTitle.OnEnter: la barra del jefe usará el nombre del diario");
+        }
+
         var registers = 0;
         foreach (var method in AccessTools.GetDeclaredMethods(typeof(EventRegister))) {
             var parameters = method.GetParameters();
@@ -157,6 +167,10 @@ internal sealed partial class EnemySync {
 
             sync._writeRoomEvent.ActionIndex = (byte) index;
             sync._writeRoomEvent.Text = kind == EnemyFrame.RoomEventKind.Action ? TitleOf(__instance) : string.Empty;
+            if (sync._writeRoomEvent.Text.Length > 0 && IsTitleKey(sync._writeRoomEvent.Text)) {
+                BossTitleKey = sync._writeRoomEvent.Text;
+            }
+
             sync.SendRoomEvent(kind, enemy.Id, state.Name, fsm.Name);
             sync._writeRoomEvent.Text = string.Empty;
             sync.RememberAudio(__instance, kind, enemy.Id, state.Name, fsm.Name, (byte) index);
@@ -180,6 +194,52 @@ internal sealed partial class EnemySync {
             : string.Empty;
 
     private static readonly Dictionary<Type, System.Reflection.FieldInfo> BossTitleFields = new();
+
+    /// <summary>
+    /// La clave del último título de jefe que mostró el juego en esta sala (la de <c>DisplayBossTitle</c>, en el PC dueño o
+    /// repetida en la marioneta). La barra del jefe la convierte en el mismo nombre que el juego pone al empezar la pelea.
+    /// Se borra al cambiar de sala.
+    /// </summary>
+    internal static string BossTitleKey;
+
+    /// <summary>
+    /// La clave del título de jefe de alguna acción <c>DisplayBossTitle</c> de las FSM de la sala, aunque no se haya
+    /// ejecutado: en la revancha de Lace perdida la intro corta no muestra el título, pero la acción está en su FSM.
+    /// </summary>
+    internal static string FindRoomBossTitle() {
+        foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+            if (fsm == null || !fsm.gameObject.scene.IsValid() || fsm.FsmStates == null) {
+                continue;
+            }
+
+            foreach (var state in fsm.FsmStates) {
+                if (state?.Actions == null) {
+                    continue;
+                }
+
+                foreach (var action in state.Actions) {
+                    var key = action != null ? TitleOf(action) : string.Empty;
+                    if (!string.IsNullOrEmpty(key)) {
+                        return key;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static void DisplayBossTitlePostfix(FsmStateAction __instance) {
+        try {
+            var key = TitleOf(__instance);
+            if (!string.IsNullOrEmpty(key) && key != BossTitleKey) {
+                BossTitleKey = key;
+                Log.Info($"Título de jefe en la sala: {key}");
+            }
+        } catch (Exception e) {
+            Log.Warn($"Título del jefe: {e.Message}");
+        }
+    }
 
     /// <summary>
     /// El campo <c>bossTitle</c> de la acción, si lo tiene. Con reflexión directa y en caché: <c>AccessTools.Field</c>
@@ -263,6 +323,7 @@ internal sealed partial class EnemySync {
         _leadsToEnemy.Clear();
         _lastEntered.Clear();
         _bossRoom = false;
+        BossTitleKey = null;
         foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
             if (fsm == null || !InRoom(fsm.gameObject.scene) || fsm.Fsm == null) {
                 continue;
@@ -511,6 +572,7 @@ internal sealed partial class EnemySync {
                 BossTitleField(action)?.GetValue(action) is FsmString title) {
                 // La FSM apagada de la marioneta no rellenó la variable del título: se usa la del dueño
                 title.Value = received.Text;
+                BossTitleKey = received.Text;
             }
 
             if (exit) {

@@ -12,9 +12,9 @@ namespace SilksongCoop.Game.Features;
 internal static class HostOptionCodec {
     /// <summary>
     /// Versión del formato: una distinta se ignora (se sigue con los valores por defecto). La 2 quitó «Aturdir a los
-    /// enemigos» y «Escenas y jefes» (ya fijos) y corrió el orden.
+    /// enemigos» y «Escenas y jefes» (ya fijos) y corrió el orden; la 3 añadió «Ponerse al nivel del host» tras «Regalar rosarios».
     /// </summary>
-    public const byte FormatVersion = 2;
+    public const byte FormatVersion = 3;
 
     /// <summary>Más ajustes de los que se leen como mucho (lo demás se salta).</summary>
     public const int MaxOptions = 64;

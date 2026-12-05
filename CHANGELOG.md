@@ -4,6 +4,14 @@
 
 ## Unreleased (0.29.0)
 
+- **Match the host's level, sitting at a bench:** in Pause › Multiplayer › Partners, a guest can bring their
+  character up to the host's (masks, silk, needle, abilities, crests and tools); a summary is shown first to confirm.
+  **Undo** puts it back. The host can disallow it. Replaces the "New character: at the host's level" option on the join
+  page: a new character starts from scratch.
+- **Hornet tone:** normal, lighter, much lighter, darker or much darker, and the others see it too.
+- **Check for updates** on start (can be turned off), **Open worlds folder**, **Paste address and code** (to join with
+  what the host sent you) and **Show my IP** for the host.
+- **The boss bar shows the name the game uses**, in your language ("Lost Lace").
 - **New game settings** (chosen by the host, in six groups):
   - *Health and difficulty:* **Damage taken** (0.5× to 2×) and **More health only with a partner in the room**.
   - *Falling and reviving:* **Silk to revive** (3, 6 or 9) and **Time to revive** (like the bind, 2, 3 or 5 s).

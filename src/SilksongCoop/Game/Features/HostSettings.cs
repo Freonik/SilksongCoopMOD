@@ -55,6 +55,13 @@ internal static class HostSettings {
     public static readonly HostOption AllowRosaryGifts = new("allowRosaryGifts", "Regalar rosarios", "Rosary gifts",
         YesNoEs, YesNoEn, 0);
 
+    /// <summary>
+    /// Si un invitado puede ponerse al nivel del anfitrión desde un banco (ver <see cref="MatchHostLevel"/>). Por defecto
+    /// sí: nadie pierde nada, y el que entra con un personaje nuevo a un mundo avanzado no empieza desde cero.
+    /// </summary>
+    public static readonly HostOption AllowMatchHostOption = new("allowMatchHost", "Ponerse al nivel del host",
+        "Match the host's level", YesNoEs, YesNoEn, 0);
+
     public static readonly HostOption AllowPartnerTravel = new("allowPartnerTravel", "Ir con un compañero",
         "Go to a partner", YesNoEs, YesNoEn, 0);
 
@@ -202,7 +209,7 @@ internal static class HostSettings {
     public static readonly HostOption SharedMapOption = new("sharedMap", "Mapa compartido", "Shared map", YesNoEs, YesNoEn, 0);
 
     public static readonly HostOption[] Options = {
-        PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench,
+        PauseStopsGame, AllowRosaryGifts, AllowMatchHostOption, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench,
         RespawnWithHostOption, GroupCaptureOption, BossHealthOption, EnemyHealthOption, WholePartyOption, PartnersOnMapOption,
         PartnersOnMapWithoutCompassOption, PartnerMarkersOption, PartnerInRoomOption, DamageTakenOption, ReviveSilkOption,
         ReviveTimeOption, TravelTogetherOption, ShowNamesOption, ShowPartnerHealthOption, ShowArrowsOption, ShowNoticesOption,
@@ -230,6 +237,8 @@ internal static class HostSettings {
     public static bool PauseStops => Values[IndexOf(PauseStopsGame)] == 0;
 
     public static bool RosaryGifts => Values[IndexOf(AllowRosaryGifts)] == 0;
+
+    public static bool AllowMatchHost => Values[IndexOf(AllowMatchHostOption)] == 0;
 
     public static bool PartnerTravel => Values[IndexOf(AllowPartnerTravel)] == 0;
 

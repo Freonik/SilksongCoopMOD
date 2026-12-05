@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
@@ -46,6 +47,9 @@ internal sealed class BossBar {
         public int MaxHealth;
         public string Name;
         public Vector3 StartPosition;
+
+        /// <summary>Ya lleva el título de jefe que mostró el juego (ver <see cref="TitleName"/>).</summary>
+        public bool Titled;
 
         /// <summary>Ya se movió o recibió daño: está peleando (ver <see cref="Engaged"/>).</summary>
         public bool Engaged;
@@ -103,6 +107,128 @@ internal sealed class BossBar {
         }
 
         _tracked.RemoveAll(t => !t.Seen || t.Health == null);
+
+        // El título que mostró el juego al empezar la pelea es para el jefe más fuerte de la sala
+        var title = TitleName();
+        if (title != null) {
+            Tracked strongest = null;
+            foreach (var tracked in _tracked) {
+                if (strongest == null || tracked.MaxHealth > strongest.MaxHealth) {
+                    strongest = tracked;
+                }
+            }
+
+            if (strongest != null && strongest.Name != title) {
+                strongest.Name = title;
+                strongest.Titled = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// El título de jefe que mostró el juego en esta sala, en su idioma: el juego arma el texto con la hoja «Titles» y la
+    /// clave de <c>DisplayBossTitle</c> más «_MAIN» (o «_SUB» si no hay). Null si aún no se mostró o no existe esa clave.
+    /// </summary>
+    private static string _missingTitle;
+    private static string _searchedScene;
+    private static string _roomTitle;
+    private static string _roomTitleText;
+
+    /// <summary>
+    /// Algunos jefes traen su propio título en la sala en vez de <c>DisplayBossTitle</c>: Lace perdida tiene «Boss
+    /// Title», con el texto ya puesto (en el idioma del juego) en su hijo «Title Text». Null si la sala no lo tiene.
+    /// </summary>
+    private static string FindTitleText() {
+        foreach (var t in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+            if (t == null || t.name != "Title Text" || !t.gameObject.scene.IsValid() || !UnderBossTitle(t)) {
+                continue;
+            }
+
+            // El título va en piezas como el del juego: superíndice, principal y subtítulo («Lace» + «Perdida»)
+            string super = null, main = null, sub = null;
+            foreach (var component in t.GetComponentsInChildren<Component>(true)) {
+                var property = component != null ? component.GetType().GetProperty("text") : null;
+                if (property?.PropertyType != typeof(string) || property.GetValue(component) is not string text) {
+                    continue;
+                }
+
+                text = Regex.Replace(text.Replace("<br>", " "), "<[^>]+>", string.Empty);
+                text = Regex.Replace(text, @"\s+", " ").Trim();
+                if (text.Length == 0 || text.Contains("#!#")) {
+                    continue;
+                }
+
+                var name = component.name;
+                if (name.IndexOf("Sup", StringComparison.OrdinalIgnoreCase) >= 0) {
+                    super ??= text;
+                } else if (name.IndexOf("Sub", StringComparison.OrdinalIgnoreCase) >= 0) {
+                    sub ??= text;
+                } else {
+                    main ??= text;
+                }
+            }
+
+            if (main != null) {
+                var title = string.Join(" ", new[] { super, main, sub }.Where(part => !string.IsNullOrEmpty(part)));
+                Log.Info($"Barra del jefe: título de la sala «{title}»");
+                return title;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool UnderBossTitle(Transform t) {
+        for (var parent = t.parent; parent != null; parent = parent.parent) {
+            if (parent.name == "Boss Title") {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string TitleName() {
+        var key = EnemySync.BossTitleKey;
+        if (string.IsNullOrEmpty(key)) {
+            // Sin título mostrado todavía (o la intro corta no lo muestra): el de las FSM de la sala, una vez por sala
+            var scene = CoopRunner.CurrentScene();
+            if (_searchedScene != scene) {
+                _searchedScene = scene;
+                try {
+                    _roomTitle = EnemySync.FindRoomBossTitle();
+                    _roomTitleText = string.IsNullOrEmpty(_roomTitle) ? FindTitleText() : null;
+                } catch (Exception e) {
+                    _roomTitle = null;
+                    _roomTitleText = null;
+                    Log.Warn($"Barra del jefe: no se pudo buscar el título en la sala ({e.Message})");
+                }
+            }
+
+            key = _roomTitle;
+            if (string.IsNullOrEmpty(key)) {
+                return _roomTitleText;
+            }
+        }
+
+        try {
+            foreach (var suffix in new[] { "_MAIN", "_SUB" }) {
+                var text = TeamCherry.Localization.Language.Get(key + suffix, "Titles");
+                if (!string.IsNullOrWhiteSpace(text) && !text.Contains("#!#") && text != key + suffix) {
+                    return Regex.Replace(text.Replace("<br>", " "), "<[^>]+>", string.Empty).Trim();
+                }
+            }
+        } catch (Exception e) {
+            Log.Warn($"Barra del jefe: no se pudo leer el título {key} ({e.GetType().Name}: {e.Message})");
+            return null;
+        }
+
+        if (_missingTitle != key) {
+            _missingTitle = key;
+            Log.Info($"Barra del jefe: el título {key} no tiene texto en «Titles»; se usa el nombre del diario");
+        }
+
+        return null;
     }
 
     private void Build() {
@@ -239,8 +365,8 @@ internal sealed class BossBar {
     }
 
     /// <summary>
-    /// Nombre del jefe en el idioma del juego: el de su entrada del diario (la que lleva su efecto de muerte); si no tiene,
-    /// el del objeto limpio.
+    /// Nombre del jefe en el idioma del juego mientras no hay título de pelea (ver <see cref="TitleName"/>): el de su entrada
+    /// del diario (la que lleva su efecto de muerte); si no tiene, el del objeto limpio.
     /// </summary>
     private static string BossName(HealthManager health) {
         try {

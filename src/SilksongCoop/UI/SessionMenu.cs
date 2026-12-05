@@ -98,7 +98,10 @@ internal sealed class SessionMenu : GameStyledMenu {
         },
         new() {
             Page = MatchGroupPage, Name = "partida", Title = "Partida", TitleEn = "Game",
-            Options = new[] { HostSettings.PauseStopsGame, HostSettings.AllowRosaryGifts, HostSettings.GroupCaptureOption }
+            Options = new[] {
+                HostSettings.PauseStopsGame, HostSettings.AllowRosaryGifts, HostSettings.AllowMatchHostOption,
+                HostSettings.GroupCaptureOption
+            }
         }
     };
 
@@ -129,6 +132,8 @@ internal sealed class SessionMenu : GameStyledMenu {
 
     private Text _header;
     private Text _code;
+    private MenuButton _showAddress;
+    private bool _addressVisible;
     private GameObject _codeButtons;
     private MenuButton _showCode;
     private Text _playersTitle;
@@ -145,6 +150,7 @@ internal sealed class SessionMenu : GameStyledMenu {
     private MenuButton _amountButton;
     private MenuButton _quickChatButton;
     private MenuButton _capeButton;
+    private MenuButton _toneButton;
     private MenuButton _skinButton;
     private MenuButton _othersSkinsButton;
     private MenuButton _reviveVolumeButton;
@@ -160,6 +166,10 @@ internal sealed class SessionMenu : GameStyledMenu {
     private int _kickArmed = -1;
     private float _kickArmedUntil;
     private Text _partnersMessage;
+    private GameObject _levelRow;
+    private MenuButton _matchButton;
+    private MenuButton _undoMatchButton;
+    private int _lastMatchVersion;
     private int _lastGiftCount;
 
     private readonly Dictionary<HostOption, MenuButton> _settingButtons = new();
@@ -505,6 +515,7 @@ internal sealed class SessionMenu : GameStyledMenu {
         _codeButtons = AddMenuRow(main, "Code", spacing: RowSpacing);
         _showCode = AddButton(_codeButtons, Lang.T("Mostrar código", "Show code"), ToggleCode);
         AddButton(_codeButtons, Lang.T("Copiar código", "Copy code"), CopyCode);
+        _showAddress = AddButton(_codeButtons, Lang.T("Mostrar mi IP", "Show my IP"), ToggleAddress);
         AddSection(main);
         _playersTitle = AddText(main, Lang.T("Jugadores", "Players"), HeadingSize, title: true);
         // La lista de jugadores, a la izquierda dentro de su columna: centradas, unas líneas más largas que otras no se
@@ -563,7 +574,54 @@ internal sealed class SessionMenu : GameStyledMenu {
         var help = AddMenuRow(page, "Help", spacing: RowSpacing);
         AddButton(help, Lang.T("Desatascar", "Unstuck"), () => Resume(CoopRunner.Instance?.Travel.RequestUnstuck()));
         AddButton(help, Lang.T("Recargar la sala", "Reload room"), () => Resume(CoopRunner.Instance?.Travel.RequestReload()));
+        // Solo para invitados: igualar su personaje al del host desde un banco (y deshacerlo)
+        _levelRow = AddMenuRow(page, "Level", spacing: RowSpacing);
+        _matchButton = AddButton(_levelRow, Lang.T("Ponerme al nivel del host", "Match the host's level"), MatchLevel);
+        _undoMatchButton = AddButton(_levelRow, Lang.T("Deshacer", "Undo"), UndoMatch);
         _partnersMessage = AddParagraph(page, InfoSize);
+    }
+
+    /// <summary>Pide el nivel del host o, con el resumen a la vista, lo aplica.</summary>
+    private void MatchLevel() {
+        var match = CoopRunner.Instance?.MatchHost;
+        if (match == null) {
+            return;
+        }
+
+        if (match.WaitingConfirm) {
+            match.Confirm();
+        } else {
+            match.Request();
+        }
+
+        Refresh();
+    }
+
+    private void UndoMatch() {
+        CoopRunner.Instance?.MatchHost.Undo();
+        Refresh();
+    }
+
+    /// <summary>
+    /// La fila de «Ponerme al nivel del host»: solo para invitados, y sin el permiso del host y sin nada que deshacer no
+    /// tiene nada que ofrecer. Lo último que pasó sale en el mensaje de la página, una vez por cambio.
+    /// </summary>
+    private void RefreshLevelRow(GameSession session) {
+        var match = CoopRunner.Instance.MatchHost;
+        var show = !session.IsHost && (HostSettings.AllowMatchHost || match.CanUndo);
+        _levelRow.SetActive(show);
+        if (!show) {
+            return;
+        }
+
+        _matchButton.gameObject.SetActive(HostSettings.AllowMatchHost);
+        SetButtonText(_matchButton, match.WaitingConfirm ? Lang.T("Confirmar", "Confirm")
+            : Lang.T("Ponerme al nivel del host", "Match the host's level"));
+        _undoMatchButton.gameObject.SetActive(match.CanUndo);
+        if (match.StatusVersion != _lastMatchVersion) {
+            _lastMatchVersion = match.StatusVersion;
+            _partnersMessage.text = match.Status;
+        }
     }
 
     /// <summary>Ajustes de este PC (no del mundo), dos listas: aspecto y sonido.</summary>
@@ -579,6 +637,11 @@ internal sealed class SessionMenu : GameStyledMenu {
         // Volver al color de siempre sin dar la vuelta entera a la lista
         AddButton(look, Lang.T("Capa: volver al color original", "Cloak: back to the original color"), () => {
             CapeColor.Reset();
+            Refresh();
+        });
+        // El tono se pone en todo Hornet (no solo en la capa) y los demás lo ven igual en su marioneta
+        _toneButton = AddButton(look, string.Empty, () => {
+            CapeColor.NextTone();
             Refresh();
         });
         _skinButton = AddButton(look, string.Empty, () => {
@@ -659,6 +722,7 @@ internal sealed class SessionMenu : GameStyledMenu {
         }
 
         _codeVisible = false;
+        _addressVisible = false;
         _reopenError = null;
         _kickArmed = -1;
         _partnersMessage.text = string.Empty;
@@ -784,9 +848,16 @@ internal sealed class SessionMenu : GameStyledMenu {
         _code.gameObject.SetActive(session.IsHost);
         _codeButtons.SetActive(session.IsHost);
         if (session.IsHost) {
+            SetButtonText(_showAddress, _addressVisible ? Lang.T("Ocultar mi IP", "Hide my IP") : Lang.T("Mostrar mi IP", "Show my IP"));
             _code.text = _codeVisible
                 ? Lang.F("Código de la partida: {0}", "Game code: {0}", session.RoomCode)
                 : Lang.T("Código de la partida: ****-****", "Game code: ****-****");
+            // La IP de este PC en la red local (para quien entra por dirección), oculta hasta pulsarla como el código. Va en
+            // la misma línea: una línea más no cabía en la página y Unity dejaba sin alto (invisibles) los textos de arriba
+            if (_addressVisible) {
+                _code.text += Lang.F("   ·   tu IP: {0}, puerto {1}", "   ·   your IP: {0}, port {1}", CoopRunner.LocalAddresses(),
+                    session.Port);
+            }
             SetButtonText(_showCode, _codeVisible ? Lang.T("Ocultar código", "Hide code") : Lang.T("Mostrar código", "Show code"));
         }
 
@@ -939,6 +1010,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnerGaps[i].SetActive(i == 0);
         }
 
+        RefreshLevelRow(session);
         // El mensaje de abajo solo ocupa sitio si dice algo
         _partnersMessage.gameObject.SetActive(!string.IsNullOrEmpty(_partnersMessage.text));
     }
@@ -946,6 +1018,7 @@ internal sealed class SessionMenu : GameStyledMenu {
     /// <summary>Los textos de la página «Tu Hornet» (ajustes de este PC).</summary>
     private void RefreshHornet() {
         SetButtonText(_capeButton, Lang.F("Color de la capa: {0}", "Cloak color: {0}", CapeColor.Name(CapeColor.Current)));
+        SetButtonText(_toneButton, Lang.F("Tono de Hornet: {0}", "Hornet tone: {0}", CapeColor.ToneName(CapeColor.CurrentTone)));
         SetButtonText(_skinButton, Lang.F("Skin: {0}", "Skin: {0}", Skins.LocalSkinLabel));
         SetButtonText(_othersSkinsButton, Skins.ShowOthers ? Lang.T("Skins de los demás: Sí", "Others' skins: Yes")
             : Lang.T("Skins de los demás: No", "Others' skins: No"));
@@ -1048,6 +1121,11 @@ internal sealed class SessionMenu : GameStyledMenu {
 
     private void ToggleCode() {
         _codeVisible = !_codeVisible;
+        Refresh();
+    }
+
+    private void ToggleAddress() {
+        _addressVisible = !_addressVisible;
         Refresh();
     }
 
