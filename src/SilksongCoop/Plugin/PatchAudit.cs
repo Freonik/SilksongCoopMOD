@@ -69,6 +69,7 @@ internal static class PatchAudit {
         "Grass.Hit",
         "GrassCut.DoCut",
         "GrassSpriteBehaviour.OnTriggerEnter2D",
+        "HarpoonRingChain.ApplyImpulse",
         "HealthCocoon.Hit",
         "HealthFlyer.Hit",
         "HealthManager.ApplyDamageScaling",

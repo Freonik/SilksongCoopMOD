@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.35.0)
+
+- **Los aros con cadena del arpón se balancean en todas las pantallas** cuando alguien se cuelga de ellos.
+- **Arreglado: el invitado podía quedarse sin máscaras ni seda en pantalla** al entrar en un mundo del acto 3 y salir de
+  su despertar con el grupo. El HUD vuelve a salir solo.
+
 ## Sin publicar (0.34.0)
 
 - **Arreglado: al terminar una ronda de las pulgas** el que acababa primero se quedaba congelado esperando a que el otro

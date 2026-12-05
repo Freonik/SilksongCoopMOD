@@ -2,6 +2,12 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.35.0)
+
+- **Harpoon rings on chains swing on every screen** when someone hangs from them.
+- **Fixed: a guest could end up with no masks or silk on screen** after joining an act 3 world and leaving their awakening
+  with the group. The HUD now comes back on its own.
+
 ## Unreleased (0.34.0)
 
 - **Fixed: when a flea minigame round ended**, whoever finished first stayed frozen until the other entered their area.
