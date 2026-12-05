@@ -61,8 +61,8 @@ internal sealed partial class EnemySync {
     /// la jefa y lo que lanzan va donde va en ese PC.
     /// </summary>
     /// <para>
-    /// Los demás (sala, comienzo del nombre; «*» es el jefe de la sala, el de más vida con estados de calma):
-    /// todos reciben órdenes del jefe y deciden con azar o con la Hornet de su PC.
+    /// Los demás (sala, comienzo del nombre; «*» es el jefe de la sala, el de más vida con estados de calma): todos
+    /// reciben órdenes del jefe y deciden con azar o con la Hornet de su PC.
     /// <list type="bullet">
     /// <item>Bestia Campana (Bone_05): campanas que caen («BoneBeast DropBell», X al azar y rebote) y las que lanza
     /// («BoneBeast AtkBell»).</item>
