@@ -2,6 +2,13 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.31.0)
+
+- **Fixed: "Waiting for X for the fight" at the pin gallery.** The gallery's bug was taken for a boss and her greeting
+  waited for everyone. NPCs no longer count as bosses.
+- The Grand Forum battle starts at the same time on both, Garmond joins on both and his damage
+  counts once; at the pin gallery each player plays their own round at the same time (a competition), without dragging
+  the other.
 ## Unreleased (0.30.0)
 
 - **The bone carriage (manual lift) is shared:** when someone moves it, it moves the same way on everyone's screen and

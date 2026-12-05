@@ -358,7 +358,9 @@ internal sealed class SharedScenes {
 
                     // Una escena (le quita el control a Hornet; nunca en un enemigo) o el despertar de un jefe
                     var scene = health == null && TakesControl(fsm.Fsm, transition.ToState, 0);
-                    var boss = !scene && bossFsm && StartsBoss(fsm.Fsm, transition, 0);
+                    // Una NPC (la bicho de la galería de pines despierta con WAKE al acercarse Hornet) no es un jefe: retenerla
+                    // dejaba a la NPC dormida y avisaba de una «pelea» que no hay
+                    var boss = !scene && bossFsm && !IsNpc(fsm) && StartsBoss(fsm.Fsm, transition, 0);
                     if (!scene && !boss) {
                         continue;
                     }
@@ -423,6 +425,22 @@ internal sealed class SharedScenes {
                                               name.StartsWith(_scene, StringComparison.Ordinal));
 
     /// <summary>Bancos, viajes y puertas no son escenas de historia.</summary>
+    /// <summary>Si la FSM es de una NPC del juego (con su componente de NPC o de conversación), sin vida de enemigo.</summary>
+    private static bool IsNpc(PlayMakerFSM fsm) {
+        if (fsm.GetComponentInParent<HealthManager>(true) != null) {
+            return false;
+        }
+
+        foreach (var component in fsm.GetComponents<MonoBehaviour>()) {
+            var name = component != null ? component.GetType().Name : string.Empty;
+            if (name is "PlayMakerNPC" or "NPCControlBase" || name.EndsWith("NPC", StringComparison.Ordinal)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool SkippedByName(PlayMakerFSM fsm) {
         var names = (fsm.FsmName + " " + fsm.gameObject.name + " " + (fsm.transform.parent != null ? fsm.transform.parent.name : ""))
             .ToLowerInvariant();

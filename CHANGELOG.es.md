@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.31.0)
+
+- **Arreglado: «Esperando a X para la pelea» en la galería de pines.** La bicho de la galería se tomaba por un jefe y su
+  saludo esperaba a todos. Ahora las NPC no cuentan como jefes.
+- La batalla del Gran Foro empieza a la vez en las dos, Garmond entra en las dos y su daño
+  cuenta una sola vez; en la galería de pines cada uno juega su propia ronda a la vez (competencia), sin arrastrar al
+  otro.
 ## Sin publicar (0.30.0)
 
 - **El carro de huesos (ascensor manual) compartido:** cuando alguien lo mueve, se mueve igual en las pantallas de
