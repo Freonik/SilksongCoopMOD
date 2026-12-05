@@ -163,7 +163,7 @@ internal sealed class SharedCurse {
         var why = WhyNotCursable(pd);
         if (CoopRunner.CurrentScene() != scene || why != null) {
             Log.Info($"La bruja se llevó a {from.Id} en {scene}{(why != null ? $" ({why})" : " (aquí, en otra sala)")}: Hornet no va");
-            Notice.Show(Lang.F("La bruja maldijo a {0}", "The witch cursed {0}", name), 6f);
+            Notice.Info(Lang.F("La bruja maldijo a {0}", "The witch cursed {0}", name), 6f);
             return;
         }
 
@@ -171,7 +171,7 @@ internal sealed class SharedCurse {
         _pendingBy = name;
         _pendingUntil = UnityEngine.Time.unscaledTime + PendingSeconds;
         Log.Info($"La bruja se llevó a {from.Id} en {scene}: misión del grupo, Hornet va también a su maldición");
-        Notice.Show(Lang.F("La bruja maldijo a {0}: a ti también", "The witch cursed {0}: you too", name), 6f);
+        Notice.Info(Lang.F("La bruja maldijo a {0}: a ti también", "The witch cursed {0}: you too", name), 6f);
     }
 
     /// <summary>Por qué Hornet local no va a la maldición de otro, o null si va.</summary>
@@ -306,7 +306,7 @@ internal sealed class SharedCurse {
             Log.Info(wasCursed
                 ? $"Hornet se cura de la maldición ({(by.Length > 0 ? $"la curó {by}" : "el mundo ya la tenía curada")}): blasón de la Bruja puesto"
                 : $"Hornet recibe el blasón de la Bruja ({(by.Length > 0 ? $"se curó {by}" : "el mundo ya tenía la cura")})");
-            Notice.Show(wasCursed
+            Notice.Info(wasCursed
                 ? Lang.T("La maldición se curó: tienes el blasón de la Bruja", "The curse is cured: you have the Witch crest")
                 : Lang.T("Recibiste el blasón de la Bruja", "You got the Witch crest"), 6f);
         } catch (Exception e) {

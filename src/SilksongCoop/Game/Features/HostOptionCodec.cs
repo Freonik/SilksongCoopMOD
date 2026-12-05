@@ -10,7 +10,11 @@ namespace SilksongCoop.Game.Features;
 /// juego (NetTests).
 /// </summary>
 internal static class HostOptionCodec {
-    public const byte FormatVersion = 1;
+    /// <summary>
+    /// Versión del formato: una distinta se ignora (se sigue con los valores por defecto). La 2 quitó «Aturdir a los
+    /// enemigos» y «Escenas y jefes» (ya fijos) y corrió el orden.
+    /// </summary>
+    public const byte FormatVersion = 2;
 
     /// <summary>Más ajustes de los que se leen como mucho (lo demás se salta).</summary>
     public const int MaxOptions = 64;
@@ -30,7 +34,7 @@ internal static class HostOptionCodec {
     /// </summary>
     public static bool Read(PacketReader reader, int[] values, int[] choices, int[] defaults) {
         var version = reader.ReadByte();
-        if (version == 0) {
+        if (version != FormatVersion) {
             return false;
         }
 

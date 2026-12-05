@@ -158,7 +158,7 @@ internal sealed class CaptureSync {
         var here = CoopRunner.CurrentScene() == scene;
         if (!here || !HostSettings.GroupCapture) {
             Log.Info($"Atraparon a {from.Id} en {scene}{(here ? " (captura en grupo apagada)" : string.Empty)}");
-            Notice.Show(Lang.F("Se llevaron a {0} a la Losa", "{0} was taken to the Slab", name), 6f);
+            Notice.Info(Lang.F("Se llevaron a {0} a la Losa", "{0} was taken to the Slab", name), 6f);
             return;
         }
 
@@ -170,7 +170,7 @@ internal sealed class CaptureSync {
         var why = WhyNotCatchable(PlayerData.instance);
         if (why != null) {
             Log.Info($"Atraparon a {from.Id} en {scene}: {why}, no se va");
-            Notice.Show(Lang.F("Se llevaron a {0} a la Losa", "{0} was taken to the Slab", name), 6f);
+            Notice.Info(Lang.F("Se llevaron a {0} a la Losa", "{0} was taken to the Slab", name), 6f);
             return;
         }
 
@@ -178,7 +178,7 @@ internal sealed class CaptureSync {
         _pendingBy = name;
         _pendingUntil = UnityEngine.Time.unscaledTime + PendingSeconds;
         Log.Info($"Atraparon a {from.Id} en {scene}: captura en grupo, Hornet va también");
-        Notice.Show(Lang.F("Se llevaron a {0} a la Losa: tú también vas", "{0} was taken to the Slab: you're going too", name), 6f);
+        Notice.Info(Lang.F("Se llevaron a {0} a la Losa: tú también vas", "{0} was taken to the Slab: you're going too", name), 6f);
     }
 
     /// <summary>
@@ -312,7 +312,7 @@ internal sealed class CaptureSync {
             CurrencyManager.RestoreTempStoredCurrency();
             _recovered++;
             Log.Info($"Hornet recupera su equipo de la Losa ({(by != null ? $"lo recuperó {by}" : "la pelea de la capa ya terminó")}): blasón {pd.CurrentCrestID}, {store} rosarios y {shards} fragmentos");
-            Notice.Show(by != null
+            Notice.Info(by != null
                 ? Lang.F("{0} recuperó el equipo: tú también recuperas el tuyo", "{0} got the gear back: you get yours back too", by)
                 : Lang.T("Recuperaste tu equipo de la Losa", "You got your gear back from the Slab"), 6f);
         } catch (Exception e) {

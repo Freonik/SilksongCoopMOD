@@ -2,6 +2,16 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.29.0)
+
+- **New game settings** (chosen by the host, in six groups):
+  - *Health and difficulty:* **Damage taken** (0.5× to 2×) and **More health only with a partner in the room**.
+  - *Falling and reviving:* **Silk to revive** (3, 6 or 9) and **Time to revive** (like the bind, 2, 3 or 5 s).
+  - *Screen* (new group): names, partner health, arrows to partners, notices, **boss bar** and **enemy bars** (new,
+    in the game's style).
+  - *Map:* **Shared map** (what one player explores shows on everyone's map, or each keeps their own).
+  - *Travel* (new group): go to a partner, **Travel together** (bell and tubes) and respawn with the host.
+- **Always on:** stunning enemies like in solo and scenes and bosses waiting for everyone can no longer be turned off.
 ## Unreleased (0.28.0)
 
 - **Fixed: Esc in the pause menu's Multiplayer panel closed everything** and went back to the game. It now goes back

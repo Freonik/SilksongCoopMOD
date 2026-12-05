@@ -197,7 +197,7 @@ internal sealed partial class EnemySync {
         if (now - current.Started > SharedFinalTimeout) {
             Log.Warn($"{boss.Root.name}: el parry compartido no se resolvió en {SharedFinalTimeout:0} s; se da por fallado");
             FailShared(current, true);
-            Notice.Show(Lang.T("El parry no llegó de todos: el jefe sigue", "Not everyone parried: the boss fights on"), 4f);
+            Notice.Info(Lang.T("El parry no llegó de todos: el jefe sigue", "Not everyone parried: the boss fights on"), 4f);
         }
     }
 
@@ -258,7 +258,7 @@ internal sealed partial class EnemySync {
 
                 Log.Info($"{enemy.Root.name}: el jugador {from.Id} no hizo el parry a tiempo; falla para todos");
                 FailShared(run, false);
-                Notice.Show(Lang.F("{0} no hizo el parry a tiempo: el jefe sigue", "{0} missed the parry: the boss fights on",
+                Notice.Info(Lang.F("{0} no hizo el parry a tiempo: el jefe sigue", "{0} missed the parry: the boss fights on",
                     NameOf(from)), 4f);
                 return;
             }
@@ -407,7 +407,7 @@ internal sealed partial class EnemySync {
 
                 Log.Info($"{run.Enemy.Root.name}: no hice el parry a tiempo; falla para todos");
                 sync.FailShared(run, true, false);
-                Notice.Show(Lang.T("No hiciste el parry a tiempo: el jefe sigue", "You missed the parry: the boss fights on"), 4f);
+                Notice.Info(Lang.T("No hiciste el parry a tiempo: el jefe sigue", "You missed the parry: the boss fights on"), 4f);
                 return true;
             }
 

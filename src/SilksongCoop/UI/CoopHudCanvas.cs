@@ -170,6 +170,41 @@ internal static class CoopHudCanvas {
         return image;
     }
 
+    /// <summary>Blanco hueso del HUD de Silksong (el de las máscaras y el carrete de seda).</summary>
+    public static readonly Color Bone = new(0.93f, 0.89f, 0.80f, 1f);
+
+    /// <summary>Fondo oscuro del HUD de Silksong, algo violáceo.</summary>
+    public static readonly Color Ink = new(0.05f, 0.04f, 0.07f, 0.88f);
+
+    /// <summary>
+    /// Barra horizontal con el aire del HUD de Silksong: filo de blanco hueso, fondo oscuro y relleno crema (el relleno se
+    /// ajusta con <see cref="SetFill"/>).
+    /// </summary>
+    public static Image NewBar(string name, Transform parent, Vector2 size, Color fill, out RectTransform root) {
+        var border = NewImage(name, parent, null, size, new Color(Bone.r, Bone.g, Bone.b, 0.85f));
+        root = border.rectTransform;
+        var inner = NewImage("Fondo", root, null, Vector2.zero, Ink);
+        Stretch(inner.rectTransform, 2f);
+        var bar = NewImage("Relleno", root, null, Vector2.zero, fill);
+        Stretch(bar.rectTransform, 4f);
+        return bar;
+    }
+
+    /// <summary>Cuánto se llena una barra (0 a 1).</summary>
+    public static void SetFill(Image bar, float fraction) {
+        var rect = bar.rectTransform;
+        var max = rect.anchorMax;
+        max.x = Mathf.Clamp01(fraction);
+        rect.anchorMax = max;
+    }
+
+    private static void Stretch(RectTransform rect, float margin) {
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = new Vector2(margin, margin);
+        rect.offsetMax = new Vector2(-margin, -margin);
+    }
+
     /// <summary>Posición en el lienzo de un punto del mundo (false si queda detrás de la cámara).</summary>
     public static bool WorldToCanvas(Camera camera, Vector3 world, out Vector2 position) {
         var screen = camera.WorldToScreenPoint(world);

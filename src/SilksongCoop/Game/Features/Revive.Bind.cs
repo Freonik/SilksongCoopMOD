@@ -15,8 +15,12 @@ namespace SilksongCoop.Game.Features;
 /// <list type="bullet">
 /// <item>Al entrar en «Can Bind?» (cada pulsación) se mira si hay un caído al alcance. Si lo hay, la prueba del blasón
 /// Maldito (<c>PlayerDataVariableTest</c> de <c>IsAnyCursed</c>, en «Can Bind?» y «Do Bind») sale como «no maldito».</item>
-/// <item>Con el Maldito la seda no pasa de 3: ese bind cuesta lo que cabe en el carrete (3) en vez de 9. El coste de la
-/// FSM se devuelve a lo de antes en el siguiente «Can Bind?» o al terminar.</item>
+/// <item>Ese bind cuesta lo que diga «Seda para revivir» (3, 6 o 9) en vez de 9; con el Maldito la seda no pasa de 3 y cuesta
+/// como mucho lo que cabe en el carrete. El coste de la FSM se devuelve a lo de antes en el siguiente «Can Bind?» o al
+/// terminar.</item>
+/// <item>Con «Tiempo para revivir» fijo, al entrar en «Bind Start» (después de que «Set Normal», «Multi Bind» y «Quick Bind?»
+/// hayan decidido el tiempo, y antes de que «Bind Ground» y «Bind Air» lo lean) la variable «Bind Time» pasa a ese tiempo. Se
+/// recalcula en cada bind, así que el siguiente bind normal vuelve a su tiempo sin devolver nada.</item>
 /// <item>El blasón se decide una sola vez, en «Can Bind?», y se guarda en tres sí/no que todo lo de después solo lee; al
 /// entrar en «Do Bind» se ponen a no y el bind sigue por «Set Normal».</item>
 /// <item><c>HeroController.BindCompleted</c> mira el blasón por su cuenta (rabia del Guerrero y modo del Segador): ese bind
@@ -28,6 +32,8 @@ internal sealed partial class Revive {
     private const string CanBindState = "Can Bind?";
     private const string DoBindState = "Do Bind";
     private const string EndBindState = "End Bind";
+    private const string BindStartState = "Bind Start";
+    private const string BindTimeVariable = "Bind Time";
     private const string CursedVariable = "IsAnyCursed";
 
     /// <summary>Margen extra al curar si el bind empezó junto al caído (en el aire Hornet sube unos metros).</summary>
@@ -42,7 +48,7 @@ internal sealed partial class Revive {
     /// <summary>El bind en curso es para levantar a un caído (se le quitó el blasón).</summary>
     private static bool _reviveBind;
 
-    /// <summary>Costes de seda de la FSM antes de rebajarlos para el blasón Maldito (null si no se tocaron).</summary>
+    /// <summary>Costes de seda de la FSM antes de cambiarlos para el bind que levanta (null si no se tocaron).</summary>
     private static int[] _savedSilkCosts;
 
     private static void InstallBind(Harmony harmony) {
@@ -77,7 +83,7 @@ internal sealed partial class Revive {
 
             var state = __0.Name;
             // «Cancel All» no: el juego pasa por él justo antes de «Do Bind» en cada bind
-            if (state != CanBindState && state != DoBindState && state != EndBindState) {
+            if (state != CanBindState && state != DoBindState && state != EndBindState && state != BindStartState) {
                 return;
             }
 
@@ -92,8 +98,17 @@ internal sealed partial class Revive {
                     _reviveBind = false;
                     _reviveCandidate = _instance._session != null && !LocalDowned && HostSettings.ReviveEnabled &&
                                        _instance.FindNearestDowned(hero, HelpReach, out _) != 0;
-                    if (_reviveCandidate && PlayerData.instance is { IsAnyCursed: true }) {
-                        LowerSilkCosts(__instance);
+                    if (_reviveCandidate) {
+                        SetSilkCosts(__instance);
+                    }
+
+                    break;
+                case BindStartState:
+                    if (_reviveCandidate && HostSettings.ReviveTime > 0f) {
+                        var bindTime = __instance.Variables.FindFsmFloat(BindTimeVariable);
+                        if (bindTime != null) {
+                            bindTime.Value = HostSettings.ReviveTime;
+                        }
                     }
 
                     break;
@@ -131,16 +146,29 @@ internal sealed partial class Revive {
             : "Bind junto a un caído: bind normal");
     }
 
-    /// <summary>Con el blasón Maldito el carrete no pasa de 3: el bind que levanta cuesta lo que cabe en él.</summary>
-    private static void LowerSilkCosts(Fsm fsm) {
+    /// <summary>
+    /// Seda que cuesta el bind que levanta a un caído: la del ajuste del anfitrión y, con el blasón Maldito, como mucho lo
+    /// que cabe en su carrete (3).
+    /// </summary>
+    private static int ReviveSilkCost() {
+        var cost = HostSettings.ReviveSilk;
         var pd = PlayerData.instance;
-        var cap = pd != null ? Math.Max(1, pd.CurrentSilkMaxBasic) : 3;
+        if (pd is { IsAnyCursed: true }) {
+            cost = Math.Min(cost, Math.Max(1, pd.CurrentSilkMaxBasic));
+        }
+
+        return cost;
+    }
+
+    /// <summary>El bind que levanta a un caído cuesta <see cref="ReviveSilkCost"/> en vez de lo de la FSM (9).</summary>
+    private static void SetSilkCosts(Fsm fsm) {
+        var target = ReviveSilkCost();
         var saved = new int[SilkCostInts.Length];
         for (var i = 0; i < SilkCostInts.Length; i++) {
             var cost = fsm.Variables.FindFsmInt(SilkCostInts[i]);
             saved[i] = cost?.Value ?? -1;
-            if (cost != null && cost.Value > cap) {
-                cost.Value = cap;
+            if (cost != null && cost.Value != target) {
+                cost.Value = target;
             }
         }
 

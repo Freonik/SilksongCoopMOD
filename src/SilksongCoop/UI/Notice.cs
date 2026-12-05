@@ -1,4 +1,5 @@
 using System.Linq;
+using SilksongCoop.Game.Features;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -17,8 +18,23 @@ internal sealed class Notice : MonoBehaviour {
     private float _shownAt;
     private float _until;
 
+    /// <summary>Cuánto se sube el aviso sobre su sitio (para no pisar la barra del jefe).</summary>
+    private static float _lift;
+
+    private const float BaseY = 50f;
+
     /// <summary>Último aviso mostrado (para el registro de pruebas).</summary>
     public static string Last { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Un aviso informativo (qué hizo o le pasó a otro jugador): el anfitrión puede apagarlos con «Avisos». Los importantes
+    /// (errores, esperas y lo que pide una acción) van con <see cref="Show"/> y salen siempre.
+    /// </summary>
+    public static void Info(string text, float seconds = 4f) {
+        if (HostSettings.ShowNotices) {
+            Show(text, seconds);
+        }
+    }
 
     public static void Show(string text, float seconds = 4f) {
         if (string.IsNullOrEmpty(text)) {
@@ -50,6 +66,21 @@ internal sealed class Notice : MonoBehaviour {
         Show(text, seconds);
     }
 
+    /// <summary>
+    /// Sube los avisos esa altura (con la barra de un jefe a la vista, para no pisarla). Barato: solo cambia algo si cambia
+    /// la altura.
+    /// </summary>
+    public static void SetLift(float lift) {
+        if (Mathf.Approximately(_lift, lift)) {
+            return;
+        }
+
+        _lift = lift;
+        if (_instance != null) {
+            ((RectTransform) _instance._text.transform).anchoredPosition = new Vector2(-60f, BaseY + lift);
+        }
+    }
+
     /// <summary>Quita el aviso si es ese texto (acabó la espera); si ya lo tapó otro, no lo toca.</summary>
     public static void Hide(string text) {
         if (_instance != null && _instance.gameObject.activeSelf && _instance._text.text == text) {
@@ -78,7 +109,7 @@ internal sealed class Notice : MonoBehaviour {
         rect.anchorMin = new Vector2(0.45f, 0f);
         rect.anchorMax = new Vector2(1f, 0f);
         rect.pivot = new Vector2(1f, 0f);
-        rect.anchoredPosition = new Vector2(-60f, 50f);
+        rect.anchoredPosition = new Vector2(-60f, BaseY + _lift);
         rect.sizeDelta = new Vector2(0f, 140f);
         var text = textObject.GetComponent<Text>();
         text.font = Resources.FindObjectsOfTypeAll<Font>().FirstOrDefault(f => f.name.Contains("Perpetua")) ??

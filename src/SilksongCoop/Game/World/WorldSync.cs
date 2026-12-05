@@ -324,11 +324,20 @@ internal sealed class WorldSync {
         // Lo que hay en la sala actual pasa a los datos de las salas antes de copiarlos
         gm.SaveLevelState();
         var character = WorldStore.LoadCharacter(world.Id, key);
+        var sharedMap = Features.HostSettings.SharedMap;
+        if (sharedMap && character != null) {
+            // Lo que exploró con el mapa de cada uno pasa al del mundo (y de ahí a todos)
+            var added = CharacterData.MergeMapInto(gm.playerData, character);
+            if (added > 0) {
+                Log.Info($"{added} salas del mapa del jugador {target.Id} añadidas al mapa compartido");
+            }
+        }
+
         var json = JObject.Parse(SaveDataUtility.SerializeSaveData(new SaveGameData(gm.playerData, gm.sceneData)));
         var fresh = CharacterData.CreateNew(gm.playerData);
         var atHostLevel = character == null && _atHostLevel.Contains(target.Id);
         var created = atHostLevel ? CharacterData.CreateAtHostLevel(gm.playerData) : fresh;
-        CharacterData.ApplyToWorld(json, character ?? created, fresh);
+        CharacterData.ApplyToWorld(json, character ?? created, fresh, sharedMap);
         var data = GzipText.Compress(json.ToString(Formatting.None));
         _session.SendLargeTo(target, LargeWorld, data);
         Log.Info($"Mundo enviado al jugador {target.Id} ({data.Length / 1024} KB, personaje " +

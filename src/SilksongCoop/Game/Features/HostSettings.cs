@@ -112,19 +112,6 @@ internal static class HostSettings {
     public static readonly HostOption WholePartyOption = new("wholeParty", "Vida extra igual para toda la partida",
         "Same extra health for the whole party", YesNoEs, YesNoEn, 0);
 
-    /// <summary>
-    /// Cuánto cuesta aturdir a un enemigo con compañeros. Con más jugadores pegando, la barra de aturdir del juego (que no
-    /// baja sola) se llena antes y los jefes pasan medio combate aturdidos:
-    /// <list type="bullet">
-    /// <item>«Como en solitario» (por defecto): hace falta tanto más como vida extra tiene ese enemigo; en el combate entero
-    /// hay los mismos aturdimientos que jugando solo.</item>
-    /// <item>«Por jugadores»: tanto más como jugadores cuentan (cada uno aporta lo mismo que solo).</item>
-    /// <item>«Como el juego»: sin cambios (con más jugadores, más fácil).</item>
-    /// </list>
-    /// </summary>
-    public static readonly HostOption StunOption = new("stunScale", "Aturdir a los enemigos", "Stunning enemies",
-        new[] { "Como en solitario", "Por jugadores", "Como el juego" }, new[] { "Like solo", "Per player", "As in the game" }, 0);
-
     /// <summary>Si cada compañero sale en el mapa de los demás (ver <see cref="PartnerMap"/>).</summary>
     public static readonly HostOption PartnersOnMapOption = new("partnersOnMap", "Ver a los compañeros en el mapa",
         "Show partners on the map", YesNoEs, YesNoEn, 0);
@@ -141,16 +128,85 @@ internal static class HostSettings {
         "Show partners' map markers", YesNoEs, YesNoEn, 0);
 
     /// <summary>
-    /// Si las escenas de historia, los jefes y las arenas de una sala esperan a que estén todos y empiezan a la vez en
-    /// todos (ver <see cref="SharedScenes"/>). Por defecto sí.
+    /// Si la vida extra de jefes y enemigos solo cuenta con un compañero en la sala (Sí, por defecto) o desde que hay otro
+    /// jugador en la partida, esté donde esté. Solo rige con «Vida extra igual para toda la partida» en No: con Sí, la vida
+    /// no depende de dónde esté cada uno.
     /// </summary>
-    public static readonly HostOption SharedScenesOption = new("sharedScenes", "Escenas y jefes: esperar a todos",
-        "Scenes and bosses: wait for everyone", YesNoEs, YesNoEn, 0);
+    public static readonly HostOption PartnerInRoomOption = new("partnerInRoom", "Más vida solo con compañero en la sala",
+        "Extra health only with a partner in the room", YesNoEs, YesNoEn, 0);
+
+    private static readonly float[] DamageTakenValues = { 0.5f, 1f, 1.5f, 2f };
+
+    /// <summary>
+    /// Cuánto daño recibe Hornet de los enemigos en esta partida. Lo que no llega a una máscara se acumula para el golpe
+    /// siguiente, y los peligros del escenario (pinchos, ácido, lava) y el duelo amistoso no cambian. Por defecto 1×.
+    /// </summary>
+    public static readonly HostOption DamageTakenOption = new("damageTaken", "Daño recibido", "Damage taken",
+        new[] { "0,5×", "1×", "1,5×", "2×" }, new[] { "0.5×", "1×", "1.5×", "2×" }, 1);
+
+    private static readonly int[] ReviveSilkValues = { 3, 6, 9 };
+
+    /// <summary>
+    /// Seda que cuesta el bind que levanta a un caído (el bind normal gasta 9). Con el blasón Maldito, como mucho lo que
+    /// cabe en su carrete. Por defecto 9, como el bind.
+    /// </summary>
+    public static readonly HostOption ReviveSilkOption = new("reviveSilk", "Seda para revivir", "Silk to revive",
+        new[] { "3", "6", "9" }, new[] { "3", "6", "9" }, 2);
+
+    private static readonly float[] ReviveTimeValues = { 0f, 2f, 3f, 5f };
+
+    /// <summary>
+    /// Cuánto dura el bind que levanta a un caído: el del juego (1,2 s, menos con Atadura rápida) o un tiempo fijo. Solo
+    /// cuenta cuando ese bind levanta a alguien; el bind normal no cambia.
+    /// </summary>
+    public static readonly HostOption ReviveTimeOption = new("reviveTime", "Tiempo para revivir", "Time to revive",
+        new[] { "Como el bind", "2 s", "3 s", "5 s" }, new[] { "Like the bind", "2 s", "3 s", "5 s" }, 0);
+
+    /// <summary>
+    /// Si quien viaja en la campana o por un tubo lleva consigo a los compañeros (ver <see cref="TravelInvite"/>). Con No,
+    /// cada uno viaja solo, como sin el mod.
+    /// </summary>
+    public static readonly HostOption TravelTogetherOption = new("travelTogether", "Viajar juntos", "Travel together",
+        YesNoEs, YesNoEn, 0);
+
+    /// <summary>Si se ve el nombre de cada jugador sobre su Hornet.</summary>
+    public static readonly HostOption ShowNamesOption = new("showNames", "Nombres", "Names", YesNoEs, YesNoEn, 0);
+
+    /// <summary>Si se ve la vida de los compañeros (en su marco y sobre su cabeza, ver <see cref="PartnerHud"/>).</summary>
+    public static readonly HostOption ShowPartnerHealthOption = new("showPartnerHealth", "Vida del compañero",
+        "Partner health", YesNoEs, YesNoEn, 0);
+
+    /// <summary>Si salen las flechas en el borde de la pantalla hacia los compañeros que no se ven.</summary>
+    public static readonly HostOption ShowArrowsOption = new("showArrows", "Flechas hacia el compañero", "Arrows to partners",
+        YesNoEs, YesNoEn, 0);
+
+    /// <summary>
+    /// Si salen los avisos informativos (quién entra o sale, quién cae...). Los importantes, como los errores de conexión o
+    /// lo que pide una acción, salen siempre.
+    /// </summary>
+    public static readonly HostOption ShowNoticesOption = new("showNotices", "Avisos", "Notices", YesNoEs, YesNoEn, 0);
+
+    /// <summary>Si sale la barra de vida del jefe al combatir (ver <see cref="BossBar"/>).</summary>
+    public static readonly HostOption ShowBossBarOption = new("showBossBar", "Barra del jefe", "Boss bar", YesNoEs, YesNoEn, 0);
+
+    /// <summary>Barra de vida pequeña sobre los enemigos heridos (no los jefes, que tienen la suya). Por defecto no.</summary>
+    public static readonly HostOption ShowEnemyBarsOption = new("showEnemyBars", "Barras de enemigos", "Enemy bars",
+        YesNoEs, YesNoEn, 1);
+
+    /// <summary>
+    /// Si las salas visitadas y dibujadas del mapa son del mundo (lo que explora uno sale en el mapa de todos) o de cada
+    /// jugador (cada uno ve dónde estuvo él). Compartido por defecto, como antes. Al volver a compartirlo, los mapas de los
+    /// conectados se juntan (ver <see cref="World.SharedProgress"/>). Los mapas comprados, las marcas y los alfileres son
+    /// siempre de cada personaje.
+    /// </summary>
+    public static readonly HostOption SharedMapOption = new("sharedMap", "Mapa compartido", "Shared map", YesNoEs, YesNoEn, 0);
 
     public static readonly HostOption[] Options = {
         PauseStopsGame, AllowRosaryGifts, AllowPartnerTravel, ReviveFallen, ReviveHealth, ReviveInvulnerability, ReviveBench,
         RespawnWithHostOption, GroupCaptureOption, BossHealthOption, EnemyHealthOption, WholePartyOption, PartnersOnMapOption,
-        PartnersOnMapWithoutCompassOption, PartnerMarkersOption, StunOption, SharedScenesOption
+        PartnersOnMapWithoutCompassOption, PartnerMarkersOption, PartnerInRoomOption, DamageTakenOption, ReviveSilkOption,
+        ReviveTimeOption, TravelTogetherOption, ShowNamesOption, ShowPartnerHealthOption, ShowArrowsOption, ShowNoticesOption,
+        ShowBossBarOption, ShowEnemyBarsOption, SharedMapOption
     };
 
     private static readonly int[] ReviveSeconds = { 1, 2, 3, 5 };
@@ -200,7 +256,11 @@ internal static class HostSettings {
     /// <summary>Si al atrapar la Mosca de Losa a uno, los de su sala van también.</summary>
     public static bool GroupCapture => Values[IndexOf(GroupCaptureOption)] == 0;
 
-    public static bool SharedScenes => Values[IndexOf(SharedScenesOption)] == 0;
+    /// <summary>
+    /// Las escenas de historia, los jefes y las arenas esperan a que estén todos y empiezan a la vez (ver
+    /// <see cref="SharedScenes"/>). Ya no es un ajuste: va siempre activo.
+    /// </summary>
+    public static bool SharedScenes => true;
 
     /// <summary>Vida de los jefes con un compañero (1 = como solo).</summary>
     public static float BossHealth => BossHealthValues[Clamp(Values[IndexOf(BossHealthOption)], BossHealthValues.Length)];
@@ -208,8 +268,12 @@ internal static class HostSettings {
     /// <summary>Vida de los demás enemigos con un compañero (1 = como solo).</summary>
     public static float EnemyHealth => EnemyHealthValues[Clamp(Values[IndexOf(EnemyHealthOption)], EnemyHealthValues.Length)];
 
-    /// <summary>Cómo cuesta aturdir con compañeros: 0 como en solitario, 1 por jugadores, 2 como el juego.</summary>
-    public static int StunScale => Clamp(Values[IndexOf(StunOption)], 3);
+    /// <summary>
+    /// Cómo cuesta aturdir con compañeros: 0 como en solitario (hace falta tanto más como vida extra tiene el enemigo, así en
+    /// el combate entero hay los mismos aturdimientos que jugando solo), 1 por jugadores, 2 como el juego. Ya no es un
+    /// ajuste: vale siempre 0.
+    /// </summary>
+    public static int StunScale => 0;
 
     /// <summary>Si la vida extra cuenta a toda la partida (si no, a los compañeros de la sala).</summary>
     public static bool WholeParty => Values[IndexOf(WholePartyOption)] == 0;
@@ -222,6 +286,36 @@ internal static class HostSettings {
 
     /// <summary>Si las marcas del mapa de los compañeros se ven en el propio.</summary>
     public static bool PartnerMarkers => Values[IndexOf(PartnerMarkersOption)] == 0;
+
+    /// <summary>Si la vida extra solo cuenta con un compañero en la sala (con «toda la partida» en No).</summary>
+    public static bool PartnerInRoom => Values[IndexOf(PartnerInRoomOption)] == 0;
+
+    /// <summary>Cuánto daño recibe Hornet (1 = como solo).</summary>
+    public static float DamageTaken => DamageTakenValues[Clamp(Values[IndexOf(DamageTakenOption)], DamageTakenValues.Length)];
+
+    /// <summary>Seda que cuesta el bind que levanta a un caído.</summary>
+    public static int ReviveSilk => ReviveSilkValues[Clamp(Values[IndexOf(ReviveSilkOption)], ReviveSilkValues.Length)];
+
+    /// <summary>Segundos que dura el bind que levanta a un caído, o 0 para los del propio bind.</summary>
+    public static float ReviveTime => ReviveTimeValues[Clamp(Values[IndexOf(ReviveTimeOption)], ReviveTimeValues.Length)];
+
+    /// <summary>Si quien viaja en la campana o por un tubo lleva a los compañeros.</summary>
+    public static bool TravelTogether => Values[IndexOf(TravelTogetherOption)] == 0;
+
+    public static bool ShowNames => Values[IndexOf(ShowNamesOption)] == 0;
+
+    public static bool ShowPartnerHealth => Values[IndexOf(ShowPartnerHealthOption)] == 0;
+
+    public static bool ShowArrows => Values[IndexOf(ShowArrowsOption)] == 0;
+
+    public static bool ShowNotices => Values[IndexOf(ShowNoticesOption)] == 0;
+
+    public static bool ShowBossBar => Values[IndexOf(ShowBossBarOption)] == 0;
+
+    public static bool ShowEnemyBars => Values[IndexOf(ShowEnemyBarsOption)] == 0;
+
+    /// <summary>Si las salas visitadas y dibujadas del mapa son del mundo (si no, de cada personaje).</summary>
+    public static bool SharedMap => Values[IndexOf(SharedMapOption)] == 0;
 
     private static int Clamp(int value, int length) => Math.Max(0, Math.Min(length - 1, value));
 

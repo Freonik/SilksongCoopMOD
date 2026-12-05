@@ -211,7 +211,7 @@ internal sealed class RosaryGifts {
                 }
 
                 LastMessage = Lang.F("{0} te dio {1} rosarios", "{0} gave you {1} rosaries", name, add);
-                Notice.Show(LastMessage);
+                Notice.Info(LastMessage);
                 Log.Info($"Recibidos {add} rosarios del jugador {otherId}");
                 break;
             }

@@ -70,7 +70,7 @@ internal sealed class SessionSummary {
                  $"rosarios={_rosaries}, caídas={_downs}, muertes={_deaths}");
         // Solo si se jugó algo: al fallar la conexión no hay nada que resumir
         if (minutes > 0 || bosses > 0 || _rosaries > 0) {
-            Notice.Show(Last, 12f);
+            Notice.Info(Last, 12f);
         }
 
         _session = null;

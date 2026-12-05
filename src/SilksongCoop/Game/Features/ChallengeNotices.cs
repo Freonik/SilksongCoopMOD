@@ -77,7 +77,7 @@ internal sealed class ChallengeNotices {
             : Lang.F("jugador {0}", "player {0}", origin);
         var text = Lang.F(entry.Spanish, entry.English, name);
         Log.Info($"Desafío: {field} llegó de {origin}; aviso «{text}»");
-        Notice.Show(text, 5f);
+        Notice.Info(text, 5f);
     }
 
     private static bool Now(string field) => PlayerData.instance?.GetBool(field) ?? false;

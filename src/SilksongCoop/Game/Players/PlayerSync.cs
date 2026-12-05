@@ -410,7 +410,7 @@ internal sealed partial class PlayerSync {
         _darknessPartners.Clear();
         foreach (var (remote, state) in _sampled) {
             remote.Avatar ??= new RemoteAvatar(remote.Player.Name, _hero, Font);
-            remote.Avatar.SetNameVisible(state.Visible && !paused);
+            remote.Avatar.SetNameVisible(state.Visible && !paused && Features.HostSettings.ShowNames);
             remote.Avatar.Apply(state, z);
             if (remote.Mirror != null) {
                 remote.Mirror.Apply(remote.Buffer.RenderTick, remote.Avatar, _hero.transform);

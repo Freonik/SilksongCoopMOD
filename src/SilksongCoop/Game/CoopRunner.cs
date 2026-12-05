@@ -84,6 +84,12 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>HUD de los compañeros (vida, seda, estado y flechas), con la interfaz uGUI del mod.</summary>
     public PartnerHud Hud { get; } = new();
 
+    /// <summary>Barra de vida de los jefes, abajo en el centro (ajuste «Barra del jefe»).</summary>
+    public BossBar Bosses { get; } = new();
+
+    /// <summary>Barras de vida pequeñas sobre los enemigos heridos (ajuste «Barras de enemigos»).</summary>
+    public EnemyBars EnemyHealthBars { get; } = new();
+
     /// <summary>Aviso de conexión arriba en el centro (ping alto, inestable, sin conexión, recuperada).</summary>
     public ConnectionHud Connection { get; } = new();
 
@@ -489,6 +495,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         Lifts.Detach();
         Progress.Detach();
         Hud.Detach();
+        Bosses.Detach();
+        EnemyHealthBars.Detach();
         Connection.Detach();
         Gifts.Detach();
         Travel.Detach();
@@ -851,6 +859,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         // Después de dibujar a los remotos: el HUD de los compañeros usa la posición de sus marionetas
         try {
             Hud.Update(scene);
+            Bosses.Update(scene);
+            EnemyHealthBars.Update(scene);
             Connection.Update(scene);
         } catch (Exception e) {
             Log.Error("El HUD de los compañeros", e);

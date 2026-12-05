@@ -113,6 +113,14 @@ internal sealed partial class SharedProgress {
     private static readonly FieldInfo[] SetFields;
     private static readonly FieldInfo[] JsonFields;
 
+    /// <summary>Qué listas de <see cref="SetFields"/> son las del mapa (ver <see cref="CharacterData.MapLists"/>).</summary>
+    private static readonly bool[] MapSetFlags;
+
+    private static bool IsMapSet(int index) => index < MapSetFlags.Length && MapSetFlags[index];
+
+    /// <summary>Si el mapa se compartía en la última comparación (para notar cuando el anfitrión lo vuelve a compartir).</summary>
+    private bool _mapShared = true;
+
     private GameSession _session;
     private readonly MessageHandler _onChange;
     private bool _active;
@@ -147,6 +155,7 @@ internal sealed partial class SharedProgress {
             .ToArray();
         TextFields = fields.Where(f => f.FieldType == typeof(string)).ToArray();
         SetFields = fields.Where(f => f.FieldType == typeof(HashSet<string>) || f.FieldType == typeof(List<string>)).ToArray();
+        MapSetFlags = SetFields.Select(f => Array.IndexOf(CharacterData.MapLists, f.Name) >= 0).ToArray();
         JsonFields = fields.Where(f => !f.FieldType.IsPrimitive && !f.FieldType.IsEnum && f.FieldType != typeof(string) &&
                                        !SetFields.Contains(f) && f.FieldType.IsClass).ToArray();
         BoolGetters = BoolFields.Select(Getter<bool>).ToArray();
@@ -227,7 +236,8 @@ internal sealed partial class SharedProgress {
         }
 
         for (var i = 0; i < _sets.Length; i++) {
-            into.Add(new DigestEntry(_digestKeys[k++], _sets[i].Count));
+            // El mapa de cada uno no se compara: sin compartir, cada PC tiene el suyo
+            into.Add(new DigestEntry(_digestKeys[k++], IsMapSet(i) && !_mapShared ? 0 : _sets[i].Count));
         }
 
         for (var i = 0; i < _jsons.Length; i++) {
@@ -380,6 +390,7 @@ internal sealed partial class SharedProgress {
             _jsons[i] = ToJson(JsonFields[i].GetValue(playerData));
         }
 
+        _mapShared = Features.HostSettings.SharedMap;
         TakeSceneSnapshot();
     }
 
@@ -422,6 +433,7 @@ internal sealed partial class SharedProgress {
             }
         }
 
+        CheckMapSharing();
         // Las listas solo crecen: si la cuenta es la misma, no hay nada nuevo que mirar
         for (var i = 0; i < SetFields.Length; i++) {
             var value = SetFields[i].GetValue(playerData);
@@ -429,12 +441,33 @@ internal sealed partial class SharedProgress {
                 continue;
             }
 
+            // El mapa de cada uno no se envía: se apunta como ya visto
+            var send = !IsMapSet(i) || _mapShared;
             foreach (var entry in Entries(value)) {
-                if (entry != null && _sets[i].Add(entry)) {
+                if (entry != null && _sets[i].Add(entry) && send) {
                     Send(new Change { Kind = Kind.SetAdd, Index = (ushort) i, Id = entry });
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Si el anfitrión acaba de volver a compartir el mapa, cada PC envía todas sus salas del mapa (se olvida lo ya enviado):
+    /// quien las recibe añade las que le faltan y todos acaban con la unión de lo que exploró cada uno por su cuenta.
+    /// </summary>
+    private void CheckMapSharing() {
+        var shared = Features.HostSettings.SharedMap;
+        if (shared && !_mapShared) {
+            for (var i = 0; i < _sets.Length; i++) {
+                if (IsMapSet(i)) {
+                    _sets[i].Clear();
+                }
+            }
+
+            Log.Info("El mapa vuelve a ser compartido: se envían las salas de este jugador para juntar los mapas");
+        }
+
+        _mapShared = shared;
     }
 
     /// <summary>Registra el primer cambio de cada campo (para ver qué se comparte y encontrar los que no deberían).</summary>
@@ -592,6 +625,11 @@ internal sealed partial class SharedProgress {
             }
 
             change.Origin = from.Id;
+            if (change.Kind == Kind.SetAdd && IsMapSet(change.Index) && !Features.HostSettings.SharedMap) {
+                // Llegó justo al dejar de compartir el mapa: ni se reenvía ni se aplica
+                return;
+            }
+
             Broadcast(change, from);
         }
 
@@ -657,6 +695,11 @@ internal sealed partial class SharedProgress {
                     _texts[change.Index] = change.Id;
                     break;
                 case Kind.SetAdd:
+                    if (IsMapSet(change.Index) && !Features.HostSettings.SharedMap) {
+                        // Mapa de cada uno: lo que explora el otro no sale en el de este jugador
+                        break;
+                    }
+
                     field = SetFields[change.Index].Name;
                     AddEntry(SetFields[change.Index].GetValue(playerData), change.Id);
                     _sets[change.Index].Add(change.Id);

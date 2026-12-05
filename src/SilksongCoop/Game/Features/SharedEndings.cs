@@ -271,7 +271,7 @@ internal sealed class SharedEndings {
             // Estaba en la misma sala (la pelea final): lo ve a la vez, como si hubiera llegado él
             Log.Info("Final: estaba en la misma sala; lo ve también");
             _goNow = true;
-            Notice.Show(Lang.F("{0} llegó al final {1}: lo ven juntos.", "{0} reached ending {1}: you watch it together.",
+            Notice.Info(Lang.F("{0} llegó al final {1}: lo ven juntos.", "{0} reached ending {1}: you watch it together.",
                 player.Name, ending) + closes, 10f);
             return;
         }

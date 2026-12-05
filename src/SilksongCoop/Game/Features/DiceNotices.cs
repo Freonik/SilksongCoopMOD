@@ -101,6 +101,6 @@ internal sealed class DiceNotices {
             _ => Lang.F("{0} dejó sin banca al peregrino de los dados", "{0} broke the dice pilgrim's bank", name)
         };
         Log.Info($"Dados: {text}");
-        Notice.Show(text, 4f);
+        Notice.Info(text, 4f);
     }
 }

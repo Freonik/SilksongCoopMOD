@@ -37,6 +37,8 @@ internal sealed class SessionMenu : GameStyledMenu {
     private const int ReviveGroupPage = 7;
     private const int MatchGroupPage = 8;
     private const int MapGroupPage = 9;
+    private const int ScreenGroupPage = 10;
+    private const int TravelGroupPage = 11;
 
     private const int MaxPartnerRows = 3;
 
@@ -55,36 +57,53 @@ internal sealed class SessionMenu : GameStyledMenu {
         public HostOption[] Options;
     }
 
-    /// <summary>Grupos en el orden en que se ven: lo de más peso (vida) primero y, dentro de cada uno, también.</summary>
+    /// <summary>
+    /// Grupos en el orden en que se ven: lo de más peso (vida) primero y, dentro de cada uno, también. Como mucho 6 por grupo:
+    /// con más, la página no cabe hasta «Volver».
+    /// </summary>
     private static readonly SettingsGroup[] SettingsGroups = {
         new() {
             Page = HealthGroupPage, Name = "vida", Title = "Vida y dificultad", TitleEn = "Health and difficulty",
-            Options = new[] { HostSettings.BossHealthOption, HostSettings.EnemyHealthOption, HostSettings.StunOption, HostSettings.WholePartyOption }
+            Options = new[] {
+                HostSettings.BossHealthOption, HostSettings.EnemyHealthOption, HostSettings.PartnerInRoomOption,
+                HostSettings.WholePartyOption, HostSettings.DamageTakenOption
+            }
         },
         new() {
             Page = ReviveGroupPage, Name = "revivir", Title = "Caer y revivir", TitleEn = "Falling and reviving",
             Options = new[] {
-                HostSettings.ReviveFallen, HostSettings.ReviveHealth, HostSettings.ReviveInvulnerability,
-                HostSettings.ReviveBench, HostSettings.RespawnWithHostOption
+                HostSettings.ReviveFallen, HostSettings.ReviveTimeOption, HostSettings.ReviveSilkOption,
+                HostSettings.ReviveHealth, HostSettings.ReviveInvulnerability, HostSettings.ReviveBench
             }
         },
         new() {
-            Page = MatchGroupPage, Name = "partida", Title = "Partida", TitleEn = "Game",
+            Page = ScreenGroupPage, Name = "pantalla", Title = "Pantalla", TitleEn = "Screen",
             Options = new[] {
-                HostSettings.PauseStopsGame, HostSettings.AllowRosaryGifts, HostSettings.AllowPartnerTravel,
-                HostSettings.GroupCaptureOption, HostSettings.SharedScenesOption
+                HostSettings.ShowNamesOption, HostSettings.ShowPartnerHealthOption, HostSettings.ShowArrowsOption,
+                HostSettings.ShowNoticesOption, HostSettings.ShowBossBarOption, HostSettings.ShowEnemyBarsOption
             }
         },
         new() {
             Page = MapGroupPage, Name = "mapa", Title = "Mapa", TitleEn = "Map",
             Options = new[] {
                 HostSettings.PartnersOnMapOption, HostSettings.PartnersOnMapWithoutCompassOption,
-                HostSettings.PartnerMarkersOption
+                HostSettings.PartnerMarkersOption, HostSettings.SharedMapOption
             }
+        },
+        new() {
+            Page = TravelGroupPage, Name = "viajes", Title = "Viajes", TitleEn = "Travel",
+            Options = new[] {
+                HostSettings.AllowPartnerTravel, HostSettings.TravelTogetherOption, HostSettings.RespawnWithHostOption
+            }
+        },
+        new() {
+            Page = MatchGroupPage, Name = "partida", Title = "Partida", TitleEn = "Game",
+            Options = new[] { HostSettings.PauseStopsGame, HostSettings.AllowRosaryGifts, HostSettings.GroupCaptureOption }
         }
     };
 
-    private static bool IsGroupPage(int page) => page is HealthGroupPage or ReviveGroupPage or MatchGroupPage or MapGroupPage;
+    private static bool IsGroupPage(int page) =>
+        page is HealthGroupPage or ReviveGroupPage or MatchGroupPage or MapGroupPage or ScreenGroupPage or TravelGroupPage;
 
     private const string ButtonName = "MultiplayerButton";
 
@@ -1079,7 +1098,7 @@ internal sealed class SessionMenu : GameStyledMenu {
 
     /// <summary>
     /// Muestra una página: partida, compañeros, tuhornet, ajustes, salir, reportar, o una subpágina de ajustes
-    /// (ajustes-vida, ajustes-revivir, ajustes-partida, ajustes-mapa; también vida, revivir y mapa).
+    /// (ajustes-vida, ajustes-revivir, ajustes-pantalla, ajustes-mapa, ajustes-viajes, ajustes-partida; también sin el prefijo).
     /// </summary>
     internal bool TestPage(string name) {
         var page = name switch {

@@ -71,7 +71,7 @@ internal sealed partial class EnemySync {
     }
 
     /// <summary>
-    /// Divide lo que un golpe suma a la barra de aturdir (ver <see cref="HostSettings.StunOption"/>). La FSM suma números con
+    /// Divide lo que un golpe suma a la barra de aturdir (ver <see cref="HostSettings.StunScale"/>). La FSM suma números con
     /// decimales y compara el total con su «Stun Hit Max», así que dividir el golpe es lo mismo que subir el umbral, sin
     /// tocar cada FSM. Solo en el PC que mueve al enemigo: en una marioneta el golpe llega al dueño y lo divide él.
     /// </summary>
@@ -200,13 +200,32 @@ internal sealed partial class EnemySync {
             return 1f;
         }
 
-        var partners = sync.CountingPartners();
-        if (partners == 0) {
+        // Sin ningún otro jugador en la partida, como jugando solo
+        if (!sync.HasOtherPlayers()) {
             return 1f;
         }
 
+        // Con «toda la partida» en No y «solo con compañero en la sala» en Sí, sin nadie en la sala (los caídos cuentan) no
+        // hay vida extra; sin esa opción, un jugador en la partida cuenta como mínimo uno (la vida de la opción tal cual)
+        var partners = sync.CountingPartners();
+        if (!HostSettings.WholeParty && HostSettings.PartnerInRoom && partners == 0) {
+            return 1f;
+        }
+
+        partners = Math.Max(1, partners);
         var chosen = registered && enemy.CalmStates != null ? HostSettings.BossHealth : HostSettings.EnemyHealth;
         return 1f + (chosen - 1f) * partners;
+    }
+
+    /// <summary>Si hay algún otro jugador en la partida, esté donde esté.</summary>
+    private bool HasOtherPlayers() {
+        foreach (var player in _session.Players) {
+            if (!player.IsLocal) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Compañeros que cuentan para la vida extra: todos los de la partida, o los de esta sala (caídos también).</summary>

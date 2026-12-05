@@ -2,6 +2,17 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.29.0)
+
+- **Ajustes de la partida nuevos** (los decide el anfitrión, en seis grupos):
+  - *Vida y dificultad:* **Daño recibido** (0,5× a 2×) y **Más vida solo con compañero en la sala**.
+  - *Caer y revivir:* **Seda para revivir** (3, 6 o 9) y **Tiempo para revivir** (como el bind, 2, 3 o 5 s).
+  - *Pantalla* (grupo nuevo): nombres, vida del compañero, flechas hacia el compañero, avisos, **barra del jefe** y
+    **barras de los enemigos** (nuevas, con el estilo del juego).
+  - *Mapa:* **Mapa compartido** (lo que explora uno sale en el mapa de todos, o cada uno el suyo).
+  - *Viajes* (grupo nuevo): ir con un compañero, **Viajar juntos** (campana y tubos) y reaparecer con el host.
+- **Siempre activos:** aturdir a los enemigos como en solitario y las escenas y jefes que esperan a todos ya no se
+  pueden apagar.
 ## Sin publicar (0.28.0)
 
 - **Arreglado: Esc en el panel Multijugador de la pausa cerraba todo** y volvía al juego. Ahora vuelve atrás una

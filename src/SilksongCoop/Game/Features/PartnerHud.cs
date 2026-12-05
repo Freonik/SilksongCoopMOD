@@ -258,19 +258,23 @@ internal sealed class PartnerHud {
         var camera = GameCameras.instance != null ? GameCameras.instance.mainCamera : null;
         var localZone = (ushort) gm.GetCurrentMapZoneEnum();
         var slotIndex = 0;
+        var showHealth = HostSettings.ShowPartnerHealth;
         foreach (var member in _session.Players) {
             if (member.Id == _session.LocalId || slotIndex >= MaxPartners) {
                 continue;
             }
 
-            UpdateSlot(_slots[slotIndex++], member, scene, localZone, camera);
+            // Sin «Vida del compañero» no sale su marco ni sus máscaras sobre la cabeza
+            if (showHealth) {
+                UpdateSlot(_slots[slotIndex++], member, scene, localZone, camera);
+            }
         }
 
         for (var i = slotIndex; i < MaxPartners; i++) {
             HideSlot(_slots[i]);
         }
 
-        UpdateArrows(scene, camera);
+        UpdateArrows(scene, HostSettings.ShowArrows, camera);
     }
 
     private static void HideSlot(Slot slot) {
@@ -448,9 +452,9 @@ internal sealed class PartnerHud {
 
     // ---- Flechas del borde ----
 
-    private void UpdateArrows(string scene, Camera camera) {
+    private void UpdateArrows(string scene, bool show, Camera camera) {
         var used = 0;
-        if (camera != null) {
+        if (show && camera != null) {
             foreach (var member in _session.Players) {
                 if (used >= MaxArrows) {
                     break;

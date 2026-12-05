@@ -289,7 +289,7 @@ internal sealed class DeliveryEscort {
         }
 
         if (text != null) {
-            Notice.Show(text, 4f);
+            Notice.Info(text, 4f);
         }
     }
 

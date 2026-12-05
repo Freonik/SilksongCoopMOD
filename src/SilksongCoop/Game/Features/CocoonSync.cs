@@ -249,7 +249,7 @@ internal sealed class CocoonSync {
             partner.Reported = true;
             var name = NameOf(partner.Owner);
             Log.Info($"Rompí la copia del capullo de {name}: se avisa al anfitrión");
-            Notice.Show(Lang.F("Rompiste el capullo de {0}: recupera lo que perdió", "You broke {0}'s cocoon: they get back what they lost", name));
+            Notice.Info(Lang.F("Rompiste el capullo de {0}: recupera lo que perdió", "You broke {0}'s cocoon: they get back what they lost", name));
             var writer = _session.Begin(Broken);
             writer.WriteUShort(partner.Owner);
             _session.End();
@@ -421,7 +421,7 @@ internal sealed class CocoonSync {
         }
 
         Log.Info($"{by} rompió mi capullo: recupero {money} rosarios{(own != null ? " (estaba en esta sala)" : string.Empty)}");
-        Notice.Show(money > 0
+        Notice.Info(money > 0
             ? Lang.F("{0} rompió tu capullo: recuperas {1} rosarios y tu seda", "{0} broke your cocoon: you get back {1} rosaries and your silk", by, money)
             : Lang.F("{0} rompió tu capullo: recuperas tu seda", "{0} broke your cocoon: you get your silk back", by), 6f);
     }

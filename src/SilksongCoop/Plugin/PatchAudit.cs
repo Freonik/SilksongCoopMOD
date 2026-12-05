@@ -156,6 +156,7 @@ internal static class PatchAudit {
         "PlayerData.IncrementInt",
         "PlayerData.IntAdd",
         "PlayerData.SetInt",
+        "PlayerData.TakeHealth",
         "PushableRubble.OnEnable",
         "PushableRubble.Push",
         "ReceivedDamageProxy.Hit",

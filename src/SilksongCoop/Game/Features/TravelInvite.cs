@@ -11,7 +11,7 @@ using UnityEngine;
 namespace SilksongCoop.Game.Features;
 
 /// <summary>
-/// Viajar juntos en campana o en tubo, siempre aceptándolo. Quien llama a la bestia o al tubo elige el destino; a los que
+/// Viajar juntos en campana o en tubo, siempre aceptándolo (el anfitrión puede apagarlo con «Viajar juntos»: cada uno viaja solo). Quien llama a la bestia o al tubo elige el destino; a los que
 /// están en su sala les sale un aviso y, en la pausa («Compañeros»), su botón pasa a «Viajar también»: si lo pulsan, van
 /// al mismo destino y llegan por la misma puerta que el juego (<c>door_fastTravelExit</c> o <c>door_tubeEnter</c>). Los de
 /// otra sala solo reciben un aviso. Nunca se viaja sin aceptarlo.
@@ -132,6 +132,11 @@ internal sealed class TravelInvite {
             return;
         }
 
+        if (!HostSettings.TravelTogether) {
+            Log.Info($"Viajar juntos: desactivado por el host; este jugador viaja solo a {scene}");
+            return;
+        }
+
         var from = CoopRunner.CurrentScene();
         Log.Info($"Viajar juntos: este jugador viaja en {(kind == Bell ? "campana" : "tubo")} de {from} a {scene}");
         if (_session.IsHost) {
@@ -193,6 +198,11 @@ internal sealed class TravelInvite {
     }
 
     private void Receive(ushort origin, byte kind, string scene, string label, string fromScene) {
+        // Con «Viajar juntos» en No no hay invitaciones ni avisos de viaje
+        if (!HostSettings.TravelTogether) {
+            return;
+        }
+
         if (origin == _session.LocalId || !_session.TryGetPlayer(origin, out var traveler) || !IsDestination(kind, scene)) {
             Log.Warn($"Viajar juntos: aviso de viaje no válido de {origin} ({kind}, {scene})");
             return;
@@ -202,7 +212,7 @@ internal sealed class TravelInvite {
         var place = label.IndexOf(' ') >= 0 ? label : Pretty(label);
         if (fromScene != CoopRunner.CurrentScene()) {
             Log.Info($"Viajar juntos: {traveler.Name} viaja a {scene} desde otra sala");
-            Notice.Show(Lang.F("{0} viajó a {1}", "{0} travelled to {1}", traveler.Name, place));
+            Notice.Info(Lang.F("{0} viajó a {1}", "{0} travelled to {1}", traveler.Name, place));
             return;
         }
 

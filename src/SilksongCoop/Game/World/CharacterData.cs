@@ -14,7 +14,8 @@ namespace SilksongCoop.Game.World;
 /// Lo que es de cada jugador dentro de un mundo coop: su estado (vida, seda, geo, banco de reaparición, capullo), su
 /// aguja, sus habilidades, sus herramientas y blasones, su inventario, sus compras en las tiendas y su mapa personal
 /// (mapas comprados, alfileres y marcadores). Lo demás es del mundo y se comparte: jefes, puertas, palancas, misiones,
-/// personajes, y las salas visitadas y dibujadas del mapa (mapa compartido).
+/// personajes, y las salas visitadas y dibujadas del mapa (mapa compartido; con el ajuste «Mapa compartido» en No son de
+/// cada personaje, en la propiedad <c>_map</c> de su JSON).
 /// </summary>
 internal static class CharacterData {
     // Los campos del personaje se agrupan por tema. Los que no existan en PlayerData (otra versión del juego) se avisan una
@@ -88,7 +89,7 @@ internal static class CharacterData {
 
     /// <summary>
     /// Pines y marcadores del mapa. Los mapas comprados (<c>Has*Map</c>) se añaden por reflexión. Las salas visitadas y
-    /// dibujadas (<c>scenesVisited</c>, <c>scenesMapped</c>) no están: son del mundo.
+    /// dibujadas (<c>scenesVisited</c>, <c>scenesMapped</c>) no están: son del mundo, o del personaje en <see cref="MapLists"/> con el mapa sin compartir.
     /// </summary>
     private static readonly string[] MapFields = {
         "hasPinBench", "hasPinCocoon", "hasPinShop", "hasPinSpa", "hasPinStag", "hasPinTube", "hasPinFleaMarrowlands",
@@ -113,6 +114,19 @@ internal static class CharacterData {
     /// personaje guardado antes de este cambio no lo tiene y lo verá una vez.
     /// </summary>
     private static readonly string[] StoryFields = { "act3_wokeUp" };
+
+    /// <summary>Propiedad del JSON del personaje con su propio mapa (ver <see cref="MapLists"/>).</summary>
+    private const string MapProperty = "_map";
+
+    /// <summary>Máximo de salas por lista del mapa aceptadas de otro PC (el juego tiene unas 500).</summary>
+    private const int MaxMapScenes = 2000;
+
+    /// <summary>
+    /// Listas del mapa: las salas visitadas y las ya dibujadas. Con el mapa compartido (por defecto) son del mundo; si el
+    /// anfitrión lo desactiva («Mapa compartido»), de cada jugador. El personaje guarda siempre las suyas para que al dejar de
+    /// compartirlo cada uno conserve lo que llevaba.
+    /// </summary>
+    public static readonly string[] MapLists = { "scenesVisited", "scenesMapped" };
 
     private static readonly Regex MapOwnedPattern = new(@"^Has\w+Map$", RegexOptions.Compiled);
 
@@ -194,7 +208,61 @@ internal static class CharacterData {
             data[pair.Key] = value == null ? JValue.CreateNull() : JToken.FromObject(value, Serializer);
         }
 
+        var map = new JObject();
+        foreach (var name in MapLists) {
+            map[name] = new JArray(ReadList(playerData, name).Cast<object>().ToArray());
+        }
+
+        data[MapProperty] = map;
         return data;
+    }
+
+    private static IEnumerable<string> ReadList(PlayerData playerData, string name) =>
+        typeof(PlayerData).GetField(name, BindingFlags.Public | BindingFlags.Instance)?.GetValue(playerData) as IEnumerable<string> ??
+        Array.Empty<string>();
+
+    /// <summary>Salas válidas de una lista del mapa recibida (texto corto, sin repetir, con límite).</summary>
+    private static JArray CleanMapList(JToken token) {
+        var clean = new JArray();
+        if (token is not JArray list) {
+            return clean;
+        }
+
+        var seen = new HashSet<string>();
+        foreach (var entry in list.Take(MaxMapScenes)) {
+            if (entry.Type == JTokenType.String && (string) entry is { Length: > 0 and <= 128 } scene && seen.Add(scene)) {
+                clean.Add(scene);
+            }
+        }
+
+        return clean;
+    }
+
+    /// <summary>
+    /// Con el mapa compartido, el anfitrión junta en su partida las salas del mapa que el personaje que entra tenía y el
+    /// mundo no (las exploró con el mapa de cada uno). La comparación del progreso compartido las envía después a todos.
+    /// Devuelve cuántas añadió.
+    /// </summary>
+    public static int MergeMapInto(PlayerData playerData, JObject character) {
+        if (character?[MapProperty] is not JObject map) {
+            return 0;
+        }
+
+        var added = 0;
+        foreach (var name in MapLists) {
+            var field = typeof(PlayerData).GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (field?.GetValue(playerData) is not HashSet<string> set) {
+                continue;
+            }
+
+            foreach (var scene in CleanMapList(map[name])) {
+                if (set.Add((string) scene)) {
+                    added++;
+                }
+            }
+        }
+
+        return added;
     }
 
     /// <summary>
@@ -285,6 +353,15 @@ internal static class CharacterData {
     public static JObject Sanitize(JObject character) {
         var clean = new JObject();
         ApplyFields(clean, character, keepNulls: true);
+        if (character[MapProperty] is JObject map) {
+            var cleanMap = new JObject();
+            foreach (var name in MapLists) {
+                cleanMap[name] = CleanMapList(map[name]);
+            }
+
+            clean[MapProperty] = cleanMap;
+        }
+
         return clean;
     }
 
@@ -293,7 +370,11 @@ internal static class CharacterData {
     /// guardó la partida. Lo que falte se toma de <paramref name="defaults"/> (un personaje guardado con otra versión del
     /// mod).
     /// </summary>
-    public static void ApplyToWorld(JObject worldJson, JObject character, JObject defaults) {
+    /// <param name="sharedMap">
+    /// Si el mapa es del mundo. Si no, el personaje lleva el suyo (uno nuevo, vacío; uno guardado antes de este ajuste, sin
+    /// mapa propio, se queda con el del mundo).
+    /// </param>
+    public static void ApplyToWorld(JObject worldJson, JObject character, JObject defaults, bool sharedMap) {
         if (worldJson["playerData"] is not JObject playerJson) {
             return;
         }
@@ -303,6 +384,11 @@ internal static class CharacterData {
         }
 
         ApplyFields(playerJson, character, keepNulls: false);
+        if (!sharedMap && character[MapProperty] is JObject map) {
+            foreach (var name in MapLists) {
+                playerJson[name] = CleanMapList(map[name]);
+            }
+        }
     }
 
     /// <param name="keepNulls">

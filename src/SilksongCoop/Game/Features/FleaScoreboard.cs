@@ -272,7 +272,7 @@ internal sealed class FleaScoreboard {
                 string.Join(Lang.T(" y ", " and "), winners));
         }
         Log.Info($"Pulgas: {text}");
-        Notice.Show(text, 6f);
+        Notice.Info(text, 6f);
         foreach (var entry in finished) {
             _rounds.Remove(entry.Key);
         }

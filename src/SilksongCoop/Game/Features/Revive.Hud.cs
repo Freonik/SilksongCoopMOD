@@ -89,7 +89,7 @@ internal sealed partial class Revive {
         }
 
         var camera = GameCameras.instance != null ? GameCameras.instance.mainCamera : null;
-        var silkOk = PlayerData.instance != null && PlayerData.instance.silk >= BindSilkCost;
+        var silkOk = PlayerData.instance != null && PlayerData.instance.silk >= ReviveSilkCost();
         var now = Time.unscaledTime;
 
         // Solo se crea al haber algo que mostrar: estar caído o tener un caído en la sala
@@ -197,7 +197,7 @@ internal sealed partial class Revive {
         var nameB = NameOf(b);
         label.Text.text = kind switch {
             KindPrompt => Lang.F("Haz bind para levantar a {0}", "Bind to revive {0}", nameA),
-            KindNeedSilk => Lang.F("Necesitas {0} de seda", "You need {0} silk", BindSilkCost),
+            KindNeedSilk => Lang.F("Necesitas {0} de seda", "You need {0} silk", ReviveSilkCost()),
             // Los de arriba: a = el que levanta; los del cuerpo: a = el caído, b = el que levanta
             KindReviving => Lang.F("{1} está levantando a {0}", "{1} is reviving {0}", nameA, nameB),
             KindDown => Lang.T("Caída. Un compañero puede levantarte haciendo bind a tu lado",

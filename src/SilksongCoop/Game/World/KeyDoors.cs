@@ -212,7 +212,7 @@ internal sealed class KeyDoors {
 
         var who = _session.TryGetPlayer(origin, out var opener) ? opener.Name : Lang.T("Un compañero", "A partner");
         if (item.Length > 0 && count > 0) {
-            Notice.Show(Lang.F("{0} abrió una cerradura: lo que gastó se gasta también para ti",
+            Notice.Info(Lang.F("{0} abrió una cerradura: lo que gastó se gasta también para ti",
                 "{0} opened a lock: what they used is used up for you too", who), 5f);
         }
 
@@ -454,7 +454,7 @@ internal sealed class KeyDoors {
 
         item.Take(taken, false);
         Log.Info($"Gastado aquí lo que se usó en el mundo: {taken} × {itemName} (tenía {have}, debía {owed})");
-        Notice.Show(Lang.T("Se gastó tu llave: un compañero ya abrió esa cerradura",
+        Notice.Info(Lang.T("Se gastó tu llave: un compañero ya abrió esa cerradura",
             "Your key was used up: a partner already opened that lock"), 5f);
         return taken;
     }

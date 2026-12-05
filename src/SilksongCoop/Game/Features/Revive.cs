@@ -65,9 +65,6 @@ internal sealed partial class Revive {
     /// <summary>Si el anfitrión no responde a una petición en este tiempo, la curación se devuelve a quien hizo bind.</summary>
     private const float RequestTimeout = 5f;
 
-    /// <summary>Seda que cuesta un bind (la paga la FSM del juego; aquí solo se avisa si falta).</summary>
-    private const int BindSilkCost = 9;
-
     private const float DownedNoticeSeconds = 6f;
 
     /// <summary>Si Hornet local está caída ahora (para el estado que se envía y para cancelar la muerte).</summary>
@@ -106,6 +103,18 @@ internal sealed partial class Revive {
     private static readonly object InvulnerabilitySource = new();
 
     private static HazardType _lastHazard;
+
+    /// <summary>El golpe que está procesando <c>TakeDamage</c> es de un enemigo y le toca el ajuste «Daño recibido».</summary>
+    /// <summary>
+    /// Hasta cuándo el siguiente <c>TakeHealth</c> es el de un golpe que toca escalar. El juego resta la vida después de
+    /// la pausa del golpe, cuando <c>TakeDamage</c> ya terminó: por eso es una ventana y no una marca dentro del método.
+    /// </summary>
+    private static float _scaleHitUntil = -1f;
+
+    private const float ScaleHitWindow = 0.5f;
+
+    /// <summary>Lo que no llegó a una máscara en los golpes anteriores (se suma al siguiente).</summary>
+    private static float _damageCarry;
     private static float _lastHazardAt = -100f;
 
     private struct Reviver {
@@ -178,9 +187,18 @@ internal sealed partial class Revive {
 
         var takeDamage = AccessTools.Method(typeof(HeroController), "TakeDamage");
         if (takeDamage != null) {
-            harmony.Patch(takeDamage, prefix: new HarmonyMethod(typeof(Revive), nameof(TakeDamagePrefix)));
+            harmony.Patch(takeDamage, prefix: new HarmonyMethod(typeof(Revive), nameof(TakeDamagePrefix)),
+                finalizer: new HarmonyMethod(typeof(Revive), nameof(TakeDamageFinalizer)));
         } else {
             Log.Warn("No se encontró HeroController.TakeDamage: al caer por un peligro no se llevará a Hornet al suelo seguro");
+        }
+
+        // El daño recibido se escala donde el juego lo resta, ya con lo que cambian el blasón, las herramientas y los dados
+        var takeHealth = AccessTools.Method(typeof(PlayerData), "TakeHealth", new[] { typeof(int), typeof(bool), typeof(bool) });
+        if (takeHealth != null) {
+            harmony.Patch(takeHealth, prefix: new HarmonyMethod(typeof(Revive), nameof(TakeHealthPrefix)));
+        } else {
+            Log.Warn("No se encontró PlayerData.TakeHealth: el ajuste «Daño recibido» no tendrá efecto");
         }
 
         if (_startInvulnerable == null) {
@@ -190,10 +208,59 @@ internal sealed partial class Revive {
         InstallBind(harmony);
     }
 
-    /// <summary>Apunta el último peligro que hizo daño (para llevar al suelo seguro a quien cae por él).</summary>
-    private static void TakeDamagePrefix(HazardType hazardType) {
+    /// <summary>
+    /// Apunta el último peligro que hizo daño (para llevar al suelo seguro a quien cae por él) y si el golpe es de un enemigo
+    /// y le toca «Daño recibido». Los peligros del escenario (pinchos, ácido, lava...) y el duelo amistoso no cambian, y un
+    /// golpe que ya llega con 0 (lo ignora el juego) tampoco.
+    /// </summary>
+    private static void TakeDamagePrefix(HazardType hazardType, int damageAmount) {
         _lastHazard = hazardType;
         _lastHazardAt = Time.unscaledTime;
+        var scale = damageAmount > 0 && _instance != null && _instance._session != null && !FriendlyDuel.HitInProgress &&
+                    hazardType is HazardType.NON_HAZARD or HazardType.ENEMY or HazardType.EXPLOSION;
+        _scaleHitUntil = scale ? Time.unscaledTime + ScaleHitWindow : -1f;
+    }
+
+    private static Exception TakeDamageFinalizer(Exception __exception) {
+        if (__exception != null) {
+            _scaleHitUntil = -1f;
+        }
+
+        return __exception;
+    }
+
+    /// <summary>
+    /// «Daño recibido»: la vida que resta un golpe de enemigo (la primera llamada de <c>TakeDamage</c>; la segunda, del
+    /// sobrante de las máscaras azules, ya cuenta). Lo que no llega a una máscara se acumula para el golpe siguiente: con
+    /// 0,5× los golpes de 1 quitan una máscara cada dos; con 1,5×, uno quita 1 y el siguiente 2. Con 0 el golpe se recibe
+    /// igual (retroceso e invulnerabilidad: si no, el enemigo volvería a pegar al frame siguiente) pero sin quitar vida.
+    /// </summary>
+    private static bool TakeHealthPrefix(ref int amount) {
+        if (_scaleHitUntil < 0f || Time.unscaledTime > _scaleHitUntil) {
+            return true;
+        }
+
+        _scaleHitUntil = -1f;
+        try {
+            var multiplier = HostSettings.DamageTaken;
+            if (amount <= 0 || amount >= 9999 || Mathf.Approximately(multiplier, 1f)) {
+                return true;
+            }
+
+            var exact = amount * multiplier + _damageCarry;
+            var whole = Mathf.FloorToInt(exact + 0.001f);
+            _damageCarry = Mathf.Max(0f, exact - whole);
+            if (whole <= 0) {
+                Log.Info($"Daño recibido {multiplier:0.##}×: un golpe de {amount} no quita vida (se acumula {_damageCarry:0.##})");
+                return false;
+            }
+
+            amount = whole;
+        } catch (Exception e) {
+            Log.Error("Al escalar el daño recibido (se recibe como siempre)", e);
+        }
+
+        return true;
     }
 
     /// <summary>Hornet iba a morir: si puede, cae en su lugar. Un fallo aquí deja morir como siempre.</summary>
@@ -1013,7 +1080,7 @@ internal sealed partial class Revive {
             hero.AnimCtrl.PlayClipForced(clip);
             _wakeUntil = Time.unscaledTime + duration;
             Log.Info($"Se levanta ({byName}): vida {pd.health}, invulnerable {seconds:0} s, animación {duration:0.0} s{(full ? ", por el banco" : string.Empty)}");
-            Notice.Show(Lang.F("{0} te levantó", "{0} revived you", byName));
+            Notice.Info(Lang.F("{0} te levantó", "{0} revived you", byName));
         } catch (Exception e) {
             Log.Error("Al levantarse", e);
             FinishWake(true);
@@ -1123,7 +1190,7 @@ internal sealed partial class Revive {
             text += Lang.F(" (en {0})", " (in {0})", Zones.Name(vitals.Zone));
         }
 
-        Notice.Show(text, DownedNoticeSeconds);
+        Notice.Info(text, DownedNoticeSeconds);
     }
 
     /// <summary>Resumen para el registro de pruebas.</summary>

@@ -78,6 +78,9 @@ internal sealed class FriendlyDuel {
 
     public static FriendlyDuel Active { get; private set; }
 
+    /// <summary>Si el golpe que se está recibiendo es del duelo (siempre de una máscara, sin «Daño recibido»).</summary>
+    public static bool HitInProgress { get; private set; }
+
     public ushort Opponent => _opponent;
 
     /// <summary>Quién retó a este jugador (sin contestar todavía), o 0.</summary>
@@ -261,7 +264,7 @@ internal sealed class FriendlyDuel {
             case Decline:
                 if (_invited == from.Id) {
                     _invited = 0;
-                    Notice.Show(Lang.F("{0} no aceptó el duelo", "{0} declined the duel", name), 3f);
+                    Notice.Info(Lang.F("{0} no aceptó el duelo", "{0} declined the duel", name), 3f);
                 }
 
                 break;
@@ -304,7 +307,7 @@ internal sealed class FriendlyDuel {
 
         Log.Info($"Duelo: termina ({notice ?? "sin aviso"}); vida devuelta {taken}");
         if (notice != null) {
-            Notice.Show(notice, 4f);
+            Notice.Info(notice, 4f);
         }
     }
 
@@ -375,7 +378,13 @@ internal sealed class FriendlyDuel {
         // El golpe viene del cuerpo del rival tal como se ve en este PC (el juego mira su posición y su capa)
         var source = _players?.AvatarBody(from.Id) ?? hero.gameObject;
         var before = pd.health;
-        hero.TakeDamage(source, side, 1, HazardType.ENEMY);
+        HitInProgress = true;
+        try {
+            hero.TakeDamage(source, side, 1, HazardType.ENEMY);
+        } finally {
+            HitInProgress = false;
+        }
+
         var lost = Mathf.Max(0, before - pd.health);
         _taken += lost;
         if (lost > 0) {
