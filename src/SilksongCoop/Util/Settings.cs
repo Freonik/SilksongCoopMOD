@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using BepInEx;
 using Newtonsoft.Json;
 
@@ -7,8 +8,9 @@ namespace SilksongCoop.Util;
 
 /// <summary>
 /// Ajustes del jugador, en <c>SilksongCoop.settings.json</c> junto al registro. Solo lo que el menú recuerda: el nombre,
-/// el último puerto, la última dirección y la clave de personaje (que identifica al jugador en los mundos de otros hosts).
-/// El código de la partida no se guarda nunca.
+/// el último puerto, la última dirección, las partidas recientes y la clave de personaje (que identifica al jugador en los
+/// mundos de otros hosts). El código de la partida solo se guarda en las partidas recientes (para volver con un clic), nunca
+/// va al registro.
 /// </summary>
 internal sealed class Settings {
     public const string FileName = "SilksongCoop.settings.json";
@@ -48,6 +50,27 @@ internal sealed class Settings {
 
     /// <summary>Volumen en % del sonido de revivir en este PC (uno de <see cref="Game.Features.ReviveAudio.VolumeSteps"/>; 100 = el del juego, sin añadir nada).</summary>
     public int ReviveVolume = 100;
+
+    /// <summary>
+    /// Quién puede entrar por Steam en las partidas que hosteas: <see cref="SteamAccessFriends"/> (cualquier amigo de Steam,
+    /// con «Unirse» en su lista de amigos o en el menú Multijugador), <see cref="SteamAccessInvited"/> (solo quien invites
+    /// desde la pausa) o <see cref="SteamAccessNobody"/> (la partida no se abre por Steam, solo por dirección y código).
+    /// Sin Steam no hace nada.
+    /// </summary>
+    public int SteamAccess = SteamAccessFriends;
+
+    public const int SteamAccessFriends = 0;
+    public const int SteamAccessInvited = 1;
+    public const int SteamAccessNobody = 2;
+
+    /// <summary>
+    /// Las últimas partidas por dirección en las que entró este jugador (la más reciente primero, hasta
+    /// <see cref="MaxRecentGames"/>), para volver con un clic sin escribir otra vez la dirección ni el código. Solo se
+    /// guardan en este archivo: no van al registro ni a la red. Las de Steam no hacen falta: los amigos salen solos.
+    /// </summary>
+    public System.Collections.Generic.List<RecentGame> RecentGames = new();
+
+    public const int MaxRecentGames = 3;
 
     public static Settings Current { get; private set; } = new();
 
@@ -110,8 +133,34 @@ internal sealed class Settings {
 
         ReviveVolume = Game.Features.ReviveAudio.SnapVolume(ReviveVolume);
 
+        if (SteamAccess is < SteamAccessFriends or > SteamAccessNobody) {
+            SteamAccess = SteamAccessFriends;
+        }
+
+        // Un archivo editado a mano: solo entradas completas, con un código válido y no más de las permitidas
+        RecentGames = (RecentGames ?? new System.Collections.Generic.List<RecentGame>())
+            .Where(g => g != null && !string.IsNullOrWhiteSpace(g.Address) && g.Address.Length <= 64 &&
+                        g.Port is > 0 and < 65536 && Net.Crypto.RoomCode.IsValid(Net.Crypto.RoomCode.Normalize(g.RoomCode)))
+            .Take(MaxRecentGames).ToList();
+
         if (CapeColor < 0 || CapeColor >= Game.Features.CapeColor.Count) {
             CapeColor = 0;
         }
     }
+}
+
+/// <summary>Una partida por dirección en la que entró este jugador (ver <see cref="Settings.RecentGames"/>).</summary>
+public sealed class RecentGame {
+    /// <summary>Dirección del host, tal como se escribió.</summary>
+    public string Address = string.Empty;
+
+    public int Port;
+
+    /// <summary>Código de la partida (el host abre un mismo mundo siempre con el mismo).</summary>
+    public string RoomCode = string.Empty;
+
+    /// <summary>Nombre del host, para reconocer la partida en la lista.</summary>
+    public string HostName = string.Empty;
+
+    public DateTime LastPlayed;
 }

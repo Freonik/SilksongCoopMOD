@@ -8,6 +8,7 @@ using SilksongCoop.Game;
 using SilksongCoop.Game.Features;
 using SilksongCoop.Game.World;
 using SilksongCoop.Session;
+using SilksongCoop.Steam;
 using SilksongCoop.Util;
 using UnityEngine;
 using UnityEngine.UI;
@@ -133,6 +134,7 @@ internal sealed class SessionMenu : GameStyledMenu {
     private Text _header;
     private Text _code;
     private MenuButton _showAddress;
+    private MenuButton _inviteSteam;
     private bool _addressVisible;
     private GameObject _codeButtons;
     private MenuButton _showCode;
@@ -516,6 +518,9 @@ internal sealed class SessionMenu : GameStyledMenu {
         _showCode = AddButton(_codeButtons, Lang.T("Mostrar código", "Show code"), ToggleCode);
         AddButton(_codeButtons, Lang.T("Copiar código", "Copy code"), CopyCode);
         _showAddress = AddButton(_codeButtons, Lang.T("Mostrar mi IP", "Show my IP"), ToggleAddress);
+        // En la misma fila y no en otra: una línea más en esta página deja sin alto (invisibles) los textos de arriba. Solo sale
+        // con la sala de Steam abierta (ver Refresh); abre el panel de Steam para invitar a amigos
+        _inviteSteam = AddButton(_codeButtons, Lang.T("Invitar por Steam", "Invite via Steam"), InviteSteamFriends);
         AddSection(main);
         _playersTitle = AddText(main, Lang.T("Jugadores", "Players"), HeadingSize, title: true);
         // La lista de jugadores, a la izquierda dentro de su columna: centradas, unas líneas más largas que otras no se
@@ -854,11 +859,18 @@ internal sealed class SessionMenu : GameStyledMenu {
                 : Lang.T("Código de la partida: ****-****", "Game code: ****-****");
             // La IP de este PC en la red local (para quien entra por dirección), oculta hasta pulsarla como el código. Va en
             // la misma línea: una línea más no cabía en la página y Unity dejaba sin alto (invisibles) los textos de arriba
-            if (_addressVisible) {
+            if (_addressVisible && session.Port == 0) {
+                // Sin puerto abierto la partida solo está por Steam: no hay dirección que dar
+                _code.text += Lang.T("   ·   solo por Steam", "   ·   Steam only");
+            } else if (_addressVisible) {
                 _code.text += Lang.F("   ·   tu IP: {0}, puerto {1}", "   ·   your IP: {0}, port {1}", CoopRunner.LocalAddresses(),
                     session.Port);
             }
             SetButtonText(_showCode, _codeVisible ? Lang.T("Ocultar código", "Hide code") : Lang.T("Mostrar código", "Show code"));
+            var lobbyOpen = SteamLink.Current is { Lobby: not 0 };
+            if (_inviteSteam.gameObject.activeSelf != lobbyOpen) {
+                _inviteSteam.gameObject.SetActive(lobbyOpen);
+            }
         }
 
         var text = new StringBuilder();
@@ -918,6 +930,15 @@ internal sealed class SessionMenu : GameStyledMenu {
 
     /// <summary>Por qué no se pudo volver a abrir la partida (hasta cerrar el panel).</summary>
     private string _reopenError;
+
+    /// <summary>Abre el panel de Steam para invitar a amigos a la sala de la partida.</summary>
+    private static void InviteSteamFriends() {
+        try {
+            SteamLink.Current?.OpenInviteDialog();
+        } catch (Exception e) {
+            Log.Warn($"No se pudo abrir el panel de invitaciones de Steam: {e.GetType().Name}");
+        }
+    }
 
     private void OnLeaveButton() {
         if (CoopRunner.Instance?.Session != null) {

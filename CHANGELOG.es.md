@@ -4,6 +4,10 @@
 
 ## Sin publicar (0.29.0)
 
+- **Steam (opcional):** si juegas con Steam, el host abre una sala y tus amigos lo ven en Multijugador › Unirse ›
+  **Amigos de Steam** (o entran desde Steam); en la pausa, **Invitar por Steam**. En la página Hostear eliges quién
+  puede entrar por Steam: amigos, solo invitados o nadie. Sin Steam (o con GOG) todo sigue por dirección y código.
+- **Partidas recientes:** en Unirse, vuelve de un clic a las últimas partidas en las que entraste por dirección.
 - **Ponerse al nivel del host, sentado en un banco:** en Pausa › Multijugador › Compañeros, un invitado puede igualar
   su personaje al del host (máscaras, seda, aguja, habilidades, blasones y herramientas); antes ve un resumen y confirma.
   **Deshacer** lo deja como estaba. El host puede no permitirlo. Sustituye a la opción «Personaje nuevo: al nivel del

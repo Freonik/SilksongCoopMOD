@@ -12,6 +12,7 @@ using SilksongCoop.Net.Crypto;
 using SilksongCoop.Net.Transport;
 using SilksongCoop.Plugin;
 using SilksongCoop.Session;
+using SilksongCoop.Steam;
 using SilksongCoop.UI;
 using SilksongCoop.Util;
 using UnityEngine;
@@ -63,6 +64,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     public FriendlyDuel Duel { get; } = new();
 
     public SharedScenes StoryScenes { get; } = new();
+
+    /// <summary>Dónde se juega y con cuántos, en la presencia de Steam.</summary>
+    public SteamPresence Presence { get; } = new();
 
     public PartnerConversations Conversations { get; } = new();
     public DeliveryEscort Deliveries { get; } = new();
@@ -369,15 +373,31 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Hostea en <paramref name="port"/>. Con <paramref name="roomCode"/> nulo se genera uno al azar.</summary>
     public bool Host(string name, int port, string roomCode = null) {
         Leave();
-        UdpTransport udp;
+        // Por dirección y, con Steam, también por Steam: cada invitado entra por la que pueda. Los dos comparten los búferes
+        var pool = new BufferPool(NetConstants.MaxDatagramSize);
+        // Con «Nadie» en «Partidas por Steam» no se escucha por Steam ni se abre sala
+        var access = Settings.Current.SteamAccess;
+        var steam = access == Settings.SteamAccessNobody ? null : SteamLink.Platform;
+        UdpTransport udp = null;
         try {
-            udp = new UdpTransport(port, new BufferPool(NetConstants.MaxDatagramSize));
+            udp = new UdpTransport(port, pool);
+            udp.Error += message => Log.Warn($"Red: {message}");
         } catch (SocketException e) {
-            SetStatus($"No se pudo abrir el puerto {port}: {e.Message}", $"Couldn't open port {port}: {e.Message}");
-            return false;
+            if (steam == null) {
+                SetStatus($"No se pudo abrir el puerto {port}: {e.Message}", $"Couldn't open port {port}: {e.Message}");
+                return false;
+            }
+
+            // Por Steam se puede hostear igual: solo que nadie entrará por dirección
+            Log.Warn($"No se pudo abrir el puerto {port} ({e.Message}): la partida se abre solo por Steam");
         }
 
-        udp.Error += message => Log.Warn($"Red: {message}");
+        ITransport transport = udp;
+        if (steam != null) {
+            var peers = new PeerTransport(steam, pool);
+            transport = udp != null ? new CompositeTransport(udp, peers) : peers;
+        }
+
         var code = roomCode != null ? RoomCode.Normalize(roomCode) : null;
         if (code == null || !RoomCode.IsValid(code)) {
             // Un código mal escrito (o uno viejo guardado en el mundo) dejaba una partida a la que nadie podía unirse
@@ -387,12 +407,52 @@ internal sealed class CoopRunner : MonoBehaviour {
 
             code = RoomCode.Generate();
         }
-        Session = GameSession.Host(udp, code, GameSession.CleanName(name), CurrentScene(), CoopPlugin.SessionVersion, Log.Info,
+        Session = GameSession.Host(transport, code, GameSession.CleanName(name), CurrentScene(), CoopPlugin.SessionVersion, Log.Info,
             threaded: true);
         Wire(Session);
+        if (steam != null) {
+            OpenSteamLobby(steam, code, name, access == Settings.SteamAccessFriends);
+        }
+
         // Sin el código: el registro lo adjunta el jugador a sus reportes
-        SetStatus($"Partida abierta en el puerto {port}", $"Game open on port {port}");
+        SetStatus(udp != null ? $"Partida abierta en el puerto {port}" : "Partida abierta solo por Steam",
+            udp != null ? $"Game open on port {port}" : "Game open on Steam only");
         return true;
+    }
+
+    // Datos de la sala de Steam del host: con ellos el que entra sabe a quién conectarse y con qué código
+    private const string LobbyKeyMod = "sscoop";
+    private const string LobbyKeyVersion = "version";
+    private const string LobbyKeyCode = "code";
+    private const string LobbyKeyHost = "host";
+    private const string LobbyKeyName = "name";
+
+    /// <summary>
+    /// Sala de Steam solo para amigos con los datos para entrar: los amigos ven «Unirse» en Steam y la partida en el menú
+    /// Multijugador, y el host puede invitarlos desde la pausa. Con «Solo invitados» la sala es privada.
+    /// </summary>
+    private void OpenSteamLobby(ISteamPlatform steam, string code, string name, bool friendsCanJoin) {
+        var session = Session;
+        steam.CreateLobby(friendsCanJoin, lobby => {
+            if (lobby == 0) {
+                return;
+            }
+
+            // La partida se cerró antes de que Steam creara la sala
+            if (Session != session) {
+                steam.LeaveLobby();
+                return;
+            }
+
+            steam.SetLobbyData(LobbyKeyMod, "1");
+            steam.SetLobbyData(LobbyKeyVersion, CoopPlugin.SessionVersion);
+            steam.SetLobbyData(LobbyKeyCode, code);
+            steam.SetLobbyData(LobbyKeyHost, steam.LocalId.ToString());
+            steam.SetLobbyData(LobbyKeyName, GameSession.CleanName(name));
+            Log.Info(friendsCanJoin
+                ? "Sala de Steam abierta: los amigos pueden unirse desde Steam o desde el menú Multijugador"
+                : "Sala de Steam privada abierta: solo entra quien reciba una invitación");
+        });
     }
 
     /// <summary>Se une a la partida de <paramref name="address"/>.</summary>
@@ -428,12 +488,184 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         transport.Error += message => Log.Warn($"Red: {message}");
+        _lastJoin = new JoinTarget { Address = address.Trim(), Port = port, RoomCode = code };
         Session = GameSession.Join(transport, new IPEndPoint(ip, port), code, GameSession.CleanName(name),
             CoopPlugin.SessionVersion, Log.Info, threaded: true);
         Wire(Session);
         // Sin la IP: el estado va al registro
         SetStatus("Conectando con el host...", "Connecting to the host...");
         return true;
+    }
+
+    /// <summary>A qué partida se está uniendo este jugador (para apuntarla en las recientes cuando entre).</summary>
+    private sealed class JoinTarget {
+        public string Address;
+        public int Port;
+        public string RoomCode;
+
+        /// <summary>Por Steam: la cuenta del host (0: por dirección).</summary>
+        public ulong SteamHost;
+    }
+
+    private JoinTarget _lastJoin;
+
+    /// <summary>
+    /// Apunta la partida por dirección en la que acaba de entrar este invitado en «Partidas recientes» (la primera de la
+    /// lista; la misma dirección y puerto se sustituye). Por Steam no hace falta: los amigos salen solos. Solo va al archivo
+    /// de ajustes: ni la dirección ni el código llegan al registro.
+    /// </summary>
+    private void RememberRecentGame(GameSession session) {
+        var target = _lastJoin;
+        if (session.IsHost || target == null || target.SteamHost != 0 || string.IsNullOrEmpty(target.Address)) {
+            return;
+        }
+
+        try {
+            var host = session.Players.FirstOrDefault(p => p.Id == GameSession.HostPlayerId);
+            var list = Settings.Current.RecentGames ??= new System.Collections.Generic.List<RecentGame>();
+            list.RemoveAll(g => g == null || g.Address == target.Address && g.Port == target.Port);
+            list.Insert(0, new RecentGame {
+                Address = target.Address, Port = target.Port, RoomCode = RoomCode.Normalize(target.RoomCode),
+                HostName = host?.Name ?? string.Empty, LastPlayed = DateTime.UtcNow
+            });
+            while (list.Count > Settings.MaxRecentGames) {
+                list.RemoveAt(list.Count - 1);
+            }
+
+            Settings.Save();
+            Log.Info("Partida apuntada en las recientes");
+        } catch (Exception e) {
+            Log.Warn($"No se pudo apuntar la partida en las recientes: {e.Message}");
+        }
+    }
+
+    /// <summary>Sala de Steam a la que pidió unirse estando en otra partida o en el juego: se entra al volver al menú.</summary>
+    private ulong _pendingLobby;
+
+    private ISteamPlatform _steamWatched;
+    private bool _commandLineChecked;
+
+    /// <summary>Se une a la partida de esa sala de Steam (la de un amigo, desde el menú, una invitación o «Unirse»).</summary>
+    public void JoinSteamLobby(ulong lobby, string name) {
+        var steam = SteamLink.Platform;
+        if (steam == null) {
+            SetStatus("Steam no está disponible", "Steam isn't available");
+            return;
+        }
+
+        Leave();
+        SetStatus("Entrando en la partida de Steam...", "Joining the Steam game...");
+        steam.JoinLobby(lobby, result => {
+            if (Session != null) {
+                return;
+            }
+
+            if (result != LobbyJoinResult.Ok) {
+                SetStatus(result switch {
+                    LobbyJoinResult.NotAllowed => "Esa partida es solo con invitación: pide al host que te invite desde el juego (Pausa > Multijugador)",
+                    LobbyJoinResult.Full => "La partida de Steam está llena",
+                    LobbyJoinResult.Gone => "Esa partida de Steam ya no está abierta",
+                    _ => "No se pudo entrar en la partida de Steam"
+                }, result switch {
+                    LobbyJoinResult.NotAllowed => "That game is invite-only: ask the host to invite you from the game (Pause > Multiplayer)",
+                    LobbyJoinResult.Full => "The Steam game is full",
+                    LobbyJoinResult.Gone => "That Steam game isn't open anymore",
+                    _ => "Couldn't join the Steam game"
+                });
+                Notice.Show(Status, 8f);
+                return;
+            }
+
+            var version = steam.GetLobbyData(LobbyKeyVersion);
+            if (steam.GetLobbyData(LobbyKeyMod) != "1" || !ulong.TryParse(steam.GetLobbyData(LobbyKeyHost), out var host)) {
+                steam.LeaveLobby();
+                SetStatus("Esa partida de Steam no es de SilksongCoop", "That Steam game isn't a SilksongCoop game");
+                return;
+            }
+
+            if (version != CoopPlugin.SessionVersion) {
+                steam.LeaveLobby();
+                SetStatus($"El host tiene la versión {version} y tú la {CoopPlugin.SessionVersion}: todos necesitan la misma",
+                    $"The host has version {version} and you have {CoopPlugin.SessionVersion}: everyone needs the same one");
+                return;
+            }
+
+            StartJoinSteam(host, steam.GetLobbyData(LobbyKeyCode), name);
+        });
+    }
+
+    /// <summary>Se conecta por Steam a la cuenta del host. Los mensajes son los del mod, cifrados con el código igual que por UDP.</summary>
+    private bool StartJoinSteam(ulong host, string roomCode, string name) {
+        var steam = SteamLink.Platform;
+        if (steam == null) {
+            SetStatus("Steam no está disponible", "Steam isn't available");
+            return false;
+        }
+
+        var code = RoomCode.Normalize(roomCode ?? string.Empty);
+        if (!RoomCode.IsValid(code)) {
+            steam.LeaveLobby();
+            SetStatus("La partida de Steam no tiene un código válido", "The Steam game doesn't have a valid code");
+            return false;
+        }
+
+        steam.Expect(host);
+        var transport = new PeerTransport(steam);
+        _lastJoin = new JoinTarget { RoomCode = code, SteamHost = host };
+        Session = GameSession.Join(transport, transport.EndPointOf(host), code, GameSession.CleanName(name),
+            CoopPlugin.SessionVersion, Log.Info, threaded: true);
+        Wire(Session);
+        SetStatus("Conectando por Steam...", "Connecting through Steam...");
+        return true;
+    }
+
+    /// <summary>
+    /// Steam una vez por frame: sus avisos, la petición de unirse (invitación o «Unirse» de la lista de amigos) y la sala
+    /// con la que se abrió el juego desde Steam (+connect_lobby).
+    /// </summary>
+    private void UpdateSteam() {
+        var steam = SteamLink.Platform;
+        if (steam == null) {
+            return;
+        }
+
+        if (_steamWatched != steam) {
+            _steamWatched = steam;
+            steam.JoinRequested += OnSteamJoinRequested;
+        }
+
+        steam.Update();
+        if (!CoopSaves.CanStart) {
+            return;
+        }
+
+        if (!_commandLineChecked) {
+            _commandLineChecked = true;
+            var args = Environment.GetCommandLineArgs();
+            var at = Array.IndexOf(args, "+connect_lobby");
+            if (at >= 0 && at + 1 < args.Length && ulong.TryParse(args[at + 1], out var lobby)) {
+                Log.Info("El juego se abrió desde Steam para unirse a la partida de un amigo");
+                _pendingLobby = lobby;
+            }
+        }
+
+        if (_pendingLobby != 0 && Session == null) {
+            var lobby = _pendingLobby;
+            _pendingLobby = 0;
+            JoinSteamLobby(lobby, Settings.Current.PlayerName);
+        }
+    }
+
+    private void OnSteamJoinRequested(ulong lobby) {
+        if (Session != null && SteamLink.Platform?.Lobby == lobby) {
+            return;
+        }
+
+        _pendingLobby = lobby;
+        if (Session != null || !CoopSaves.CanStart) {
+            Notice.Show(Lang.T("Para unirte a la partida de tu amigo, sal al menú principal: entrarás solo",
+                "To join your friend's game, go back to the main menu: you'll join automatically"), 8f);
+        }
     }
 
     /// <summary>
@@ -511,8 +743,16 @@ internal sealed class CoopRunner : MonoBehaviour {
         Curse.Detach();
         Enemies.Detach();
         HostSettings.Detach();
+        Presence.Detach();
         Log.SessionClock = null;
         session.Dispose();
+        // Fuera también de la sala de Steam del host (si la hay)
+        try {
+            SteamLink.Current?.LeaveLobby();
+        } catch (Exception e) {
+            Log.Warn($"No se pudo salir de la sala de Steam: {e.Message}");
+        }
+
         _status = null;
         Log.Info("Sin partida");
     }
@@ -561,7 +801,11 @@ internal sealed class CoopRunner : MonoBehaviour {
         Rumble.Attach(session);
         Lifts.Attach(session);
         MatchHost.Attach(session);
-        session.Connected += () => SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
+        Presence.Attach(session);
+        session.Connected += () => {
+            SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
+            RememberRecentGame(session);
+        };
         session.Disconnected += reason => {
             if (Session != session) {
                 return;
@@ -664,6 +908,13 @@ internal sealed class CoopRunner : MonoBehaviour {
             SceneTravel.Update();
         } catch (Exception e) {
             Log.Error("El viaje entre salas", e);
+        }
+
+        // Steam: avisos, invitaciones y «Unirse» de los amigos. Sin Steam no hace nada
+        try {
+            UpdateSteam();
+        } catch (Exception e) {
+            Log.Error("Steam", e);
         }
 
         // «Multijugador» en la pausa, solo con partida coop
@@ -898,6 +1149,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Revive.UpdateHud(scene);
         } catch (Exception e) {
             Log.Error("Los textos de caer y revivir", e);
+        }
+
+        try {
+            Presence.Update();
+        } catch (Exception e) {
+            Log.Error("La presencia de Steam", e);
         }
 
         if (_closing != null && _closing == Session) {

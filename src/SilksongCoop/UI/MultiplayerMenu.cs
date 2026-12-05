@@ -6,6 +6,7 @@ using GlobalEnums;
 using SilksongCoop.Game;
 using SilksongCoop.Game.World;
 using SilksongCoop.Net.Crypto;
+using SilksongCoop.Steam;
 using SilksongCoop.Util;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -16,7 +17,7 @@ namespace SilksongCoop.UI;
 /// <summary>
 /// Menú "Multijugador" del menú principal: botón bajo "Iniciar partida" (copia del botón del juego) y pantalla con páginas:
 /// inicio (nombre, estado y salir de la partida), hostear (elegir el mundo coop y el puerto), crear un mundo nuevo o desde
-/// una partida, borrar un mundo y unirse (dirección, puerto y código).
+/// una partida, borrar un mundo y unirse (dirección, puerto y código, o con un amigo de Steam o una partida reciente).
 /// <para>
 /// Al hostear se elige un mundo y se abre la partida con él; al unirse, el mundo del host llega solo y se entra en él sin
 /// pasar por «Iniciar partida». Las partidas normales del juego nunca se tocan.
@@ -32,6 +33,11 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private const int FromSavePage = 4;
     private const int ConfirmPage = 5;
     private const int ReportPage = 6;
+    private const int FriendsPage = 7;
+    private const int RecentPage = 8;
+
+    /// <summary>Cuántos amigos de Steam con partida caben en su página.</summary>
+    private const int MaxFriendRows = 4;
 
     private static MenuButton _mainMenuButton;
 
@@ -61,6 +67,13 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private Text _confirmText;
     private CoopWorldInfo _deleteTarget;
     private bool _joinTried;
+    private MenuButton _steamAccessButton;
+    private GameObject _joinShortcuts;
+    private MenuButton _friendsButton;
+    private MenuButton _recentButton;
+    private GameObject _friendList;
+    private Text _friendsStatus;
+    private GameObject _recentList;
     private bool _hiddenForWorld;
     private Text _codeText;
     private GameObject _codeRow;
@@ -188,6 +201,9 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         var hostButtons = AddRow(host, "WorldButtons", 84, 30);
         AddButton(hostButtons, Lang.T("Nuevo mundo", "New world"), () => ShowPage(NewWorldPage), 34, 480);
         AddButton(hostButtons, Lang.T("Desde una partida", "From a save"), () => ShowPage(FromSavePage), 34, 560);
+        // Quién entra por Steam en las partidas que hosteas. Sin Steam el botón no sale (ver OnPageShowing). Va en esta fila y
+        // no en otra: una fila más no cabe en la página
+        _steamAccessButton = AddButton(hostButtons, SteamAccessLabel(), CycleSteamAccess, 34, 520);
         _hostStatus = AddText(host, string.Empty, 32);
 
         var newWorld = NewPage(NewWorldPage);
@@ -226,7 +242,27 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         AddButton(join, Lang.T("Pegar dirección y código", "Paste address and code"), PasteInvite, 34);
         AddSpace(join, 10);
         AddButton(join, Lang.T("Unirse", "Join"), JoinGame);
+        // Atajos en una fila (cada lista tiene su página: juntas con los campos no caben): los amigos de Steam con partida
+        // abierta y las últimas partidas por dirección. Cada botón solo sale si tiene algo (ver OnPageShowing)
+        _joinShortcuts = AddRow(join, "JoinShortcuts", 84, 30);
+        _friendsButton = AddButton(_joinShortcuts, Lang.T("Amigos de Steam", "Steam friends"), () => ShowPage(FriendsPage), 34, 520);
+        _recentButton = AddButton(_joinShortcuts, Lang.T("Partidas recientes", "Recent games"), () => ShowPage(RecentPage), 34, 520);
         _joinStatus = AddText(join, string.Empty, 34);
+
+        var friends = NewPage(FriendsPage);
+        AddText(friends, Lang.T("Amigos de Steam con una partida abierta. También pueden invitarte desde Steam.",
+            "Steam friends with an open game. They can also invite you from Steam."), 36);
+        AddSpace(friends, 10);
+        _friendList = NewBox(friends, "SteamFriends");
+        AddSpace(friends, 10);
+        AddButton(friends, Lang.T("Actualizar", "Refresh"), RefreshSteamFriends, 34);
+        _friendsStatus = AddText(friends, string.Empty, 34);
+
+        var recent = NewPage(RecentPage);
+        AddText(recent, Lang.T("Las últimas partidas por dirección en las que entraste: se vuelve con un clic.",
+            "The last games you joined by address: rejoin with one click."), 36);
+        AddSpace(recent, 10);
+        _recentList = NewBox(recent, "RecentGames");
 
         BuildReportPage(ReportPage);
         ShowPage(StartPage, instant: true);
@@ -272,6 +308,8 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
             UIManager.instance.StartCoroutine(LeaveRoutine());
         } else if (CurrentPage is NewWorldPage or FromSavePage or ConfirmPage) {
             ShowPage(HostPage);
+        } else if (CurrentPage is FriendsPage or RecentPage) {
+            ShowPage(JoinPage);
         } else {
             ShowPage(StartPage);
         }
@@ -288,10 +326,20 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     protected override void OnPageShowing(int page) {
         if (page == HostPage) {
             _hostStatus.text = string.Empty;
+            // Sin Steam, la opción no sale
+            _steamAccessButton.gameObject.SetActive(SteamLink.Available);
+            SetButtonText(_steamAccessButton, SteamAccessLabel());
             RebuildWorldList();
         } else if (page == JoinPage) {
             _joinStatus.text = string.Empty;
             _joinTried = false;
+            _friendsButton.gameObject.SetActive(SteamLink.Available);
+            _recentButton.gameObject.SetActive(RecentGames().Count > 0);
+            _joinShortcuts.SetActive(_friendsButton.gameObject.activeSelf || _recentButton.gameObject.activeSelf);
+        } else if (page == FriendsPage) {
+            RefreshSteamFriends();
+        } else if (page == RecentPage) {
+            RefreshRecentGames();
         } else if (page == NewWorldPage) {
             _newStatus.text = string.Empty;
         } else if (page == FromSavePage) {
@@ -579,6 +627,122 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         // El código no se guarda: se borra del campo en cuanto se usa. La página se queda mostrando el estado hasta entrar
         _joinCode.text = string.Empty;
         _joinTried = true;
+    }
+
+    // =====================================================================================================
+    // Steam y partidas recientes
+    // =====================================================================================================
+
+    private static string SteamAccessLabel() => Settings.Current.SteamAccess switch {
+        Settings.SteamAccessInvited => Lang.T("Steam: Solo invitados", "Steam: Invited only"),
+        Settings.SteamAccessNobody => Lang.T("Steam: Nadie", "Steam: Nobody"),
+        _ => Lang.T("Steam: Amigos", "Steam: Friends")
+    };
+
+    /// <summary>
+    /// «Partidas por Steam»: quién entra por Steam en las partidas que hosteas (Amigos, Solo invitados, Nadie). Se guarda
+    /// en los ajustes y vale para la próxima partida que se abra.
+    /// </summary>
+    private void CycleSteamAccess() {
+        Settings.Current.SteamAccess = (Settings.Current.SteamAccess + 1) % 3;
+        Settings.Save();
+        SetButtonText(_steamAccessButton, SteamAccessLabel());
+        _hostStatus.text = Settings.Current.SteamAccess switch {
+            Settings.SteamAccessInvited => Lang.T("Solo entra por Steam quien invites desde la pausa.", "Only the people you invite from the pause menu can join through Steam."),
+            Settings.SteamAccessNobody => Lang.T("La partida no se abre por Steam: solo por dirección y código.", "The game isn't opened on Steam: only by address and code."),
+            _ => Lang.T("Tus amigos de Steam pueden unirse desde su lista de amigos o desde este menú.", "Your Steam friends can join from their friends list or from this menu.")
+        };
+    }
+
+    /// <summary>Amigos de Steam que tienen una partida de SilksongCoop abierta (sin Steam, la lista queda vacía).</summary>
+    private void RefreshSteamFriends() {
+        Clear(_friendList);
+        _friendsStatus.text = string.Empty;
+        var steam = SteamLink.Platform;
+        System.Collections.Generic.List<SteamFriendGame> games;
+        try {
+            games = steam != null ? steam.FriendGames() : new System.Collections.Generic.List<SteamFriendGame>();
+        } catch (Exception e) {
+            // Sin los nombres: la lista de amigos no va al registro
+            Log.Warn($"No se pudo leer la lista de amigos de Steam: {e.GetType().Name}");
+            games = new System.Collections.Generic.List<SteamFriendGame>();
+        }
+
+        foreach (var game in games.Take(MaxFriendRows)) {
+            var lobby = game.Lobby;
+            AddButton(_friendList, Lang.F("Unirse a {0}", "Join {0}", game.Name), () => JoinSteam(lobby), 34, 1000);
+        }
+
+        if (games.Count == 0) {
+            AddText(_friendList, Lang.T("Ningún amigo tiene una partida abierta.", "No friend has a game open."), 32);
+        }
+
+        if (CurrentPage == FriendsPage) {
+            SelectFirst();
+        }
+    }
+
+    private void JoinSteam(ulong lobby) {
+        if (Busy) {
+            return;
+        }
+
+        SaveFields();
+        if (!CoopSaves.CanStart) {
+            _friendsStatus.text = Lang.T("Únete desde el menú principal", "Join from the main menu");
+            return;
+        }
+
+        Coop.JoinSteamLobby(lobby, PlayerName());
+        // La página de unirse muestra el estado hasta entrar (ShowPage la deja limpia: el intento se marca después)
+        ShowPage(JoinPage);
+        _joinTried = true;
+    }
+
+    /// <summary>Las partidas por dirección guardadas que siguen siendo válidas (la más reciente primero).</summary>
+    private static System.Collections.Generic.List<RecentGame> RecentGames() =>
+        (Settings.Current.RecentGames ?? new System.Collections.Generic.List<RecentGame>())
+        .Where(g => g != null && !string.IsNullOrEmpty(g.Address) && RoomCode.IsValid(RoomCode.Normalize(g.RoomCode)))
+        .Take(Settings.MaxRecentGames).ToList();
+
+    /// <summary>
+    /// «Partidas recientes»: un botón por cada una (la más reciente arriba). Se enseña el nombre del host y no su
+    /// dirección: lo que se ve en una pantalla compartida no debe dar acceso a la partida.
+    /// </summary>
+    private void RefreshRecentGames() {
+        Clear(_recentList);
+        var recent = RecentGames();
+        foreach (var game in recent) {
+            var target = game;
+            var who = string.IsNullOrEmpty(game.HostName) ? target.Address : game.HostName;
+            AddButton(_recentList, Lang.F("Volver con {0}", "Rejoin {0}", who), () => JoinRecent(target), 34, 1000);
+        }
+
+        if (recent.Count == 0) {
+            AddText(_recentList, Lang.T("Aún no has entrado en ninguna partida por dirección.", "You haven't joined any game by address yet."), 32);
+        }
+
+        if (CurrentPage == RecentPage) {
+            SelectFirst();
+        }
+    }
+
+    private void JoinRecent(RecentGame game) {
+        if (Busy) {
+            return;
+        }
+
+        _joinAddress.text = game.Address;
+        _joinPort.text = game.Port.ToString();
+        var code = RoomCode.Normalize(game.RoomCode);
+        _joinCode.text = code.Substring(0, RoomCode.Length / 2) + "-" + code.Substring(RoomCode.Length / 2);
+        JoinGame();
+        // ShowPage limpia el estado de la página de unirse: se conserva lo que dejó el intento (el motivo si falló)
+        var status = _joinStatus.text;
+        var tried = _joinTried;
+        ShowPage(JoinPage);
+        _joinStatus.text = status;
+        _joinTried = tried;
     }
 
     /// <summary>Abre en el explorador la carpeta de los mundos coop (la crea si aún no existe).</summary>

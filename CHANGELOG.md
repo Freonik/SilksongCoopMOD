@@ -4,6 +4,11 @@
 
 ## Unreleased (0.29.0)
 
+- **Steam (optional):** if you play with Steam, the host opens a lobby and your friends see it in Multiplayer › Join ›
+  **Steam friends** (or join from Steam); in the pause menu, **Invite via Steam**. On the Host page you choose who can
+  join through Steam: friends, invited only or nobody. Without Steam (or on GOG) everything still works by address and
+  code.
+- **Recent games:** on the Join page, rejoin with one click the last games you joined by address.
 - **Match the host's level, sitting at a bench:** in Pause › Multiplayer › Partners, a guest can bring their
   character up to the host's (masks, silk, needle, abilities, crests and tools); a summary is shown first to confirm.
   **Undo** puts it back. The host can disallow it. Replaces the "New character: at the host's level" option on the join

@@ -26,6 +26,20 @@ public static class Coop {
 
     public static void Leave() => CoopRunner.Instance?.Leave();
 
+    /// <summary>
+    /// Quién entra por Steam en las partidas que este PC hostea: 0 amigos, 1 solo invitados, 2 nadie. Es el ajuste del menú
+    /// Multijugador; vale para la próxima partida que se abra.
+    /// </summary>
+    public static void SetSteamAccess(int access) {
+        Settings.Current.SteamAccess = access is >= Settings.SteamAccessFriends and <= Settings.SteamAccessNobody
+            ? access
+            : Settings.SteamAccessFriends;
+        Settings.Save();
+    }
+
+    /// <summary>Se une por Steam a la partida de esa sala (la de un amigo). El resultado queda en el estado del mod.</summary>
+    public static void JoinSteamLobby(ulong lobby, string name) => CoopRunner.Instance?.JoinSteamLobby(lobby, name);
+
     // =====================================================================================================
     // Mundos coop
     // =====================================================================================================
