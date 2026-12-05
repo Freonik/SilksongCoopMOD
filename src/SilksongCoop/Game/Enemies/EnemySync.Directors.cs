@@ -60,10 +60,45 @@ internal sealed partial class EnemySync {
     /// que rebota con su física. Cada PC las ponía en otro sitio y las bolas iban por otro lado: ahora las lleva el PC de
     /// la jefa y lo que lanzan va donde va en ese PC.
     /// </summary>
-    private static readonly (string Prefix, string Boss)[] GuidedRoomDirectors = {
-        ("FW Pin Projectile", "First Weaver"), ("FW Loose Pin", "First Weaver"), ("First Weaver Blast", "First Weaver"),
-        ("Spinner BellShot", "Spinner Boss")
+    /// <para>
+    /// Los demás (sala, comienzo del nombre; «*» es el jefe de la sala, el de más vida con estados de calma):
+    /// todos reciben órdenes del jefe y deciden con azar o con la Hornet de su PC.
+    /// <list type="bullet">
+    /// <item>Bestia Campana (Bone_05): campanas que caen («BoneBeast DropBell», X al azar y rebote) y las que lanza
+    /// («BoneBeast AtkBell»).</item>
+    /// <item>Ciempiés de Bellway (Bellway_Centipede_Arena): las campanas que caen («DropBell N»).</item>
+    /// <item>Rey Calavera (Bonetown_boss, Bone_15): «Boulders Battle» elige la roca cerca de la Hornet y cada
+    /// «Bone_Boulder SK» espera al azar.</item>
+    /// <item>Conductor (Ward_02): lanzas («Ward Boss Spear», X de la Hornet ± azar) y cadáveres lanzados («Ward Corpse
+    /// Projectile», velocidad al azar).</item>
+    /// <item>Cuarto Coro (Bone_East_08): rocas de lava («Rocks L/M/R» eligen punto y espera al azar; «SG Lava Rock»
+    /// caída y giro al azar).</item>
+    /// <item>Voltvyrm (Coral_29): rayos («Bolt N», posición, giro y espera al azar).</item>
+    /// <item>Bailarines del Trébol (Clover_10): patrones de carga («Pattern», orden barajado) y hoces («Clover Dancer
+    /// Sickle», van hacia la Hornet).</item>
+    /// <item>Trampero (Bone_East_18b): pinchos («Trapper Boss Spike», lado y espera al azar).</item>
+    /// <item>Capataces (Dock_09): cascadas de lava («Lava_Waterfall», espera al azar).</item>
+    /// </list>
+    /// La Gran Madre Seda (Cradle_03) no: sus hilos atrapan a la Hornet de cada PC con su propio disparador.
+    /// </para>
+    private static readonly (string Scene, string Prefix, string Boss)[] GuidedRoomDirectors = {
+        (null, "FW Pin Projectile", "First Weaver"), (null, "FW Loose Pin", "First Weaver"),
+        (null, "First Weaver Blast", "First Weaver"),
+        ("Belltown_Shrine", "Spinner BellShot", "Spinner Boss"),
+        ("Bone_05", "BoneBeast DropBell", "*"), ("Bone_05", "BoneBeast AtkBell", "*"),
+        ("Bellway_Centipede_Arena", "DropBell", "*"),
+        ("Bonetown_boss", "Boulders Battle", "*"), ("Bonetown_boss", "Bone_Boulder SK", "*"),
+        ("Bone_15", "Boulders Battle", "*"), ("Bone_15", "Bone_Boulder SK", "*"),
+        ("Ward_02", "Ward Boss Spear", "*"), ("Ward_02", "Ward Corpse Projectile", "*"),
+        ("Bone_East_08", "Rocks ", "*"), ("Bone_East_08", "SG Lava Rock", "*"),
+        ("Coral_29", "Bolt ", "*"),
+        ("Clover_10", "Pattern", "*"), ("Clover_10", "Clover Dancer Sickle", "*"),
+        ("Bone_East_18b", "Trapper Boss Spike", "*"),
+        ("Dock_09", "Lava_Waterfall", "*")
     };
+
+    /// <summary>En <see cref="GuidedRoomDirectors"/>: el jefe de la sala, sea cual sea su nombre.</summary>
+    private const string RoomBoss = "*";
 
     /// <summary>
     /// Acciones al azar sin resultado que guardar que quien sigue a un director guiado no hace: lo que deciden ya llega
@@ -681,9 +716,10 @@ internal sealed partial class EnemySync {
     }
 
     /// <summary>El jefe que guía a un objeto de la sala de <see cref="GuidedRoomDirectors"/>, o nulo si no lo es.</summary>
-    private static string GuideNameOf(string name) {
-        foreach (var (prefix, boss) in GuidedRoomDirectors) {
-            if (name.StartsWith(prefix, StringComparison.Ordinal)) {
+    private string GuideNameOf(string name) {
+        foreach (var (scene, prefix, boss) in GuidedRoomDirectors) {
+            if (name.StartsWith(prefix, StringComparison.Ordinal) &&
+                (scene == null || _scene.StartsWith(scene, StringComparison.Ordinal))) {
                 return boss;
             }
         }
@@ -691,7 +727,22 @@ internal sealed partial class EnemySync {
         return null;
     }
 
+    private static int HpOf(Enemy enemy) => enemy.Health != null ? enemy.Health.hp : 0;
+
     private Enemy FindGuide(string name) {
+        if (name == RoomBoss) {
+            // El jefe de la sala: el de más vida con estados de calma (vivo)
+            Enemy best = null;
+            foreach (var enemy in _enemies.Values) {
+                if (enemy.Root != null && !enemy.Dead && enemy.CalmStates != null &&
+                    (best == null || HpOf(enemy) > HpOf(best))) {
+                    best = enemy;
+                }
+            }
+
+            return best;
+        }
+
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root != null && enemy.Root.name == name) {
                 return enemy;

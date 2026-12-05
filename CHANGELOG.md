@@ -11,6 +11,11 @@
   didn't come out on the PC that doesn't control the boss; they now come out on every PC, whoever steps on them.
 - **Fixed: the Widow's "Speak" prompt stayed up mid-fight** on the PC of whoever didn't talk to her; talking to her again
   opened the conversation while the boss was attacking.
+- **Fixed: attacks that came out differently on each screen** for more bosses: the Bell Beast's and the centipede's
+  bells, the Skull King's and the Fourth Chorus's rocks, Voltvyrm's lightning, the Conductor's spears and corpses, the
+  Trapper's spikes, the Clover Dancers' sickles and charges, and the Foremen's lava. The PC that controls the boss now
+  decides them and they look the same on every screen.
+- **Fixed: Voltvyrm froze during its introduction** if the players weren't together when it started.
 - The host sees a notice when someone tries to join with a different mod version.
 
 ## Unreleased (0.31.0)

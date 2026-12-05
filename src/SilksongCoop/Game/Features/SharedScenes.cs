@@ -280,6 +280,7 @@ internal sealed class SharedScenes {
             _scene = scene;
             _starts.Clear();
             _byId.Clear();
+            _startedFsms.Clear();
             _scanned = string.Empty;
         }
 
@@ -759,9 +760,21 @@ internal sealed class SharedScenes {
                 Log.Info($"Escenas juntos: {start.Label} empieza también aquí (empezó en otro PC)");
                 _pending = null;
                 _started++;
+                if (start.IsBossStart) {
+                    _startedFsms.Add(start.Fsm);
+                }
                 SendSimple(KindClear);
             }
 
+            if (start.IsBossStart && start.Fsm != null) {
+                _startedFsms.Add(start.Fsm);
+            }
+
+            return true;
+        }
+
+        if (start.IsBossStart && start.Event == "FINISHED" && start.Fsm != null && _startedFsms.Contains(start.Fsm)) {
+            // Un paso más de una intro que ya empezó
             return true;
         }
 
@@ -781,6 +794,10 @@ internal sealed class SharedScenes {
         }
 
         _started++;
+        if (start.IsBossStart && start.Fsm != null) {
+            _startedFsms.Add(start.Fsm);
+        }
+
         // Un mismo aviso puede llegar varias veces seguidas (un evento por capullo): se anota una vez
         if (_lastStartLogged != start || Time.unscaledTime - _lastStartLoggedAt > 2f) {
             Log.Info($"Escenas juntos: {start.Label} empieza en {_scene} con todos");
@@ -796,6 +813,13 @@ internal sealed class SharedScenes {
 
         return true;
     }
+
+    /// <summary>
+    /// FSM de jefe de esta sala cuyo arranque ya pasó (con todos o porque se dejó de esperar). Los pasos siguientes de su
+    /// intro que avanzan solos (FINISHED) ya no esperan: retenerlos paraba la intro en un PC (Voltvyrm se quedaba en
+    /// «Intro Pause» esperando a que el otro entrara en su zona).
+    /// </summary>
+    private readonly HashSet<PlayMakerFSM> _startedFsms = new();
 
     private void UpdatePending() {
         if (_pending == null) {
@@ -818,9 +842,16 @@ internal sealed class SharedScenes {
         }
 
         if (!HeroInZone(_pending)) {
-            Log.Info($"Escenas juntos: se deja de esperar en {_scene} (Hornet salió de la zona de la escena)");
             SendSimple(KindClear);
             _pending = null;
+            if (start.Event == "FINISHED" && !start.Gone && start.StillWaiting) {
+                // Un FINISHED no vuelve a llegar: soltarlo sin que pase dejaba la FSM parada para siempre
+                Log.Info($"Escenas juntos: {start.Label} pasa sin esperar en {_scene} (Hornet salió de la zona y no se repetiría)");
+                Fire(start, broadcast: false);
+                return;
+            }
+
+            Log.Info($"Escenas juntos: se deja de esperar en {_scene} (Hornet salió de la zona de la escena)");
             return;
         }
 
@@ -852,6 +883,10 @@ internal sealed class SharedScenes {
 
     private void Fire(Start start, bool broadcast) {
         if (start.IsBossStart) {
+            if (start.Fsm != null) {
+                _startedFsms.Add(start.Fsm);
+            }
+
             // Solo aquí: el coop ya lleva la pelea del jefe a los demás de la sala
             if (broadcast) {
                 SendSimple(KindClear);

@@ -11,6 +11,11 @@
   PC que no maneja a la jefa; ahora salen en todos, las pise quien las pise.
 - **Arreglado: el letrero de «Hablar» de la Viuda seguía en plena pelea** en el PC de quien no habló con ella; hablarle
   otra vez abría la charla con la jefa atacando.
+- **Arreglado: ataques que salían distinto en cada pantalla** en más jefes: campanas de la Bestia Campana y del
+  ciempiés, rocas del Rey Calavera y del Cuarto Coro, rayos de Voltvyrm, lanzas y cadáveres del Conductor, pinchos del
+  Trampero, hoces y cargas de los Bailarines del Trébol y la lava de los Capataces. Ahora los decide el PC que maneja al
+  jefe y salen igual en todos.
+- **Arreglado: Voltvyrm se quedaba quieto en su presentación** si los jugadores no estaban juntos al empezar.
 - El anfitrión ve un aviso cuando alguien intenta unirse con otra versión del mod.
 
 ## Sin publicar (0.31.0)
