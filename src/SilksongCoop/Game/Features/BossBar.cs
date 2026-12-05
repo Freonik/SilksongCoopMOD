@@ -51,6 +51,9 @@ internal sealed class BossBar {
         /// <summary>Ya lleva el título de jefe que mostró el juego (ver <see cref="TitleName"/>).</summary>
         public bool Titled;
 
+        /// <summary>Su nombre es el del objeto, no el del diario (otra parte del jefe, como la cola del ciempiés).</summary>
+        public bool Unnamed;
+
         /// <summary>Ya se movió o recibió daño: está peleando (ver <see cref="Engaged"/>).</summary>
         public bool Engaged;
 
@@ -101,7 +104,8 @@ internal sealed class BossBar {
             }
 
             _tracked.Add(new Tracked {
-                Health = health, Renderer = target.Renderer, MaxHealth = health.hp, Name = BossName(health),
+                Health = health, Renderer = target.Renderer, MaxHealth = health.hp, Name = BossName(health, out var unnamed),
+                Unnamed = unnamed,
                 StartPosition = health.transform.position, Seen = true
             });
         }
@@ -121,6 +125,14 @@ internal sealed class BossBar {
             if (strongest != null && strongest.Name != title) {
                 strongest.Name = title;
                 strongest.Titled = true;
+            }
+
+            // Las demás partes sin nombre propio son del mismo jefe: la cola del Tragacampanas salía como
+            // «Giant Centipede Butt»
+            foreach (var tracked in _tracked) {
+                if (tracked.Unnamed && tracked.Name != title) {
+                    tracked.Name = title;
+                }
             }
         }
     }
@@ -368,7 +380,8 @@ internal sealed class BossBar {
     /// Nombre del jefe en el idioma del juego mientras no hay título de pelea (ver <see cref="TitleName"/>): el de su entrada
     /// del diario (la que lleva su efecto de muerte); si no tiene, el del objeto limpio.
     /// </summary>
-    private static string BossName(HealthManager health) {
+    private static string BossName(HealthManager health, out bool unnamed) {
+        unnamed = false;
         try {
             var deathEffects = health.GetComponent<EnemyDeathEffects>();
             if (deathEffects != null && JournalRecordField?.GetValue(deathEffects) is EnemyJournalRecord record) {
@@ -381,6 +394,7 @@ internal sealed class BossBar {
             Log.Warn($"Barra del jefe: no se pudo leer su nombre del diario ({e.GetType().Name}: {e.Message})");
         }
 
+        unnamed = true;
         var name = Regex.Replace(health.gameObject.name, @"\(Clone\)|\(\d+\)|\bNew\b|\d+$", string.Empty).Trim();
         var builder = new StringBuilder(name.Length);
         foreach (var c in name) {

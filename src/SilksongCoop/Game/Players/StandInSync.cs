@@ -11,16 +11,18 @@ namespace SilksongCoop.Game.Players;
 
 /// <summary>
 /// Los dobles de Hornet de las escenas. En algunas escenas el juego esconde a Hornet y dibuja en su sitio un objeto de la
-/// sala con sus animaciones: «Dice Hornet» al jugar a los dados, «Hornet Dummy» en la Viuda o la Primera Pecadora. La
-/// marioneta copia que Hornet está escondida y desaparecía: el compañero no veía nada mientras el otro jugaba.
+/// sala con sus animaciones: «Dice Hornet» al jugar a los dados (sprite animado de tk2d), «Hornet Ritual End» al
+/// despertar del ritual (un <c>Animator</c> de Unity con el sprite en un hijo), «Hornet Dummy» en la Viuda o la Primera
+/// Pecadora. La marioneta copia que Hornet está escondida y desaparecía: el compañero no veía nada mientras el otro jugaba.
 /// <list type="bullet">
 /// <item>En el PC de quien juega: mientras su Hornet no se dibuja, se busca un doble activo cerca (un objeto de la sala con
-/// animación y «Hornet» en el nombre, que no sea Hornet ni una marioneta) y se manda a la sala cada poco: su ruta, dónde
-/// está, hacia dónde mira, su animación y su cuadro. Al acabar, un aviso de fin.</item>
-/// <item>En los demás: se crea una copia solo visual del mismo objeto de su sala (su sprite y su animación, sin FSM, sin
-/// colisiones ni sonido), ahí y con la misma animación, y se borra al acabar. Encender el de la sala no servía: su padre
-/// suele estar apagado y encenderlo pondría en marcha la escena (el juego de dados) en ese PC. Si la Hornet de este PC
-/// también está escondida (las dos en su propia escena, como el final de la Viuda), no se muestra.</item>
+/// animación y «Hornet» en el nombre, que se dibuje él o algún hijo, y que no sea Hornet ni una marioneta) y se manda a la
+/// sala cada poco: su ruta, dónde está, hacia dónde mira y su animación (clip y cuadro de tk2d, o estado y tiempo del
+/// <c>Animator</c>). Al acabar, un aviso de fin.</item>
+/// <item>En los demás: se crea una copia solo visual del mismo objeto de su sala (sprites y animación, sin FSM, sin
+/// colisiones, partículas ni sonido), ahí y con la misma animación, y se borra al acabar. Encender el de la sala no servía:
+/// su padre suele estar apagado y encenderlo pondría en marcha la escena (el juego de dados) en ese PC. Si la Hornet de este
+/// PC también está escondida (las dos en su propia escena, como el final de la Viuda), no se muestra.</item>
 /// </list>
 /// </summary>
 internal sealed class StandInSync {
@@ -29,6 +31,11 @@ internal sealed class StandInSync {
 
     private const byte KindPose = 0;
     private const byte KindEnd = 1;
+
+    /// <summary>Cómo se anima el doble: sprite de tk2d (clip y cuadro) o <c>Animator</c> (estado y tiempo).</summary>
+    private const byte AnimTk2d = 0;
+
+    private const byte AnimUnity = 1;
 
     private const int MaxPathBytes = 400;
     private const int MaxClipBytes = 96;
@@ -39,19 +46,21 @@ internal sealed class StandInSync {
     /// <summary>Lo más lejos de Hornet que puede estar su doble.</summary>
     private const float MaxDistance = 12f;
 
-    /// <summary>Sin noticias de un doble remoto en este tiempo, se deja como estaba.</summary>
+    /// <summary>Sin noticias de un doble remoto en este tiempo, se quita.</summary>
     private const float RemoteTimeout = 2f;
 
     private sealed class Remote {
         /// <summary>La copia visual (raíz propia del mod).</summary>
-        public tk2dSpriteAnimator Animator;
+        public GameObject Copy;
 
+        public tk2dSpriteAnimator Tk2d;
+        public Animator Animator;
         public float LastAt;
         public string Path;
     }
 
     private GameSession _session;
-    private tk2dSpriteAnimator _local;
+    private GameObject _local;
     private string _localPath;
     private float _nextSend;
     private int _sent;
@@ -78,7 +87,7 @@ internal sealed class StandInSync {
         }
 
         foreach (var remote in _remotes.Values) {
-            Restore(remote);
+            Remove(remote);
         }
 
         _remotes.Clear();
@@ -88,7 +97,7 @@ internal sealed class StandInSync {
 
     private void OnPlayerLeft(SessionPlayer player) {
         if (_remotes.TryGetValue(player.Id, out var remote)) {
-            Restore(remote);
+            Remove(remote);
             _remotes.Remove(player.Id);
         }
     }
@@ -100,17 +109,17 @@ internal sealed class StandInSync {
         }
 
         var now = Time.unscaledTime;
-        // Los dobles remotos que dejaron de llegar (salió de la sala, se cortó la red) vuelven a como estaban
+        // Los dobles remotos que dejaron de llegar (salió de la sala, se cortó la red) se quitan
         List<ushort> stale = null;
         foreach (var pair in _remotes) {
-            if (now - pair.Value.LastAt > RemoteTimeout || pair.Value.Animator == null) {
+            if (now - pair.Value.LastAt > RemoteTimeout || pair.Value.Copy == null) {
                 (stale ??= new List<ushort>()).Add(pair.Key);
             }
         }
 
         if (stale != null) {
             foreach (var id in stale) {
-                Restore(_remotes[id]);
+                Remove(_remotes[id]);
                 _remotes.Remove(id);
             }
         }
@@ -121,13 +130,12 @@ internal sealed class StandInSync {
 
         _nextSend = now + SendInterval;
         var hero = HeroController.instance;
-        var hidden = HeroHidden(hero);
-        if (!hidden) {
+        if (!HeroHidden(hero)) {
             EndLocal();
             return;
         }
 
-        if (_local == null || !_local.gameObject.activeInHierarchy || !Drawn(_local)) {
+        if (_local == null || !_local.activeInHierarchy || !Drawn(_local)) {
             var found = FindStandIn(hero);
             if (found != _local) {
                 EndLocal();
@@ -158,26 +166,43 @@ internal sealed class StandInSync {
         return renderer != null && !renderer.enabled;
     }
 
-    private static bool Drawn(Component c) {
-        var renderer = c.GetComponent<Renderer>();
-        return renderer != null && renderer.enabled;
+    /// <summary>Si el objeto o alguno de sus hijos activos se dibuja.</summary>
+    private static bool Drawn(GameObject go) {
+        foreach (var renderer in go.GetComponentsInChildren<Renderer>(false)) {
+            if (renderer != null && renderer.enabled && !(renderer is ParticleSystemRenderer)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    /// <summary>Un doble activo cerca de Hornet: objeto de la sala con animación, «Hornet» en el nombre y dibujado.</summary>
-    private static tk2dSpriteAnimator FindStandIn(HeroController hero) {
-        tk2dSpriteAnimator best = null;
+    /// <summary>
+    /// Un doble activo cerca de Hornet: objeto de la sala con animación (tk2d o <c>Animator</c>), «Hornet» en el nombre y
+    /// que se dibuja.
+    /// </summary>
+    private static GameObject FindStandIn(HeroController hero) {
+        GameObject best = null;
         var bestDistance = MaxDistance;
-        foreach (var animator in UnityEngine.Object.FindObjectsByType<tk2dSpriteAnimator>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
-            if (animator == null || animator.name.IndexOf("Hornet", StringComparison.OrdinalIgnoreCase) < 0 ||
-                animator.transform.IsChildOf(hero.transform) || IsPuppet(animator.transform) || !Drawn(animator)) {
-                continue;
+        void Consider(Component c) {
+            if (c == null || c.name.IndexOf("Hornet", StringComparison.OrdinalIgnoreCase) < 0 ||
+                c.transform.IsChildOf(hero.transform) || IsPuppet(c.transform) || !Drawn(c.gameObject)) {
+                return;
             }
 
-            var distance = Vector2.Distance(animator.transform.position, hero.transform.position);
+            var distance = Vector2.Distance(c.transform.position, hero.transform.position);
             if (distance < bestDistance) {
-                best = animator;
+                best = c.gameObject;
                 bestDistance = distance;
             }
+        }
+
+        foreach (var animator in UnityEngine.Object.FindObjectsByType<tk2dSpriteAnimator>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+            Consider(animator);
+        }
+
+        foreach (var animator in UnityEngine.Object.FindObjectsByType<Animator>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+            Consider(animator);
         }
 
         return best;
@@ -195,13 +220,8 @@ internal sealed class StandInSync {
 
     private static bool Fits(string path) => path.Length > 0 && Encoding.UTF8.GetByteCount(path) <= MaxPathBytes;
 
-    private void SendPose(tk2dSpriteAnimator animator, string path) {
-        var clip = animator.CurrentClip?.name ?? string.Empty;
-        if (Encoding.UTF8.GetByteCount(clip) > MaxClipBytes) {
-            clip = string.Empty;
-        }
-
-        var t = animator.transform;
+    private void SendPose(GameObject standIn, string path) {
+        var t = standIn.transform;
         var writer = _session.Begin(Message);
         writer.WriteByte(KindPose);
         writer.WriteString(LootSeeds.SceneName());
@@ -210,8 +230,27 @@ internal sealed class StandInSync {
         writer.WriteFloat(t.position.y);
         // La escala en el mundo: la copia de los demás PC no tiene padre
         writer.WriteFloat(t.lossyScale.x);
-        writer.WriteString(clip);
-        writer.WriteUShort((ushort) Mathf.Clamp(animator.CurrentFrame, 0, ushort.MaxValue));
+        var tk2d = standIn.GetComponent<tk2dSpriteAnimator>();
+        if (tk2d != null) {
+            var clip = tk2d.CurrentClip?.name ?? string.Empty;
+            writer.WriteByte(AnimTk2d);
+            writer.WriteString(Encoding.UTF8.GetByteCount(clip) <= MaxClipBytes ? clip : string.Empty);
+            writer.WriteUShort((ushort) Mathf.Clamp(tk2d.CurrentFrame, 0, ushort.MaxValue));
+        } else {
+            var animator = standIn.GetComponent<Animator>();
+            var info = animator != null && animator.isActiveAndEnabled ? animator.GetCurrentAnimatorStateInfo(0) : default;
+            var sprite = standIn.GetComponentInChildren<SpriteRenderer>(false);
+            var spriteName = sprite != null && sprite.sprite != null ? sprite.sprite.name : string.Empty;
+            writer.WriteByte(AnimUnity);
+            writer.WriteInt(info.fullPathHash);
+            writer.WriteFloat(info.normalizedTime);
+            // La escena lo pausa a veces (Hornet tumbada antes de despertar): la copia también
+            writer.WriteFloat(animator != null ? animator.speed : 1f);
+            // La escena también lo apaga (Hornet tumbada, quieta en el primer cuadro): entonces vale el sprite que se ve
+            writer.WriteBool(animator != null && animator.isActiveAndEnabled);
+            writer.WriteString(Encoding.UTF8.GetByteCount(spriteName) <= MaxClipBytes ? spriteName : string.Empty);
+        }
+
         _session.End();
         _sent++;
     }
@@ -244,7 +283,7 @@ internal sealed class StandInSync {
 
         if (kind == KindEnd) {
             if (_remotes.TryGetValue(from.Id, out var ended)) {
-                Restore(ended);
+                Remove(ended);
                 _remotes.Remove(from.Id);
             }
 
@@ -254,21 +293,41 @@ internal sealed class StandInSync {
         var x = reader.ReadFloat();
         var y = reader.ReadFloat();
         var scaleX = reader.ReadFloat();
-        var clipName = reader.ReadString(MaxClipBytes);
-        var frame = reader.ReadUShort();
-        if (float.IsNaN(x) || float.IsNaN(y) || float.IsNaN(scaleX) || Mathf.Abs(x) > 100000f || Mathf.Abs(y) > 100000f ||
-            Mathf.Abs(scaleX) > 100f) {
+        var anim = reader.ReadByte();
+        string clipName = null;
+        ushort frame = 0;
+        var stateHash = 0;
+        var stateTime = 0f;
+        var speed = 1f;
+        var running = true;
+        string spriteName = null;
+        if (anim == AnimTk2d) {
+            clipName = reader.ReadString(MaxClipBytes);
+            frame = reader.ReadUShort();
+        } else if (anim == AnimUnity) {
+            stateHash = reader.ReadInt();
+            stateTime = reader.ReadFloat();
+            speed = reader.ReadFloat();
+            running = reader.ReadBool();
+            spriteName = reader.ReadString(MaxClipBytes);
+        } else {
             return;
         }
 
-        // Si la Hornet de este PC también está escondida, el doble es suyo: no se toca
+        if (float.IsNaN(x) || float.IsNaN(y) || float.IsNaN(scaleX) || float.IsNaN(stateTime) || float.IsInfinity(stateTime) ||
+            float.IsNaN(speed) || Mathf.Abs(speed) > 100f ||
+            Mathf.Abs(x) > 100000f || Mathf.Abs(y) > 100000f || Mathf.Abs(scaleX) > 100f) {
+            return;
+        }
+
+        // Si la Hornet de este PC también está escondida, el doble es suyo: no se muestra
         if (HeroHidden(HeroController.instance)) {
             return;
         }
 
-        if (!_remotes.TryGetValue(from.Id, out var remote) || remote.Path != path || remote.Animator == null) {
+        if (!_remotes.TryGetValue(from.Id, out var remote) || remote.Path != path || remote.Copy == null) {
             if (remote != null) {
-                Restore(remote);
+                Remove(remote);
             }
 
             var source = Find(path);
@@ -277,7 +336,9 @@ internal sealed class StandInSync {
                 return;
             }
 
-            remote = new Remote { Animator = copy, Path = path };
+            remote = new Remote {
+                Copy = copy, Tk2d = copy.GetComponent<tk2dSpriteAnimator>(), Animator = copy.GetComponent<Animator>(), Path = path
+            };
             _remotes[from.Id] = remote;
             _shown++;
             Log.Info($"Doble de Hornet del jugador {from.Id}: {path} se muestra aquí");
@@ -285,31 +346,40 @@ internal sealed class StandInSync {
 
         remote.LastAt = Time.unscaledTime;
         try {
-            Apply(remote.Animator, x, y, scaleX, clipName, frame);
+            Pose(remote, x, y, scaleX);
+            if (anim == AnimTk2d) {
+                ApplyTk2d(remote.Tk2d, clipName, frame);
+            } else {
+                if (running) {
+                    if (remote.Animator != null && !remote.Animator.enabled) {
+                        remote.Animator.enabled = true;
+                    }
+
+                    ApplyAnimator(remote.Animator, stateHash, stateTime, speed);
+                } else {
+                    if (remote.Animator != null && remote.Animator.enabled) {
+                        remote.Animator.enabled = false;
+                    }
+
+                    ApplySprite(remote.Copy, spriteName);
+                }
+            }
         } catch (Exception e) {
             Log.Warn($"Doble de Hornet del jugador {from.Id}: no se pudo poner ({e.GetType().Name}: {e.Message})");
         }
     }
 
-    private static void Apply(tk2dSpriteAnimator animator, float x, float y, float scaleX, string clipName, ushort frame) {
-        var go = animator.gameObject;
-        if (!go.activeSelf) {
-            go.SetActive(true);
-        }
-
-        var t = animator.transform;
+    private static void Pose(Remote remote, float x, float y, float scaleX) {
+        var t = remote.Copy.transform;
         t.position = new Vector3(x, y, t.position.z);
         var scale = t.localScale;
         if (!Mathf.Approximately(scale.x, scaleX)) {
             t.localScale = new Vector3(scaleX, scale.y, scale.z);
         }
+    }
 
-        var renderer = animator.GetComponent<Renderer>();
-        if (renderer != null && !renderer.enabled) {
-            renderer.enabled = true;
-        }
-
-        if (clipName.Length == 0 || animator.Library == null) {
+    private static void ApplyTk2d(tk2dSpriteAnimator animator, string clipName, ushort frame) {
+        if (animator == null || string.IsNullOrEmpty(clipName) || animator.Library == null) {
             return;
         }
 
@@ -319,43 +389,88 @@ internal sealed class StandInSync {
         }
 
         var target = Mathf.Clamp(frame, 0, Math.Max(0, clip.frames.Length - 1));
-        if (animator.CurrentClip != clip) {
-            animator.PlayFromFrame(clip, target);
-        } else if (Math.Abs(animator.CurrentFrame - target) > 1) {
+        if (animator.CurrentClip != clip || Math.Abs(animator.CurrentFrame - target) > 1) {
             animator.PlayFromFrame(clip, target);
         }
     }
 
-    private static void Restore(Remote remote) {
-        if (remote?.Animator == null) {
+    private static void ApplyAnimator(Animator animator, int stateHash, float stateTime, float speed) {
+        if (animator == null || stateHash == 0 || !animator.isActiveAndEnabled) {
+            return;
+        }
+
+        if (!Mathf.Approximately(animator.speed, speed)) {
+            animator.speed = speed;
+        }
+
+        var info = animator.GetCurrentAnimatorStateInfo(0);
+        // Mismo estado y casi el mismo tiempo: se deja correr; si no, se pone donde va el otro PC
+        if (info.fullPathHash != stateHash || Mathf.Abs(info.normalizedTime - stateTime) > 0.1f) {
+            animator.Play(stateHash, 0, stateTime);
+        }
+    }
+
+    /// <summary>Sprites por nombre, para poner el que se ve en el otro PC cuando su animación está apagada.</summary>
+    private static readonly Dictionary<string, Sprite> SpritesByName = new();
+
+    private static void ApplySprite(GameObject copy, string spriteName) {
+        var renderer = copy != null ? copy.GetComponentInChildren<SpriteRenderer>(false) : null;
+        if (renderer == null || string.IsNullOrEmpty(spriteName) ||
+            (renderer.sprite != null && renderer.sprite.name == spriteName)) {
+            return;
+        }
+
+        if (!SpritesByName.TryGetValue(spriteName, out var sprite)) {
+            sprite = null;
+            foreach (var candidate in Resources.FindObjectsOfTypeAll<Sprite>()) {
+                if (candidate != null && candidate.name == spriteName) {
+                    sprite = candidate;
+                    break;
+                }
+            }
+
+            if (SpritesByName.Count > 256) {
+                SpritesByName.Clear();
+            }
+
+            SpritesByName[spriteName] = sprite;
+        }
+
+        if (sprite != null) {
+            renderer.sprite = sprite;
+        }
+    }
+
+    private static void Remove(Remote remote) {
+        if (remote?.Copy == null) {
             return;
         }
 
         try {
-            UnityEngine.Object.Destroy(remote.Animator.gameObject);
+            UnityEngine.Object.Destroy(remote.Copy);
         } catch (Exception e) {
             Log.Warn($"Doble de Hornet: no se pudo quitar la copia de {remote.Path} ({e.Message})");
         }
     }
 
     /// <summary>
-    /// Copia del doble solo para verlo: se crea apagada y, antes de encenderla, se le quita todo lo que no es su sprite o su
-    /// animación (FSM, colisiones, sonido, otros componentes), en ella y en sus hijos.
+    /// Copia del doble solo para verla: se crea apagada y, antes de encenderla, se le quita todo lo que no es su dibujo o su
+    /// animación (FSM, colisiones, partículas, sonido, otros componentes), en ella y en sus hijos.
     /// </summary>
-    private static tk2dSpriteAnimator VisualCopy(tk2dSpriteAnimator source, ushort owner) {
-        var wasActive = source.gameObject.activeSelf;
-        source.gameObject.SetActive(false);
+    private static GameObject VisualCopy(GameObject source, ushort owner) {
+        var wasActive = source.activeSelf;
+        source.SetActive(false);
         GameObject copy;
         try {
-            copy = UnityEngine.Object.Instantiate(source.gameObject);
+            copy = UnityEngine.Object.Instantiate(source);
         } finally {
-            source.gameObject.SetActive(wasActive);
+            source.SetActive(wasActive);
         }
 
         copy.name = $"SilksongCoop doble de Hornet {owner}";
         foreach (var component in copy.GetComponentsInChildren<Component>(true)) {
-            if (component == null || component is Transform || component is tk2dSprite || component is tk2dSpriteAnimator ||
-                component is MeshRenderer || component is MeshFilter || component is tk2dBaseSprite) {
+            if (component == null || component is Transform || component is tk2dBaseSprite || component is tk2dSpriteAnimator ||
+                component is MeshRenderer || component is MeshFilter || component is SpriteRenderer || component is Animator) {
                 continue;
             }
 
@@ -366,21 +481,19 @@ internal sealed class StandInSync {
             }
         }
 
+        // Los hijos apagados en el original (efectos que la escena enciende después) se quedan apagados; el resto, como en
+        // el original, que es lo que dibuja el doble ahora mismo
         copy.transform.SetParent(null, true);
         copy.SetActive(true);
-        var renderer = copy.GetComponent<Renderer>();
-        if (renderer != null) {
-            renderer.enabled = true;
-        }
-
-        return copy.GetComponent<tk2dSpriteAnimator>();
+        return copy;
     }
 
-    private static tk2dSpriteAnimator Find(string path) {
-        foreach (var animator in Resources.FindObjectsOfTypeAll<tk2dSpriteAnimator>()) {
-            if (animator != null && animator.gameObject.scene.IsValid() && animator.gameObject.scene.isLoaded &&
-                LootSeeds.RoomPath(animator.transform) == path) {
-                return animator;
+    private static GameObject Find(string path) {
+        foreach (var t in Resources.FindObjectsOfTypeAll<Transform>()) {
+            if (t != null && t.gameObject.scene.IsValid() && t.gameObject.scene.isLoaded &&
+                (t.GetComponent<tk2dSpriteAnimator>() != null || t.GetComponent<Animator>() != null) &&
+                LootSeeds.RoomPath(t) == path) {
+                return t.gameObject;
             }
         }
 

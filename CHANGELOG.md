@@ -2,6 +2,14 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.34.0)
+
+- **Fixed: when a flea minigame round ended**, whoever finished first stayed frozen until the other entered their area.
+  Each player now finishes their own round.
+- **You see your partner waking up from the ritual** (and in other scenes with their own animation), the same as on
+  their screen.
+- **The Bell Eater's boss bar** shows its name on both parts of its body.
+
 ## Unreleased (0.33.0)
 
 - **Fixed: the Clover Dancers** could lose their charges on the PC running the fight.

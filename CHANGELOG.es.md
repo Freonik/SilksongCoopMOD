@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.34.0)
+
+- **Arreglado: al terminar una ronda de las pulgas** el que acababa primero se quedaba congelado esperando a que el otro
+  entrara en su zona. Cada uno termina su ronda por su cuenta.
+- **Se ve al compañero al despertar del ritual** (y en otras escenas con su propia animación), igual que en su pantalla.
+- **La barra del jefe del Tragacampanas** sale con su nombre en las dos partes del cuerpo.
+
 ## Sin publicar (0.33.0)
 
 - **Arreglado: los Bailarines del Trébol** podían quedarse sin sus cargas en el PC que lleva la pelea.
