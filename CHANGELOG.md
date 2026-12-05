@@ -16,6 +16,8 @@
   Trapper's spikes, the Clover Dancers' sickles and charges, and the Foremen's lava. The PC that controls the boss now
   decides them and they look the same on every screen.
 - **Fixed: Voltvyrm froze during its introduction** if the players weren't together when it started.
+- **Fixed: your partner disappeared in some scenes**, like playing dice with Lumble: you now see them kneeling and
+  playing, the same as on their screen.
 - The host sees a notice when someone tries to join with a different mod version.
 
 ## Unreleased (0.31.0)

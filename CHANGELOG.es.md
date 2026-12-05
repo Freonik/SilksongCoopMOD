@@ -16,6 +16,8 @@
   Trampero, hoces y cargas de los Bailarines del Trébol y la lava de los Capataces. Ahora los decide el PC que maneja al
   jefe y salen igual en todos.
 - **Arreglado: Voltvyrm se quedaba quieto en su presentación** si los jugadores no estaban juntos al empezar.
+- **Arreglado: el compañero desaparecía en algunas escenas**, como al jugar a los dados con Lumble: ahora se le ve
+  arrodillado jugando, igual que en su pantalla.
 - El anfitrión ve un aviso cuando alguien intenta unirse con otra versión del mod.
 
 ## Sin publicar (0.31.0)

@@ -83,6 +83,8 @@ internal sealed class CoopRunner : MonoBehaviour {
     public LiftSync Lifts { get; } = new();
     public ManualLiftSync ManualLifts { get; } = new();
 
+    public Players.StandInSync StandIns { get; } = new();
+
     /// <summary>«Ponerme al nivel del host»: un invitado iguala su personaje al del anfitrión desde un banco, con Deshacer.</summary>
     public MatchHostLevel MatchHost { get; } = new();
 
@@ -736,6 +738,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Rumble.Detach();
         Lifts.Detach();
         ManualLifts.Detach();
+        StandIns.Detach();
         MatchHost.Detach();
         Progress.Detach();
         Hud.Detach();
@@ -809,6 +812,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Rumble.Attach(session);
         Lifts.Attach(session);
         ManualLifts.Attach(session);
+        StandIns.Attach(session);
         MatchHost.Attach(session);
         Presence.Attach(session);
         session.Connected += () => {
@@ -1053,6 +1057,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Conversations.Update(scene);
         } catch (Exception e) {
             Log.Error("Las charlas de los compañeros", e);
+        }
+
+        try {
+            StandIns.Update(scene);
+        } catch (Exception e) {
+            Log.Error("Los dobles de Hornet", e);
         }
 
         try {

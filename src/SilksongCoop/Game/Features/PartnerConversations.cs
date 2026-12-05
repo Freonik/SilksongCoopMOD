@@ -96,6 +96,22 @@ internal sealed class PartnerConversations {
             patched++;
         }
 
+        // El nombre que el juego muestra arriba al hablar (de un NpcDialogueTitle o de una acción de FSM)
+        var show = AccessTools.Method(typeof(NpcDialogueTitle), "Show");
+        if (show != null) {
+            harmony.Patch(show, postfix: new HarmonyMethod(typeof(PartnerConversations), nameof(TitleShowPostfix)));
+        }
+
+        var npcTitleAction = AccessTools.TypeByName("HutongGames.PlayMaker.Actions.DisplayNPCTitle");
+        var npcTitleEnter = npcTitleAction != null ? AccessTools.Method(npcTitleAction, "OnEnter") : null;
+        if (npcTitleEnter != null) {
+            harmony.Patch(npcTitleEnter, postfix: new HarmonyMethod(typeof(PartnerConversations), nameof(DisplayNpcTitlePostfix)));
+        }
+
+        if (show == null || npcTitleEnter == null) {
+            Log.Warn("Charlas de los compañeros: no se encontró dónde muestra el juego el nombre del personaje; se busca a mano");
+        }
+
         if (patched < 4) {
             Log.Warn($"Charlas de los compañeros: {patched} de 4 ganchos; puede que los demás no vean alguna charla");
         } else {
@@ -156,10 +172,48 @@ internal sealed class PartnerConversations {
         };
     }
 
+    /// <summary>
+    /// La clave del nombre que el juego mostró arriba la última vez, y cuándo. Suele mostrarlo justo antes de abrir el
+    /// cuadro (la FSM de la NPC lo pone y luego habla), así que vale si es de poco antes de la charla o de durante.
+    /// </summary>
+    private static string _shownTitle;
+
+    private static float _shownAt = -100f;
+
+    private static float _conversationAt;
+
+    /// <summary>Cuánto antes de abrir la charla puede mostrarse su nombre.</summary>
+    private const float TitleBeforeSeconds = 5f;
+
+    private static void TitleShowPostfix(NpcDialogueTitle __instance, DialogueBox.DialogueLine firstLine) {
+        try {
+            var key = TitleKeyOf(__instance, firstLine.Event);
+            if (!string.IsNullOrEmpty(key)) {
+                _shownTitle = key;
+                _shownAt = Time.unscaledTime;
+            }
+        } catch (Exception e) {
+            Log.Warn($"Charlas de los compañeros: no se pudo leer el nombre mostrado ({e.GetType().Name})");
+        }
+    }
+
+    private static void DisplayNpcTitlePostfix(object __instance) {
+        try {
+            if (FsmText(__instance, "npcTitle") is { Length: > 0 } key) {
+                _shownTitle = key;
+                _shownAt = Time.unscaledTime;
+            }
+        } catch (Exception e) {
+            Log.Warn($"Charlas de los compañeros: no se pudo leer el nombre de la FSM ({e.GetType().Name})");
+        }
+    }
+
     private static void StartConversationPrefix(string text) {
         if (_active != null) {
             _active._speaker = null;
         }
+
+        _conversationAt = Time.unscaledTime;
 
         var active = _active;
         if (active == null) {
@@ -186,6 +240,11 @@ internal sealed class PartnerConversations {
         try {
             active._line++;
             active._speaker = SpeakerKey(__instance, line) ?? active._speaker;
+            if (active._speaker == null && _shownTitle != null && _shownAt >= _conversationAt - TitleBeforeSeconds) {
+                // El que el juego mostró al abrir esta charla
+                active._speaker = _shownTitle;
+            }
+
             if (active._speaker == null && active._line == 0 && __instance != null &&
                 Enemies.EnemySync.InBossScene(__instance.transform)) {
                 // Sin nombre de personaje, pero es la charla con la que empieza la pelea (la Viuda): su título de jefe
@@ -257,25 +316,15 @@ internal sealed class PartnerConversations {
     /// <summary>
     /// La clave del nombre que el juego muestra al hablar con ese personaje (<c>NpcDialogueTitle</c> en el mismo objeto,
     /// un padre o un hijo; si no, el que tenga ese personaje en su lista). Entre varios nombres, el del evento de la línea
-    /// y, si ninguno coincide, el último, igual que el juego.
+    /// y, si ninguno coincide, el primero, igual que el juego. Si no se encuentra, vale el que el juego muestre al abrir la
+    /// charla (<see cref="TitleShowPostfix"/>, <see cref="DisplayNpcTitlePostfix"/>).
     /// </summary>
     private static string SpeakerKey(NPCControlBase npc, DialogueBox.DialogueLine line) {
         if (npc == null) {
             return null;
         }
 
-        if (!_titleFieldsRead) {
-            _titleFieldsRead = true;
-            _titlesField = AccessTools.Field(typeof(NpcDialogueTitle), "titles");
-            _npcControlsField = AccessTools.Field(typeof(NpcDialogueTitle), "npcControls");
-            var element = _titlesField?.FieldType.GetElementType();
-            _titleField = element != null ? AccessTools.Field(element, "Title") : null;
-            _speakerEventField = element != null ? AccessTools.Field(element, "SpeakerEvent") : null;
-            if (_titleField == null) {
-                Log.Warn("Charlas de los compañeros: NpcDialogueTitle no es como se esperaba; el panel no dirá con quién se habla");
-            }
-        }
-
+        ReadTitleFields();
         if (_titleField == null) {
             return null;
         }
@@ -291,7 +340,28 @@ internal sealed class PartnerConversations {
             }
         }
 
-        if (title == null || _titlesField.GetValue(title) is not Array titles || titles.Length == 0) {
+        return title != null ? TitleKeyOf(title, line.Event) : null;
+    }
+
+    private static void ReadTitleFields() {
+        if (!_titleFieldsRead) {
+            _titleFieldsRead = true;
+            _titlesField = AccessTools.Field(typeof(NpcDialogueTitle), "titles");
+            _npcControlsField = AccessTools.Field(typeof(NpcDialogueTitle), "npcControls");
+            var element = _titlesField?.FieldType.GetElementType();
+            _titleField = element != null ? AccessTools.Field(element, "Title") : null;
+            _speakerEventField = element != null ? AccessTools.Field(element, "SpeakerEvent") : null;
+            if (_titleField == null) {
+                Log.Warn("Charlas de los compañeros: NpcDialogueTitle no es como se esperaba; el panel no dirá con quién se habla");
+            }
+        }
+    }
+
+    /// <summary>El nombre de un <c>NpcDialogueTitle</c> para ese evento de hablante, elegido como lo elige el juego: el
+    /// primero, salvo que otro tenga ese evento.</summary>
+    private static string TitleKeyOf(NpcDialogueTitle title, string speakerEvent) {
+        ReadTitleFields();
+        if (_titleField == null || title == null || _titlesField.GetValue(title) is not Array titles || titles.Length == 0) {
             return null;
         }
 
@@ -301,9 +371,8 @@ internal sealed class PartnerConversations {
                 continue;
             }
 
-            chosen = _titleField.GetValue(entry) as string;
-            if (_speakerEventField?.GetValue(entry) as string == line.Event) {
-                break;
+            if (chosen == null || _speakerEventField?.GetValue(entry) as string == speakerEvent) {
+                chosen = _titleField.GetValue(entry) as string;
             }
         }
 
