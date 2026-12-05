@@ -6,6 +6,7 @@
 
 - **Fixed: a downed player could fall forever through the floor** if something moved them while lying down (a boss's
   roar). They now stay where they fell.
+- **Fixed: the relic dealer stayed hidden** on your screen while a partner talked to him. He now stands up.
 - **Fixed: grass cut by a partner sounded twice** on your screen. It now sounds once, like your own.
 - **Fixed: a bell bench opened by a partner** stayed lowered on your screen (though usable). It now rises with its
   animation for everyone.

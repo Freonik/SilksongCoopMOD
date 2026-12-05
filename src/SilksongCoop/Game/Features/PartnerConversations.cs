@@ -415,6 +415,38 @@ internal sealed class PartnerConversations {
     // Los demás de la sala
     // =====================================================================================================
 
+    /// <summary>
+    /// Estados de NPC que esperan escondidas a que la Hornet local hable con ellas (el vendedor de reliquias con solo la cola
+    /// fuera, o rebuscando): si un compañero habla con ella, aquí seguía escondida y el compañero hablaba con nadie.
+    /// </summary>
+    private static readonly string[] HiddenNpcStates = { "Tail Out", "Rummaging", "Rummaging Idle" };
+
+    private const float WakeNpcRange = 8f;
+
+    /// <summary>La NPC escondida junto a quien habla pasa a su espera de pie («Idle»), sin abrir la charla aquí.</summary>
+    private static void WakeHiddenNpc(SessionPlayer from) {
+        try {
+            if (from == null || !Coop.TryGetPartnerPosition(from.Id, out var partner)) {
+                return;
+            }
+
+            foreach (var npc in UnityEngine.Object.FindObjectsByType<NPCControlBase>(FindObjectsSortMode.None)) {
+                if (npc == null || Vector2.Distance(npc.transform.position, partner) > WakeNpcRange) {
+                    continue;
+                }
+
+                foreach (var fsm in npc.GetComponents<PlayMakerFSM>()) {
+                    if (fsm != null && Array.IndexOf(HiddenNpcStates, fsm.ActiveStateName) >= 0 && fsm.Fsm?.GetState("Idle") != null) {
+                        Log.Info($"{npc.name} estaba escondida ({fsm.ActiveStateName}) y un compañero habla con ella: aquí se pone de pie");
+                        fsm.SetState("Idle");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.Warn($"Al despertar a la NPC con la que habla un compañero: {e.Message}");
+        }
+    }
+
     private void OnLine(SessionPlayer from, PacketReader reader) {
         var scene = reader.ReadString(128);
         var line = reader.ReadByte();
@@ -448,6 +480,7 @@ internal sealed class PartnerConversations {
         if (speaker != _lastSpeaker) {
             _lastSpeaker = speaker;
             Log.Info($"Charla de {from.Id}: con {speaker ?? "(sin nombre)"} (clave «{speakerKey}»)");
+            WakeHiddenNpc(from);
         }
 
         string header;
