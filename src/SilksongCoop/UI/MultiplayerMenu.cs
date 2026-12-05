@@ -51,6 +51,7 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private GameObject _worldList;
     private InputField _newName;
     private MenuButton _modeButton;
+    private MenuButton _startLevelButton;
     private Text _newStatus;
     private bool _steelSoul;
     private InputField _slotName;
@@ -210,7 +211,11 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         _joinPort = AddInput(join, Lang.T("Puerto", "Port"), settings.Port.ToString(), 5, InputField.ContentType.IntegerNumber);
         _joinCode = AddInput(join, Lang.T("Código", "Code"), string.Empty, 9, InputField.ContentType.Custom);
         _joinCode.onValidateInput = (_, _, c) => c == '-' || char.IsLetterOrDigit(c) ? char.ToUpperInvariant(c) : '\0';
-        AddSpace(join, 30);
+        AddSpace(join, 10);
+        _startLevelButton = AddButton(join, StartLevelLabel(), ToggleStartLevel, 30, 900);
+        AddText(join, Lang.T("Solo la primera vez en ese mundo. Tus partidas no se tocan.",
+            "Only your first time in that world. Your saves are not touched."), 26);
+        AddSpace(join, 20);
         AddButton(join, Lang.T("Unirse", "Join"), JoinGame);
         _joinStatus = AddText(join, string.Empty, 34);
 
@@ -384,6 +389,17 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private string ModeLabel() => _steelSoul
         ? Lang.T("Modo: Acero (si caes, el mundo se pierde)", "Mode: Steel (if you fall, the world is lost)")
         : Lang.T("Modo: Clásico", "Mode: Classic");
+
+    private static string StartLevelLabel() => Settings.Current.StartAtHostLevel
+        ? Lang.T("Personaje nuevo: al nivel del host", "New character: at the host's level")
+        : Lang.T("Personaje nuevo: desde cero", "New character: from scratch");
+
+    /// <summary>Cómo empieza su Hornet si es su primera vez en el mundo del host (se guarda en los ajustes).</summary>
+    private void ToggleStartLevel() {
+        Settings.Current.StartAtHostLevel = !Settings.Current.StartAtHostLevel;
+        Settings.Save();
+        SetButtonText(_startLevelButton, StartLevelLabel());
+    }
 
     private void ToggleMode() {
         _steelSoul = !_steelSoul;

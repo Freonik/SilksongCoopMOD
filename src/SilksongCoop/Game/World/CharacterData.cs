@@ -231,6 +231,54 @@ internal static class CharacterData {
     }
 
     /// <summary>
+    /// Lo que copia del host un personaje nuevo «al nivel del host»: lo que mide cuánto ha avanzado (máscaras, seda,
+    /// aguja, habilidades, blasones y herramientas con sus mejoras, las memorias de blasón hechas) y los avisos de ayuda
+    /// ya vistos. No copia lo que es suyo de verdad: rosarios, fragmentos, inventario, compras, mapas, el capullo ni las
+    /// escenas que vive cada uno (el despertar del acto 3).
+    /// </summary>
+    private static readonly string[] HostLevelFields = StateLevelFields().Concat(NeedleFields).Concat(AbilityFields)
+        .Concat(TutorialFields).Concat(new[] {
+            "CurrentCrestID", "PreviousCrestID", "ToolEquips", "ExtraToolEquips", "Tools", "ToolLiquids",
+            "ToolPouchUpgrades", "ToolKitUpgrades", "LightningToolToggle", "UnlockedExtraBlueSlot",
+            "UnlockedExtraYellowSlot", "completedMemory_reaper", "completedMemory_wanderer", "completedMemory_beast",
+            "completedMemory_witch", "completedMemory_toolmaster", "completedMemory_shaman"
+        }).ToArray();
+
+    private static IEnumerable<string> StateLevelFields() =>
+        new[] { "maxHealth", "maxHealthBase", "heartPieces", "silkMax", "silkRegenMax", "silkSpoolParts", "IsSilkSpoolBroken" };
+
+    /// <summary>
+    /// Personaje nuevo al nivel del host (lo elige el invitado al unirse): como <see cref="CreateNew"/>, con lo que mide
+    /// el avance copiado del host. Si el host lleva el blasón maldito, el nuevo empieza con el de partida: la maldición es
+    /// de quien la recibe (ver <see cref="Features.SharedCurse"/>).
+    /// </summary>
+    public static JObject CreateAtHostLevel(PlayerData host) {
+        var data = CreateNew(host);
+        if (host == null) {
+            return data;
+        }
+
+        var hostData = Extract(host);
+        foreach (var name in HostLevelFields) {
+            if (hostData[name] != null && hostData[name].Type != JTokenType.Null) {
+                data[name] = hostData[name].DeepClone();
+            }
+        }
+
+        if (host.IsAnyCursed) {
+            var fresh = CreateNew(null);
+            data["CurrentCrestID"] = fresh["CurrentCrestID"];
+            data["PreviousCrestID"] = fresh["PreviousCrestID"];
+        }
+
+        // Vida y seda llenas con las del host
+        data["health"] = host.maxHealthBase;
+        data["maxHealth"] = host.maxHealthBase;
+        data["silk"] = host.silkMax;
+        return data;
+    }
+
+    /// <summary>
     /// Deja solo lo válido de un personaje recibido de otro PC: campos conocidos que se leen con su tipo. Lo demás se
     /// descarta (nombres desconocidos, valores de otro tipo).
     /// </summary>

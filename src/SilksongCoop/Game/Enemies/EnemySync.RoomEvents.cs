@@ -175,9 +175,26 @@ internal sealed partial class EnemySync {
 
     /// <summary>La clave del título que va a mostrar una acción <c>DisplayBossTitle</c> (vacío en las demás).</summary>
     private static string TitleOf(FsmStateAction action) =>
-        AccessTools.Field(action.GetType(), "bossTitle")?.GetValue(action) is FsmString title && title.Value != null
+        BossTitleField(action)?.GetValue(action) is FsmString title && title.Value != null
             ? title.Value
             : string.Empty;
+
+    private static readonly Dictionary<Type, System.Reflection.FieldInfo> BossTitleFields = new();
+
+    /// <summary>
+    /// El campo <c>bossTitle</c> de la acción, si lo tiene. Con reflexión directa y en caché: <c>AccessTools.Field</c>
+    /// escribe un aviso por cada tipo de acción que no lo tiene, y eso llenaba el registro en cada pelea.
+    /// </summary>
+    private static System.Reflection.FieldInfo BossTitleField(FsmStateAction action) {
+        var type = action.GetType();
+        if (!BossTitleFields.TryGetValue(type, out var field)) {
+            field = type.GetField("bossTitle",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+            BossTitleFields[type] = field;
+        }
+
+        return field;
+    }
 
     /// <summary>Una clave de texto del juego (letras, cifras, «_», «-», «.» y espacios), para no mostrar cualquier cosa.</summary>
     private static bool IsTitleKey(string text) {
@@ -491,7 +508,7 @@ internal sealed partial class EnemySync {
 
             var exit = received.Kind == EnemyFrame.RoomEventKind.ActionExit;
             if (!exit && received.Text.Length > 0 && IsTitleKey(received.Text) &&
-                AccessTools.Field(action.GetType(), "bossTitle")?.GetValue(action) is FsmString title) {
+                BossTitleField(action)?.GetValue(action) is FsmString title) {
                 // La FSM apagada de la marioneta no rellenó la variable del título: se usa la del dueño
                 title.Value = received.Text;
             }

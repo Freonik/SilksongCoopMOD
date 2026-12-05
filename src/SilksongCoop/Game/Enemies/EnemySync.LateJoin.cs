@@ -146,6 +146,9 @@ internal sealed partial class EnemySync {
             }
         }
 
+        // Las intros de jefe que llegaron a la pelea por su cuenta (sin evento de sala), para que quien entra no las repita
+        AddLateIntroStates(fsms);
+
         var battles = new List<KeyValuePair<uint, byte>>();
         foreach (var pair in _battles) {
             var battle = pair.Value;
@@ -237,6 +240,7 @@ internal sealed partial class EnemySync {
             }
         }
 
+        _fightElsewhere |= fsms.Count > 0 || battles.Count > 0;
         var deferred = new DeferredFight { From = from, Fsms = fsms, Battles = battles, Audio = audio, Gates = ClosedGates(fsms) };
         if (deferred.Gates.Count > 0 && !HeroInsideGates(deferred)) {
             _deferredFight = deferred;
@@ -362,6 +366,10 @@ internal sealed partial class EnemySync {
         if (!_roomFsms.TryGetValue(id, out var fsm) || fsm == null || fsm.Fsm == null || _fightMoved.Contains(fsm.Fsm) ||
             fsm.ActiveStateName == state || fsm.Fsm.GetState(state) == null) {
             return false;
+        }
+
+        if (FindLateIntro(fsm) != null) {
+            return HandleLateIntro(from, fsm, state);
         }
 
         var previous = fsm.ActiveStateName;

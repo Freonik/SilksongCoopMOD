@@ -360,6 +360,11 @@ internal sealed partial class EnemySync {
             return;
         }
 
+        if (_fightElsewhere && enemy.Puppet && enemy.CalmStates != null) {
+            // La pelea con este jefe ya va en el PC de otro (quien entra tarde): una escena de aquí no se lo quita
+            return;
+        }
+
         var now = Time.unscaledTime;
         var me = _session.LocalId;
         if (enemy.ClaimedBy != 0 && enemy.ClaimedBy != me && now < enemy.ClaimUntil) {

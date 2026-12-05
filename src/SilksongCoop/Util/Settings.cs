@@ -43,6 +43,13 @@ internal sealed class Settings {
     /// <summary>Volumen en % del sonido de revivir en este PC (uno de <see cref="Game.Features.ReviveAudio.VolumeSteps"/>; 100 = el del juego, sin añadir nada).</summary>
     public int ReviveVolume = 100;
 
+    /// <summary>
+    /// Al entrar por primera vez en el mundo de otro (sin personaje guardado allí): si su Hornet empieza al nivel del
+    /// anfitrión (máscaras, seda, aguja, habilidades, blasones y herramientas) o de cero. Solo cuenta para un personaje
+    /// nuevo; el que ya existe en ese mundo no cambia.
+    /// </summary>
+    public bool StartAtHostLevel = true;
+
     public static Settings Current { get; private set; } = new();
 
     private static string FilePath => Path.Combine(Paths.BepInExRootPath, FileName);

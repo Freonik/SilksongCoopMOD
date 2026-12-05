@@ -112,6 +112,58 @@ internal sealed partial class EnemySync {
         return lower.Length == 2 && lower[0] == 'p' && char.IsDigit(lower[1]);
     }
 
+    /// <summary>
+    /// Este PC se queda con un jefe sin traspaso (quien lo movía se fue de la sala o se desconectó) a mitad de la pelea. En
+    /// la marioneta su FSM principal estaba apagada y no avanzó: sigue en el estado en que se apagó, que suele ser el de
+    /// antes de la pelea («Dormant» en Lace perdida, esperando el «START» de una intro que aquí ya pasó), y el jefe se
+    /// quedaba quieto para siempre. Si la pelea ya empezó y no está en calma, va a su estado de calma, desde donde elige el
+    /// siguiente ataque como en la pelea.
+    /// </summary>
+    private const float StaleBossMoved = 2f;
+
+    private void ResumeStaleBoss(Enemy enemy) {
+        var main = enemy.MainFsm;
+        if (enemy.CalmStates == null || main == null || main.Fsm == null) {
+            return;
+        }
+
+        var paused = main.ActiveStateName;
+        if (string.IsNullOrEmpty(paused) || enemy.CalmStates.Contains(paused)) {
+            return;
+        }
+
+        // La pelea ya empezó si en el PC de quien lo movía el jefe se movió de donde estaba al apagarse aquí (antes de la
+        // pelea los jefes esperan quietos), recibió daño o pasó algo de la pelea en la sala
+        var moved = enemy.Transform != null && enemy.PausedPosition.HasValue &&
+                    Vector2.Distance(enemy.Transform.position, enemy.PausedPosition.Value) > StaleBossMoved;
+        var started = moved || _fightMoved.Count > 0 || _fightElsewhere ||
+                      (enemy.Health != null && enemy.Health.hp < enemy.InitialHp);
+        if (!started) {
+            Util.Log.Info($"{enemy.Root.name}: sin traspaso y sin pelea empezada, su FSM {main.FsmName} sigue en {paused}");
+            return;
+        }
+
+        var calm = enemy.CalmStates.Contains("Idle") ? "Idle" : null;
+        if (calm == null) {
+            foreach (var state in enemy.CalmStates) {
+                calm = state;
+                break;
+            }
+        }
+
+        if (calm == null || main.Fsm.GetState(calm) == null) {
+            return;
+        }
+
+        try {
+            main.Fsm.SetState(calm);
+            Util.Log.Info($"{enemy.Root.name}: su FSM {main.FsmName} seguía en {paused}, donde se apagó al ser marioneta, con la pelea " +
+                          $"en marcha: sigue desde {calm}");
+        } catch (Exception e) {
+            Util.Log.Warn($"{enemy.Root.name}: no pudo seguir la pelea desde {calm} ({e.Message})");
+        }
+    }
+
     /// <summary>En el dueño: jefe a mitad de un ataque (no se traspasa ahora).</summary>
     private static bool BossBusy(Enemy enemy) {
         if (enemy.CalmStates == null || enemy.MainFsm == null || !enemy.MainFsm.enabled) {

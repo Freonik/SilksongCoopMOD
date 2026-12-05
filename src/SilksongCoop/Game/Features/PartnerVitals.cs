@@ -159,7 +159,9 @@ internal sealed class PartnerVitals {
             flags |= FlagBusy;
         }
 
-        if (pd.atBench) {
+        // atBench solo no basta: el juego lo deja puesto al salir del banco sin levantarse (la secuencia de la maldición,
+        // un viaje) y los demás veían «en un banco» mientras peleaba. Sentada de verdad es atBench y sin mando
+        if (pd.atBench && hero != null && hero.controlReqlinquished) {
             flags |= FlagAtBench;
         }
 

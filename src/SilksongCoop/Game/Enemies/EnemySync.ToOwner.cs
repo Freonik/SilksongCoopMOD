@@ -47,10 +47,11 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        // De una FSM de la sala, o de una que sigue encendida en una marioneta (el golpe de garras que tocó a la Hornet
-        // de aquí avisa a su jefe)
-        var fromRoom = sync._roomFsmIds.ContainsKey(__instance) && !sync._bossControls.Contains(__instance);
-        if (!fromRoom && !sync.IsLocalOnPuppetFsm(__instance)) {
+        // Solo de una FSM de la sala. Lo que un golpe múltiple que sigue encendido en una marioneta le manda a su jefe
+        // («MULTI HIT CONNECT») no pasa al dueño: allí el jefe responde atrapando y acuchillando a {Hero}, que es la Hornet
+        // de ese PC, no la que recibió el golpe. Con Lace perdida, cada golpe a un jugador arrastraba y dejaba sin mando al
+        // del otro PC. El golpe ya hiere a la Hornet de aquí por su cuenta (su FSM de heridas la suelta sola)
+        if (!sync._roomFsmIds.ContainsKey(__instance) || sync._bossControls.Contains(__instance)) {
             return;
         }
 
@@ -86,7 +87,7 @@ internal sealed partial class EnemySync {
 
             if (!enemy.Puppet) {
                 // Lo hace la sala de aquí con un enemigo de aquí: si otro PC lo coloca después con la misma FSM, no se repite
-                if (fromRoom && sync._roomFsmIds.TryGetValue(__instance, out var ownRoomId) && sync._roomPlacements.Count < 512) {
+                if (sync._roomFsmIds.TryGetValue(__instance, out var ownRoomId) && sync._roomPlacements.Count < 512) {
                     sync._roomPlacements.Add((ownRoomId, enemy.Id, fsmEvent.Name));
                 }
 
@@ -153,16 +154,6 @@ internal sealed partial class EnemySync {
         }
 
         Log.Info($"{enemy.Root.name}: a ({placement.Position.x:0.0}, {placement.Position.y:0.0}), donde lo puso la sala del PC de {from.Id}{stopped}");
-    }
-
-    /// <summary>Si es una FSM de <see cref="LocalOnPuppetFsms"/> corriendo en una marioneta de este PC.</summary>
-    private bool IsLocalOnPuppetFsm(Fsm fsm) {
-        if (Array.IndexOf(LocalOnPuppetFsms, fsm.Name) < 0) {
-            return false;
-        }
-
-        var enemy = EnemyOfFsm(fsm);
-        return enemy != null && enemy.Puppet && !enemy.Dead;
     }
 
     /// <summary>En el dueño: un evento le llega a la FSM de uno de sus enemigos (para no repetirlo si llega de otro PC).</summary>

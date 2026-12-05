@@ -2,6 +2,27 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.27.0)
+
+- **Joining the Lost Lace fight late:** whoever comes back into the room (after dying, or arriving later) while the
+  others are already fighting doesn't see Lace's intro again: they drop in through the door, get their HUD and control
+  back and join the fight in progress. Before, one screen showed the intro while the other player was already fighting,
+  and that intro took the boss away from whoever was controlling it.
+- **Fixed: Lost Lace's bubbles left a player invisible** and unable to move. When the bubble attack caught a player
+  whose Lace was controlled by another PC, nothing released them. They now get out of the bubble like in single
+  player.
+- **Fixed: Lace's hits on one player dragged and hurt the other.** When Lace caught a player with her slashes, on the
+  other player's PC she lunged at that player, dragged them and left them without control even though she never
+  touched them (sometimes until they went down).
+- **Fixed: a boss stood still when whoever controlled it left the room** (by dying or leaving mid-fight). It now keeps
+  fighting the players who stay.
+- **New character at the host's level:** the join page has a new option, "New character: at the host's level"
+  (default) or "from scratch". With the first one, whoever enters a world for the first time starts with the host's
+  masks, silk, needle, abilities, crests and tools instead of starting like at the beginning of the game. It only
+  applies the first time in that world; your saves are not touched.
+- **No saving mid-fight:** guests' autosave waits until the fight with a boss or an arena is over, like the game does.
+- **Fixed: "at a bench" in the panel** when that player had already got up and was fighting.
+
 ## Unreleased (0.26.0)
 
 - **The heart ritual, together:** whoever sits on the shamans' bench waits seated for the others ("Waiting for X for a

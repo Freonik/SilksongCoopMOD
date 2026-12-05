@@ -95,8 +95,8 @@ internal sealed partial class EnemySync {
     /// FSM de un enemigo que siguen encendidas en su marioneta: las que hieren a la Hornet de cada PC con varios golpes
     /// seguidos. La carga con garras de la Primera Pecadora activa su hijo «Slice Effect», cuya FSM «hornet_multi_wounder»
     /// ve a Hornet por su collider, le manda «MULTI WOUND 3» y le avisa al jefe («MULTI HIT CONNECT») para que se pare a
-    /// acuchillarla. Apagada en la marioneta, la carga atravesaba a la Hornet de los demás PC. El aviso al jefe se le pasa
-    /// al PC que lo mueve (EnemySync.ToOwner).
+    /// acuchillarla. Apagada en la marioneta, la carga atravesaba a la Hornet de los demás PC sin herirla. El aviso al jefe
+    /// no se le pasa al PC que lo mueve: allí atraparía y acuchillaría a la Hornet de ese PC ({Hero}), no a esta.
     /// </summary>
     private static readonly string[] LocalOnPuppetFsms = { "hornet_multi_wounder", "cog_multihitter" };
 
@@ -173,6 +173,9 @@ internal sealed partial class EnemySync {
         public readonly List<Behaviour> Disabled = new();
 
         public readonly List<KeyValuePair<PlayMakerFSM, bool>> Paused = new();
+
+        /// <summary>Dónde estaba al apagar sus FSM (ver <see cref="ResumeStaleBoss"/>); null si no están apagadas.</summary>
+        public Vector2? PausedPosition;
 
         /// <summary>Sus fuentes de sonido (índice = el que viaja) y lo último visto en cada una.</summary>
         public readonly List<KeyValuePair<AudioSource, SourceState>> Sources = new();
@@ -438,6 +441,7 @@ internal sealed partial class EnemySync {
         _fightMoved.Clear();
         _stickyAudio.Clear();
         _deferredFight = null;
+        ClearLateIntros();
         _prefabs.Clear();
         _context = null;
         ContextStack.Clear();
@@ -495,6 +499,7 @@ internal sealed partial class EnemySync {
         SweepLaunched(now);
         UpdateLifetimes();
         CheckDeferredFight();
+        ApplyLateIntros();
         if (_session.CanSend) {
             CheckRevived();
             CheckSpecialDeaths();
@@ -790,6 +795,9 @@ internal sealed partial class EnemySync {
 
             if (!enemy.Paused.Exists(p => p.Key == fsm)) {
                 enemy.Paused.Add(new KeyValuePair<PlayMakerFSM, bool>(fsm, fsm.Fsm.RestartOnEnable));
+                if (enemy.PausedPosition == null && enemy.Transform != null) {
+                    enemy.PausedPosition = enemy.Transform.position;
+                }
             }
 
             fsm.Fsm.RestartOnEnable = false;
@@ -854,6 +862,11 @@ internal sealed partial class EnemySync {
         }
 
         enemy.Paused.Clear();
+        if (handover == null) {
+            ResumeStaleBoss(enemy);
+        }
+
+        enemy.PausedPosition = null;
         ResumeThreadAttacks(enemy);
         // Lo que ya suena no se vuelve a anunciar: los demás lo oyen igual desde que era suyo
         foreach (var source in enemy.Sources) {

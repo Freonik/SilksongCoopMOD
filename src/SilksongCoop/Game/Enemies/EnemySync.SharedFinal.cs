@@ -372,6 +372,11 @@ internal sealed partial class EnemySync {
     /// </summary>
     private static bool SharedFinalPrefix(Fsm __instance, object[] __args) {
         var sync = _current;
+        if (sync != null && sync._lateIntros.Count > 0 && sync.RedirectLateIntro(__instance, __args)) {
+            // Quien entra tarde no repite la intro del jefe: va al tramo corto en el próximo frame
+            return false;
+        }
+
         if (sync != null && sync._directors.Count > 0 && sync.BlocksDirectorEvent(__instance, __args.Length > 0 && __args[0] is FsmEvent blocked ? blocked.Name : null)) {
             return false;
         }

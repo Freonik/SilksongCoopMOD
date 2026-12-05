@@ -2,6 +2,28 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.27.0)
+
+- **Entrar tarde a la pelea con Lace perdida:** quien vuelve a la sala (al morir, o porque llegó después) mientras los
+  demás ya pelean no ve otra vez la intro de Lace: cae por la puerta, recupera el HUD y el mando, y se une a la pelea en
+  marcha. Antes, en una pantalla salía la intro mientras el otro ya peleaba, y esa intro le quitaba el jefe a quien lo
+  estaba moviendo.
+- **Arreglado: las burbujas de Lace perdida dejaban invisible a un jugador** y sin poder moverse. Cuando el ataque de
+  las burbujas atrapaba a un jugador cuya Lace movía otro PC, nadie lo soltaba. Ahora sale de la burbuja como en una
+  partida de un jugador.
+- **Arreglado: los golpes de Lace a un jugador arrastraban y herían al otro.** Si Lace atrapaba con sus tajos a un
+  jugador, en el PC del otro se lanzaba contra él, lo arrastraba y lo dejaba sin mando aunque no lo hubiera tocado (a
+  veces hasta caer).
+- **Arreglado: un jefe se quedaba quieto si salía de la sala quien lo movía** (al morir o al irse en mitad de la
+  pelea). Ahora sigue peleando con los que quedan.
+- **Personaje nuevo al nivel del anfitrión:** en la página para unirse hay una opción nueva, «Personaje nuevo: al nivel
+  del host» (por defecto) o «desde cero». Con la primera, quien entra por primera vez a un mundo empieza con las
+  máscaras, la seda, la aguja, las habilidades, los blasones y las herramientas del anfitrión, en vez de empezar como
+  al principio del juego. Solo cuenta la primera vez en ese mundo; tus partidas no se tocan.
+- **No se guarda a mitad de una pelea:** el guardado automático de los invitados espera a que acabe la pelea con un
+  jefe o una arena, como hace el juego.
+- **Arreglado: «en un banco» en el panel** cuando ese jugador ya se había levantado y estaba peleando.
+
 ## Sin publicar (0.26.0)
 
 - **El ritual de los corazones, juntos:** quien se sienta en el banco de los chamanes espera sentado a que lleguen los
