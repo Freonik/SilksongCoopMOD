@@ -5,6 +5,7 @@
 ## Sin publicar (0.33.0)
 
 - **Arreglado: los Bailarines del Trébol** podían quedarse sin sus cargas en el PC que lleva la pelea.
+- **Arreglado: las campanas de la Bestia Campana** tenían otro aspecto en cada pantalla.
 
 ## Sin publicar (0.32.0)
 

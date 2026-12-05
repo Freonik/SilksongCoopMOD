@@ -5,6 +5,7 @@
 ## Unreleased (0.33.0)
 
 - **Fixed: the Clover Dancers** could lose their charges on the PC running the fight.
+- **Fixed: the Bell Beast's bells** looked different on each screen.
 
 ## Unreleased (0.32.0)
 

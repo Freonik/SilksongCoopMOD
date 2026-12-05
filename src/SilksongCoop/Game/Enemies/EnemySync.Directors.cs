@@ -233,6 +233,16 @@ internal sealed partial class EnemySync {
                 postfix: new HarmonyMethod(typeof(EnemySync), nameof(RandomValuePostfix)));
         }
 
+        // Elegir al azar de una lista (el aspecto de las campanas de la Bestia Campana): viaja el índice que salió
+        var arrayRandom = AccessTools.TypeByName("HutongGames.PlayMaker.Actions.ArrayGetRandom");
+        var arrayEnter = arrayRandom != null ? AccessTools.DeclaredMethod(arrayRandom, "OnEnter") : null;
+        if (arrayEnter != null && AccessTools.Field(arrayRandom, "index") != null && AccessTools.Field(arrayRandom, "array") != null) {
+            harmony.Patch(arrayEnter, prefix: new HarmonyMethod(typeof(EnemySync), nameof(RandomValuePrefix)),
+                postfix: new HarmonyMethod(typeof(EnemySync), nameof(RandomValuePostfix)));
+        } else {
+            Log.Warn("No se encontró ArrayGetRandom: lo que un director elige de una lista puede ser distinto en cada PC");
+        }
+
         foreach (var name in GuidedSkippedActions) {
             var type = AccessTools.TypeByName("HutongGames.PlayMaker.Actions." + name);
             var method = type != null ? AccessTools.DeclaredMethod(type, "OnEnter") : null;
@@ -328,6 +338,15 @@ internal sealed partial class EnemySync {
     /// <summary>El valor al azar de una acción de un director de la sala, guardado en su campo storeResult.</summary>
     private static bool TryReadValue(FsmStateAction action, out float value) {
         value = 0f;
+        if (action is HutongGames.PlayMaker.Actions.ArrayGetRandom pick) {
+            if (pick.index == null) {
+                return false;
+            }
+
+            value = pick.index.Value;
+            return true;
+        }
+
         switch (AccessTools.Field(action.GetType(), "storeResult")?.GetValue(action)) {
             case FsmFloat f:
                 value = f.Value;
@@ -341,6 +360,20 @@ internal sealed partial class EnemySync {
     }
 
     private static bool TryWriteValue(FsmStateAction action, float value) {
+        if (action is HutongGames.PlayMaker.Actions.ArrayGetRandom pick) {
+            var i = Mathf.RoundToInt(value);
+            if (pick.array == null || pick.index == null || pick.storeValue == null || i < 0 || i >= pick.array.Length) {
+                return false;
+            }
+
+            pick.index.Value = i;
+            if (!pick.storeValue.IsNone) {
+                pick.storeValue.SetValue(pick.array.Get(i));
+            }
+
+            return true;
+        }
+
         switch (AccessTools.Field(action.GetType(), "storeResult")?.GetValue(action)) {
             case FsmFloat f:
                 f.Value = value;

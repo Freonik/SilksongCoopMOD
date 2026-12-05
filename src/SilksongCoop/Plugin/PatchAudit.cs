@@ -101,6 +101,7 @@ internal static class PatchAudit {
         "HutongGames.PlayMaker.Actions.ActivateAllChildren.OnEnter",
         "HutongGames.PlayMaker.Actions.AnimatorPlay.OnEnter",
         "HutongGames.PlayMaker.Actions.ApplyMusicCue.OnEnter",
+        "HutongGames.PlayMaker.Actions.ArrayGetRandom.OnEnter",
         "HutongGames.PlayMaker.Actions.DisplayBossTitle.OnEnter",
         "HutongGames.PlayMaker.Actions.DisplayNPCTitle.OnEnter",
         "HutongGames.PlayMaker.Actions.FlingObjectsFromGlobalPool.OnEnter",
