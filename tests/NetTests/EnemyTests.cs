@@ -379,7 +379,7 @@ public static partial class Program {
         // Sin evento, tipo desconocido, registro con FSM, FSM sin huella, acción sin estado o fuera de rango
         foreach (var bad in new[] {
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Fsm, FsmId = 1 },
-                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.SceneState + 1, FromState = "S", FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Flag + 1, FromState = "S", FsmId = 1, Event = "X" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.ToOwner, FsmId = 0, FromState = "S", Event = "X" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Action, FsmId = 1, Event = "X" },
                      new EnemyFrame.RoomEvent {
