@@ -17,6 +17,7 @@
 - **Los péndulos de pinchos y los chorros de vapor se mueven a la vez** en todas las pantallas, aunque llegues después.
 - La oscuridad de los jefes, el cadáver de Lace y la espada de la Guerrera Gris, y las máquinas de las salas (como la de
   raciones de seda) se ven igual en todas las pantallas.
+- **Arreglado: los enemigos ya muertos salían vivos**, quietos, a quien entraba después en la sala.
 - **Arreglado: algunos datos del mundo podían salir distintos en un invitado** desde que entraba. Ahora el anfitrión los
   corrige solo.
 

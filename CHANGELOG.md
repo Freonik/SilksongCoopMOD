@@ -16,6 +16,7 @@
 - **Spike pendulums and steam vents move in step** on every screen, even if you arrive later.
 - Boss darkness, Lace's corpse and the Grey Warrior's sword, and room machines (like the silk ration machine) now look the
   same on every screen.
+- **Fixed: enemies already killed came back to life**, standing still, for a player who entered the room later.
 - **Fixed: some world data could differ for a guest** from the moment they joined. The host now corrects it on its own.
 
 ## Unreleased (0.35.0)

@@ -342,6 +342,12 @@ internal sealed partial class EnemySync {
     private float _nextStates;
     private float _nextAssign;
     private float _nextControlResend;
+
+    /// <summary>
+    /// Cuándo repetir «ya muerto» a quien acaba de entrar. El aviso de la entrada llega cuando aún carga la sala (con la de
+    /// antes): se perdía y veía vivos, quietos, a los que el dueño ya había matado (Song_02, el Mite).
+    /// </summary>
+    private readonly List<float> _alreadyDeadResends = new();
     private float _nextHealthResend;
     private bool _forceSend;
     private bool _scanned;
@@ -436,6 +442,7 @@ internal sealed partial class EnemySync {
     }
 
     private void Clear() {
+        _alreadyDeadResends.Clear();
         _savedHandovers.Clear();
         _enemies.Clear();
         _byHealth.Clear();
@@ -519,6 +526,7 @@ internal sealed partial class EnemySync {
 
         UpdateTakeovers(now);
         RefreshAlerts();
+        ResendAlreadyDead();
         UpdatePuppets();
         GuardPuppetFsms(now);
         UpdateFinalFollow();
@@ -1939,8 +1947,15 @@ internal sealed partial class EnemySync {
     }
 
     private void OnHealth(SessionPlayer from, PacketReader reader) {
-        if (!EnemyFrame.ReadHealth(reader, out var sceneHash, out var kind, _readHealth) || from == null ||
-            sceneHash != _sceneHash || from.Scene != _scene) {
+        if (!EnemyFrame.ReadHealth(reader, out var sceneHash, out var kind, _readHealth) || from == null) {
+            return;
+        }
+
+        if (sceneHash != _sceneHash || from.Scene != _scene) {
+            if (kind == EnemyFrame.HealthKind.AlreadyDead) {
+                Log.Info($"«Ya muertos» de {from.Id} para otra sala ({from.Scene}; aquí {_scene}): se ignora");
+            }
+
             return;
         }
 
@@ -2062,6 +2077,28 @@ internal sealed partial class EnemySync {
             _nextControlResend = 0f;
             _nextAssign = 0f;
             SendAlreadyDead();
+            var now = Time.unscaledTime;
+            _alreadyDeadResends.Add(now + 3f);
+            _alreadyDeadResends.Add(now + 6f);
+        }
+    }
+
+    private void ResendAlreadyDead() {
+        if (_alreadyDeadResends.Count == 0) {
+            return;
+        }
+
+        var now = Time.unscaledTime;
+        var due = false;
+        for (var i = _alreadyDeadResends.Count - 1; i >= 0; i--) {
+            if (now >= _alreadyDeadResends[i]) {
+                _alreadyDeadResends.RemoveAt(i);
+                due = true;
+            }
+        }
+
+        if (due && _scanned && _session != null && _session.IsLocalSceneOwner) {
+            SendAlreadyDead();
         }
     }
 
@@ -2087,6 +2124,10 @@ internal sealed partial class EnemySync {
             }
 
             _session.End();
+        }
+
+        if (_batch.Count > 0) {
+            Log.Info($"Alguien entró en {_scene}: se le dice que {_batch.Count} enemigos ya murieron");
         }
     }
 
