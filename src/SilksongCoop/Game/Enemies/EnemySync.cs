@@ -447,6 +447,7 @@ internal sealed partial class EnemySync {
         _stickyAudio.Clear();
         _deferredFight = null;
         ClearLateIntros();
+        _alertFlagsSent.Clear();
         _prefabs.Clear();
         _context = null;
         ContextStack.Clear();

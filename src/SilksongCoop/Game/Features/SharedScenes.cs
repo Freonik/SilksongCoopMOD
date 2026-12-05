@@ -97,6 +97,12 @@ internal sealed class SharedScenes {
 
         /// <summary>Quien la sigue en otro PC tiene que poder hacerla (el juego no deja a un maldito).</summary>
         public bool NotWhenCursed;
+
+        /// <summary>
+        /// Quien la sigue conserva el mando: la escena no se lo quita (en el ascensor de la Bodega hay que moverse para
+        /// golpear la palanca). Sin esto, quien la sigue queda sin mando como en el ritual, donde va sentada.
+        /// </summary>
+        public bool KeepControl;
     }
 
     private static readonly KnownStart[] KnownStarts = {
@@ -108,6 +114,15 @@ internal sealed class SharedScenes {
             ToState = "Memory Bench Sit",
             After = new[] { "Memory Bench Sit", "Play Ritual", "Cinematic", "Advance Quest", "Load Memory Scene" },
             Label = "ritual de los corazones", NotWhenCursed = true
+        },
+        // El ascensor que se rompe (Under_01): entra quien pisa su detector, la puerta se cierra y lo lleva hasta el fondo,
+        // donde se rompe y deja a Hornet tendida. Sin esperar, quien entraba primero bajaba solo y el compañero se quedaba
+        // arriba sin poder seguirlo. Ahora espera a que estén todos dentro y empieza a la vez; los golpes a la palanca se
+        // repiten en todos los PC (EnemySync.MirroredRoomEvents)
+        new() {
+            Object = "Understore_lift", FsmName = "Control", State = "Idle", Event = "ENTER", ToState = "Entered",
+            After = new[] { "Entered", "Ready 1", "Rise Pause", "Rise", "Rise Stop", "Drop 1", "Broken" },
+            Label = "ascensor de la Bodega", KeepControl = true
         }
     };
 
@@ -1093,8 +1108,11 @@ internal sealed class SharedScenes {
                 hero.transform.position = new Vector3(remote.Position.x, remote.Position.y, hero.transform.position.z);
             }
 
-            // Como quien se sienta: sin control hasta la memoria (la escena oculta a Hornet y la devuelve al cambiar de sala)
-            hero.RelinquishControl();
+            // Como quien se sienta: sin control hasta la memoria (la escena oculta a Hornet y la devuelve al cambiar de sala),
+            // salvo en las escenas en que Hornet sigue jugando (el ascensor)
+            if (!start.Known.KeepControl) {
+                hero.RelinquishControl();
+            }
         }
 
         _joined++;

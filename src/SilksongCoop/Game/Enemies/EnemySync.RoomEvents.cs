@@ -76,6 +76,18 @@ internal sealed partial class EnemySync {
     /// <summary>De esas, las que dirigen una pelea de jefe.</summary>
     private readonly HashSet<Fsm> _bossControls = new();
 
+    /// <summary>
+    /// FSM de sala que no son de un jefe pero cuyos eventos tienen que pasar en todos los PC (sala, objeto, FSM y
+    /// eventos). El ascensor que se rompe de Under_01 avanza con los golpes a su palanca («HIT LEVER», «BREAK LEVER»): sin
+    /// repetirlos, solo avanzaba en el PC de quien golpeaba y los demás se quedaban dentro, parados.
+    /// </summary>
+    private static readonly (string Scene, string Object, string Fsm, string[] Events)[] MirroredRoomEvents = {
+        ("Under_01", "Understore_lift", "Control", new[] { "HIT LEVER", "BREAK LEVER" })
+    };
+
+    /// <summary>Las FSM de esta sala de <see cref="MirroredRoomEvents"/>, con sus eventos.</summary>
+    private readonly Dictionary<Fsm, string[]> _mirroredFsms = new();
+
     private int _roomEventsSent;
     private int _roomEventsApplied;
 
@@ -318,6 +330,7 @@ internal sealed partial class EnemySync {
         _pendingPlacements.Clear();
         _roomFsmIds.Clear();
         _bossControls.Clear();
+        _mirroredFsms.Clear();
         _ledScenes.Clear();
         _followedByFsm.Clear();
         _leadsToEnemy.Clear();
@@ -350,6 +363,13 @@ internal sealed partial class EnemySync {
             _roomFsmIds[fsm.Fsm] = id;
             if (bossControl) {
                 _bossControls.Add(fsm.Fsm);
+            }
+
+            foreach (var mirrored in MirroredRoomEvents) {
+                if (mirrored.Scene == _scene && mirrored.Object == fsm.name && mirrored.Fsm == fsm.FsmName) {
+                    _mirroredFsms[fsm.Fsm] = mirrored.Events;
+                    Log.Info($"{fsm.name}/{fsm.FsmName}: {string.Join(", ", mirrored.Events)} pasan en todos los PC de la sala");
+                }
             }
         }
 
@@ -445,11 +465,13 @@ internal sealed partial class EnemySync {
             // (ya muerto no: su cadáver corre en cada PC y hace lo suyo en cada uno)
             var fromMyEnemy = _context != null && !_context.Puppet && !_context.Dead &&
                               (_context.CalmStates != null || sync._bossRoom);
-            if (!fromMyEnemy && !sync._bossControls.Contains(__instance)) {
+            var name = fsmEvent.Name ?? string.Empty;
+            var mirrored = sync._mirroredFsms.TryGetValue(__instance, out var mirroredEvents) &&
+                           Array.IndexOf(mirroredEvents, name) >= 0;
+            if (!fromMyEnemy && !sync._bossControls.Contains(__instance) && !mirrored) {
                 return;
             }
 
-            var name = fsmEvent.Name ?? string.Empty;
             if (IsLocalOnly(name) || !Moves(__instance, name)) {
                 return;
             }
@@ -465,7 +487,9 @@ internal sealed partial class EnemySync {
             }
 
             sync.SendRoomEvent(EnemyFrame.RoomEventKind.Fsm, id, __instance.ActiveStateName ?? string.Empty, name);
-            sync.MarkFightMoved(__instance);
+            if (!mirrored) {
+                sync.MarkFightMoved(__instance);
+            }
         } catch (Exception e) {
             Log.Warn($"Evento de sala {__instance.Name}: {e.Message}");
         }
@@ -528,6 +552,7 @@ internal sealed partial class EnemySync {
             EnemyFrame.RoomEventKind.DirectorValue => $"valor al azar del director en {fromState}",
             EnemyFrame.RoomEventKind.Claim => $"reclamo del enemigo {fsmId:x8} desde {fromState}",
             EnemyFrame.RoomEventKind.SceneState => $"escena que lleva este PC, estado {fromState}",
+            EnemyFrame.RoomEventKind.Flag => $"marca {fromState} del enemigo {fsmId:x8}",
             _ => $"FSM {fsmId:x8} en {fromState}"
         };
         Log.Info($"Evento de sala {name} ({what}): se avisa a la sala");
@@ -625,6 +650,11 @@ internal sealed partial class EnemySync {
 
             if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.SceneState) {
                 ApplySceneState(from, _readRoomEvent);
+                return;
+            }
+
+            if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.Flag) {
+                ApplyFlag(from, _readRoomEvent);
                 return;
             }
 

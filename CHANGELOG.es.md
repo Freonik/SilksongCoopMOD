@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.30.0)
+
+- **El carro de huesos (ascensor manual) compartido:** cuando alguien lo mueve, se mueve igual en las pantallas de
+  todos y lleva a quien va encima; quien entra en la sala lo encuentra donde está.
+- **El ascensor de la Bodega, juntos:** espera a que estén todos dentro, y los golpes a su palanca valen para todos.
+  Antes quien entraba primero bajaba solo y el compañero se quedaba arriba.
+- **La alerta de los autómatas reparadores (Cog_07) es la misma para todos:** si uno los alerta, la reparación falla
+  para todos, como en una partida de un jugador.
 ## Sin publicar (0.29.0)
 
 - **Steam (opcional):** si juegas con Steam, el host abre una sala y tus amigos lo ven en Multijugador › Unirse ›

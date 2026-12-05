@@ -81,6 +81,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Los temblores del mundo a la vez en todas las pantallas de la sala.</summary>
     public RumbleSync Rumble { get; } = new();
     public LiftSync Lifts { get; } = new();
+    public ManualLiftSync ManualLifts { get; } = new();
 
     /// <summary>«Ponerme al nivel del host»: un invitado iguala su personaje al del anfitrión desde un banco, con Deshacer.</summary>
     public MatchHostLevel MatchHost { get; } = new();
@@ -256,6 +257,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             LiftSync.Install(harmony);
         } catch (Exception e) {
             Log.Error("Los ascensores compartidos (cada PC moverá el suyo)", e);
+        }
+
+        try {
+            ManualLiftSync.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("El ascensor manual compartido (cada PC moverá el suyo)", e);
         }
 
         try {
@@ -728,6 +735,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Scenery.Detach();
         Rumble.Detach();
         Lifts.Detach();
+        ManualLifts.Detach();
         MatchHost.Detach();
         Progress.Detach();
         Hud.Detach();
@@ -800,6 +808,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Scenery.Attach(session);
         Rumble.Attach(session);
         Lifts.Attach(session);
+        ManualLifts.Attach(session);
         MatchHost.Attach(session);
         Presence.Attach(session);
         session.Connected += () => {

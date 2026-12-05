@@ -729,7 +729,15 @@ internal static class EnemyFrame {
         /// PC la siguen desde ahí, sin la parte de antes (diálogo, enlace). <see cref="RoomEvent.FsmId"/> es la FSM de la
         /// sala, <see cref="RoomEvent.FromState"/> el estado y <see cref="RoomEvent.Event"/>, el nombre de la FSM.
         /// </summary>
-        SceneState = 10
+        SceneState = 10,
+
+        /// <summary>
+        /// Una marca de la FSM de un enemigo que otras FSM de la sala leen (la alerta de las moscas reparadoras de Cog_07,
+        /// que la escena mira al salir): en la marioneta, con la FSM apagada, no cambiaba. <see cref="RoomEvent.FsmId"/>
+        /// es el enemigo, <see cref="RoomEvent.Event"/> el nombre de su FSM y <see cref="RoomEvent.FromState"/>, la
+        /// variable (sí/no) que pasa a verdadero.
+        /// </summary>
+        Flag = 11
     }
 
     /// <summary>Acciones como mucho en un estado de FSM (los del juego tienen unas decenas).</summary>
@@ -778,7 +786,7 @@ internal static class EnemyFrame {
             FsmId = reader.ReadUInt();
             FromState = reader.ReadName(MaxNameBytes);
             Event = reader.ReadName(MaxNameBytes);
-            if (kind > (byte) RoomEventKind.SceneState || Event.Length == 0) {
+            if (kind > (byte) RoomEventKind.Flag || Event.Length == 0) {
                 return false;
             }
 

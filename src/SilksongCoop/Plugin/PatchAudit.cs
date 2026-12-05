@@ -144,6 +144,8 @@ internal static class PatchAudit {
         "Lever_tk2d.Hit",
         "LifebloodPustule.Hit",
         "LiftControl.MoveToStop",
+        "ManualLift.StopMoving",
+        "ManualLift.UpdateDirection",
         "LilyPad.OnTriggerEnter2D",
         "MazeController.LinkDoors",
         "NPCControlBase.NewLineStarted",

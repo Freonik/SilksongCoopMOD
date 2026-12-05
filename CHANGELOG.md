@@ -2,6 +2,14 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.30.0)
+
+- **The bone carriage (manual lift) is shared:** when someone moves it, it moves the same way on everyone's screen and
+  carries whoever rides it; whoever enters the room finds it where it is.
+- **The Understore lift, together:** it waits until everyone is inside, and hits on its lever count for everyone.
+  Before, whoever entered first went down alone and the partner was left above.
+- **The repair automatons' alert (Cog_07) is the same for everyone:** if one player alerts them, the repair fails for
+  everyone, like in single player.
 ## Unreleased (0.29.0)
 
 - **Steam (optional):** if you play with Steam, the host opens a lobby and your friends see it in Multiplayer › Join ›
