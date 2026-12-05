@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.33.0)
+
+- **Arreglado: los Bailarines del Trébol** podían quedarse sin sus cargas en el PC que lleva la pelea.
+
 ## Sin publicar (0.32.0)
 
 - **Las charlas dicen con quién se habla.** El subtítulo que ven los compañeros ponía solo «Charla de Hornet»; ahora dice

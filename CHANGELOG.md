@@ -2,6 +2,10 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.33.0)
+
+- **Fixed: the Clover Dancers** could lose their charges on the PC running the fight.
+
 ## Unreleased (0.32.0)
 
 - **Conversations say who you are talking to.** The subtitle your partners see only said "Hornet's conversation"; it now

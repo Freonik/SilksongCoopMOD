@@ -92,7 +92,7 @@ internal sealed partial class EnemySync {
         ("Ward_02", "Ward Boss Spear", "*"), ("Ward_02", "Ward Corpse Projectile", "*"),
         ("Bone_East_08", "Rocks ", "*"), ("Bone_East_08", "SG Lava Rock", "*"),
         ("Coral_29", "Bolt ", "*"),
-        ("Clover_10", "Pattern", "*"), ("Clover_10", "Clover Dancer Sickle", "*"),
+        ("Clover_10", "Pattern", "Dancer A"), ("Clover_10", "Clover Dancer Sickle", "Dancer A"),
         ("Bone_East_18b", "Trapper Boss Spike", "*"),
         ("Dock_09", "Lava_Waterfall", "*")
     };
@@ -731,7 +731,14 @@ internal sealed partial class EnemySync {
 
     private Enemy FindGuide(string name) {
         if (name == RoomBoss) {
-            // El jefe de la sala: el de más vida con estados de calma (vivo)
+            // El jefe que guía al director de la pelea, si lo hay (en los Bailarines del Trébol un «NPC» de 1000 de vida
+            // pasaba por jefe); si no, el de más vida con estados de calma (vivo)
+            foreach (var director in _directors) {
+                if (director.Lead?.Root != null && !director.Lead.Dead) {
+                    return director.Lead;
+                }
+            }
+
             Enemy best = null;
             foreach (var enemy in _enemies.Values) {
                 if (enemy.Root != null && !enemy.Dead && enemy.CalmStates != null &&
