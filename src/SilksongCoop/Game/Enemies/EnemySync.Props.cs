@@ -49,7 +49,8 @@ internal sealed partial class EnemySync {
         // Si no caben todos, primero los que tienen cuerpo (lo que lanza: se ve volar en otro sitio si falta)
         if (found.Count > EnemyFrame.MaxProps) {
             found.Sort((a, b) => (b.GetComponent<Rigidbody2D>() != null ? 1 : 0) - (a.GetComponent<Rigidbody2D>() != null ? 1 : 0));
-            Log.Info($"{enemy.Root.name}: {found.Count} objetos que maneja su FSM; van los {EnemyFrame.MaxProps} primeros");
+            Log.Warn($"{enemy.Root.name}: {found.Count} objetos que maneja su FSM; van los {EnemyFrame.MaxProps} primeros " +
+                     $"(fuera: {string.Join(", ", found.GetRange(EnemyFrame.MaxProps, found.Count - EnemyFrame.MaxProps).ConvertAll(t => t.name))})");
             found.RemoveRange(EnemyFrame.MaxProps, found.Count - EnemyFrame.MaxProps);
         }
 

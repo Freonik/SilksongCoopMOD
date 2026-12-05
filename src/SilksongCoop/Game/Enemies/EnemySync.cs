@@ -295,6 +295,11 @@ internal sealed partial class EnemySync {
         // Reparto (solo el dueño de la sala)
         public ushort Candidate;
         public float CandidateSince;
+
+        /// <summary>Turnos de un jefe (en el host): a quién ataca ahora y desde cuándo.</summary>
+        public ushort TurnOwner;
+
+        public float TurnSince;
         public ushort LastHitter;
         public float LastHitAt = -100f;
 
@@ -1195,16 +1200,39 @@ internal sealed partial class EnemySync {
     /// <summary>Qué partes hijas están encendidas (las que enciende y apaga su FSM: brillos, ondas, cajas de daño).</summary>
     /// <summary>
     /// Qué partes van en la máscara. Caben 64 y hay jefes con más (la Primera Pecadora tiene 98): con las 64 primeras de la
-    /// jerarquía, sus garras («Slice Effect», la 93) no se encendían nunca en la marioneta. Van primero las que cuentan
-    /// (con collider, daño, FSM o algo que se ve), en el orden de la jerarquía, y luego las demás hasta llenarla. Sale
-    /// de sus componentes y no de su estado: es la misma en todos los PC.
+    /// jerarquía, sus garras («Slice Effect», la 93) no se encendían nunca en la marioneta. Van primero las que guardan las
+    /// variables de sus FSM (las que su FSM enciende y apaga: el látigo diagonal de Lace perdida, «Whip Attack A», no tiene
+    /// collider ni dibujo propio, solo hijos, y se quedaba fuera), luego las que cuentan (con collider, daño, FSM o algo que
+    /// se ve), en el orden de la jerarquía, y luego las demás hasta llenarla. Sale de sus componentes y de las FSM tal como
+    /// vienen en la sala, no de su estado: es la misma en todos los PC.
     /// </summary>
     private static void ChooseMaskParts(Enemy enemy) {
+        var driven = new HashSet<Transform>();
+        foreach (var fsm in enemy.Root.GetComponentsInChildren<PlayMakerFSM>(true)) {
+            var variables = fsm.FsmVariables?.GameObjectVariables;
+            if (variables == null) {
+                continue;
+            }
+
+            foreach (var variable in variables) {
+                var go = variable?.Value;
+                if (go != null) {
+                    driven.Add(go.transform);
+                }
+            }
+        }
+
+        var first = new List<Transform>();
         var important = new List<Transform>();
         var rest = new List<Transform>();
         for (var i = 1; i < enemy.Parts.Count; i++) {
             var part = enemy.Parts[i];
             if (part == null) {
+                continue;
+            }
+
+            if (driven.Contains(part)) {
+                first.Add(part);
                 continue;
             }
 
@@ -1214,12 +1242,15 @@ internal sealed partial class EnemySync {
             (counts ? important : rest).Add(part);
         }
 
-        important.AddRange(rest);
-        if (important.Count > EnemyFrame.MaxStateParts) {
-            important.RemoveRange(EnemyFrame.MaxStateParts, important.Count - EnemyFrame.MaxStateParts);
+        first.AddRange(important);
+        first.AddRange(rest);
+        if (first.Count > EnemyFrame.MaxStateParts) {
+            Log.Info($"{enemy.Root.name}: {first.Count} partes; en la máscara van {EnemyFrame.MaxStateParts} " +
+                     $"({driven.Count} de sus FSM primero)");
+            first.RemoveRange(EnemyFrame.MaxStateParts, first.Count - EnemyFrame.MaxStateParts);
         }
 
-        enemy.MaskParts = important.ToArray();
+        enemy.MaskParts = first.ToArray();
     }
 
     private static ulong ReadParts(Enemy enemy) {
@@ -1870,6 +1901,12 @@ internal sealed partial class EnemySync {
         if (enemy.Holding) {
             enemy.Candidate = 0;
             return enemy.Controller;
+        }
+
+        var turn = BossTurn(enemy, at, now);
+        if (turn != 0) {
+            enemy.Candidate = 0;
+            return turn;
         }
 
         if (best == enemy.Controller || currentDistance - bestDistance < SwitchMargin) {

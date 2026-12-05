@@ -91,8 +91,11 @@ internal static class EnemyFrame {
         public PropState[] Props;
     }
 
-    /// <summary>Objetos sueltos de un jefe que viajan como mucho.</summary>
-    public const int MaxProps = 8;
+    /// <summary>
+    /// Objetos sueltos de un jefe que viajan como mucho. Eran 8 y Lace perdida maneja 13: los que quedaban fuera (sus
+    /// látigos de tentáculo) no salían en los demás PC.
+    /// </summary>
+    public const int MaxProps = 16;
 
     /// <summary>
     /// Un objeto suelto de un jefe: lo maneja su FSM pero no cuelga de él (la aguja del Fantasma nace en él, su FSM la

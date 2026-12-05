@@ -16,6 +16,10 @@
   veces hasta caer).
 - **Arreglado: un jefe se quedaba quieto si salía de la sala quien lo movía** (al morir o al irse en mitad de la
   pelea). Ahora sigue peleando con los que quedan.
+- **Arreglado: el látigo en diagonal de Lace no salía en la pantalla del otro jugador,** y faltaban efectos de sus
+  ataques (el aviso, las luces). Ahora los jefes con muchas piezas mandan primero las que su propio ataque enciende.
+- **Los jefes atacan por turnos:** con dos o más jugadores cerca, el jefe cambia de objetivo cada 12 segundos, en un
+  momento en que no está atacando. Antes, si iban juntos, podía atacar siempre al mismo.
 - **Personaje nuevo al nivel del anfitrión:** en la página para unirse hay una opción nueva, «Personaje nuevo: al nivel
   del host» (por defecto) o «desde cero». Con la primera, quien entra por primera vez a un mundo empieza con las
   máscaras, la seda, la aguja, las habilidades, los blasones y las herramientas del anfitrión, en vez de empezar como

@@ -16,6 +16,10 @@
   touched them (sometimes until they went down).
 - **Fixed: a boss stood still when whoever controlled it left the room** (by dying or leaving mid-fight). It now keeps
   fighting the players who stay.
+- **Fixed: Lace's diagonal whip didn't show on the other player's screen,** and some effects of her attacks (the
+  warning, the lights) were missing. Bosses with many pieces now send first the ones their own attack turns on.
+- **Bosses attack in turns:** with two or more players nearby, the boss switches target every 12 seconds, at a moment
+  when it isn't attacking. Before, if players stayed together it could keep attacking the same one.
 - **New character at the host's level:** the join page has a new option, "New character: at the host's level"
   (default) or "from scratch". With the first one, whoever enters a world for the first time starts with the host's
   masks, silk, needle, abilities, crests and tools instead of starting like at the beginning of the game. It only

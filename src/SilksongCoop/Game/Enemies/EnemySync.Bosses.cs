@@ -164,6 +164,61 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>Cada cuánto cambia de objetivo un jefe con varios jugadores cerca.</summary>
+    private const float BossTurnSeconds = 12f;
+
+    /// <summary>Hasta dónde cuenta un jugador para el turno (lejos, en otra punta de la sala, no se le persigue).</summary>
+    private const float BossTurnRange = 20f;
+
+    /// <summary>
+    /// Turnos de ataque de un jefe (en el host, al repartir). El jefe ataca a la Hornet del PC que lo mueve, y el reparto
+    /// solo lo pasaba al más cercano o al que le pegó; con los jugadores juntos se quedaba siempre con el mismo. Con dos o
+    /// más jugadores cerca, tras <see cref="BossTurnSeconds"/> con uno pasa al siguiente que esté cerca, en un momento de
+    /// calma (no a mitad de un ataque ni con alguien agarrado). Devuelve a quién pasa, o 0 si sigue el reparto normal.
+    /// </summary>
+    private ushort BossTurn(Enemy enemy, Vector2 at, float now) {
+        if (enemy.CalmStates == null || _candidates.Count < 2) {
+            return 0;
+        }
+
+        if (enemy.TurnOwner != enemy.Controller) {
+            enemy.TurnOwner = enemy.Controller;
+            enemy.TurnSince = now;
+            return 0;
+        }
+
+        if (now - enemy.TurnSince < BossTurnSeconds || enemy.Busy) {
+            return 0;
+        }
+
+        // El siguiente en el orden de los jugadores, entre los que están cerca: así van todos por turno
+        ushort next = 0;
+        ushort first = 0;
+        foreach (var candidate in _candidates) {
+            if (candidate.Key == enemy.Controller || Vector2.Distance(at, candidate.Value) > BossTurnRange) {
+                continue;
+            }
+
+            if (first == 0 || candidate.Key < first) {
+                first = candidate.Key;
+            }
+
+            if (candidate.Key > enemy.Controller && (next == 0 || candidate.Key < next)) {
+                next = candidate.Key;
+            }
+        }
+
+        next = next != 0 ? next : first;
+        if (next == 0) {
+            return 0;
+        }
+
+        enemy.TurnOwner = next;
+        enemy.TurnSince = now;
+        Util.Log.Info($"Turno de {enemy.Root.name}: ahora ataca a {next} (llevaba {BossTurnSeconds:0} s con {enemy.Controller})");
+        return next;
+    }
+
     /// <summary>En el dueño: jefe a mitad de un ataque (no se traspasa ahora).</summary>
     private static bool BossBusy(Enemy enemy) {
         if (enemy.CalmStates == null || enemy.MainFsm == null || !enemy.MainFsm.enabled) {
