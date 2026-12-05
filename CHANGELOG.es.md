@@ -4,6 +4,8 @@
 
 ## Sin publicar (0.28.0)
 
+- **Arreglado: Esc en el panel Multijugador de la pausa cerraba todo** y volvía al juego. Ahora vuelve atrás una
+  página, como «Volver», y desde la principal regresa a la pausa.
 - **Ascensores compartidos:** cuando alguien usa un ascensor, se mueve igual en las pantallas de todos los que están en
   la sala y lleva a quien esté dentro. Antes cada uno veía el suyo: quien bajaba lo hacía solo en su pantalla y el
   compañero lo veía flotar en el hueco. Quien entra en la sala lo encuentra en la parada en que está.

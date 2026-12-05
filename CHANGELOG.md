@@ -4,6 +4,8 @@
 
 ## Unreleased (0.28.0)
 
+- **Fixed: Esc in the pause menu's Multiplayer panel closed everything** and went back to the game. It now goes back
+  one page, like "Back", and from the main page returns to the pause menu.
 - **Shared lifts:** when someone uses a lift, it moves the same way on the screens of everyone in the room and carries
   whoever is inside. Before, each player saw their own: whoever rode down did so only on their screen and the other
   player saw them floating in the shaft. Whoever enters the room finds it at the stop it is at.

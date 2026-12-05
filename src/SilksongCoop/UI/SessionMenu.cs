@@ -215,6 +215,40 @@ internal sealed class SessionMenu : GameStyledMenu {
         }
 
         harmony.Patch(submit, prefix: new HarmonyLib.HarmonyMethod(typeof(SessionMenu), nameof(PauseSubmitPrefix)));
+
+        var toggle = HarmonyLib.AccessTools.Method(typeof(GameManager), nameof(GameManager.PauseGameToggle), new[] { typeof(bool) });
+        if (toggle == null) {
+            Log.Warn("No se encontró GameManager.PauseGameToggle: Esc en el panel Multijugador cerrará la pausa entera");
+            return;
+        }
+
+        harmony.Patch(toggle, prefix: new HarmonyLib.HarmonyMethod(typeof(SessionMenu), nameof(PauseTogglePrefix)));
+    }
+
+    /// <summary>
+    /// Esc es también la tecla de pausa: con el panel Multijugador abierto, el juego quitaba la pausa entera (se cerraba
+    /// todo en vez de volver atrás). Con el panel abierto, la tecla de pausa hace lo mismo que «Volver»: de una página
+    /// a la anterior y, desde la principal, a la pausa.
+    /// </summary>
+    private static bool PauseTogglePrefix(ref System.Collections.IEnumerator __result) {
+        var menu = Instance;
+        try {
+            if (menu == null || menu.Screen == null || !menu.Screen.gameObject.activeInHierarchy ||
+                GameManager.instance == null || !GameManager.instance.isPaused) {
+                return true;
+            }
+
+            menu.OnBack();
+            __result = Nothing();
+            return false;
+        } catch (Exception e) {
+            Log.Warn($"Esc en el panel Multijugador: {e.Message}");
+            return true;
+        }
+    }
+
+    private static System.Collections.IEnumerator Nothing() {
+        yield break;
     }
 
     private static bool PauseSubmitPrefix(PauseMenuButton __instance) {
