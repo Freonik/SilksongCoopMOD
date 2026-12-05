@@ -28,6 +28,37 @@ internal sealed partial class EnemySync {
         }
     }
 
+    private static Type _proxyType;
+
+    /// <summary>
+    /// Las zonas con las que las FSM del enemigo notan a Hornet (<c>Trigger2dEvent</c>, por un <c>PlayMakerUnity2DProxy</c>
+    /// en su collider) también avisan solo al entrar. Si la Hornet de aquí ya está dentro al tomarlo, el collider se apaga y
+    /// se enciende: la física vuelve a avisar de la entrada en el paso siguiente, como si acabara de llegar.
+    /// </summary>
+    private void RetouchFsmZones(Enemy enemy) {
+        var hero = HeroController.instance;
+        var heroCollider = hero != null ? hero.GetComponent<Collider2D>() : null;
+        if (heroCollider == null || !heroCollider.enabled) {
+            return;
+        }
+
+        _proxyType ??= AccessTools.TypeByName("PlayMakerUnity2DProxy");
+        if (_proxyType == null) {
+            return;
+        }
+
+        foreach (var zone in enemy.Root.GetComponentsInChildren<Collider2D>(false)) {
+            if (zone == null || !zone.enabled || !zone.isTrigger || zone.GetComponent(_proxyType) == null ||
+                (_alertRangeType != null && zone.GetComponent(_alertRangeType) != null) || !zone.IsTouching(heroCollider)) {
+                continue;
+            }
+
+            zone.enabled = false;
+            zone.enabled = true;
+            _alertsRefreshed++;
+        }
+    }
+
     private void RefreshAlerts() {
         if (_alertRefreshQueue.Count == 0) {
             return;
@@ -61,6 +92,8 @@ internal sealed partial class EnemySync {
                         _alertsRefreshed++;
                     }
                 }
+
+                RetouchFsmZones(enemy);
             } catch (Exception e) {
                 Log.Warn($"Detectores de {enemy.Root.name}: no se pudieron refrescar ({e.GetType().Name}: {e.Message})");
             }

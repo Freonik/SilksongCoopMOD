@@ -603,12 +603,31 @@ internal static class EnemyFrame {
         public byte FsmCount = 255;
         public ulong FsmMask;
 
+        /// <summary>
+        /// Dónde estaba en el PC que lo movía (NaN = no se sabe). La marioneta va un poco por detrás (interpolación): sin
+        /// esto, al tomarlo daba un salto atrás.
+        /// </summary>
+        public float PositionX = float.NaN;
+
+        public float PositionY = float.NaN;
+
+        /// <summary>
+        /// Lo que las FSM cambian del cuerpo y que la marioneta no ve (con la FSM apagada): restricciones
+        /// (<c>RigidbodyConstraints2D</c>), si la física lo mueve (<c>simulated</c>: 0/1, 255 = no se sabe) y su capa (255 =
+        /// no se sabe). Un enemigo enterrado o atravesable que pasaba a otro PC se quedaba como al registrarlo.
+        /// </summary>
+        public byte Constraints = 255;
+
+        public byte Simulated = 255;
+        public byte Layer = 255;
+
         /// <summary>Una copia para guardarla (el que se lee se reutiliza en cada mensaje).</summary>
         public Handover Clone() {
             var copy = new Handover {
                 SceneHash = SceneHash, Id = Id, To = To, EpochKnown = EpochKnown, Epoch = Epoch, VelocityX = VelocityX,
                 VelocityY = VelocityY, BodyType = BodyType, GravityScale = GravityScale, RootCount = RootCount,
-                RootMask = RootMask, FsmCount = FsmCount, FsmMask = FsmMask
+                RootMask = RootMask, FsmCount = FsmCount, FsmMask = FsmMask, PositionX = PositionX, PositionY = PositionY,
+                Constraints = Constraints, Simulated = Simulated, Layer = Layer
             };
             copy.States.AddRange(States);
             return copy;
@@ -635,6 +654,11 @@ internal static class EnemyFrame {
             writer.WriteULong(RootMask);
             writer.WriteByte(FsmCount);
             writer.WriteULong(FsmMask);
+            writer.WriteFloat(PositionX);
+            writer.WriteFloat(PositionY);
+            writer.WriteByte(Constraints);
+            writer.WriteByte(Simulated);
+            writer.WriteByte(Layer);
         }
 
         public bool Read(PacketReader reader) {
@@ -676,6 +700,31 @@ internal static class EnemyFrame {
             } else {
                 RootCount = FsmCount = 255;
                 RootMask = FsmMask = 0;
+            }
+
+            if (reader.Remaining >= 8) {
+                PositionX = reader.ReadFloat();
+                PositionY = reader.ReadFloat();
+                if (!Finite(PositionX) || !Finite(PositionY) || Math.Abs(PositionX) > 100000f || Math.Abs(PositionY) > 100000f) {
+                    PositionX = PositionY = float.NaN;
+                }
+            } else {
+                PositionX = PositionY = float.NaN;
+            }
+
+            if (reader.Remaining >= 3) {
+                Constraints = reader.ReadByte();
+                Simulated = reader.ReadByte();
+                Layer = reader.ReadByte();
+                if (Simulated > 1) {
+                    Simulated = 255;
+                }
+
+                if (Layer > 31) {
+                    Layer = 255;
+                }
+            } else {
+                Constraints = Simulated = Layer = 255;
             }
 
             return true;

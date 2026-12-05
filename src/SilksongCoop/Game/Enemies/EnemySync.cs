@@ -63,6 +63,9 @@ internal sealed partial class EnemySync {
     /// <summary>Lo que tiene que estar otro más cerca, y durante cuánto, para quitarle el enemigo al dueño.</summary>
     private const float SwitchMargin = 4f;
 
+    /// <summary>Hasta esta distancia, al tomar un enemigo se pone donde estaba en el PC que lo movía.</summary>
+    private const float HandoverSnapDistance = 4f;
+
     private const float SwitchSeconds = 5f;
 
     /// <summary>Quien le pegó hace poco cuenta como tanto más cerca, durante este tiempo.</summary>
@@ -219,6 +222,15 @@ internal sealed partial class EnemySync {
         public tk2dSpriteAnimator[] PropAnimators;
         public Rigidbody2D[] PropBodies;
         public RigidbodyType2D[] PropBodyTypes;
+
+        /// <summary>De quién colgaba cada objeto suelto al registrarlo (para volver a colgarlo como en el dueño).</summary>
+        public Transform[] PropParents;
+
+        /// <summary>En la marioneta: velocidad estimada de cada objeto suelto (para seguir igual al tomarlo).</summary>
+        public Vector2[] PropVelocities;
+
+        public Vector2[] PropLastPositions;
+        public float[] PropLastTimes;
 
         /// <summary>Dueño: lo último que se vio de sus objetos sueltos.</summary>
         public EnemyFrame.PropState[] PropsSent;
@@ -904,9 +916,55 @@ internal sealed partial class EnemySync {
         }
 
         enemy.Puppet = false;
+        // Tenía agarrada a la Hornet de su dueño (que se fue, cayó o está en pausa; allí la suelta GrabRelease). Aquí no se
+        // sigue desde el agarre: su FSM se llevaría a la Hornet de este PC a la boca. Sigue desde su estado de aquí.
+        if (enemy.Holding && handover != null) {
+            Log.Info($"{enemy.Path}: pasa a este PC con la Hornet de su dueño agarrada; no sigue desde el agarre");
+            handover = new EnemyFrame.Handover {
+                To = handover.To, VelocityX = 0f, VelocityY = 0f, BodyType = handover.BodyType, GravityScale = handover.GravityScale
+            };
+        }
+
         enemy.Holding = false;
         if (enemy.Root == null) {
             return;
+        }
+
+        // Aquí estaba escondido porque el dueño no lo veía (con 3 jugadores, el que lo toma puede verlo): ahora manda este PC
+        if (enemy.HiddenByOwner) {
+            enemy.HiddenByOwner = false;
+            enemy.HiddenSince = 0f;
+            if (!enemy.Root.activeSelf) {
+                enemy.Root.SetActive(true);
+            }
+
+            Log.Info($"{enemy.Path}: estaba escondido por su dueño anterior; este PC lo mueve y se vuelve a ver");
+        }
+
+        if (handover != null && handover.Layer != 255 && enemy.Root.layer != handover.Layer) {
+            enemy.Root.layer = handover.Layer;
+        }
+
+        if (handover != null && enemy.Body != null) {
+            if (handover.Constraints != 255) {
+                enemy.Body.constraints = (RigidbodyConstraints2D) handover.Constraints;
+            }
+
+            if (handover.Simulated != 255) {
+                enemy.Body.simulated = handover.Simulated == 1;
+            }
+        }
+
+        // Donde estaba en el PC que lo movía, si está cerca (la marioneta iba un poco por detrás)
+        if (handover != null && !float.IsNaN(handover.PositionX) && enemy.Transform != null) {
+            var position = enemy.Transform.position;
+            var owner = new Vector3(handover.PositionX, handover.PositionY, position.z);
+            if (Vector2.Distance(position, owner) < HandoverSnapDistance) {
+                enemy.Transform.position = owner;
+                if (enemy.Body != null) {
+                    enemy.Body.position = owner;
+                }
+            }
         }
 
         if (enemy.BodyChanged && enemy.Body != null) {
@@ -1737,6 +1795,18 @@ internal sealed partial class EnemySync {
             // El de verdad: si ya es marioneta aquí, el que tenía al dejar de moverlo
             handover.BodyType = (byte) (enemy.BodyChanged ? enemy.BodyType : enemy.Body.bodyType);
             handover.GravityScale = enemy.Body.gravityScale;
+        }
+
+        // Dónde está de verdad (solo si lo movía este PC: en una marioneta es la posición interpolada) y lo que sus FSM
+        // cambiaron del cuerpo y de la capa
+        if (!enemy.Puppet && enemy.Transform != null) {
+            handover.PositionX = enemy.Transform.position.x;
+            handover.PositionY = enemy.Transform.position.y;
+            handover.Layer = (byte) enemy.Root.layer;
+            if (enemy.Body != null) {
+                handover.Constraints = (byte) enemy.Body.constraints;
+                handover.Simulated = (byte) (enemy.Body.simulated ? 1 : 0);
+            }
         }
 
         // Qué estaba encendido aquí (IA en C# de la raíz y FSM), por su orden
