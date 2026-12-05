@@ -11,6 +11,9 @@
 - **Las trampas de los cazadores funcionan para todos**: pisar una placa dispara la hoz o tira la jaula en todas las
   pantallas, y la jaula se rompe para todos cuando el compañero te libera. Arreglado: la jaula se quedaba parada «esperando
   al compañero».
+- **Los fragmentos de máscara y de carrete son de cada uno**: cada jugador recoge el suyo, y se recuerda en su
+  personaje.
+- Las plantas de seda y lo demás que vuelve al morir ahora vuelve para todo el grupo.
 - **Los péndulos de pinchos y los chorros de vapor se mueven a la vez** en todas las pantallas, aunque llegues después.
 - La oscuridad de los jefes, el cadáver de Lace y la espada de la Guerrera Gris, y las máquinas de las salas (como la de
   raciones de seda) se ven igual en todas las pantallas.

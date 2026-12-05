@@ -10,6 +10,9 @@
   group is past it.
 - **Hunter traps work for everyone**: stepping on a plate fires the sickle or drops the cage on every screen, and the cage
   breaks for everyone when your partner frees you. Fixed: the cage stayed frozen "waiting for your partner".
+- **Mask shards and spool fragments are personal**: each player picks up their own, and it is remembered for that
+  character.
+- Silk plants and other things that come back when you die now come back for the whole group.
 - **Spike pendulums and steam vents move in step** on every screen, even if you arrive later.
 - Boss darkness, Lace's corpse and the Grey Warrior's sword, and room machines (like the silk ration machine) now look the
   same on every screen.
