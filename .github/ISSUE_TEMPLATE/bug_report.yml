@@ -30,8 +30,9 @@ body:
     attributes:
       label: Conexión / Connection
       options:
+        - Steam
         - Misma red local / Same local network
-        - Internet
+        - Internet (IP)
         - VPN (Radmin, ZeroTier, Tailscale...)
     validations:
       required: true

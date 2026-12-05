@@ -2,119 +2,290 @@
 
 # SilksongCoop
 
-**A co-op mod for Hollow Knight: Silksong: play the whole world with your friends, on your local network or over the
+**Co-op mod for Hollow Knight: Silksong: play the whole world with your friends, on your local network or over the
 internet.**
 
-![Version](https://img.shields.io/badge/version-0.38.0-7fb2ff)
-![Status](https://img.shields.io/badge/status-in%20development-f0a86a)
+![Version](https://img.shields.io/badge/version-0.39.0-7fb2ff)
+![Status](https://img.shields.io/badge/status-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Platform](https://img.shields.io/badge/platform-Windows-2f5fb3)
 ![Loader](https://img.shields.io/badge/BepInEx-5.4.23.6-8c8c8c)
+![Languages](https://img.shields.io/badge/languages-11-7ddc8f)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support%20the%20project-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/yesidrobayo)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/xAa9xr9P8h)
 
-**English** · [Español](README.es.md) · [Changelog](CHANGELOG.md)
+[Español](README.es.md) · **English** · [Changes per version](CHANGELOG.md)
 
 </div>
 
 > [!WARNING]
-> **In development: not playable yet.** There is no release yet. This page describes what the mod is being built to
-> do; each part will be listed in the [changelog](CHANGELOG.md) when it works in the game.
+> **Beta version.** Every part has been tested in the game, from the host and from the guest, but it hasn't
+> been played between real PCs over the internet or with more than two players yet (see
+> [Testing status](#testing-status)). **It may have bugs.** Back up your saves before playing and, if something goes
+> wrong, tell us on the [Discord server](https://discord.gg/xAa9xr9P8h) (*Multiplayer › Report a problem* guides you).
 
-## What it will do
+One player **hosts** a co-op world and their partners **join** through **Steam** (with an invite, no port forwarding)
+or with the host's address and the game code: they share the world, see each other in real time and fight the same
+enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.com/BepInEx/BepInEx).
 
-One player **hosts** a co-op world and their friends **join** it. Everyone plays in the same world, and everyone sees the
-same thing at the same time:
+## Contents
 
-- **2 to 4 players**, each one as Hornet, with their own tools, crests, silk skills, rosaries and progress.
-- **You see and hear your partner** just as on their screen: every animation, effect and sound of their Hornet.
-- **The host's world is the shared world:** bosses, arenas, levers, doors, rescued fleas, Bellhart and the act changes
-  happen once, for everyone.
-- **Enemies and bosses are synchronized**, including their attacks, projectiles and drops.
-- **Wishes are shared:** one player accepts a wish and the whole group has it. Hunt wishes count every player's kills,
-  and everyone gets the reward.
-- **Falling is not the end:** a downed player waits for a friend to lift them up.
-- **Minigames together** where the game allows it, with each player keeping their own score and prize.
-- **Nobody is moved without asking:** travelling or entering a cutscene with the group is always an offer.
-- **Cloak colors and skins** that the other players can see.
-- **Partners and their markers on the map, chat with Enter and quick messages** ("Over here!", "Get it!", "Help!", "Wait!") with marks everyone sees.
-- **"Multiplayer" in the pause menu:** each partner's health and area, giving rosaries, going to a partner, a friendly
-  duel, getting unstuck, game settings and reporting a problem.
-- **Encrypted connection with a room code**, directly between the PCs. No servers of its own, no open ports.
+- [Features](#features)
+- [Testing status](#testing-status)
+- [Install](#install)
+- [How to play](#how-to-play)
+- [Cloak color and skins](#cloak-color-and-skins)
+- [Common problems](#common-problems)
+- [Game settings](#game-settings)
+- [Development](#development)
+- [Credits](#credits)
+- [Community](#community)
+- [Support the project](#support-the-project)
+- [License and contributions](#license-and-contributions)
 
-## Skins and cloak color
+---
 
-Both are chosen in the pause menu, **Multiplayer → Your Hornet**. They are settings of your own PC, and everyone in the
-game sees them on your Hornet.
+## Features
 
-**Cloak color.** Each press of "Cloak color" moves to the next one: red (the game's own), orange, yellow, green, teal,
-blue, purple and pink. It helps to tell each other apart in a fight. With a skin on, the color also tints the skin;
-choose red to see the skin exactly as it was made. "Cloak: back to the original color" goes straight back to red.
+- **Co-op worlds**: up to 4 worlds of their own, stored on the host's PC and separate from your normal saves. Create
+  them from scratch or from one of your saves, also in Steel Soul mode.
+- **Connection**: through **Steam** (invite friends, no port forwarding; the host chooses whether friends can join or
+  only invited players) or by **IP** (local network or internet) with a game code. Everything is encrypted and goes
+  directly between the PCs, with no servers of our own. *Recent games* keeps the last ones to rejoin in one click.
+- **Everyone has their own Hornet**: their tools, crests, silk skills, rosaries, masks and spools. You see and hear
+  your partner exactly as on their screen: every animation, effect and sound.
+- **The host's world is everyone's**: levers, doors, shortcuts, lifts, benches, locks (everyone pays their own key),
+  Bellhart and its furniture, rescued fleas, defeated bosses, memories and act changes happen once, for everyone.
+  Cutscenes and bosses wait for the whole group to arrive.
+- **Synced enemies and bosses**: their attacks, projectiles, black thread and loot are the same on every screen.
+  Bosses take turns attacking the players near them, and their health scales with more players (configurable).
+- **Group quests**: an accepted wish belongs to everyone, what anyone hunts counts, and everyone gets the reward. The
+  hunter's journal counts for everyone.
+- **Falling isn't the end**: a fallen player lies down and a partner gets them up by **binding** next to them. If
+  everyone falls, you respawn at the bench.
+- **Minigames and challenges together**: dice, flea games with a scoreboard, races, the gallery, the maze, challenges
+  and duels offered by NPCs (Garmond, Shakra, Pinstress). Needolin duet: whatever reacts to your Needolin also reacts
+  to your partner's.
+- **Nobody gets moved without asking**: travelling or entering a cutscene with the group is always an invitation.
+- **In the pause menu, *Multiplayer***: each partner's health and area, give rosaries, go to them, a friendly duel,
+  unstuck, match the host's level from a bench, the game settings and report a problem.
+- **Quick messages and chat**: keys 1 to 4 (on a controller, L3 or R3 and the right stick) for "Here!", "Get it!",
+  "Help!" and "Wait!", with markers everyone sees; **Enter** to type.
+- **Partners on the map** (with the compass equipped, as in the game) and their map markers.
+- **Cloak colors and skins** that others see even without having them.
+- **The game's 11 languages**: the mod uses the game's language.
 
-**Skins.** The mod uses the spritesheet format of the Patchwork mod, so packs made for
-it work as they are:
+## Testing status
 
-1. Press "Open the skins folder" (it is `<game folder>\BepInEx\plugins\SilksongCoop\Skins`).
-2. Make a folder there with the name of the skin, for example `Skins\MySkin`.
-3. Put the full sheets inside, one folder per sprite collection, named `atlas<N>.png`, where `<N>` is the material index
-   of the sheet:
+**Confirmed** (in the game, checking both players' screens, from the host and from the guest):
+
+- Connection, co-op worlds, guest characters, joining mid-game and saving.
+- Enemies in every area and enemies being handed over from one player to another.
+- 37 bosses from the whole game, including Moss Mother, Bell Beast, Lace, Phantom, Trobbio and the Last Judge.
+- Revive, memories, the act 3 awakening, cutscenes and endings together, quests, minigames, NPC duels, lifts, locks,
+  the map, skins, host settings and the mod in all 11 languages.
+- The network tests without the game (`tests/NetTests`).
+
+**Not confirmed yet:**
+
+- Playing between different PCs over the internet.
+- Playing through Steam between two different accounts.
+- A game with 3 or 4 players.
+- The menus with a controller and other screen resolutions.
+- A whole playthrough from start to finish.
+- Linux with Proton (it should work as on Windows; nobody has tried it).
+
+**Known limitations:**
+
+- A boss attacks the player whose PC moves it. It switches player by turns, only between two attacks.
+- Your partner and the enemies another PC moves are drawn a few hundredths of a second in the past so they move
+  smoothly.
+- The free DLC *Sea of Sorrow* (12/11/2026) will change the game: until there's a mod version for it, the mod will turn
+  itself off and the game will run normally.
+
+---
+
+## Install
+
+> [!NOTE]
+> You need **Hollow Knight: Silksong 1.0.30000 on Windows**. With any other game version the mod turns itself off and
+> the game runs normally. Every player needs **the same version** of SilksongCoop.
+
+### Windows
+
+1. Download `SilksongCoop-<version>.zip` from the [*Releases*](../../releases) page.
+2. Close the game, **extract the whole zip** and double-click **`SilksongCoop Setup.exe`**.
+3. In the window that opens, check the game folder and press **Install**.
+4. Start Hollow Knight: Silksong: **Multiplayer** shows up in the main menu.
+
+Windows may warn you when opening a file downloaded from the internet: press *Run* (or *More info › Run anyway*). The
+installer is open source: its code is in [`tools/installer/launcher`](tools/installer/launcher). If you'd rather not
+use it, install by hand (below).
+
+<details>
+<summary><b>What the installer does</b></summary>
+
+- Finds the game folder (Steam, its libraries and the usual paths); if it can't, use *Browse…*.
+- Checks that the game is closed and that the package is complete (`SHA256SUMS.txt`).
+- Installs **BepInEx 5.4.23.6** (the official, unmodified release) if you don't have it. If you already have BepInEx 5,
+  it leaves it as it is.
+- Copies the mod to `BepInEx\plugins\SilksongCoop` and checks what it copied. Installing a newer version on top is an
+  update; your skins are left alone.
+- **Uninstall** removes the mod, and BepInEx only if the installer put it there and no other mods are left. Your co-op
+  worlds, saves and skins are left alone.
+
+</details>
+
+**Manual install:** copy the contents of the zip's `files` folder into the game folder (next to
+`Hollow Knight Silksong.exe`). To remove it, delete `BepInEx\plugins\SilksongCoop`; if you don't use other BepInEx
+mods, also delete `BepInEx`, `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version` and `changelog.txt`. The
+package's `README.txt` explains it step by step.
+
+## How to play
+
+1. **Host**: main menu › *Multiplayer* › *Host a game* › *New world* (or pick one) › *Create*. With Steam, your friends
+   can already join; to invite someone: *Pause › Multiplayer › Invite via Steam*. By IP, share your **address**, the
+   **port** (26960) and the **code** shown on screen (also in *Pause › Multiplayer*).
+2. **Guest through Steam**: accept the invite or press *Join game* in the Steam friends list. Also from
+   *Multiplayer › Join a game › Steam friends*.
+3. **Guest by IP**: main menu › *Multiplayer* › *Join a game*, with the address, port and code (*Paste address and
+   code* pastes them in one go). Next time, from *Recent games*.
+4. **Over the internet by IP**: the host forwards **UDP port 26960** on their router (or you use a gaming VPN such as
+   Radmin VPN, ZeroTier or Tailscale). Through Steam or at home nothing needs to be opened.
+
+## Cloak color and skins
+
+Both are chosen in *Pause › Multiplayer › Your Hornet*. They're settings of your PC, and everyone in the game sees them
+on your Hornet.
+
+**Cloak color.** Each press of *Cloak color* moves to the next one: red (the game's), orange, yellow, green, turquoise,
+blue, purple and pink. *Tone* makes it lighter or darker. With a skin on, the color also tints the skin; choose red to
+see it as it was made. *Cloak: back to the original color* goes back to red at once.
+
+**Skins.** The mod uses the sheet format of the Patchwork mod, so packs made for it work as they are:
+
+1. Press *Open the skins folder* (it's `<game folder>\BepInEx\plugins\SilksongCoop\Skins`).
+2. Create a folder inside with the skin's name, for example `Skins\MySkin`.
+3. Put the full sheets inside, one folder per sprite collection, named `atlas<N>.png`, where `<N>` is the sheet's
+   material number:
 
    ```
    Skins\MySkin\Knight\atlas0.png ... atlas5.png
    ```
 
-   A pack that comes with a `Spritesheets` folder can go in as it is:
-   `Skins\MySkin\Spritesheets\Knight\atlas0.png`. Only the sheets you include change; the rest stays as in the game.
-4. In "Your Hornet", press "Skin" until yours shows up.
+   A pack that comes with a `Spritesheets` folder works as it is too: `Skins\MySkin\Spritesheets\Knight\atlas0.png`.
+   Only the sheets you add change; the rest stays as in the game.
+4. Press *Skin* until yours shows up.
 
-If you already have Patchwork installed (`BepInEx\plugins\Patchwork`), its sheets appear as one more skin, called
+If you already have Patchwork installed (`BepInEx\plugins\Patchwork`), its sheets show up as one more skin, called
 "Patchwork".
 
-- **Other players don't need to have your skin.** The mod sends it to them once when you join, and each PC keeps it in a
-  cache for next time.
-- If you'd rather see everyone as the normal Hornet, set "Others' skins" to No. It only changes what you see.
-- Limits: up to 120 MB of images per skin (a full Hornet with the crest weapons is about 61), and each image up to 4096×4096. The HUD sheets are not sent.
+- **Others don't need to have your skin.** The mod sends it once when joining, and each PC keeps it for next time.
+- If you'd rather see everyone as the normal Hornet, set *Others' skins* to *No*. It only changes what you see.
+- Limits: up to 120 MB of images per skin (a full Hornet with the crest weapons weighs about 61) and each image up to
+  4096×4096. HUD sheets are not sent.
 
-## Requirements
+---
 
-- **Hollow Knight: Silksong 1.0.30000** on Windows. With any other version of the game, the mod turns itself off and the
-  game runs normally.
-- **[BepInEx](https://github.com/BepInEx/BepInEx) 5.4.23.6.** The release packages will include it.
+## Common problems
 
-## Log
+| What happens | What to do |
+|---|---|
+| **Multiplayer** doesn't show up in the menu | Check that the game is version 1.0.30000 and reinstall. If it still doesn't show up, report it on Discord with your `SilksongCoop.log`. |
+| The guest can't join | Both need **the same version** of the mod. By IP: address, port and code typed correctly and, over the internet, UDP port 26960 forwarded on the host's router (or Steam, which needs nothing). |
+| The connection drops | VPNs and weak Wi-Fi often drop; try a cable or Steam. Both logs say when the connection stopped arriving and why. |
+| Something differs between PCs (an enemy, a door, an item) | The mod compares the games every few seconds and corrects them with the host's. If it keeps happening, send both logs. |
+| You're stuck | *Pause › Multiplayer › Unstuck* (or *Go to them* to go to a partner). |
+| Steam updated the game | With another game version the mod turns itself off and the game runs normally. Wait for the mod version for the new one. |
+| The antivirus deletes the installer | It's a false positive: the installer is open source and each release comes with the SHA-256 to check the zip. |
 
-If something goes wrong, use "Report a problem" in the game (in the "Multiplayer" menu of the title screen and of the
-pause menu): it opens the [Discord server](https://discord.gg/xAa9xr9P8h) and a folder with a copy of the log. There, in
-`#bug-reports`, press "Report a bug", fill in the form and attach it. If the game doesn't open, the mod writes its own
-log to `<game folder>\BepInEx\SilksongCoop.log` (the previous run is kept as `SilksongCoop.prev.log`): attach that one.
+Problems are reported on the **[Discord server](https://discord.gg/xAa9xr9P8h)**, in `#bug-reports`. The easiest way:
+**Multiplayer › Report a problem** (in the main menu or the pause menu). It opens the server and a folder with a clean
+copy of your log, without your user folder, your user name or the PC's, IP addresses or game codes, ready to attach to
+the form. Nothing is sent until you post it yourself. If the game doesn't start, the log is in
+`<game folder>\BepInEx\SilksongCoop.log` (the previous one is `SilksongCoop.prev.log`).
 
-## Building
+---
+
+## Game settings
+
+The host decides them in *Pause › Multiplayer › Game settings*; they're saved in each world and guests see them right
+away without being able to change them.
+
+| Setting | Values | Default |
+|---|---|---|
+| Boss health | 1× · 1.25× · 1.5× · 2× · 2.5× · 3× | 1.5× |
+| Enemy health | 1× · 1.25× · 1.5× · 2× | 1× |
+| Same extra health for the whole party | Yes · No | Yes |
+| Extra health only with a partner in the room (if the one above is No) | Yes · No | Yes |
+| Damage taken | 0.5× · 1× · 1.5× · 2× | 1× |
+| Revive fallen players | Yes · No | Yes |
+| Time to revive | Like the bind · 2 s · 3 s · 5 s | Like the bind |
+| Silk to revive | 3 · 6 · 9 | 9 |
+| Health on getting up | 1 · 2 · 3 · All | 1 |
+| Invulnerable after getting up | 1 · 2 · 3 · 5 s | 2 s |
+| Benches revive fallen players | Yes · No | Yes |
+| Respawn with the host (when everyone falls) | Yes · No | Yes |
+| Group capture | Yes · No | Yes |
+| Names · Partner health · Arrows to partners · Notices · Boss bar | Yes · No | Yes |
+| Enemy bars | Yes · No | No |
+| Show partners on the map · Show partners' map markers | Yes · No | Yes |
+| Partners on the map without a compass | Yes · No | No |
+| Shared map (with No, each player has their own map) | Yes · No | Yes |
+| Travel together | Yes · No | Yes |
+| Rosary gifts · Go to a partner · Match the host's level | Yes · No | Yes |
+| Pause stops the game (with No, opening the pause menu doesn't protect you in combat) | Yes · No | No |
+
+Boss and enemy health is the extra health with one partner: each additional partner adds the same again. With *Same
+extra health for the whole party* (the default) every player counts, wherever they are; if you turn it off, only the
+partners in your room count.
+
+---
+
+## Development
 
 You need the .NET SDK and the game installed.
 
-1. Download the BepInEx release named in [`tools/bepinex.json`](tools/bepinex.json) from
+1. Download the BepInEx version named in [`tools/bepinex.json`](tools/bepinex.json) from
    [its official releases](https://github.com/BepInEx/BepInEx/releases).
-2. Prepare `lib/` with the game's assemblies and BepInEx (nothing from the game is committed):
+2. Prepare `lib/` with the game and BepInEx assemblies (nothing from the game goes into the repository):
    ```powershell
    powershell -ExecutionPolicy Bypass -File tools/setup-dev.ps1 -GamePath "<Silksong folder>" -BepInExZip "<BepInEx zip>"
    ```
    The script checks the zip against the SHA-256 in `tools/bepinex.json`.
 3. Build: `dotnet build src/SilksongCoop/SilksongCoop.csproj -c Release`. The plugin ends up in `out/SilksongCoop`.
-4. Network tests (no game needed): `dotnet run --project tests/NetTests -c Release`.
+4. Network tests (without the game): `dotnet run --project tests/NetTests -c Release`.
+5. Player package: `bash tools/package.sh <BepInEx zip>` leaves `out/package/SilksongCoop-<version>.zip` and its
+   SHA-256.
 
-## Credits and legal
+## Credits
 
-- **[Hollow Knight: Silksong](https://hollowknightsilksong.com/)** is by **Team Cherry**. This mod is an unofficial fan
-  project and is not affiliated with Team Cherry. The repository contains no game files.
-- Third-party components and their licenses: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
-- **AI disclosure:** this mod is developed with the help of AI tools.
-- License: [MIT](LICENSE).
+- **[Hollow Knight: Silksong](https://hollowknightsilksong.com/)** belongs to **Team Cherry**. This mod is an
+  unofficial fan project and is not affiliated with Team Cherry. Neither the repository nor the package contain game
+  files.
+- **[BepInEx](https://github.com/BepInEx/BepInEx)** (MIT), the mod loader, with HarmonyX, MonoMod and Mono.Cecil (MIT)
+  and UnityDoorstop (LGPL-2.1); the package includes its official, unmodified release and their licenses in `licenses/`.
+- **[BouncyCastle](https://www.bouncycastle.org/)** (MIT) for encryption. Full notices in
+  [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+- Skins compatible with the **Patchwork** format.
+- **AI use:** this mod was developed with the help of artificial intelligence tools.
+
+---
 
 ## Community
 
-Join the **[Discord server](https://discord.gg/xAa9xr9P8h)** to ask for help, report bugs with a form, find someone to
-play with and get a ping when a new version is out.
+Join the **[Discord server](https://discord.gg/xAa9xr9P8h)** to get help, report bugs with a form, find people to play
+with and get notified when a new version comes out.
 
 ## Support the project
 
-If you'd like to support the project: **[Ko-fi](https://ko-fi.com/yesidrobayo)**.
+SilksongCoop is free and made by one person. If you like it and want to support it, you can buy me a coffee on
+**[Ko-fi](https://ko-fi.com/yesidrobayo)**. It's not required: reporting bugs with your log helps a lot too.
+
+## License and contributions
+
+- SilksongCoop's code is licensed under **[MIT](LICENSE)**. It's provided **as is, without any warranty**: use it at
+  your own risk and back up your saves.
+- **Pull requests are not accepted** (they're closed automatically). Bugs and ideas go to the
+  [Discord server](https://discord.gg/xAa9xr9P8h); see [CONTRIBUTING.md](CONTRIBUTING.md).
+- Security problems are reported privately: [SECURITY.md](SECURITY.md).

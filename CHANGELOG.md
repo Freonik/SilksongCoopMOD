@@ -2,6 +2,13 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.39.0)
+
+- **Windows installer** (`SilksongCoop Setup.exe`): finds the game folder, adds BepInEx if it's missing, installs or
+  updates the mod and uninstalls it leaving the game as it was. The package includes the official, unmodified BepInEx,
+  its licenses and the SHA-256 of every file.
+- New README in both languages: installing, how to play, game settings, common problems and testing status.
+
 ## Unreleased (0.38.0)
 
 - **Fixed: the machine of a lock opened by a partner** (the District lift with its key) stayed raised and lit on your

@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.39.0)
+
+- **Instalador para Windows** (`SilksongCoop Setup.exe`): busca la carpeta del juego, pone BepInEx si falta, instala o
+  actualiza el mod y lo desinstala dejando el juego como estaba. El paquete trae BepInEx oficial sin cambios, sus
+  licencias y los SHA-256 de cada archivo.
+- README nuevo en los dos idiomas: instalar, cómo jugar, ajustes de la partida, problemas frecuentes y estado de las
+  pruebas.
+
 ## Sin publicar (0.38.0)
 
 - **Arreglado: la máquina de una cerradura que abre un compañero** (el ascensor del Distrito con la llave) se quedaba

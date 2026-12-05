@@ -20,19 +20,30 @@ al servidor de Discord del proyecto, según las normas de marca de Discord.
 Es el símbolo blanco oficial de su kit de marca, sin modificar.
 
 
-Component                   Version    License       Source
---------------------------  ---------  ------------  -------------------------------------------
-BouncyCastle.Cryptography   2.5.1      MIT           https://www.bouncycastle.org/
-BepInEx                     5.4.23.6   LGPL-2.1      https://github.com/BepInEx/BepInEx
-HarmonyX (with BepInEx)     2.9.0      MIT           https://github.com/BepInEx/HarmonyX
+Component                   Version      License    Source
+--------------------------  -----------  ---------  ---------------------------------------------------
+BouncyCastle.Cryptography   2.5.1        MIT        https://www.bouncycastle.org/
+BepInEx                     5.4.23.6     MIT        https://github.com/BepInEx/BepInEx/tree/v5.4.23.6
+HarmonyX (with BepInEx)     2.9.0        MIT        https://github.com/BepInEx/HarmonyX/tree/v2.9.0
+MonoMod (with BepInEx)      22.01.29.01  MIT        https://github.com/MonoMod/MonoMod/tree/v22.01.29.01
+Mono.Cecil (with BepInEx)   0.10.4       MIT        https://github.com/jbevain/cecil/tree/0.10.4
+UnityDoorstop (winhttp.dll) 4.6.0        LGPL-2.1   https://github.com/NeighTools/UnityDoorstop/tree/v4.6.0
 
-BepInEx and HarmonyX are the mod loader. They are not in this repository: the
-release packages will include the official, unmodified BepInEx release named
-in tools/bepinex.json, with its license files.
+BepInEx and the components that come with it (HarmonyX, MonoMod, Mono.Cecil
+and UnityDoorstop) are the mod loader. They are not in this repository: the
+player packages include the official, unmodified BepInEx release named in
+tools/bepinex.json (BepInEx_win_x64_5.4.23.6.zip). Their license texts are in
+the licenses folder. UnityDoorstop is distributed unmodified under the GNU
+Lesser General Public License 2.1 (licenses/UnityDoorstop-LGPL-2.1.txt); its
+source code is available at the address above.
 
-BepInEx y HarmonyX son el cargador del mod. No están en este repositorio: los
-paquetes de cada versión llevarán la release oficial de BepInEx, sin cambios,
-que indica tools/bepinex.json, con sus archivos de licencia.
+BepInEx y lo que trae consigo (HarmonyX, MonoMod, Mono.Cecil y UnityDoorstop)
+son el cargador del mod. No están en este repositorio: los paquetes para
+jugadores llevan la release oficial de BepInEx, sin cambios, que indica
+tools/bepinex.json (BepInEx_win_x64_5.4.23.6.zip). Sus licencias están en la
+carpeta licenses. UnityDoorstop se distribuye sin cambios con la licencia GNU
+LGPL 2.1 (licenses/UnityDoorstop-LGPL-2.1.txt); su código fuente está en la
+dirección de arriba.
 
 
 -------------------------------------------------------------------------------
