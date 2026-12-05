@@ -6,6 +6,7 @@
 
 - **Arreglado: un caído podía caer sin fin a través del suelo** si algo lo movía mientras estaba tendido (el rugido de un
   jefe). Ahora se queda donde cayó.
+- **Arreglado: la hierba que corta un compañero sonaba dos veces** en tu pantalla. Ahora suena una vez, como la tuya.
 - **Arreglado: un banco con campana que abría un compañero** quedaba bajado en tu pantalla (aunque se podía usar). Ahora
   sube con su animación para todos.
 - **Los rosarios de un depósito que se vacía de un golpe** (una explosión) caen en el mismo sitio en todas las pantallas.

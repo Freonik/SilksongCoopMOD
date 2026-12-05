@@ -129,6 +129,30 @@ internal sealed class SceneryBreaks {
     private static bool _applying;
     private static readonly Dictionary<MethodBase, Kind> ByMethod = new();
     private static readonly List<Kind> Kinds = new();
+
+    /// <summary>Tipos del escenario que se comparten aquí (hierba, plantas, postes…), para no mandar además su sonido.</summary>
+    private static readonly HashSet<Type> SharedTypes = new();
+
+    /// <summary>
+    /// Si el objeto (o su padre) es del escenario que el mod ya repite en los demás PC con su propio sonido: sus sonidos
+    /// sueltos no se mandan aparte (si no, en el compañero sonaban dos veces, p. ej. la hierba cortada).
+    /// </summary>
+    public static bool IsSharedScenery(GameObject go) {
+        for (var t = go != null ? go.transform : null; t != null; t = t.parent) {
+            foreach (var component in t.GetComponents<Component>()) {
+                if (component != null && (component is Breakable || SharedTypes.Contains(component.GetType()))) {
+                    return true;
+                }
+            }
+
+            if (t.GetComponent<PlayMakerFSM>() is { } fsm && FsmKinds.Exists(kind => kind.Fsm == fsm.FsmName && (kind.Matches == null || kind.Matches(fsm.Fsm)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static GameObject _probe;
     private static BoxCollider2D _probeCollider;
 
@@ -518,6 +542,10 @@ internal sealed class SceneryBreaks {
 
     private static void Add(Harmony harmony, Kind kind) {
         kind.Type = AccessTools.TypeByName(kind.Name);
+        if (kind.Type != null) {
+            SharedTypes.Add(kind.Type);
+        }
+
         if (kind.Type == null) {
             Log.Warn($"Escenario: no se encontró el tipo {kind.Name}; no se comparte");
             return;

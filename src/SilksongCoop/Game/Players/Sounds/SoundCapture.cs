@@ -80,6 +80,11 @@ internal static class SoundCapture {
             } else if (HeroOwnership.IsOwned(t)) {
                 way = WayOwned;
             } else if (HeroOwnership.Active) {
+                // El escenario compartido (la hierba que corta esta Hornet…) ya suena en los demás al repetirse allí
+                if (World.SceneryBreaks.IsSharedScenery(__instance.gameObject)) {
+                    return;
+                }
+
                 way = WayContext;
             } else {
                 return;
