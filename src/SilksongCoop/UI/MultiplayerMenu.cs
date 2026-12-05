@@ -41,6 +41,9 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
 
     private static MenuButton _mainMenuButton;
 
+    /// <summary>Idioma del juego con el que se armaron el botón y la pantalla.</summary>
+    private static TeamCherry.Localization.LanguageCode _builtLanguage;
+
     private InputField _name;
     private InputField _hostPort;
     private InputField _joinAddress;
@@ -89,6 +92,13 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     public static void EnsureInstalled() {
         var ui = UIManager.instance;
         if (_mainMenuButton != null) {
+            // Se cambió el idioma en las opciones: se vuelven a armar en el nuevo (no mientras el menú está abierto)
+            if (Instance != null && ui != null && ui.mainMenuButtons != null && _mainMenuButton != ui.mainMenuButtons.startButton &&
+                Lang.Current != _builtLanguage && !Instance.gameObject.activeInHierarchy) {
+                Teardown(ui);
+                return;
+            }
+
             // Si el juego rehace la navegación del menú principal (sin saber de este botón), se vuelve a poner
             if (ui != null && ui.mainMenuButtons != null &&
                 ui.mainMenuButtons.startButton.navigation.selectOnDown != _mainMenuButton) {
@@ -128,7 +138,25 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         Instance = CreateScreen<MultiplayerMenu>(ui, "MultiplayerMenuScreen", Lang.T("Multijugador", "Multiplayer"));
         Instance.BuildPages();
         _mainMenuButton = button;
+        _builtLanguage = Lang.Current;
         Log.Info("Menú Multijugador añadido al menú principal");
+    }
+
+    /// <summary>Quita el botón y la pantalla para que el siguiente frame se armen otra vez (en el idioma nuevo).</summary>
+    private static void Teardown(UIManager ui) {
+        try {
+            var startButton = ui.mainMenuButtons.startButton;
+            var listRect = (RectTransform) _mainMenuButton.transform.parent;
+            listRect.sizeDelta -= new Vector2(0f, ((RectTransform) startButton.transform).sizeDelta.y);
+            Destroy(_mainMenuButton.gameObject);
+            Destroy(Instance.gameObject);
+            Log.Info($"Idioma del juego cambiado a {Lang.Current}: el menú Multijugador se arma otra vez");
+        } catch (Exception e) {
+            Log.Error("No se pudo rehacer el menú Multijugador en el idioma nuevo", e);
+        }
+
+        Instance = null;
+        _mainMenuButton = null;
     }
 
     /// <summary>El botón nuevo entre "Iniciar partida" y "Opciones" para el mando y las flechas.</summary>

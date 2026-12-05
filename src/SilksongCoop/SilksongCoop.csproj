@@ -6,8 +6,8 @@
     <PropertyGroup>
         <AssemblyName>SilksongCoop</AssemblyName>
         <RootNamespace>SilksongCoop</RootNamespace>
-        <AssemblyVersion>0.36.0.0</AssemblyVersion>
-        <Version>0.36.0</Version>
+        <AssemblyVersion>0.37.0.0</AssemblyVersion>
+        <Version>0.37.0</Version>
         <TargetFramework>net472</TargetFramework>
         <LangVersion>latest</LangVersion>
         <Nullable>disable</Nullable>
@@ -27,6 +27,8 @@
     <ItemGroup>
         <!-- Símbolo oficial de Discord (kit de marca, sin modificar) para el cartel del servidor -->
         <EmbeddedResource Include="Assets\Discord-Symbol-White.png" LogicalName="SilksongCoop.Assets.Discord-Symbol-White.png" />
+        <!-- Traducciones de los textos del mod (inglés → idioma), una por idioma del juego -->
+        <EmbeddedResource Include="UI\Lang\*.json" LogicalName="SilksongCoop.Lang.%(Filename).json" />
     </ItemGroup>
 
     <ItemGroup>

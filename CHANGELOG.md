@@ -2,6 +2,11 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.37.0)
+
+- **The mod speaks every language the game does**: besides Spanish and English, French, German, Italian, Brazilian
+  Portuguese, Russian, Japanese, Korean and Chinese (Simplified and Traditional). It follows the game's language.
+
 ## Unreleased (0.36.0)
 
 - **Silk stealing only hits whoever is being drained.** If a Song Handmaiden switches to another player halfway through,

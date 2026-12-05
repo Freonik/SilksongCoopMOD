@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.37.0)
+
+- **El mod habla todos los idiomas del juego**: además de español e inglés, francés, alemán, italiano, portugués de
+  Brasil, ruso, japonés, coreano y chino (simplificado y tradicional). Sale en el idioma que tenga el juego.
+
 ## Sin publicar (0.36.0)
 
 - **El robo de seda solo afecta a quien lo sufre.** Si una Doncella de la Canción pasa a otro jugador a mitad de la
