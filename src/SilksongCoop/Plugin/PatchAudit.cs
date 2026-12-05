@@ -57,6 +57,7 @@ internal static class PatchAudit {
         "GameManager.PositionHeroAtSceneEntrance",
         "GameManager.PauseGameToggle",
         "GameManager.ReadyForRespawn",
+        "GameManager.ResetSemiPersistentItems",
         "GameManager.ReturnToMainMenu",
         "GameManager.SaveGame",
         "GameManager.SaveGameData",

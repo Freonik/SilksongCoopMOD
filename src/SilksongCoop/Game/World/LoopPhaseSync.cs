@@ -24,7 +24,8 @@ namespace SilksongCoop.Game.World;
 /// <item><b>Chorros de vapor</b> (<c>steam_vent_*</c>, FSM «Control»: Idle → Antic → Attack → Re-Idle → Antic): el dueño
 /// avisa al entrar en «Antic»; quien está esperando (Idle o Re-Idle) pasa a «Antic» a la vez.</item>
 /// </list>
-/// Los péndulos que se mueven solos sin controlador (<c>AutoTick</c>, Dust_05) no se tocan.
+/// En Dust_05 el controlador es un <c>TimedTicker</c> (un componente con su tiempo acumulado, <c>timeElapsed</c>): para ponerlo
+/// en fase se le pone el acumulado por encima de su espera y avisa en el frame siguiente.
 /// </summary>
 internal sealed class LoopPhaseSync {
     /// <summary>La fase de una trampa en bucle del dueño de la sala (dueño → su sala).</summary>
@@ -47,6 +48,11 @@ internal sealed class LoopPhaseSync {
     private GameSession _session;
     private string _scene = string.Empty;
     private PlayMakerFSM _controller;
+    private Component _ticker;
+    private static System.Reflection.FieldInfo _tickerElapsed;
+    private static System.Reflection.PropertyInfo _tickerDelay;
+    private static Type _tickerType;
+    private bool HasController => _controller != null || _ticker != null;
     private readonly Dictionary<string, PlayMakerFSM> _vents = new(StringComparer.Ordinal);
     private readonly Dictionary<PlayMakerFSM, string> _ventStates = new();
     private float _nextScan;
@@ -100,6 +106,7 @@ internal sealed class LoopPhaseSync {
     private void Clear() {
         _scene = string.Empty;
         _controller = null;
+        _ticker = null;
         _vents.Clear();
         _ventStates.Clear();
         _ticks = _halves = 0;
@@ -147,6 +154,10 @@ internal sealed class LoopPhaseSync {
     }
 
     private void Scan() {
+        if (!HasController) {
+            FindTicker();
+        }
+
         foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
             if (fsm == null || fsm.Fsm == null || fsm.gameObject.scene.name != _scene) {
                 continue;
@@ -171,10 +182,40 @@ internal sealed class LoopPhaseSync {
     // Péndulos
     // =====================================================================================================
 
+    private void FindTicker() {
+        if (_tickerType == null) {
+            _tickerType = AccessTools.TypeByName("TimedTicker");
+            _tickerElapsed = _tickerType != null ? AccessTools.Field(_tickerType, "timeElapsed") : null;
+            _tickerDelay = _tickerType != null ? AccessTools.Property(_tickerType, "TickDelay") : null;
+        }
+
+        if (_tickerType == null || _tickerElapsed == null || _tickerDelay == null) {
+            return;
+        }
+
+        foreach (var found in Object.FindObjectsByType(_tickerType, FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+            if (found is Component component && component.gameObject.scene.name == _scene &&
+                component.gameObject.name.IndexOf("Pendulum Controller", StringComparison.Ordinal) >= 0) {
+                _ticker = component;
+                Log.Info($"Trampas en bucle: controlador de péndulos con tiempo propio en {_scene} (fase del dueño de la sala)");
+                return;
+            }
+        }
+    }
+
+    /// <summary>El controlador avisa ya (en el frame siguiente, con su propio «TICK»).</summary>
+    private void RestartController() {
+        if (_controller != null && _controller.Fsm != null) {
+            _controller.Fsm.SetState(_controller.Fsm.ActiveStateName);
+        } else if (_ticker != null && _tickerDelay.GetValue(_ticker) is float delay) {
+            _tickerElapsed.SetValue(_ticker, delay + 0.0001f);
+        }
+    }
+
     /// <summary>Un aviso a los registros de la sala: los «TICK» del controlador se cuentan (y alguno se salta).</summary>
     private static bool SendEventPrefix(object[] __args) {
         var sync = _active;
-        if (sync == null || sync._controller == null || _applying || __args == null || __args.Length == 0 ||
+        if (sync == null || !sync.HasController || _applying || __args == null || __args.Length == 0 ||
             __args[0] is not string name || name is not (TickEvent or HalfEvent)) {
             return true;
         }
@@ -229,7 +270,7 @@ internal sealed class LoopPhaseSync {
     }
 
     private void OnPendulums(int ticks, int halves) {
-        if (_controller == null || _controller.Fsm == null || IsOwner || ticks < 0 || halves < 0) {
+        if (!HasController || IsOwner || ticks < 0 || halves < 0) {
             return;
         }
 
@@ -240,7 +281,7 @@ internal sealed class LoopPhaseSync {
         } else {
             // Fuera de fase: el estado «Tick» vuelve a empezar ahora, con su «TICK» (saltado si la paridad no cuadra)
             _skipTick = ((_ticks + 1) & 1) != (ticks & 1);
-            _controller.Fsm.SetState(_controller.Fsm.ActiveStateName);
+            RestartController();
             _aligned++;
             if (_aligned == 1 || _aligned % 50 == 0) {
                 Log.Info($"Péndulos de {_scene}: fase como la del dueño de la sala (alineados {_aligned} veces, saltados {_skipped})");
@@ -346,5 +387,5 @@ internal sealed class LoopPhaseSync {
     }
 
     public string Describe() =>
-        $"bucles[péndulos={(_controller != null ? "sí" : "no")} vapor={_vents.Count} enviados={_sent} alineados={_aligned} saltados={_skipped}]";
+        $"bucles[péndulos={(HasController ? "sí" : "no")} vapor={_vents.Count} enviados={_sent} alineados={_aligned} saltados={_skipped}]";
 }

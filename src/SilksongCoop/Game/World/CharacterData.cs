@@ -132,10 +132,15 @@ internal static class CharacterData {
 
     /// <summary>
     /// Principios de nombre de los objetos de sala que cada jugador recoge por su cuenta (lo que recoge uno no desaparece
-    /// para el otro). Vacía por ahora: falta medir en el juego qué identificadores usan los objetos de Silksong. Hasta
-    /// entonces todos los objetos de sala son del mundo.
+    /// para el otro): los fragmentos de máscara («Heart Piece», «Heart Piece (1)») y de carrete («Silk Spool»), medidos en
+    /// los datos de sala del juego. Lo que da cada uno (vida, seda) ya es del personaje.
     /// </summary>
-    private static readonly string[] IndividualItemPrefixes = Array.Empty<string>();
+    private static readonly string[] IndividualItemPrefixes = { "Heart Piece", "Silk Spool" };
+
+    /// <summary>Los objetos individuales que recogió el personaje («sala|id»).</summary>
+    private const string ItemsProperty = "_items";
+
+    private const int MaxIndividualItems = 400;
 
     /// <summary>Campos que se toman del host para un personaje nuevo: empieza donde reaparece el host.</summary>
     private static readonly string[] FromHostForNew = {
@@ -214,7 +219,42 @@ internal static class CharacterData {
         }
 
         data[MapProperty] = map;
+        data[ItemsProperty] = new JArray(IndividualItemsTaken().Cast<object>().ToArray());
         return data;
+    }
+
+    /// <summary>Los objetos individuales recogidos en esta partida («sala|id»), de los datos de sala.</summary>
+    private static List<string> IndividualItemsTaken() {
+        var taken = new List<string>();
+        var scenes = SceneData.instance;
+        scenes?.PersistentBools.Mutate(item => {
+            if (item.Value && !item.IsSemiPersistent && IsIndividualItem(item.ID) && taken.Count < MaxIndividualItems) {
+                taken.Add(item.SceneName + "|" + item.ID);
+            }
+        });
+        return taken;
+    }
+
+    /// <summary>Entradas válidas de la lista de objetos individuales recibida (solo de los tipos individuales, sin repetir).</summary>
+    private static JArray CleanItemList(JToken token) {
+        var clean = new JArray();
+        if (token is not JArray list) {
+            return clean;
+        }
+
+        var seen = new HashSet<string>();
+        foreach (var entry in list.Take(MaxIndividualItems)) {
+            if (entry.Type != JTokenType.String || (string) entry is not { Length: > 2 and <= 256 } text) {
+                continue;
+            }
+
+            var bar = text.IndexOf('|');
+            if (bar > 0 && bar < text.Length - 1 && IsIndividualItem(text.Substring(bar + 1)) && seen.Add(text)) {
+                clean.Add(text);
+            }
+        }
+
+        return clean;
     }
 
     private static IEnumerable<string> ReadList(PlayerData playerData, string name) =>
@@ -549,6 +589,10 @@ internal static class CharacterData {
             clean[MapProperty] = cleanMap;
         }
 
+        if (character[ItemsProperty] != null) {
+            clean[ItemsProperty] = CleanItemList(character[ItemsProperty]);
+        }
+
         return clean;
     }
 
@@ -575,6 +619,34 @@ internal static class CharacterData {
             foreach (var name in MapLists) {
                 playerJson[name] = CleanMapList(map[name]);
             }
+        }
+
+        ApplyIndividualItems(worldJson, character);
+    }
+
+    /// <summary>
+    /// Los objetos individuales del mundo que se manda a un jugador son los suyos: se quitan los que recogió quien guardó la
+    /// partida y se ponen los de su personaje. Un personaje guardado antes (sin la lista) se queda con los del mundo, como
+    /// hasta ahora: así no recoge otra vez lo que ya tenía.
+    /// </summary>
+    private static void ApplyIndividualItems(JObject worldJson, JObject character) {
+        if (character[ItemsProperty] is not JArray items ||
+            worldJson["sceneData"]?["persistentBools"]?["serializedList"] is not JArray list) {
+            return;
+        }
+
+        for (var i = list.Count - 1; i >= 0; i--) {
+            if (list[i] is JObject entry && entry["ID"]?.Type == JTokenType.String && IsIndividualItem((string) entry["ID"])) {
+                list.RemoveAt(i);
+            }
+        }
+
+        foreach (var token in CleanItemList(items)) {
+            var text = (string) token;
+            var bar = text.IndexOf('|');
+            list.Add(new JObject {
+                ["SceneName"] = text.Substring(0, bar), ["ID"] = text.Substring(bar + 1), ["Value"] = true, ["Mutator"] = 0
+            });
         }
     }
 

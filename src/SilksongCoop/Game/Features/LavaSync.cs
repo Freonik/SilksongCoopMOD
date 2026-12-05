@@ -75,6 +75,8 @@ internal sealed class LavaSync {
     private PlayMakerFSM _fsm;
     private Rigidbody2D _body;
     private GameObject _target;
+    private Rigidbody2D _targetBody;
+    private Vector3? _lastTargetPosition;
     private float _nextSearch;
     private float _nextSend;
 
@@ -205,6 +207,11 @@ internal sealed class LavaSync {
         _body = _fsm.GetComponent<Rigidbody2D>();
         _target = new GameObject("SilksongCoopLavaTarget");
         Object.DontDestroyOnLoad(_target);
+        // La FSM lee la velocidad de «Hero» (fin del supersalto en Abyss_09): un cuerpo sin física con la de quien persigue
+        _targetBody = _target.AddComponent<Rigidbody2D>();
+        _targetBody.bodyType = RigidbodyType2D.Kinematic;
+        _targetBody.simulated = false;
+        _lastTargetPosition = null;
         var hero = HeroController.instance;
         if (hero != null) {
             _target.transform.position = hero.transform.position;
@@ -282,6 +289,26 @@ internal sealed class LavaSync {
         }
 
         _target.transform.position = best ?? hero.transform.position;
+        UpdateTargetVelocity();
+    }
+
+    /// <summary>La velocidad del objetivo, por lo que se movió desde el frame anterior (suavizada).</summary>
+    private void UpdateTargetVelocity() {
+        if (_targetBody == null || _target == null) {
+            return;
+        }
+
+        var position = _target.transform.position;
+        var dt = Time.deltaTime;
+        if (_lastTargetPosition is { } last && dt > 0.0001f) {
+            var velocity = (Vector2) (position - last) / dt;
+            // Un salto de objetivo (otro jugador, caída) no es velocidad
+            if (velocity.magnitude < 80f) {
+                _targetBody.linearVelocity = Vector2.Lerp(_targetBody.linearVelocity, velocity, 0.5f);
+            }
+        }
+
+        _lastTargetPosition = position;
     }
 
     /// <summary>

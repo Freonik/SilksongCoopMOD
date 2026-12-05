@@ -334,6 +334,25 @@ internal sealed class SceneryBreaks {
             Apply = (c, _) => Call(c, "ActivateSilent")
         });
 
+        // Cilindros del puzle de engranajes (Cog_09): cada golpe a su palanca los gira un paso (HitMove suma uno a
+        // «nextSectionX»). El puzle solo guarda si está hecho; sin repetir los pasos, cada PC veía los cilindros en otra
+        // posición. Todos empiezan igual al cargar la sala: se repiten los pasos hasta el mismo número.
+        var cylinder = AccessTools.TypeByName("CogCylinderPuzzleCog");
+        var cylinderNext = Field(cylinder, "nextSectionX");
+        Add(harmony, new Kind {
+            Name = "CogCylinderPuzzleCog", Short = "cilindro del puzle de engranajes", Entry = Entry.Method, MethodName = "HitMove",
+            State = c => cylinderNext?.GetValue(c) is int next ? next : 0,
+            Fired = (before, after) => after > before,
+            Reached = (c, target) => cylinderNext?.GetValue(c) is int next && next >= target,
+            Apply = (c, p) => {
+                for (var i = 0; i < 8 && cylinderNext?.GetValue(c) is int next && next < p.Target; i++) {
+                    Call(c, "HitMove");
+                }
+
+                return true;
+            }
+        });
+
         // Placas que se quedan hundidas (se guardan y abren puertas)
         var persistentPlate = AccessTools.TypeByName("PersistentPressurePlate");
         var persistentActivated = Field(persistentPlate, "activated");
