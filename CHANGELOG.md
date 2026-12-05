@@ -4,6 +4,9 @@
 
 ## Unreleased (0.37.0)
 
+- **Fixed: a downed player could fall forever through the floor** if something moved them while lying down (a boss's
+  roar). They now stay where they fell.
+- **Rosaries from a cache emptied in one blow** (an explosion) land in the same places on every screen.
 - **The mod speaks every language the game does**: besides Spanish and English, French, German, Italian, Brazilian
   Portuguese, Russian, Japanese, Korean and Chinese (Simplified and Traditional). It follows the game's language.
 

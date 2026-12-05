@@ -290,7 +290,7 @@ internal static class LootHooks {
         __state.Scope.Dispose();
         try {
             if (__instance != null && LootSync.GetState(__instance) != __state.Before) {
-                LootSync.OnLocalRosary(__instance);
+                LootSync.OnLocalRosary(__instance, __state.Before);
             }
         } catch (Exception e) {
             Log.Error("Botín: avisar un depósito de rosarios", e);

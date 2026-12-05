@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
@@ -76,6 +77,11 @@ internal sealed partial class Revive {
     /// </summary>
     private static bool _hidden;
 
+    /// <summary>Dónde quedó tendida la caída al apartarla de los enemigos.</summary>
+    private static Vector3 _hiddenAt;
+
+    private static int _keptHidden;
+
     private static int _savedLayer = 9;
     private static float _fellAt;
 
@@ -103,6 +109,9 @@ internal sealed partial class Revive {
     private static readonly object InvulnerabilitySource = new();
 
     private static HazardType _lastHazard;
+
+    /// <summary>El último golpe que recibió Hornet (objeto, tipo, daño y marcas), para el registro al caer.</summary>
+    private static string _lastDamage = string.Empty;
 
     /// <summary>El golpe que está procesando <c>TakeDamage</c> es de un enemigo y le toca el ajuste «Daño recibido».</summary>
     /// <summary>
@@ -213,7 +222,15 @@ internal sealed partial class Revive {
     /// y le toca «Daño recibido». Los peligros del escenario (pinchos, ácido, lava...) y el duelo amistoso no cambian, y un
     /// golpe que ya llega con 0 (lo ignora el juego) tampoco.
     /// </summary>
-    private static void TakeDamagePrefix(HazardType hazardType, int damageAmount) {
+    private static void TakeDamagePrefix(HazardType hazardType, int damageAmount, object[] __args) {
+        try {
+            var source = __args != null && __args.Length > 0 ? __args[0] as GameObject : null;
+            var flags = __args != null && __args.Length > 0 ? __args[__args.Length - 1] : null;
+            _lastDamage = $"{(source != null ? source.name : "?")} ({hazardType}, {damageAmount}, {flags})";
+        } catch (Exception) {
+            _lastDamage = string.Empty;
+        }
+
         _lastHazard = hazardType;
         _lastHazardAt = Time.unscaledTime;
         var scale = damageAmount > 0 && _instance != null && _instance._session != null && !FriendlyDuel.HitInProgress &&
@@ -379,7 +396,15 @@ internal sealed partial class Revive {
 
         // Memorias y daño no letal: no se pierde nada, siguen el flujo del juego
         if (nonLethal || gm.IsMemoryScene()) {
+            Log.Info($"Muerte no letal ({(nonLethal ? "golpe no letal" : "memoria")}): sigue el juego, sin caer");
             return true;
+        }
+
+        if (!string.IsNullOrEmpty(pd.nonLethalRespawnScene) && pd.nonLethalRespawnScene == CoopRunner.CurrentScene()) {
+            // Diagnóstico: hay un punto de reaparición no letal en la sala (duelo con una NPC) y el golpe no lo era
+            var frames = new System.Diagnostics.StackTrace(2, false).GetFrames() ?? Array.Empty<System.Diagnostics.StackFrame>();
+            var caller = string.Join(" < ", frames.Take(5).Select(f => f.GetMethod() is { } m ? m.DeclaringType?.Name + "." + m.Name : "?"));
+            Log.Info($"Muerte letal en una sala con punto no letal («{pd.nonLethalRespawnMarker}»); viene de {caller}");
         }
 
         var scene = CoopRunner.CurrentScene();
@@ -443,7 +468,7 @@ internal sealed partial class Revive {
 
         hero.AnimCtrl.PlayClipForced("Prostrate");
         var position = hero.transform.position;
-        Log.Info($"Cae en {scene} ({position.x:0.0}, {position.y:0.0}), por {(hazard ? _lastHazard.ToString() : "daño")}");
+        Log.Info($"Cae en {scene} ({position.x:0.0}, {position.y:0.0}), por {(hazard ? _lastHazard.ToString() : "daño")}; último golpe: {_lastDamage}");
         var writer = _session.Begin(Downed);
         ReviveFrame.WriteDowned(writer, scene, position.x, position.y);
         _session.End();
@@ -542,6 +567,8 @@ internal sealed partial class Revive {
             if (LocalDowned && !_hidden && !inTransition && hero != null && !hero.cState.dead &&
                 (hero.cState.onGround || Time.unscaledTime - _fellAt > 2f)) {
                 HideFromEnemies(hero);
+            } else if (LocalDowned && _hidden && !inTransition && hero != null && !hero.cState.dead) {
+                KeepHidden(hero);
             }
 
             // La cámara mira al compañero de la sala (en pausa o en transición se queda como está)
@@ -1119,10 +1146,39 @@ internal sealed partial class Revive {
             hero.AffectedByGravity(false);
             hero.Body.linearVelocity = Vector2.zero;
             hero.Body.isKinematic = true;
+            _hiddenAt = hero.transform.position;
             _hidden = true;
             Log.Info("Caída: fuera del alcance de los enemigos (capa 2, sin caja de golpes)");
         } catch (Exception e) {
             Log.Warn($"Al apartar a la caída de los enemigos: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Mientras está tendida y apartada, nada la mueve: con la capa 2 no choca con el suelo, y algo que le devuelva la
+    /// gravedad (el rugido que aturde de un jefe, por ejemplo) la hacía caer sin fin a través del mundo.
+    /// </summary>
+    private static void KeepHidden(HeroController hero) {
+        try {
+            var body = hero.Body;
+            var moved = (hero.transform.position - _hiddenAt).sqrMagnitude > 0.25f;
+            if (body.isKinematic && body.linearVelocity.sqrMagnitude < 0.01f && !moved && hero.gameObject.layer == 2) {
+                return;
+            }
+
+            hero.gameObject.layer = 2;
+            hero.AffectedByGravity(false);
+            body.linearVelocity = Vector2.zero;
+            body.isKinematic = true;
+            if (moved) {
+                hero.transform.position = _hiddenAt;
+            }
+
+            if (_keptHidden++ < 10) {
+                Log.Info($"Caída: algo le devolvió la física (o la movió); se queda tendida en ({_hiddenAt.x:0.0}, {_hiddenAt.y:0.0})");
+            }
+        } catch (Exception e) {
+            Log.Warn($"Al mantener tendida a la caída: {e.Message}");
         }
     }
 

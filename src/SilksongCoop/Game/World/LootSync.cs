@@ -73,6 +73,7 @@ internal sealed class LootSync {
         public float Multiplier;
         public int Value;
         public bool Heavy;
+        public int Before = -1;
         public float Expires;
         public ushort From;
     }
@@ -228,14 +229,17 @@ internal sealed class LootSync {
     }
 
     /// <summary>Un golpe de aquí cambió el estado de un depósito de rosarios: se avisa del estado nuevo.</summary>
-    public static void OnLocalRosary(RosaryCache cache) {
+    public static void OnLocalRosary(RosaryCache cache, int before) {
         var sync = _active;
         if (sync == null || _applying || _quiet > 0 || cache == null || Coop.IsMirrorCopy(cache.transform)) {
             return;
         }
 
         var state = GetState(cache);
-        sync.Send(Kind.Rosary, LootSeeds.RoomPath(cache.transform), writer => writer.WriteInt(state), $"depósito en estado {state}");
+        sync.Send(Kind.Rosary, LootSeeds.RoomPath(cache.transform), writer => {
+            writer.WriteInt(state);
+            writer.WriteInt(before);
+        }, $"depósito en estado {state} (antes {before})");
     }
 
     /// <summary>Entró en un estado una FSM de roca o de cofre de este PC: si es un golpe o una apertura de aquí, se avisa.</summary>
@@ -338,6 +342,7 @@ internal sealed class LootSync {
                 break;
             case Kind.Rosary:
                 pending.Value = reader.ReadInt();
+                pending.Before = reader.ReadInt();
                 if (pending.Value < 0 || pending.Value > 64) {
                     return;
                 }
@@ -505,6 +510,20 @@ internal sealed class LootSync {
                     return true;
                 }
 
+                // Vaciado de un solo golpe (explosión, golpe fuerte, rayo): se repite igual, con un solo golpe que lo vacía, así
+                // sortea con la misma semilla (la del estado de antes) y los rosarios caen en el mismo sitio
+                if (p.Before >= 0 && before == p.Before && p.Value - p.Before > 1) {
+                    var previous = _applying;
+                    _applying = true;
+                    try {
+                        cache.Hit(FakeHit(AttackTypes.Explosion));
+                    } catch (Exception e) {
+                        Log.Warn($"Botín: la explosión de mentira al depósito falló ({e.GetType().Name}: {e.Message})");
+                    } finally {
+                        _applying = previous;
+                    }
+                }
+
                 AdvanceRosary(cache, p.Value);
                 _applied[(int) p.Kind]++;
                 Log.Info($"Botín: el depósito {p.Path} pasa del estado {before} al {GetState(cache)} (pedido {p.Value})");
@@ -626,11 +645,13 @@ internal sealed class LootSync {
         }
     }
 
-    private static HitInstance FakeNailHit() {
+    private static HitInstance FakeNailHit() => FakeHit(AttackTypes.Nail);
+
+    private static HitInstance FakeHit(AttackTypes type) {
         var hero = HeroController.instance;
         return new HitInstance {
             Source = hero != null ? hero.gameObject : null,
-            AttackType = AttackTypes.Nail,
+            AttackType = type,
             DamageDealt = 1,
             Multiplier = 1f,
             MagnitudeMultiplier = 1f,
