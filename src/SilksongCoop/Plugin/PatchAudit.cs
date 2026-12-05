@@ -53,6 +53,7 @@ internal static class PatchAudit {
         "FireballProjectile.Break",
         "FireballProjectile.Hit",
         "CogCylinderPuzzleCog.HitMove",
+        "FullQuestBase.TryEndQuest",
         "GameManager.ContinueGame",
         "GameManager.CreateRestorePoint",
         "GameManager.PositionHeroAtSceneEntrance",
