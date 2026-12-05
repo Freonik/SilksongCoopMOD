@@ -161,6 +161,7 @@ public sealed class NetServer : NetPeer {
         if (version != NetConstants.ProtocolVersion) {
             // El cliente verá la versión del Challenge y se desconectará con el motivo
             LogWarning($"Cliente {PeerLabel.Of(from)} con protocolo {version} (el nuestro es {NetConstants.ProtocolVersion})");
+            System.Threading.Interlocked.Increment(ref _versionRejections);
         }
     }
 
@@ -171,6 +172,14 @@ public sealed class NetServer : NetPeer {
     /// </summary>
     protected override bool CanSend(NetConnection connection) =>
         connection.State != ConnectionState.Handshaking || connection.ReceivedAny;
+
+    private static int _versionRejections;
+
+    /// <summary>
+    /// Intentos de entrar con otro protocolo desde que se abrió el juego. Lo lee el hilo del juego para avisar al host en
+    /// pantalla: al que entra ya se le dice en su menú, y el host no se enteraba más que en el registro.
+    /// </summary>
+    public static int VersionRejections => System.Threading.Volatile.Read(ref _versionRejections);
 
     /// <summary>Texto que el servidor cifra en el Challenge para demostrar que conoce el código.</summary>
     internal static readonly byte[] ChallengeProof = System.Text.Encoding.ASCII.GetBytes("HKMU-OK!");

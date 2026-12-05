@@ -44,7 +44,7 @@ internal sealed partial class EnemySync {
     /// <summary>Acciones de la FSM de un jefe que se repiten con su marioneta (por el nombre de su clase).</summary>
     private static readonly string[] MirroredActions = {
         "DisplayBossTitle", "StartRoarEmitter", "StopRoarEmitter", "ApplyMusicCue", "TransitionToAudioSnapshot",
-        "ActivateGameObject", "AnimatorPlay", "Tk2dPlayAnimationChildren"
+        "ActivateGameObject", "ActivateAllChildren", "AnimatorPlay", "Tk2dPlayAnimationChildren"
     };
 
     /// <summary>
@@ -52,7 +52,11 @@ internal sealed partial class EnemySync {
     /// las olas, la cámara fija de un momento, los tentáculos de Voltvyrm, que son de la sala y los anima su FSM). Lo de
     /// dentro del jefe ya llega con sus partes.
     /// </summary>
-    private static readonly string[] SceneActions = { "ActivateGameObject", "AnimatorPlay", "Tk2dPlayAnimationChildren" };
+    /// <c>ActivateAllChildren</c>: las campanas del suelo de la Viuda («Ground Bells»), que la jefa enciende al correr por
+    /// el suelo; sin repetirla no salían en el PC que no la mueve.
+    private static readonly string[] SceneActions = {
+        "ActivateGameObject", "ActivateAllChildren", "AnimatorPlay", "Tk2dPlayAnimationChildren"
+    };
 
     private static readonly Dictionary<Type, System.Reflection.FieldInfo> TargetFields = new();
 
@@ -82,7 +86,10 @@ internal sealed partial class EnemySync {
     /// repetirlos, solo avanzaba en el PC de quien golpeaba y los demás se quedaban dentro, parados.
     /// </summary>
     private static readonly (string Scene, string Object, string Fsm, string[] Events)[] MirroredRoomEvents = {
-        ("Under_01", "Understore_lift", "Control", new[] { "HIT LEVER", "BREAK LEVER" })
+        ("Under_01", "Understore_lift", "Control", new[] { "HIT LEVER", "BREAK LEVER" }),
+        // Las campanas del suelo de la Viuda: cada soporte las saca cuando algo lo pisa en ese PC
+        ("Belltown_Shrine", "Holder 1", "FSM", new[] { "ENTER" }), ("Belltown_Shrine", "Holder 2", "FSM", new[] { "ENTER" }),
+        ("Belltown_Shrine", "Holder 3", "FSM", new[] { "ENTER" }), ("Belltown_Shrine", "Holder 4", "FSM", new[] { "ENTER" })
     };
 
     /// <summary>Las FSM de esta sala de <see cref="MirroredRoomEvents"/>, con sus eventos.</summary>
@@ -214,6 +221,24 @@ internal sealed partial class EnemySync {
     /// </summary>
     internal static string BossTitleKey;
 
+    /// <summary>Si el objeto cuelga de una FSM que dirige la pelea de jefe de la sala (la región de charla de la Viuda).</summary>
+    internal static bool InBossScene(Transform node) {
+        var sync = _current;
+        if (sync == null || sync._bossControls.Count == 0) {
+            return false;
+        }
+
+        for (var t = node; t != null; t = t.parent) {
+            foreach (var fsm in t.GetComponents<PlayMakerFSM>()) {
+                if (fsm != null && fsm.Fsm != null && sync._bossControls.Contains(fsm.Fsm)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// La clave del título de jefe de alguna acción <c>DisplayBossTitle</c> de las FSM de la sala, aunque no se haya
     /// ejecutado: en la revancha de Lace perdida la intro corta no muestra el título, pero la acción está en su FSM.
@@ -300,9 +325,12 @@ internal sealed partial class EnemySync {
                 TargetFields[type] = field;
             }
 
-            var target = field?.GetValue(action) is FsmOwnerDefault owner && action.Fsm != null
-                ? action.Fsm.GetOwnerDefaultTarget(owner)
-                : null;
+            var target = field?.GetValue(action) switch {
+                FsmOwnerDefault owner when action.Fsm != null => action.Fsm.GetOwnerDefaultTarget(owner),
+                // ActivateAllChildren lo lleva en una variable de objeto
+                FsmGameObject variable => variable.Value,
+                _ => null
+            };
             // Sus objetos sueltos (la aguja del Fantasma) se encienden con su estado, junto con dónde están: repetir la
             // acción los encendía un instante en su sitio viejo
             if (target != null && enemy.Props != null && Array.IndexOf(enemy.Props, target.transform) >= 0) {
@@ -613,6 +641,59 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>
+    /// Una charla en otro PC empezó la pelea (la NPC le manda al control de la sala el evento, como el SPOKEN de la
+    /// Hilandera al acabar su diálogo). Aquí la FSM de esa NPC seguía esperando, con su letrero de «Hablar» encendido en
+    /// plena pelea: hablarle otra vez abría la charla con la jefa ya atacando. Se lleva al estado que manda ese evento (lo
+    /// demás que hace ese estado, como apagar el desafío, pasa igual que en el PC de quien habló; el evento no se vuelve a
+    /// avisar porque se está repitiendo) y se apaga su letrero.
+    /// </summary>
+    private void FollowNpcTrigger(string name) {
+        if (string.IsNullOrEmpty(name) || name == "FINISHED") {
+            return;
+        }
+
+        foreach (var npc in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+            if (npc == null || npc.Fsm == null || _bossControls.Contains(npc.Fsm) ||
+                npc.GetComponentInParent<HealthManager>(true) != null) {
+                continue;
+            }
+
+            var interactable = npc.GetComponent<InteractableBase>();
+            var sender = interactable != null ? StateSending(npc, name) : null;
+            if (sender == null) {
+                continue;
+            }
+
+            try {
+                var was = npc.ActiveStateName;
+                if (was != sender) {
+                    npc.Fsm.SetState(sender);
+                }
+
+                interactable.Deactivate(false);
+                Log.Info($"Charla {npc.name}/{npc.FsmName}: la pelea empezó por la charla de otro PC; pasa de {was} a {sender} y se apaga su letrero");
+            } catch (Exception e) {
+                Log.Warn($"Charla {npc.name}/{npc.FsmName}: no se pudo seguir la charla de otro PC ({e.GetType().Name}: {e.Message})");
+            }
+        }
+    }
+
+    /// <summary>El estado de la FSM que manda ese evento a otra (<c>SendEventByName</c>), o null.</summary>
+    private static string StateSending(PlayMakerFSM fsm, string name) {
+        foreach (var state in fsm.FsmStates) {
+            foreach (var action in state.Actions) {
+                var type = action?.GetType();
+                if (type != null && type.Name.StartsWith("SendEventByName", StringComparison.Ordinal) &&
+                    AccessTools.Field(type, "sendEvent")?.GetValue(action) is FsmString sent && sent.Value == name) {
+                    return state.Name;
+                }
+            }
+        }
+
+        return null;
+    }
+
     private void OnRoomEvent(SessionPlayer from, PacketReader reader) {
         if (from == null || !_readRoomEvent.Read(reader) || !InMyScene(from, _readRoomEvent.SceneHash) ||
             IsLocalOnly(_readRoomEvent.Event)) {
@@ -686,6 +767,9 @@ internal sealed partial class EnemySync {
             MarkFightMoved(fsm.Fsm);
             _roomEventsApplied++;
             Log.Info($"Evento {name} de {fsm.name}/{fsm.FsmName} en {_readRoomEvent.FromState}, del PC de {from.Id}: se repite aquí");
+            if (_bossControls.Contains(fsm.Fsm)) {
+                FollowNpcTrigger(name);
+            }
         } catch (Exception e) {
             Log.Error($"Repetir el evento de sala {name}", e);
         } finally {

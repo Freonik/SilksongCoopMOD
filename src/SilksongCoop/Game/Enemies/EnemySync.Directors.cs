@@ -55,9 +55,14 @@ internal sealed partial class EnemySync {
     /// También sus explosiones de la fase 2 («Blasts/First Weaver Blast»): la jefa les manda BLAST y cada una elige al
     /// azar dónde sale, su tamaño y su giro, y crea tres círculos («First Weaver Bomb Blast») desplazados al azar. Cada PC
     /// los ponía en otro sitio.
+    /// Las campanas de la Viuda (Belltown_Shrine, «Boss Scene/HarpShots/Spinner BellShot N»): la jefa les manda FIRE L o
+    /// FIRE R, cada una se coloca en la X de la Hornet de su PC más un poco al azar y lanza una bola («Spinner AtkBell»)
+    /// que rebota con su física. Cada PC las ponía en otro sitio y las bolas iban por otro lado: ahora las lleva el PC de
+    /// la jefa y lo que lanzan va donde va en ese PC.
     /// </summary>
     private static readonly (string Prefix, string Boss)[] GuidedRoomDirectors = {
-        ("FW Pin Projectile", "First Weaver"), ("FW Loose Pin", "First Weaver"), ("First Weaver Blast", "First Weaver")
+        ("FW Pin Projectile", "First Weaver"), ("FW Loose Pin", "First Weaver"), ("First Weaver Blast", "First Weaver"),
+        ("Spinner BellShot", "Spinner Boss")
     };
 
     /// <summary>
@@ -856,6 +861,33 @@ internal sealed partial class EnemySync {
     /// <summary>Un número de otro PC que se puede usar como posición o giro.</summary>
     private static bool IsSane(float value) => !float.IsNaN(value) && !float.IsInfinity(value) && Mathf.Abs(value) < 100000f;
 
+    /// <summary>Si el estado crea algo al entrar (del pool o nuevo).</summary>
+    private static bool CreatesObjects(FsmState state) {
+        if (state?.Actions == null) {
+            return false;
+        }
+
+        foreach (var action in state.Actions) {
+            var name = action?.GetType().Name ?? string.Empty;
+            if (name.StartsWith("SpawnObject", StringComparison.Ordinal) || name.StartsWith("FlingObjects", StringComparison.Ordinal) ||
+                name.StartsWith("CreateObject", StringComparison.Ordinal)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasTransition(FsmState state, string name) {
+        foreach (var transition in state.Transitions) {
+            if (transition.EventName == name) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void RestartState(PlayMakerFSM fsm) {
         if (fsm == null || !fsm.enabled || string.IsNullOrEmpty(fsm.ActiveStateName)) {
             return;
@@ -864,7 +896,15 @@ internal sealed partial class EnemySync {
         try {
             var state = fsm.ActiveStateName;
             _applyingDirector = true;
-            fsm.Fsm.SwitchState(fsm.Fsm.GetState(state));
+            var current = fsm.Fsm.GetState(state);
+            if (CreatesObjects(current) && HasTransition(current, "FINISHED")) {
+                // Lo que crea ese estado ya se creó aquí al seguirlo (la bola de la campana de la Viuda): volver a entrar
+                // lo crearía otra vez. Se sigue adelante, como al acabar ese estado.
+                fsm.Fsm.Event("FINISHED");
+                return;
+            }
+
+            fsm.Fsm.SwitchState(current);
         } catch (Exception e) {
             Log.Warn($"Volver a entrar en {fsm.FsmName}: {e.Message}");
         } finally {

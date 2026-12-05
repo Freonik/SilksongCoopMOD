@@ -22,6 +22,11 @@ namespace SilksongCoop.Game.Features;
 /// Si la charla no viene de una hoja y clave (textos ya hechos), viaja la línea tal cual. Al acabar se envía el fin. El
 /// panel también se oculta al cambiar de sala, si pasan unos segundos sin línea nueva o si empieza una charla propia.
 /// </para>
+/// <para>
+/// Con cada línea viaja también la clave del nombre del personaje: el que el juego muestra arriba al hablarle
+/// (<c>NpcDialogueTitle</c>, elegido por el evento de la línea como lo hace el juego). Así quien mira sabe con quién habla
+/// su compañero, en su propio idioma. Si el personaje no tiene nombre, el panel dice solo de quién es la charla.
+/// </para>
 /// </summary>
 internal sealed class PartnerConversations {
     /// <summary>Una línea de la charla de un compañero (→ su sala); número de línea 255 = fin.</summary>
@@ -47,9 +52,11 @@ internal sealed class PartnerConversations {
     private string _sheet;
     private string _key;
     private string _rawText;
+    private string _speaker;
     private int _line = -1;
 
     private bool _panelShown;
+    private string _lastSpeaker;
     private string _panelScene;
     private float _panelAt;
 
@@ -150,6 +157,10 @@ internal sealed class PartnerConversations {
     }
 
     private static void StartConversationPrefix(string text) {
+        if (_active != null) {
+            _active._speaker = null;
+        }
+
         var active = _active;
         if (active == null) {
             return;
@@ -166,7 +177,7 @@ internal sealed class PartnerConversations {
         active.HidePanel();
     }
 
-    private static void NewLinePostfix(DialogueBox.DialogueLine line) {
+    private static void NewLinePostfix(NPCControlBase __instance, DialogueBox.DialogueLine line) {
         var active = _active;
         if (active == null || !active._localOpen) {
             return;
@@ -174,6 +185,12 @@ internal sealed class PartnerConversations {
 
         try {
             active._line++;
+            active._speaker = SpeakerKey(__instance, line) ?? active._speaker;
+            if (active._speaker == null && active._line == 0 && __instance != null &&
+                Enemies.EnemySync.InBossScene(__instance.transform)) {
+                // Sin nombre de personaje, pero es la charla con la que empieza la pelea (la Viuda): su título de jefe
+                active._speaker = Enemies.EnemySync.BossTitleKey ?? Enemies.EnemySync.FindRoomBossTitle();
+            }
             active.SendLine(line);
         } catch (Exception e) {
             Log.Warn($"Charlas de los compañeros: no se pudo enviar la línea ({e.GetType().Name}: {e.Message})");
@@ -187,6 +204,7 @@ internal sealed class PartnerConversations {
         }
 
         active._localOpen = false;
+        active._speaker = null;
         if (active._line >= 0) {
             active.Write(EndLine, false, null);
         }
@@ -222,7 +240,98 @@ internal sealed class PartnerConversations {
         writer.WriteString(_sheet ?? string.Empty);
         writer.WriteString(_key ?? string.Empty);
         writer.WriteString(raw ?? string.Empty);
+        writer.WriteString(_speaker ?? string.Empty);
         _session.End();
+    }
+
+    // =====================================================================================================
+    // El nombre del personaje
+    // =====================================================================================================
+
+    private static FieldInfo _titlesField;
+    private static FieldInfo _titleField;
+    private static FieldInfo _speakerEventField;
+    private static FieldInfo _npcControlsField;
+    private static bool _titleFieldsRead;
+
+    /// <summary>
+    /// La clave del nombre que el juego muestra al hablar con ese personaje (<c>NpcDialogueTitle</c> en el mismo objeto,
+    /// un padre o un hijo; si no, el que tenga ese personaje en su lista). Entre varios nombres, el del evento de la línea
+    /// y, si ninguno coincide, el último, igual que el juego.
+    /// </summary>
+    private static string SpeakerKey(NPCControlBase npc, DialogueBox.DialogueLine line) {
+        if (npc == null) {
+            return null;
+        }
+
+        if (!_titleFieldsRead) {
+            _titleFieldsRead = true;
+            _titlesField = AccessTools.Field(typeof(NpcDialogueTitle), "titles");
+            _npcControlsField = AccessTools.Field(typeof(NpcDialogueTitle), "npcControls");
+            var element = _titlesField?.FieldType.GetElementType();
+            _titleField = element != null ? AccessTools.Field(element, "Title") : null;
+            _speakerEventField = element != null ? AccessTools.Field(element, "SpeakerEvent") : null;
+            if (_titleField == null) {
+                Log.Warn("Charlas de los compañeros: NpcDialogueTitle no es como se esperaba; el panel no dirá con quién se habla");
+            }
+        }
+
+        if (_titleField == null) {
+            return null;
+        }
+
+        var title = npc.GetComponent<NpcDialogueTitle>() ?? npc.GetComponentInParent<NpcDialogueTitle>() ??
+                    npc.GetComponentInChildren<NpcDialogueTitle>(true);
+        if (title == null && _npcControlsField != null) {
+            foreach (var candidate in UnityEngine.Object.FindObjectsByType<NpcDialogueTitle>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+                if (_npcControlsField.GetValue(candidate) is NPCControlBase[] controls && Array.IndexOf(controls, npc) >= 0) {
+                    title = candidate;
+                    break;
+                }
+            }
+        }
+
+        if (title == null || _titlesField.GetValue(title) is not Array titles || titles.Length == 0) {
+            return null;
+        }
+
+        string chosen = null;
+        foreach (var entry in titles) {
+            if (entry == null) {
+                continue;
+            }
+
+            chosen = _titleField.GetValue(entry) as string;
+            if (_speakerEventField?.GetValue(entry) as string == line.Event) {
+                break;
+            }
+        }
+
+        return string.IsNullOrEmpty(chosen) ? null : chosen;
+    }
+
+    /// <summary>El nombre del personaje en el idioma de este PC (los nombres viven en la hoja «Titles», como los de las zonas).</summary>
+    private static string SpeakerName(string key, string sheet) {
+        if (string.IsNullOrEmpty(key)) {
+            return null;
+        }
+
+        foreach (var (k, s) in new[] { (key + "_MAIN", "Titles"), (key, "Titles"), (key, sheet) }) {
+            if (string.IsNullOrEmpty(s)) {
+                continue;
+            }
+
+            try {
+                var text = TeamCherry.Localization.Language.Get(k, s);
+                if (!string.IsNullOrWhiteSpace(text) && !text.Contains("#!#") && text != k) {
+                    return Clean(text.Replace("<br>", " "));
+                }
+            } catch (Exception) {
+                // Se prueba la siguiente
+            }
+        }
+
+        return null;
     }
 
     private static string Clip(string text) {
@@ -244,6 +353,8 @@ internal sealed class PartnerConversations {
         var sheet = reader.ReadString(64);
         var key = reader.ReadString(128);
         var raw = reader.ReadString(MaxTextBytes);
+        // El nombre del personaje es un texto más (los mensajes de antes no lo traían)
+        var speakerKey = reader.Remaining > 0 ? reader.ReadString(128) : string.Empty;
         var gm = GameManager.instance;
         if (from.IsLocal || gm == null || gm.sceneName != scene) {
             return;
@@ -264,7 +375,22 @@ internal sealed class PartnerConversations {
         }
 
         var name = from.Name.Length > 0 ? from.Name : Lang.F("jugador {0}", "player {0}", from.Id);
-        ConversationSubtitle.Show(isPlayer ? name : Lang.F("Charla de {0}", "{0}'s conversation", name), text);
+        var speaker = SpeakerName(speakerKey, sheet);
+        if (speaker != _lastSpeaker) {
+            _lastSpeaker = speaker;
+            Log.Info($"Charla de {from.Id}: con {speaker ?? "(sin nombre)"} (clave «{speakerKey}»)");
+        }
+
+        string header;
+        if (speaker == null) {
+            header = isPlayer ? name : Lang.F("Charla de {0}", "{0}'s conversation", name);
+        } else {
+            header = isPlayer
+                ? Lang.F("{0} (con {1})", "{0} (with {1})", name, speaker)
+                : Lang.F("{0} (con {1})", "{0} (with {1})", speaker, name);
+        }
+
+        ConversationSubtitle.Show(header, text);
         _panelShown = true;
         _panelScene = scene;
         _panelAt = Time.unscaledTime;

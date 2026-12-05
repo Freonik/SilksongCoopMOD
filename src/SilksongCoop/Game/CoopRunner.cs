@@ -891,7 +891,22 @@ internal sealed class CoopRunner : MonoBehaviour {
         return gm.sceneName ?? string.Empty;
     }
 
+    /// <summary>Rechazos por versión ya avisados en pantalla (ver <see cref="Net.NetServer.VersionRejections"/>).</summary>
+    private int _versionRejectionsShown;
+
+    private void NoticeVersionRejections() {
+        var count = Net.NetServer.VersionRejections;
+        if (count == _versionRejectionsShown) {
+            return;
+        }
+
+        _versionRejectionsShown = count;
+        UI.Notice.Show(UI.Lang.T("Alguien intentó unirse con otra versión del mod: los dos necesitan la misma",
+            "Someone tried to join with another version of the mod: both need the same one"), 6f);
+    }
+
     private void Update() {
+        NoticeVersionRejections();
         // Una sola consulta de versiones por sesión (si el jugador no la apagó); sin red o con el repositorio privado, solo el registro
         try {
             UpdateCheck.Begin(this);

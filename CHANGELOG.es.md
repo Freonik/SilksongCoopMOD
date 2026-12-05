@@ -2,6 +2,17 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.32.0)
+
+- **Las charlas dicen con quién se habla.** El subtítulo que ven los compañeros ponía solo «Charla de Hornet»; ahora dice
+  también el personaje, en el idioma de cada uno: «Viuda (con Hornet)» y «Hornet (con Viuda)».
+- **Arreglado: la Viuda en el PC del compañero.** Las campanas que lanzan bolas salían en otro sitio en cada pantalla y
+  las bolas rebotaban distinto; ahora salen en el mismo sitio y van igual en todas. Las campanas del suelo no salían en el
+  PC que no maneja a la jefa; ahora salen en todos, las pise quien las pise.
+- **Arreglado: el letrero de «Hablar» de la Viuda seguía en plena pelea** en el PC de quien no habló con ella; hablarle
+  otra vez abría la charla con la jefa atacando.
+- El anfitrión ve un aviso cuando alguien intenta unirse con otra versión del mod.
+
 ## Sin publicar (0.31.0)
 
 - **Arreglado: «Esperando a X para la pelea» en la galería de pines.** La bicho de la galería se tomaba por un jefe y su

@@ -147,6 +147,9 @@ internal sealed partial class EnemySync {
                 Log.Info($"{director.Go?.name} creó #{director.SpawnSeq} {created.name} en {_spawningState} @{(Vector2) created.transform.position}");
             }
 
+            // El pool reutiliza los objetos: si era de un lanzamiento viejo, ese número ya no es este objeto (seguir
+            // mandándolo hacía que quien sigue emparejara su copia nueva con la vieja, guardada fuera de la sala)
+            spawns.RemoveAll(s => s.Go == created);
             spawns.Add(new DirectorSpawn {
                 Seq = director.SpawnSeq++,
                 NameHash = EnemyFrame.Hash(created.name),
@@ -280,7 +283,9 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            var spawn = director.Spawns.Find(s => s.Remote == seq && s.Go != null) ?? PairSpawn(director, seq, nameHash);
+            // Lo apagado allí (vuelto al pool) no se empareja: una copia nueva de aquí se iría con lo viejo
+            var spawn = director.Spawns.Find(s => s.Remote == seq && s.Go != null) ??
+                        (active ? PairSpawn(director, seq, nameHash) : null);
             if (spawn == null) {
                 continue;
             }

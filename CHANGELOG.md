@@ -2,6 +2,17 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.32.0)
+
+- **Conversations say who you are talking to.** The subtitle your partners see only said "Hornet's conversation"; it now
+  names the character too, in each player's language: "Widow (with Hornet)" and "Hornet (with Widow)".
+- **Fixed: the Widow on your partner's PC.** The bells that throw balls appeared in a different place on each screen and
+  the balls bounced differently; they now appear in the same place and move the same on every screen. The floor bells
+  didn't come out on the PC that doesn't control the boss; they now come out on every PC, whoever steps on them.
+- **Fixed: the Widow's "Speak" prompt stayed up mid-fight** on the PC of whoever didn't talk to her; talking to her again
+  opened the conversation while the boss was attacking.
+- The host sees a notice when someone tries to join with a different mod version.
+
 ## Unreleased (0.31.0)
 
 - **Fixed: "Waiting for X for the fight" at the pin gallery.** The gallery's bug was taken for a boss and her greeting
