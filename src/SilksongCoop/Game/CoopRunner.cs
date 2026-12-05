@@ -84,6 +84,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public ManualLiftSync ManualLifts { get; } = new();
     public CrankPlatSync Cranks { get; } = new();
     public NonLethalRespawnSync NonLethal { get; } = new();
+    public Enemies.PartnerBindAwareness BindAwareness { get; } = new();
 
     public Players.StandInSync StandIns { get; } = new();
 
@@ -755,6 +756,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         ManualLifts.Detach();
         Cranks.Detach();
         NonLethal.Detach();
+        BindAwareness.Detach();
         StandIns.Detach();
         Rings.Detach();
         Loops.Detach();
@@ -836,6 +838,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         ManualLifts.Attach(session);
         Cranks.Attach(session);
         NonLethal.Attach(session);
+        BindAwareness.Attach(session);
         StandIns.Attach(session);
         Rings.Attach(session);
         Loops.Attach(session);

@@ -2,6 +2,21 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.38.0)
+
+- **Fixed: the machine of a lock opened by a partner** (the District lift with its key) stayed raised and lit on your
+  screen. It now sinks with its animation, as on the opener's screen.
+- **Fixed: the pause menu didn't change language** when changed mid-game. It now rebuilds in the new one.
+- **Fixed: calling an NPC from the scenery** (hitting Shakra's pole) didn't work if another player moved her. It now
+  reaches whoever moves her.
+- **Fixed: a guest couldn't talk to an NPC that offers a fight** (Shakra) if another player moved her, nor accept her
+  duel. Whoever walks up to her now takes her and can talk, and the attack turn doesn't take her away mid-conversation.
+- **Fixed: Shakra kept coming and going** when a partner stood next to her, and could hit them before offering the duel.
+  She now arrives and waits.
+- **Bosses that punish healing** (the Coral warrior, the Trapper) also react when a partner heals, not only your Hornet.
+- The boss bar of an NPC that offers a fight (Shakra, Garmond) appears when the fight starts, not as soon as she arrives,
+  and with her journal name.
+
 ## Unreleased (0.37.0)
 
 - **Fixed: a downed player could fall forever through the floor** if something moved them while lying down (a boss's

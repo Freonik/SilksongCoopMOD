@@ -57,6 +57,9 @@ internal sealed class BossBar {
         /// <summary>Ya se movió o recibió daño: está peleando (ver <see cref="Engaged"/>).</summary>
         public bool Engaged;
 
+        /// <summary>También es una NPC que ofrece el combate (Shakra, Garmond): llega y se mueve sin pelear todavía.</summary>
+        public bool Npc;
+
         /// <summary>Lo vio la última búsqueda (si no, ya no es de la sala).</summary>
         public bool Seen;
     }
@@ -105,7 +108,7 @@ internal sealed class BossBar {
 
             _tracked.Add(new Tracked {
                 Health = health, Renderer = target.Renderer, MaxHealth = health.hp, Name = BossName(health, out var unnamed),
-                Unnamed = unnamed,
+                Unnamed = unnamed, Npc = health.GetComponentInParent<NPCControlBase>() != null,
                 StartPosition = health.transform.position, Seen = true
             });
         }
@@ -359,8 +362,9 @@ internal sealed class BossBar {
     private static bool Engaged(Tracked tracked) {
         if (!tracked.Engaged) {
             var health = tracked.Health;
+            // Una NPC que ofrece el combate llega y se mueve antes de aceptarlo: cuenta desde el primer golpe
             tracked.Engaged = health.hp < tracked.MaxHealth ||
-                              (health.transform.position - tracked.StartPosition).sqrMagnitude > WakeDistance * WakeDistance;
+                              (!tracked.Npc && (health.transform.position - tracked.StartPosition).sqrMagnitude > WakeDistance * WakeDistance);
         }
 
         return tracked.Engaged;
@@ -390,6 +394,14 @@ internal sealed class BossBar {
                     return localized.Replace("<br>", " ").Trim();
                 }
             }
+            // Sin efecto de muerte con su entrada (los combates de una NPC): la que apunta su FSM al vencerla
+            var fromFsm = JournalRecordInFsm(health.gameObject);
+            if (fromFsm != null) {
+                var localized = (string) fromFsm.DisplayName;
+                if (!string.IsNullOrEmpty(localized) && !localized.Contains("#!#")) {
+                    return localized.Replace("<br>", " ").Trim();
+                }
+            }
         } catch (Exception e) {
             Log.Warn($"Barra del jefe: no se pudo leer su nombre del diario ({e.GetType().Name}: {e.Message})");
         }
@@ -402,6 +414,41 @@ internal sealed class BossBar {
         }
 
         return builder.ToString().Trim();
+    }
+
+    /// <summary>La entrada del diario que guarda alguna acción de las FSM del objeto (como «RecordJournalKill»).</summary>
+    private static EnemyJournalRecord JournalRecordInFsm(GameObject go) {
+        foreach (var fsm in go.GetComponents<PlayMakerFSM>()) {
+            var states = fsm != null ? fsm.FsmStates : null;
+            if (states == null) {
+                continue;
+            }
+
+            foreach (var state in states) {
+                if (state.Actions == null) {
+                    continue;
+                }
+
+                foreach (var action in state.Actions) {
+                    if (action == null || action.GetType().Name.IndexOf("Journal", StringComparison.Ordinal) < 0) {
+                        continue;
+                    }
+
+                    foreach (var field in action.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)) {
+                        var value = field.GetValue(action);
+                        if (value is EnemyJournalRecord record) {
+                            return record;
+                        }
+
+                        if (value is HutongGames.PlayMaker.FsmObject { Value: EnemyJournalRecord inObject }) {
+                            return inObject;
+                        }
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Resumen en texto de su estado.</summary>

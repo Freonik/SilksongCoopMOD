@@ -37,6 +37,58 @@ internal sealed partial class EnemySync {
         }
 
         harmony.Patch(send, prefix: new HarmonyMethod(typeof(EnemySync), nameof(SendEventPrefix)));
+
+        // Los registros (SendEventToRegister) llegan a su FSM sin pasar por Fsm.Event: el poste que llama a Shakra
+        var receive = AccessTools.Method(typeof(EventRegister), "ReceiveEvent", Type.EmptyTypes);
+        if (receive == null) {
+            Log.Warn("No se encontró EventRegister.ReceiveEvent: un registro del escenario que llama a un enemigo de otro PC no le llegará");
+        } else {
+            harmony.Patch(receive, prefix: new HarmonyMethod(typeof(EnemySync), nameof(ReceiveRegisterPrefix)));
+        }
+    }
+
+    private static readonly System.Reflection.FieldInfo RegisterTargetField = AccessTools.Field(typeof(EventRegister), "targetFsm");
+    private static readonly System.Reflection.FieldInfo RegisterAliasModeField = AccessTools.Field(typeof(EventRegister), "aliasEventMode");
+    private static readonly System.Reflection.FieldInfo RegisterAliasField = AccessTools.Field(typeof(EventRegister), "aliasEvent");
+
+    /// <summary>
+    /// Un registro de este PC le llega a un enemigo que aquí es marioneta (su FSM está apagada y no lo recibe): se le pasa al
+    /// PC que lo mueve. Así, el poste que golpea un invitado llama a Shakra aunque la mueva el anfitrión.
+    /// </summary>
+    private static void ReceiveRegisterPrefix(EventRegister __instance) {
+        var sync = _current;
+        if (sync == null || _applyingRoomEvent || __instance == null || sync._session == null) {
+            return;
+        }
+
+        try {
+            var name = __instance.SubscribedEvent;
+            if (RegisterAliasModeField?.GetValue(__instance) is Enum mode && Convert.ToInt32(mode) != 0 &&
+                RegisterAliasField?.GetValue(__instance) is string alias && alias.Length > 0) {
+                name = alias;
+            }
+
+            // El bind de un jugador lo avisa PartnerBindAwareness con su blasón (aquí la FSM del dueño miraría el suyo)
+            if (string.IsNullOrEmpty(name) || IsLocalOnly(name) || name == "STARTED BIND") {
+                return;
+            }
+
+            var health = __instance.GetComponentInParent<HealthManager>(true);
+            if (health == null || !sync._byHealth.TryGetValue(health, out var enemy) || !enemy.Puppet || enemy.Dead) {
+                return;
+            }
+
+            var target = RegisterTargetField?.GetValue(__instance) as PlayMakerFSM;
+            var fsms = target != null ? new[] { target } : __instance.GetComponents<PlayMakerFSM>();
+            foreach (var fsm in fsms) {
+                if (fsm != null && fsm.Fsm != null && sync.EnemyOfFsm(fsm.Fsm) == enemy) {
+                    Log.Info($"Registro {name} para {enemy.Root.name}/{fsm.FsmName}, que aquí es marioneta: se le pasa al PC de {enemy.Controller}");
+                    sync.ForwardToOwner(fsm.Fsm, fsm.Fsm, enemy, name);
+                }
+            }
+        } catch (Exception e) {
+            Log.Warn($"Registro para una marioneta: {e.GetType().Name}: {e.Message}");
+        }
     }
 
     /// <summary>Una FSM de la sala de este PC manda un evento: si va a una marioneta, se le pasa a su dueño.</summary>

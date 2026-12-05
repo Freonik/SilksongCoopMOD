@@ -267,6 +267,12 @@ internal sealed partial class EnemySync {
         /// <summary>Jefe a mitad de un ataque (lo dice el dueño): solo cambia de dueño en calma.</summary>
         public bool Busy;
 
+        /// <summary>Ya se miró si es una NPC que ofrece combate (<see cref="NpcFighter"/>).</summary>
+        public bool NpcChecked;
+
+        /// <summary>Jefe que es también una NPC con charla (Shakra, Garmond): ver EnemySync.NpcFights.</summary>
+        public bool NpcFighter;
+
         /// <summary>Vida y partes encendidas al encontrarlo en la sala, para dejarlo como al entrar.</summary>
         public int InitialHp;
 
@@ -544,6 +550,7 @@ internal sealed partial class EnemySync {
             CheckFinalSequences();
             SendFinalPoses(now);
             CheckRangeStarts(now);
+            CheckNpcClaims(now);
             SendRoomChoices(now);
             SendStates(now);
             SendHealth(now);
@@ -990,6 +997,9 @@ internal sealed partial class EnemySync {
         foreach (var behaviour in enemy.Disabled) {
             if (behaviour != null) {
                 behaviour.enabled = true;
+                if (behaviour is InteractableBase interactable) {
+                    RefreshInteraction(enemy, interactable);
+                }
             }
         }
 

@@ -104,6 +104,8 @@ internal sealed partial class Revive {
 
                     break;
                 case BindStartState:
+                    // Los jefes que castigan la curación y mueve otro PC se enteran también de esta
+                    Enemies.PartnerBindAwareness.OnLocalBindStart();
                     if (_reviveCandidate && HostSettings.ReviveTime > 0f) {
                         var bindTime = __instance.Variables.FindFsmFloat(BindTimeVariable);
                         if (bindTime != null) {

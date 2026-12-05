@@ -225,7 +225,8 @@ internal sealed partial class EnemySync {
             return false;
         }
 
+        // Una NPC con la que habla la Hornet de aquí tampoco (su charla corre en este PC)
         var state = enemy.MainFsm.ActiveStateName;
-        return !string.IsNullOrEmpty(state) && !enemy.CalmStates.Contains(state);
+        return !string.IsNullOrEmpty(state) && !enemy.CalmStates.Contains(state) || TalkingHere(enemy);
     }
 }

@@ -2,6 +2,22 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.38.0)
+
+- **Arreglado: la máquina de una cerradura que abre un compañero** (el ascensor del Distrito con la llave) se quedaba
+  arriba y encendida en tu pantalla. Ahora se hunde con su animación, como en la de quien la abrió.
+- **Arreglado: el menú de la pausa no cambiaba de idioma** si se cambiaba en plena partida. Ahora se rehace en el nuevo.
+- **Arreglado: llamar a una NPC desde el escenario** (golpear el poste de Shakra) no funcionaba si la movía otro jugador.
+  Ahora le llega a quien la mueve.
+- **Arreglado: un invitado no podía hablar con una NPC que ofrece combate** (Shakra) si la movía otro jugador, ni
+  aceptar su duelo. Ahora quien se acerca la toma y puede hablarle, y el turno de ataque no se la quita a mitad de la charla.
+- **Arreglado: Shakra iba y venía sin parar** cuando un compañero estaba a su lado, y llegaba a golpearlo antes de
+  ofrecer el duelo. Ahora llega y se queda esperando.
+- **Los jefes que castigan la curación** (el guerrero del Coral, el Trampero) reaccionan también cuando se cura un
+  compañero, no solo tu Hornet.
+- La barra de jefe de una NPC que ofrece un combate (Shakra, Garmond) sale al empezar a pelear, no en cuanto llega, y con
+  su nombre del diario.
+
 ## Sin publicar (0.37.0)
 
 - **Arreglado: un caído podía caer sin fin a través del suelo** si algo lo movía mientras estaba tendido (el rugido de un

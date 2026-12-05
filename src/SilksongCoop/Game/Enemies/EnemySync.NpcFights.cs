@@ -1,0 +1,121 @@
+using UnityEngine;
+
+namespace SilksongCoop.Game.Enemies;
+
+/// <summary>
+/// NPC que ofrecen un combate y son a la vez un jefe del reparto (Shakra, Garmond, Pinstress). Su charla la lleva su FSM,
+/// que solo corre en el PC que la mueve: en los demás es marioneta, no ofrece hablar y un invitado no podía aceptar el
+/// duelo. Ahora quien se acerca (el más cercano, a menos de <see cref="NpcClaimRange"/>) la reclama mientras está en calma
+/// y el reparto se la pasa, y mientras su Hornet habla con ella (sin mando, al lado) cuenta como ocupada: el turno de
+/// ataque no se la lleva a mitad de la charla.
+/// </summary>
+internal sealed partial class EnemySync {
+    /// <summary>A qué distancia de la NPC se la reclama para poder hablarle.</summary>
+    private const float NpcClaimRange = 3f;
+
+    /// <summary>Hasta dónde cuenta una Hornet sin mando como «hablando con ella».</summary>
+    private const float NpcTalkRange = 6f;
+
+    private const float NpcClaimInterval = 0.5f;
+
+    private float _nextNpcClaim;
+
+    private static bool IsNpcFighter(Enemy enemy) {
+        if (enemy.NpcChecked) {
+            return enemy.NpcFighter;
+        }
+
+        enemy.NpcChecked = true;
+        enemy.NpcFighter = enemy.CalmStates != null && enemy.Root != null && enemy.Root.GetComponentInChildren<NPCControlBase>(true) != null;
+        return enemy.NpcFighter;
+    }
+
+    /// <summary>En el dueño: su Hornet está hablando con la NPC (sin mando y al lado).</summary>
+    private static bool TalkingHere(Enemy enemy) {
+        var hero = HeroController.instance;
+        return hero != null && hero.controlReqlinquished && IsNpcFighter(enemy) &&
+               Vector2.Distance(hero.transform.position, enemy.Transform.position) < NpcTalkRange;
+    }
+
+    /// <summary>En la marioneta: si la Hornet de aquí es la más cercana y está al lado, la reclama para poder hablarle.</summary>
+    private void CheckNpcClaims(float now) {
+        if (now < _nextNpcClaim) {
+            return;
+        }
+
+        _nextNpcClaim = now + NpcClaimInterval;
+        var hero = HeroController.instance;
+        if (hero == null || hero.controlReqlinquished) {
+            return;
+        }
+
+        foreach (var enemy in _enemies.Values) {
+            if (!enemy.Puppet || enemy.Dead || enemy.Busy || enemy.Root == null || !enemy.Root.activeInHierarchy ||
+                !IsNpcFighter(enemy)) {
+                continue;
+            }
+
+            Vector2 at = enemy.Transform.position;
+            var mine = Vector2.Distance(hero.transform.position, at);
+            if (mine > NpcClaimRange || CloserPartner(at, mine)) {
+                continue;
+            }
+
+            if (now - enemy.ClaimSentAt < ClaimResendSeconds) {
+                continue;
+            }
+
+            var me = _session.LocalId;
+            enemy.ClaimedBy = me;
+            enemy.ClaimUntil = now + ClaimSeconds;
+            enemy.ClaimSentAt = now;
+            _claimsSent++;
+            _writeRoomEvent.ActionIndex = 0;
+            SendRoomEvent(EnemyFrame.RoomEventKind.Claim, enemy.Id, "NPC", "acercarse");
+            Util.Log.Info($"Reclamo {enemy.Root.name}: la Hornet de aquí está a su lado para hablarle");
+            if (_session.IsLocalSceneOwner) {
+                _nextAssign = 0f;
+            }
+        }
+    }
+
+    private static readonly System.Reflection.MethodInfo HideInteractionMethod =
+        HarmonyLib.AccessTools.Method(typeof(InteractableBase), "HideInteraction");
+
+    private static readonly System.Reflection.MethodInfo ShowInteractionMethod =
+        HarmonyLib.AccessTools.Method(typeof(InteractableBase), "ShowInteraction");
+
+    /// <summary>
+    /// Su charla vuelve a este PC: mientras era marioneta el componente estuvo apagado, y al apagarse el juego lo saca de la
+    /// lista de lo que se puede usar sin bajar su marca de «letrero a la vista»; al encenderlo no volvía a ofrecer «Hablar»
+    /// aunque Hornet estuviera al lado. Se esconde y se vuelve a mostrar con la cuenta de quién está dentro (si está activo).
+    /// </summary>
+    private static void RefreshInteraction(Enemy enemy, InteractableBase interactable) {
+        if (interactable.IsDisabled || HideInteractionMethod == null || ShowInteractionMethod == null) {
+            return;
+        }
+
+        try {
+            HideInteractionMethod.Invoke(interactable, null);
+            ShowInteractionMethod.Invoke(interactable, null);
+            Util.Log.Info($"{enemy.Root.name}: su charla vuelve a este PC; se puede hablar con ella aquí");
+        } catch (System.Exception e) {
+            Util.Log.Warn($"{enemy.Root.name}: no se pudo rehacer su letrero de charla ({e.GetType().Name}: {e.Message})");
+        }
+    }
+
+    /// <summary>Si otro jugador de la sala está más cerca de ese punto.</summary>
+    private bool CloserPartner(Vector2 at, float mine) {
+        foreach (var player in _session.Players) {
+            if (player.IsLocal || player.Scene != _scene) {
+                continue;
+            }
+
+            if (_players.TryGetAvatarPosition(player.Id, out var position) && Vector2.Distance(position, at) < mine) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

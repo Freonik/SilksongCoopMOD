@@ -47,6 +47,9 @@ internal sealed class KeyDoors {
     private static readonly FieldInfo UnlockField = AccessTools.Field(typeof(ItemReceptacle), "unlock");
     private static readonly FieldInfo PreUnlockField = AccessTools.Field(typeof(ItemReceptacle), "onPreUnlock");
     private static readonly FieldInfo OnUnlockField = AccessTools.Field(typeof(ItemReceptacle), "onUnlock");
+    private static readonly FieldInfo OnUnlockEffectField = AccessTools.Field(typeof(ItemReceptacle), "onUnlockEffect");
+    private static readonly FieldInfo AnimatorField = AccessTools.Field(typeof(ItemReceptacle), "animator");
+    private static readonly int UnlockAnim = Animator.StringToHash("Unlock");
     private static readonly FieldInfo UnlockedEventField = AccessTools.Field(typeof(ItemReceptacle), "Unlocked");
     private static readonly MethodInfo DeactivateMethod = AccessTools.Method(typeof(ItemReceptacle), "Deactivate", new[] { typeof(bool) });
 
@@ -245,10 +248,13 @@ internal sealed class KeyDoors {
         try {
             IsActivatedField?.SetValue(receptacle, true);
             Step(receptacle, "apagar", () => DeactivateMethod?.Invoke(receptacle, new object[] { false }));
+            Step(receptacle, "efecto", () => (OnUnlockEffectField?.GetValue(receptacle) as UnityEvent)?.Invoke());
             Step(receptacle, "animación", () => {
-                var animator = receptacle.GetComponent<Animator>();
+                // El juego deja su Animator apagado en el primer fotograma de «Unlock» y lo enciende al abrirla
+                var animator = AnimatorField?.GetValue(receptacle) as Animator ?? receptacle.GetComponent<Animator>();
                 if (animator != null) {
-                    animator.Play("Unlock");
+                    animator.enabled = true;
+                    animator.Play(UnlockAnim, 0, 0f);
                 }
             });
             Step(receptacle, "antes de abrir", () => (PreUnlockField?.GetValue(receptacle) as UnityEvent)?.Invoke());

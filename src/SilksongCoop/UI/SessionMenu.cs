@@ -130,6 +130,7 @@ internal sealed class SessionMenu : GameStyledMenu {
     private static bool _buttonShown;
     private static bool _buildFailed;
     private static float _nextBuildTry;
+    private static TeamCherry.Localization.LanguageCode _builtLanguage;
 
     private Text _header;
     private Text _code;
@@ -191,6 +192,11 @@ internal sealed class SessionMenu : GameStyledMenu {
             return;
         }
 
+        // Se cambió el idioma en las opciones: el botón y la pantalla se vuelven a armar en el nuevo (no con el panel abierto)
+        if (_pauseButton != null && Instance != null && Lang.Current != _builtLanguage && !Instance.gameObject.activeInHierarchy) {
+            Teardown();
+        }
+
         if (_pauseButton == null) {
             if (_buildFailed) {
                 // Se intentó y falló: no se reintenta cada frame (la pausa sigue como la del juego)
@@ -220,6 +226,22 @@ internal sealed class SessionMenu : GameStyledMenu {
         if (_buttonShown != inSession) {
             SetButtonVisible(inSession);
         }
+    }
+
+    /// <summary>Deja la pausa como la del juego y quita el botón y la pantalla, para armarlos otra vez en el idioma nuevo.</summary>
+    private static void Teardown() {
+        try {
+            SetButtonVisible(false);
+            Destroy(_pauseButton.gameObject);
+            Destroy(Instance.gameObject);
+            Log.Info($"Idioma del juego cambiado a {Lang.Current}: el Multijugador de la pausa se arma otra vez");
+        } catch (Exception e) {
+            Log.Error("No se pudo rehacer el Multijugador de la pausa en el idioma nuevo", e);
+        }
+
+        _pauseButton = null;
+        Instance = null;
+        _nextBuildTry = 0f;
     }
 
     /// <summary>El botón «Opciones» de la pausa (un <c>PauseMenuButton</c> en Silksong; un <c>MenuButton</c> si cambia).</summary>
@@ -375,6 +397,7 @@ internal sealed class SessionMenu : GameStyledMenu {
 
         Instance = CreateScreen<SessionMenu>(ui, "MultiplayerSessionScreen", Lang.T("Multijugador", "Multiplayer"));
         Instance.BuildPages();
+        _builtLanguage = Lang.Current;
         Log.Info($"Multijugador añadido al menú de pausa ({options.GetType().Name}, paso {_buttonHeight:0}, " +
                  $"{(_usesLayout ? "con" : "sin")} diseño automático, lista {(_originalEntries != null ? "sí" : "no")})");
     }

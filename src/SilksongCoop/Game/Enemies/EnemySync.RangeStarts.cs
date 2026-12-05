@@ -101,7 +101,7 @@ internal sealed partial class EnemySync {
         }
 
         foreach (var collider in _rangeColliders) {
-            if (collider == null || !collider.enabled || !collider.isTrigger) {
+            if (collider == null || !collider.enabled || !collider.isTrigger || !HeroCanTouch(collider.gameObject.layer)) {
                 continue;
             }
 
@@ -123,6 +123,31 @@ internal sealed partial class EnemySync {
         }
 
         return false;
+    }
+
+    private static readonly List<Collider2D> HeroColliders = new();
+
+    /// <summary>
+    /// Si alguna colisión de Hornet puede tocar una zona de esa capa. Una zona sin etiqueta que Hornet no toca es de otra
+    /// cosa: «Enemy Range» de Shakra busca enemigos contra los que pelear, y mandarle el evento por un jugador la dejaba
+    /// yendo y viniendo sin parar.
+    /// </summary>
+    private static bool HeroCanTouch(int zoneLayer) {
+        var hero = HeroController.instance;
+        if (hero == null) {
+            return true;
+        }
+
+        // Su cuerpo (lo que entra en las zonas), no los cortes de sus ataques
+        HeroColliders.Clear();
+        hero.GetComponents(HeroColliders);
+        foreach (var heroCollider in HeroColliders) {
+            if (heroCollider != null && !Physics2D.GetIgnoreLayerCollision(zoneLayer, heroCollider.gameObject.layer)) {
+                return true;
+            }
+        }
+
+        return HeroColliders.Count == 0;
     }
 
     /// <summary>Dónde están los jugadores de la sala: Hornet de aquí y las de los demás PC.</summary>
