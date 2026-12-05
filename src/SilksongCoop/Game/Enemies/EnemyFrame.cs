@@ -590,6 +590,19 @@ internal static class EnemyFrame {
         /// </summary>
         public byte BodyType = 255;
 
+        /// <summary>La gravedad del cuerpo en el PC que lo movía (las FSM la cambian: voladores, saltos); NaN = no se sabe.</summary>
+        public float GravityScale = float.NaN;
+
+        /// <summary>Una copia para guardarla (el que se lee se reutiliza en cada mensaje).</summary>
+        public Handover Clone() {
+            var copy = new Handover {
+                SceneHash = SceneHash, Id = Id, To = To, EpochKnown = EpochKnown, Epoch = Epoch, VelocityX = VelocityX,
+                VelocityY = VelocityY, BodyType = BodyType, GravityScale = GravityScale
+            };
+            copy.States.AddRange(States);
+            return copy;
+        }
+
         public void Write(PacketWriter writer) {
             writer.WriteUShort(SceneHash);
             writer.WriteUInt(Id);
@@ -606,6 +619,7 @@ internal static class EnemyFrame {
             }
 
             writer.WriteByte(BodyType);
+            writer.WriteFloat(GravityScale);
         }
 
         public bool Read(PacketReader reader) {
@@ -632,6 +646,11 @@ internal static class EnemyFrame {
             BodyType = reader.Remaining > 0 ? reader.ReadByte() : (byte) 255;
             if (BodyType > 2 && BodyType != 255) {
                 BodyType = 255;
+            }
+
+            GravityScale = reader.Remaining >= 4 ? reader.ReadFloat() : float.NaN;
+            if (float.IsInfinity(GravityScale) || Math.Abs(GravityScale) > 100f) {
+                GravityScale = float.NaN;
             }
 
             return true;

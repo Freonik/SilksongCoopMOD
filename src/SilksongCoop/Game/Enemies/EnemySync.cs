@@ -424,6 +424,7 @@ internal sealed partial class EnemySync {
     }
 
     private void Clear() {
+        _savedHandovers.Clear();
         _enemies.Clear();
         _byHealth.Clear();
         _pendingControl.Clear();
@@ -475,6 +476,16 @@ internal sealed partial class EnemySync {
         }
 
         var now = Time.unscaledTime;
+        var gm = GameManager.instance;
+        if (gm != null && gm.IsInSceneTransition) {
+            if (!_leavingSent && _scanned) {
+                _leavingSent = true;
+                SendLeavingHandovers();
+            }
+        } else {
+            _leavingSent = false;
+        }
+
         UpdateOrphanGrab(now);
         if (_scanAt >= 0f && now >= _scanAt) {
             _scanAt = -1f;
@@ -823,6 +834,16 @@ internal sealed partial class EnemySync {
             return;
         }
 
+        if (handover == null) {
+            // Un traspaso que llegó antes, o el que dejó al irse quien lo movía
+            handover = TakeSavedHandover(enemy);
+            if (handover != null) {
+                why += ", con el traspaso guardado";
+            }
+        } else {
+            _savedHandovers.Remove(enemy.Id);
+        }
+
         enemy.Puppet = false;
         enemy.Holding = false;
         if (enemy.Root == null) {
@@ -831,6 +852,10 @@ internal sealed partial class EnemySync {
 
         if (enemy.BodyChanged && enemy.Body != null) {
             enemy.Body.bodyType = handover != null && handover.BodyType <= 2 ? (RigidbodyType2D) handover.BodyType : enemy.BodyType;
+            if (handover != null && !float.IsNaN(handover.GravityScale)) {
+                enemy.Body.gravityScale = handover.GravityScale;
+            }
+
             enemy.BodyChanged = false;
             if (handover != null) {
                 enemy.Body.linearVelocity = new Vector2(handover.VelocityX, handover.VelocityY);
@@ -859,10 +884,18 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
+            // Los nombres viajan cortados a 32 letras (EnemyFrame.Handover.ClipName): se comparan igual de cortados
+            var key = EnemyFrame.Handover.ClipName(HandoverKey(fsm));
             foreach (var state in handover.States) {
-                if (state.Key == HandoverKey(fsm) && state.Value.Length > 0 && state.Value != fsm.ActiveStateName) {
+                if (state.Key == key && state.Value.Length > 0 && state.Value != EnemyFrame.Handover.ClipName(fsm.ActiveStateName)) {
+                    var target = FullStateName(fsm, state.Value);
+                    if (target == null) {
+                        Log.Warn($"Traspaso de {enemy.Path}: la FSM {fsm.FsmName} no tiene un estado «{state.Value}»");
+                        break;
+                    }
+
                     try {
-                        fsm.SetState(state.Value);
+                        fsm.SetState(target);
                         setStates++;
                     } catch (Exception e) {
                         Log.Warn($"Traspaso de {enemy.Path}: la FSM {fsm.FsmName} no pudo ir a {state.Value} ({e.Message})");
@@ -1534,6 +1567,11 @@ internal sealed partial class EnemySync {
         var previous = enemy.Controller;
         enemy.Controller = controller;
         var me = _session.LocalId;
+        if (controller != me) {
+            // Una espera de traspaso vieja (le tocó y enseguida pasó a otro): sin borrarla, este PC lo tomaba igual al
+            // cumplirse y dos PC movían el mismo enemigo
+            enemy.TakeDeadline = -1f;
+        }
         if (enemy.Dead || enemy.Health == null || enemy.Health.isDead) {
             return;
         }
@@ -1592,6 +1630,11 @@ internal sealed partial class EnemySync {
     private void UpdateTakeovers(float now) {
         foreach (var enemy in _enemies.Values) {
             if (enemy.TakeDeadline >= 0f && now >= enemy.TakeDeadline) {
+                if (enemy.Controller != _session.LocalId) {
+                    enemy.TakeDeadline = -1f;
+                    continue;
+                }
+
                 TakeControl(enemy, null, "sin traspaso");
             }
         }
@@ -1602,6 +1645,21 @@ internal sealed partial class EnemySync {
     /// una pieza o de su armazón).
     /// </summary>
     private static string HandoverKey(PlayMakerFSM fsm) => fsm.name + "/" + fsm.FsmName;
+
+    /// <summary>El estado de la FSM cuyo nombre, cortado como viaja, es ese.</summary>
+    private static string FullStateName(PlayMakerFSM fsm, string clipped) {
+        if (fsm.Fsm.GetState(clipped) != null) {
+            return clipped;
+        }
+
+        foreach (var state in fsm.FsmStates) {
+            if (EnemyFrame.Handover.ClipName(state.Name) == clipped) {
+                return state.Name;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Sin número (<paramref name="epochKnown"/> falso) el que lo recibe lo acepta siempre: así va el de un enemigo que
@@ -1616,11 +1674,19 @@ internal sealed partial class EnemySync {
             handover.VelocityY = enemy.Body.linearVelocity.y;
             // El de verdad: si ya es marioneta aquí, el que tenía al dejar de moverlo
             handover.BodyType = (byte) (enemy.BodyChanged ? enemy.BodyType : enemy.Body.bodyType);
+            handover.GravityScale = enemy.Body.gravityScale;
+        }
+
+        // La principal primero: caben como mucho MaxHandoverFsms y un jefe con armazón tiene muchas
+        if (enemy.MainFsm != null && enemy.MainFsm.enabled) {
+            handover.States.Add(new KeyValuePair<string, string>(EnemyFrame.Handover.ClipName(HandoverKey(enemy.MainFsm)),
+                enemy.MainFsm.ActiveStateName ?? string.Empty));
         }
 
         foreach (var fsm in FsmsOf(enemy)) {
-            if (fsm.enabled && handover.States.Count < EnemyFrame.MaxHandoverFsms) {
-                handover.States.Add(new KeyValuePair<string, string>(HandoverKey(fsm), fsm.ActiveStateName ?? string.Empty));
+            if (fsm.enabled && fsm != enemy.MainFsm && handover.States.Count < EnemyFrame.MaxHandoverFsms) {
+                handover.States.Add(new KeyValuePair<string, string>(EnemyFrame.Handover.ClipName(HandoverKey(fsm)),
+                    fsm.ActiveStateName ?? string.Empty));
             }
         }
 
@@ -1629,12 +1695,81 @@ internal sealed partial class EnemySync {
         _session.End();
     }
 
-    private void OnHandover(SessionPlayer from, PacketReader reader) {
-        if (!_readHandover.Read(reader) || !InMyScene(from, _readHandover.SceneHash) || _readHandover.To != _session.LocalId) {
+    /// <summary>
+    /// Traspasos que llegaron antes de que este PC fuera el dueño (con 3 o más jugadores el traspaso y el reparto vienen de
+    /// PC distintos) o «para quien lo tome» (de quien se va de la sala): se usan al tomar el enemigo, si son recientes.
+    /// </summary>
+    private readonly Dictionary<uint, KeyValuePair<EnemyFrame.Handover, float>> _savedHandovers = new();
+
+    private const float SavedHandoverSeconds = 6f;
+
+    /// <summary>Destinatario de un traspaso sin dueño decidido: quien se va de la sala lo deja para el que lo tome.</summary>
+    private const ushort AnyTaker = 0;
+
+    private bool _leavingSent;
+
+    /// <summary>
+    /// Este PC deja la sala (empieza la transición, con la sala aún cargada): los enemigos que mueve se quedan sin dueño y
+    /// el que los tome después no tenía traspaso, así que seguían desde el estado en que se apagaron aquí (a veces de antes
+    /// de despertar). Se manda el traspaso de cada uno para quien lo tome.
+    /// </summary>
+    private void SendLeavingHandovers() {
+        if (_session == null || !_session.CanSend) {
             return;
         }
 
-        if (!_enemies.TryGetValue(_readHandover.Id, out var enemy) || enemy.Controller != _session.LocalId) {
+        var sent = 0;
+        foreach (var enemy in _enemies.Values) {
+            if (enemy.Root == null || enemy.Puppet || enemy.Dead || enemy.Controller != _session.LocalId) {
+                continue;
+            }
+
+            try {
+                SendHandoverTo(enemy, AnyTaker);
+                sent++;
+            } catch (Exception e) {
+                Log.Warn($"Traspaso al salir de {enemy.Path}: {e.Message}");
+            }
+        }
+
+        if (sent > 0) {
+            Log.Info($"Salgo de {_scene}: traspaso de {sent} enemigos para quien los tome");
+        }
+    }
+
+    /// <summary>Un traspaso guardado y reciente para este enemigo, o nulo (se gasta al usarlo).</summary>
+    private EnemyFrame.Handover TakeSavedHandover(Enemy enemy) {
+        if (!_savedHandovers.TryGetValue(enemy.Id, out var saved)) {
+            return null;
+        }
+
+        _savedHandovers.Remove(enemy.Id);
+        return Time.unscaledTime - saved.Value <= SavedHandoverSeconds ? saved.Key : null;
+    }
+
+    private void OnHandover(SessionPlayer from, PacketReader reader) {
+        if (!_readHandover.Read(reader) || (_readHandover.To != _session.LocalId && _readHandover.To != AnyTaker)) {
+            return;
+        }
+
+        // El de quien se va puede llegar con su sala ya cambiada: basta con que sea de esta sala
+        var sameRoom = _readHandover.To == AnyTaker
+            ? _scanned && from != null && _readHandover.SceneHash == _sceneHash
+            : InMyScene(from, _readHandover.SceneHash);
+        if (!sameRoom) {
+            return;
+        }
+
+        if (!_enemies.TryGetValue(_readHandover.Id, out var enemy)) {
+            return;
+        }
+
+        if (_readHandover.To == AnyTaker || enemy.Controller != _session.LocalId || !enemy.Puppet) {
+            // Aún no es de este PC (o es para quien lo tome): se guarda para cuando lo sea
+            if (_savedHandovers.Count < 512) {
+                _savedHandovers[enemy.Id] = new KeyValuePair<EnemyFrame.Handover, float>(_readHandover.Clone(), Time.unscaledTime);
+            }
+
             return;
         }
 

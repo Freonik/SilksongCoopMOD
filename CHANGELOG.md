@@ -5,6 +5,8 @@
 ## Unreleased (0.35.0)
 
 - **Harpoon rings on chains swing on every screen** when someone hangs from them.
+- **Vine and twig walls are cut on every screen**, hit by hit, with their animation and particles (before, they just
+  vanished on your partner's screen). The same for rosary rocks and thick silk walls.
 - **Fixed: an enemy that switched to chasing another player** could fly off with no gravity until it was lost, or keep
   walking next to them without attacking. It now carries on as before the switch and sees its new target.
 - **Fixed: a guest could end up with no masks or silk on screen** after joining an act 3 world and leaving their awakening

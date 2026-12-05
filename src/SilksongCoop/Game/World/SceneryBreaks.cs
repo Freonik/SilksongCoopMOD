@@ -1103,7 +1103,106 @@ internal sealed class SceneryBreaks {
             }
         });
 
+        DefineCutFsms();
         DefineContactFsms();
+    }
+
+    /// <summary>
+    /// Paredes y matas que se cortan a golpes (FSM «Control» con «Strike», «Hit 1»…«Hit 4» y «End»): las enredaderas de musgo
+    /// que cierran el paso a otra zona («Moss Vine Cluster», Tut_01), las de la bruja («Witch_Cluster_Vine»), las paredes de
+    /// enredadera de un solo sentido («One Way VineWall») y las de ramas de Shellwood («Shellwood Twig Wall»). Cada golpe
+    /// sube «Hits» y hace su animación parcial; el cuarto (o un golpe fuerte) hace la rotura con sus partículas, sonido y
+    /// temblor, y se guarda. Solo llegaba el dato guardado: en el otro PC la pared desaparecía de golpe, sin animación.
+    /// En el otro PC se va directo al estado del golpe («Strike» comprueba la distancia de la Hornet local y puede cancelar):
+    /// «Hit N» con el mismo «Hits», y para la rotura «PD Bool» (o «Hit 4»), que sigue sola hasta «End».
+    /// </summary>
+    private static void DefineCutFsms() {
+        AddFsm(new FsmKind {
+            Fsm = "Control", Short = "pared que se corta a golpes",
+            Matches = fsm => HasStates(fsm, "Strike", "Hit 1", "Hit 4", "End") && fsm.Variables.FindFsmInt(HitsVariable) != null,
+            Watch = (_, state) => state.Name is "Hit 1" or "Hit 2" or "Hit 3" or "Hit 4",
+            Target = (fsm, state) => state.Name == "Hit 4" ? 4 : Math.Max(1, Math.Min(3, IntVar(fsm, HitsVariable))),
+            Reached = (fsm, target) => Activated(fsm) || IntVar(fsm, HitsVariable) >= target,
+            Apply = (fsm, target) => {
+                var current = ActiveName(fsm);
+                if (current is "Pause" or "Init") {
+                    return false;
+                }
+
+                if (Activated(fsm) || current is "Hit 4" or "End" or "End Pt" or "Activated" or "PD Bool") {
+                    return true;
+                }
+
+                var hits = fsm.Variables.FindFsmInt(HitsVariable);
+                if (target >= 4) {
+                    hits.Value = 4;
+                    Expect(fsm);
+                    fsm.SetState(fsm.GetState("PD Bool") != null ? "PD Bool" : "Hit 4");
+                    return true;
+                }
+
+                if (hits.Value >= target) {
+                    return true;
+                }
+
+                hits.Value = target;
+                var hitState = fsm.GetState("Hit " + target) != null ? "Hit " + target : "Hit 1";
+                Expect(fsm);
+                fsm.SetState(hitState);
+                return true;
+            }
+        });
+
+        // Rocas con rosarios (FSM «Geo Rock», componente GeoRock): cada golpe sacude y suelta rosarios; al último se rompe
+        // («Destroy»). En el otro PC: el golpe se repite con su sacudida y la rotura va por «Heavy Break» (→ «Destroy»), que
+        // no mira de qué lado está la Hornet local.
+        AddFsm(new FsmKind {
+            Fsm = "Geo Rock", Short = "roca con rosarios",
+            Watch = (fsm, state) => state.Name == "Destroy" || state.Name == "Hit" && PreviousName(fsm) is "Idle" or "Gleam",
+            Target = (_, state) => state.Name == "Destroy" ? 2 : 1,
+            Reached = (fsm, target) => target == 1 ? ActiveName(fsm) is not ("Idle" or "Gleam") : ActiveName(fsm) is "Destroy" or "Broken",
+            Apply = (fsm, target) => {
+                var current = ActiveName(fsm);
+                if (current is "Broken" or "Destroy" or "State 1") {
+                    return true;
+                }
+
+                if (current is not ("Idle" or "Gleam")) {
+                    return target == 1;
+                }
+
+                Expect(fsm);
+                if (target == 2 && fsm.GetState("Heavy Break") != null) {
+                    fsm.SetState("Heavy Break");
+                } else if (fsm.GetState("Hit") != null) {
+                    fsm.SetState("Hit");
+                }
+
+                return true;
+            }
+        });
+
+        // Paredes de seda gruesa (FSM «Control» de «Thick Silk Vines»: Idle -DESTROY-> Destroy, con una habilidad de seda).
+        AddFsm(new FsmKind {
+            Fsm = "Control", Short = "pared de seda gruesa",
+            Matches = fsm => HasStates(fsm, "Idle", "Destroy", "Activate") && fsm.GameObject != null &&
+                             fsm.GameObject.name.IndexOf("Silk Vines", StringComparison.Ordinal) >= 0,
+            Watch = (fsm, state) => state.Name == "Destroy" && PreviousName(fsm) == "Idle",
+            Target = (_, _) => 1,
+            Reached = (fsm, _) => ActiveName(fsm) is not ("Idle" or "Init"),
+            Apply = (fsm, _) => {
+                if (ActiveName(fsm) == "Init") {
+                    return false;
+                }
+
+                if (Listens(fsm, "DESTROY")) {
+                    Expect(fsm);
+                    fsm.Event("DESTROY");
+                }
+
+                return true;
+            }
+        });
     }
 
     /// <summary>Si la FSM tiene todos estos estados (para reconocer una «Control» concreta entre las muchas del juego).</summary>
