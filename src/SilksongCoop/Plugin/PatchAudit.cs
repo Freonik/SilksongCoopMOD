@@ -52,6 +52,7 @@ internal static class PatchAudit {
         "FastTravelMapBase`1[TubeTravelLocations].ConfirmLocation",
         "FireballProjectile.Break",
         "FireballProjectile.Hit",
+        "CogCylinderPuzzleCog.HitMove",
         "GameManager.ContinueGame",
         "GameManager.CreateRestorePoint",
         "GameManager.PositionHeroAtSceneEntrance",
