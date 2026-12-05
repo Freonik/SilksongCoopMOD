@@ -19,6 +19,10 @@
   espera allí y cae donde murió cuando entras. Se guarda con el mundo, también si se cierra el juego.
 - **El golpe fuerte a una roca de rosarios** la rompe para todos, con los rosarios en el mismo sitio (antes en el compañero
   no pasaba nada). Lo que sueltan los demás rompibles también cae igual en todas las pantallas.
+- **Las plataformas de manivela** (las de pinchos de la Cuna y de las memorias) suben y bajan igual en todas las
+  pantallas cuando alguien golpea la manivela.
+- **Los combates que ofrece una NPC** (Pinstress, Shakra, Garmond) son para todo el grupo: quien caiga en la pelea
+  reaparece junto a ella sin perder rosarios ni dejar capullo, como quien la aceptó (antes los demás volvían a su banco).
 - **Los péndulos de pinchos y los chorros de vapor se mueven a la vez** en todas las pantallas, aunque llegues después.
 - La oscuridad de los jefes, el cadáver de Lace y la espada de la Guerrera Gris, y las máquinas de las salas (como la de
   raciones de seda) se ven igual en todas las pantallas.

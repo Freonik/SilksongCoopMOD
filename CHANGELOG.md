@@ -18,6 +18,10 @@
   you there and drops where it died when you walk in. It's saved with the world, even if the game is closed.
 - **A heavy hit on a rosary rock** breaks it for everyone, with the rosaries in the same places (before, nothing happened
   on the partner's screen). What other breakables drop also lands the same on every screen.
+- **Crank platforms** (the spiked ones in the Cradle and in the memories) rise and fall the same on every screen when
+  someone hits the crank.
+- **Fights offered by an NPC** (Pinstress, Shakra, Garmond) are for the whole group: whoever falls in the fight
+  respawns next to it without losing rosaries or leaving a cocoon, like whoever accepted it (before, the others went back to their bench).
 - **Spike pendulums and steam vents move in step** on every screen, even if you arrive later.
 - Boss darkness, Lace's corpse and the Grey Warrior's sword, and room machines (like the silk ration machine) now look the
   same on every screen.

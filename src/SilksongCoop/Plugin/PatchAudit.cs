@@ -154,6 +154,8 @@ internal static class PatchAudit {
         "LiftControl.MoveToStop",
         "ManualLift.StopMoving",
         "ManualLift.UpdateDirection",
+        "CrankPlat.DoHit",
+        "GameManager.SetNonlethalDeathRespawn",
         "LilyPad.OnTriggerEnter2D",
         "MazeController.LinkDoors",
         "NPCControlBase.NewLineStarted",

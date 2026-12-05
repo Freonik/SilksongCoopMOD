@@ -82,6 +82,8 @@ internal sealed class CoopRunner : MonoBehaviour {
     public RumbleSync Rumble { get; } = new();
     public LiftSync Lifts { get; } = new();
     public ManualLiftSync ManualLifts { get; } = new();
+    public CrankPlatSync Cranks { get; } = new();
+    public NonLethalRespawnSync NonLethal { get; } = new();
 
     public Players.StandInSync StandIns { get; } = new();
 
@@ -274,6 +276,8 @@ internal sealed class CoopRunner : MonoBehaviour {
             SemiPersistentSync.Install(harmony);
             QuestRewardSync.Install(harmony);
             FarLootSync.Install(harmony);
+            CrankPlatSync.Install(harmony);
+            NonLethalRespawnSync.Install(harmony);
         } catch (Exception e) {
             Log.Error("El ascensor manual compartido (cada PC moverá el suyo)", e);
         }
@@ -749,6 +753,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         Rumble.Detach();
         Lifts.Detach();
         ManualLifts.Detach();
+        Cranks.Detach();
+        NonLethal.Detach();
         StandIns.Detach();
         Rings.Detach();
         Loops.Detach();
@@ -828,6 +834,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         Rumble.Attach(session);
         Lifts.Attach(session);
         ManualLifts.Attach(session);
+        Cranks.Attach(session);
+        NonLethal.Attach(session);
         StandIns.Attach(session);
         Rings.Attach(session);
         Loops.Attach(session);
@@ -1097,6 +1105,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             Loops.Update(scene);
             QuestRewards.Update();
             FarLoot.Update(scene);
+            Cranks.Update();
         } catch (Exception e) {
             Log.Error("Los aros con cadena", e);
         }
