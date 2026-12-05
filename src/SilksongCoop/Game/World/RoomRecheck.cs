@@ -58,6 +58,9 @@ internal sealed partial class RoomRecheck {
     private readonly Dictionary<string, List<PlayMakerFSM>> _startReaders = new();
     private readonly List<string> _pending = new();
     private readonly List<string> _pendingItems = new();
+
+    /// <summary>Enteros de esta sala que cambió un compañero (id → valor), a aplicar con Hornet libre.</summary>
+    private readonly Dictionary<string, int> _pendingInts = new();
     private readonly HashSet<string> _changedHere = new();
     private int _rechecked;
 
@@ -72,6 +75,7 @@ internal sealed partial class RoomRecheck {
         _progress = progress;
         progress.RemoteChanged += OnRemoteChange;
         progress.RemoteSceneChanged += OnRemoteSceneChange;
+        progress.RemoteSceneIntChanged += OnRemoteSceneIntChange;
         _active = this;
         ClearConversation();
         Clear();
@@ -82,6 +86,7 @@ internal sealed partial class RoomRecheck {
         if (_progress != null) {
             _progress.RemoteChanged -= OnRemoteChange;
             _progress.RemoteSceneChanged -= OnRemoteSceneChange;
+            _progress.RemoteSceneIntChanged -= OnRemoteSceneIntChange;
         }
 
         if (_active == this) {
@@ -100,6 +105,7 @@ internal sealed partial class RoomRecheck {
         _startReaders.Clear();
         _pending.Clear();
         _pendingItems.Clear();
+        _pendingInts.Clear();
         _changedHere.Clear();
         _fsmReads.Clear();
     }
@@ -146,7 +152,7 @@ internal sealed partial class RoomRecheck {
             return;
         }
 
-        if (_pending.Count + _pendingItems.Count == 0 || !CanRecheck()) {
+        if (_pending.Count + _pendingItems.Count + _pendingInts.Count == 0 || !CanRecheck()) {
             return;
         }
 
@@ -162,14 +168,63 @@ internal sealed partial class RoomRecheck {
             }
         }
 
+        foreach (var entry in _pendingInts) {
+            ApplyLiveInt(entry.Key, entry.Value);
+        }
+
         _pending.Clear();
         _pendingItems.Clear();
         _pendingItems.AddRange(deferred);
+        _pendingInts.Clear();
     }
 
     // =====================================================================================================
     // Objetos de esta sala que otro jugador cambió estando aquí
     // =====================================================================================================
+
+    private void OnRemoteSceneIntChange(string scene, string id, int value) {
+        if (scene == _scene && _scene.Length > 0) {
+            _pendingInts[id] = value;
+        }
+    }
+
+    private static System.Reflection.FieldInfo _intSaveStateField;
+    private static bool _intSaveStateLooked;
+
+    /// <summary>
+    /// Un entero de esta sala que cambió un compañero estando aquí (la ración que soltó la máquina de Song_28, las fases
+    /// de una puerta de cárcel o de las vainas que rebotan): el juego solo lo lee al cargar la sala. Se le pasa a quien lo
+    /// escucha (<c>OnSetSaveState</c>), como al cargarla, y el objeto queda como en el otro PC.
+    /// </summary>
+    private void ApplyLiveInt(string id, int value) {
+        foreach (var item in All<PersistentIntItem>()) {
+            if (!InGameScene(item) || item.GetId() != id || item.GetSceneName() != _scene) {
+                continue;
+            }
+
+            try {
+                if (!_intSaveStateLooked) {
+                    _intSaveStateLooked = true;
+                    _intSaveStateField = HarmonyLib.AccessTools.Field(typeof(PersistentItem<int>), "OnSetSaveState");
+                    if (_intSaveStateField == null) {
+                        Log.Warn("Enteros de sala: no se encontró PersistentItem<int>.OnSetSaveState; se verán al volver a entrar");
+                    }
+                }
+
+                if (_intSaveStateField?.GetValue(item) is not Delegate listeners) {
+                    return;
+                }
+
+                listeners.DynamicInvoke(value);
+                _rechecked++;
+                Log.Info($"{_scene}/{id} ({item.gameObject.name}): un compañero lo dejó en {value}; aquí también");
+            } catch (Exception e) {
+                Log.Warn($"{_scene}/{id} ({item.gameObject.name}): no se pudo poner el entero {value}: {e.GetType().Name}: {e.Message}");
+            }
+
+            return;
+        }
+    }
 
     private void OnRemoteSceneChange(string scene, string id) {
         if (scene == _scene && _scene.Length > 0 && !_pendingItems.Contains(id)) {

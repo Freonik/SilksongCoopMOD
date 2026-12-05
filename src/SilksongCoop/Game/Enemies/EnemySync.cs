@@ -838,6 +838,7 @@ internal sealed partial class EnemySync {
         enemy.HasEmitting = false;
         enemy.Buffer.Clear();
 
+        ReleaseSilkUse(enemy);
         PauseFsms(enemy);
 
         // La IA en C# (Walker, Crawler, Recoil...): solo la del propio enemigo
@@ -969,6 +970,7 @@ internal sealed partial class EnemySync {
             ResumeStaleBoss(enemy);
         } else {
             ApplyEnabledMasks(enemy, handover);
+            ResumeSilkUse(enemy);
         }
 
         enemy.PausedPosition = null;

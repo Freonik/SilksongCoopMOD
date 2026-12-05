@@ -29,6 +29,10 @@ namespace SilksongCoop.Game.Features;
 /// <item>Si alguien queda caído sin vida y la lava va a cubrir su cuerpo, este sube junto al compañero en pie más bajo,
 /// donde lo pueden levantar.</item>
 /// </list>
+/// La subida de lava del Abismo (<c>Abyss_09</c>, <c>Lava Rise Control/Rising Lava</c>) es la misma FSM con más estados:
+/// frena en las paredes que explotan hasta que «Hero» pasa de cierta altura y persigue el supersalto. Empieza cuando cae
+/// la roca de arriba (sus paredes ya se rompen en todos los PC). En cada PC subía la suya, a otra altura: ahora va igual,
+/// y como «Hero» es el jugador en pie más bajo, la lava espera en cada pared a que pasen todos.
 /// </summary>
 internal sealed class LavaSync {
     /// <summary>La lava del dueño de la sala (dueño → su sala): altura y velocidad vertical.</summary>
@@ -37,7 +41,8 @@ internal sealed class LavaSync {
     /// <summary>Un jugador cayó en la lava (jugador → su sala; lo usa el dueño): dónde cayó.</summary>
     public const MessageType FellMessage = (MessageType) 95;
 
-    private const string Scene = "Bone_East_LavaChallenge";
+    /// <summary>Las salas con lava que sube (desafío de Bone_East y subida del Abismo).</summary>
+    private static readonly string[] Scenes = { "Bone_East_LavaChallenge", "Abyss_09" };
     private const string LavaObject = "Rising Lava";
     private const string FsmName = "Rise Control";
     private const string HeroVariable = "Hero";
@@ -54,7 +59,12 @@ internal sealed class LavaSync {
     /// <summary>A esta distancia de la lava, el cuerpo de un caído sube con un compañero.</summary>
     private const float BodyMargin = 3f;
 
-    private static readonly string[] RisingStates = { "Rise Slow", "Rise Normal", "Rise Near", "Catchup" };
+    private static readonly string[] RisingStates = {
+        "Rise Slow", "Rise Normal", "Rise Near", "Catchup",
+        // Abyss_09: paredes que explotan y supersalto
+        "Near Mid Explode Wall", "Near Top Explode Wall", "Escaped Mid", "Escaped Top", "Near Super Jump Plate",
+        "Superjump Chase Start", "Super Jump Chase", "Superjump Resume", "Super Jump End"
+    };
 
     private static LavaSync _active;
 
@@ -152,7 +162,7 @@ internal sealed class LavaSync {
             _scene = scene;
         }
 
-        if (scene != Scene || !Find()) {
+        if (Array.IndexOf(Scenes, scene) < 0 || !Find()) {
             return;
         }
 
@@ -182,7 +192,7 @@ internal sealed class LavaSync {
 
         _nextSearch = Time.unscaledTime + SearchSeconds;
         foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-            if (fsm != null && fsm.FsmName == FsmName && fsm.gameObject.name == LavaObject && fsm.gameObject.scene.name == Scene) {
+            if (fsm != null && fsm.FsmName == FsmName && fsm.gameObject.name == LavaObject && fsm.gameObject.scene.name == _scene) {
                 _fsm = fsm;
                 break;
             }
@@ -201,7 +211,7 @@ internal sealed class LavaSync {
         }
 
         var rebound = Rebind(_fsm, new FsmGameObject(HeroVariable) { Value = _target });
-        Log.Info($"Lava: encontrada en {Scene} (estado {_fsm.ActiveStateName}); {rebound} referencias a «Hero» apuntan al objetivo del mod");
+        Log.Info($"Lava: encontrada en {_scene} (estado {_fsm.ActiveStateName}); {rebound} referencias a «Hero» apuntan al objetivo del mod");
         return true;
     }
 
@@ -374,7 +384,7 @@ internal sealed class LavaSync {
     }
 
     private void OnLocalHazardReset(HeroController hero) {
-        if (_session == null || _fsm == null || _scene != Scene || hero == null) {
+        if (_session == null || _fsm == null || Array.IndexOf(Scenes, _scene) < 0 || hero == null) {
             return;
         }
 

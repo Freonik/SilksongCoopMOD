@@ -45,8 +45,8 @@ internal sealed partial class EnemySync {
     private const byte BattleFlagStarted = 1;
     private const byte BattleFlagCompleted = 2;
 
-    /// <summary>Acciones de audio de un jefe que se repiten a quien entra tarde.</summary>
-    private static readonly string[] StickyAudioActions = { "ApplyMusicCue", "TransitionToAudioSnapshot" };
+    /// <summary>Acciones de audio de un jefe (y su oscuridad) que se repiten a quien entra tarde.</summary>
+    private static readonly string[] StickyAudioActions = { "ApplyMusicCue", "TransitionToAudioSnapshot", "SetDarknessLevel" };
 
     /// <summary>Lo que hace el juego al cargar una sala con la arena ya hecha (puertas abiertas, sin oleadas).</summary>
     private static readonly System.Reflection.MethodInfo BattleCompletedMethod =

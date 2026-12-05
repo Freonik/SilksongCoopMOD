@@ -2,6 +2,21 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.36.0)
+
+- **El robo de seda solo afecta a quien lo sufre.** Si una Doncella de la Canción pasa a otro jugador a mitad de la
+  succión, el carrete del primero deja de drenar (antes se quedaba así) y empieza el del nuevo.
+- **La lava que sube en el Abismo es la misma para todos**, a la misma altura, y espera en cada pared a que pase todo el
+  grupo.
+- **Las trampas de los cazadores funcionan para todos**: pisar una placa dispara la hoz o tira la jaula en todas las
+  pantallas, y la jaula se rompe para todos cuando el compañero te libera. Arreglado: la jaula se quedaba parada «esperando
+  al compañero».
+- **Los péndulos de pinchos y los chorros de vapor se mueven a la vez** en todas las pantallas, aunque llegues después.
+- La oscuridad de los jefes, el cadáver de Lace y la espada de la Guerrera Gris, y las máquinas de las salas (como la de
+  raciones de seda) se ven igual en todas las pantallas.
+- **Arreglado: algunos datos del mundo podían salir distintos en un invitado** desde que entraba. Ahora el anfitrión los
+  corrige solo.
+
 ## Sin publicar (0.35.0)
 
 - **Los aros con cadena del arpón se balancean en todas las pantallas** cuando alguien se cuelga de ellos.

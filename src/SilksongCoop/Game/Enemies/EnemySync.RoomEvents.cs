@@ -42,9 +42,11 @@ internal sealed partial class EnemySync {
     };
 
     /// <summary>Acciones de la FSM de un jefe que se repiten con su marioneta (por el nombre de su clase).</summary>
+    /// <c>SetDarknessLevel</c>: la oscuridad que pone el jefe en la sala (la Reina Astilla en Shellwood_18, «Roar 4»); su
+    /// FSM solo corre en el PC que lo mueve y el resto seguía con la sala clara.
     private static readonly string[] MirroredActions = {
         "DisplayBossTitle", "StartRoarEmitter", "StopRoarEmitter", "ApplyMusicCue", "TransitionToAudioSnapshot",
-        "ActivateGameObject", "ActivateAllChildren", "AnimatorPlay", "Tk2dPlayAnimationChildren"
+        "ActivateGameObject", "ActivateAllChildren", "AnimatorPlay", "Tk2dPlayAnimationChildren", "SetDarknessLevel"
     };
 
     /// <summary>

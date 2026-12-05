@@ -1246,6 +1246,79 @@ internal sealed class SceneryBreaks {
             }
         });
 
+        // Placas de las trampas de los cazadores (Ant_04, Ant_17, Ant_20, Ant_21, Bone_East_17b/18/18b; FSM «Control»: Idle
+        // -STEP-> Cam Check → Step → Activate Device, que manda ACTIVATE a su hoz o su jaula). La pisa la Hornet local: sin
+        // repetirla, en el otro PC la hoz no cortaba ni caía la jaula. Se repite desde «Step» (sin mirar la cámara de aquí);
+        // la placa se rearma sola cuando no hay nadie encima, como en el juego.
+        AddFsm(new FsmKind {
+            Fsm = "Control", Short = "placa de trampa de cazador",
+            Matches = fsm => HasStates(fsm, "Cam Check", "Step", "Activate Device", "Wait For Hero Clear"),
+            Watch = (fsm, state) => state.Name == "Step" && PreviousName(fsm) is "Cam Check" or "Idle",
+            Target = (_, _) => 1,
+            Reached = (fsm, _) => ActiveName(fsm) is not ("Idle" or "Init" or "Pause" or "Cam Check"),
+            Apply = (fsm, _) => {
+                var current = ActiveName(fsm);
+                if (current is "Init" or "Pause") {
+                    return false;
+                }
+
+                if (current is "Idle" or "Cam Check") {
+                    Expect(fsm);
+                    fsm.SetState("Step");
+                }
+
+                return true;
+            }
+        });
+
+        // Jaulas de los cazadores (FSM «Control»: ACTIVATE → Range Check → Capture o Miss; Idle -HIT-> Hit, que resta
+        // «Hits»; al acabarlos, Break la rompe y suelta a quien estaba dentro). Atrapa a la Hornet de cada PC que está en su
+        // rango; en los demás cae vacía y la atrapada se ve dentro por su posición. Los golpes los da la Hornet de fuera en
+        // su PC: se repiten con lo que le queda («Hits») y la rotura, para que se rompa en todos y suelte a la de dentro.
+        AddFsm(new FsmKind {
+            Fsm = "Control", Short = "jaula de cazador",
+            Matches = fsm => HasStates(fsm, "Range Check", "Capture", "Miss", "Break") && fsm.Variables.FindFsmInt(HitsVariable) != null,
+            Watch = (_, state) => state.Name is "Hit" or "Break" or "Heavy Break",
+            Target = (fsm, state) => state.Name == "Hit" ? 100 - Math.Max(0, Math.Min(99, IntVar(fsm, HitsVariable))) : 1000,
+            Reached = (fsm, target) => ActiveName(fsm) is "Break" or "Heavy Break" or "Activated" ||
+                                       target < 1000 && 100 - IntVar(fsm, HitsVariable) >= target,
+            Apply = (fsm, target) => {
+                var current = ActiveName(fsm);
+                if (current is "Pause" or "Init") {
+                    return false;
+                }
+
+                if (current is "Break" or "Heavy Break" or "Activated") {
+                    return true;
+                }
+
+                // Con los eventos del juego, como un golpe de verdad: con SetState la rotura pasaba dentro de «Hit» y sus
+                // acciones de después (la animación «Cage Hit») tapaban la de la jaula rota, que se veía entera.
+                var hits = fsm.Variables.FindFsmInt(HitsVariable);
+                var remaining = target >= 1000 ? 0 : 100 - target;
+                if (hits.Value <= remaining && target < 1000) {
+                    return true;
+                }
+
+                if (current != "Idle") {
+                    // Aún con el golpe anterior: se reintenta
+                    return false;
+                }
+
+                Expect(fsm);
+                if (target >= 1000) {
+                    // «Heavy Break» pone los golpes a 0 y pasa por «Hit», que la rompe
+                    fsm.Event("BREAK");
+                    return true;
+                }
+
+                // «Hit» resta uno al entrar
+                hits.Value = remaining + 1;
+                fsm.Event("HIT");
+                return true;
+            }
+        });
+
         // Plataformas de musgo, lava, hueso o roca que se hunden al pisarlas (FSM «Control»: Drop Antic → Drop → Return).
         AddFsm(new FsmKind {
             Fsm = "Control", Short = "plataforma que se hunde",

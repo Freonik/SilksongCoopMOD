@@ -53,7 +53,10 @@ internal sealed partial class SharedProgress {
         IntAdd = 8,
 
         /// <summary>Una máscara de bits: los bits de ese PC se unen a los de cada uno.</summary>
-        IntOr = 9
+        IntOr = 9,
+
+        /// <summary>Un decimal de <see cref="SharedFloats"/> (sus bits en <c>Value</c>).</summary>
+        Float = 10
     }
 
     private struct Change {
@@ -103,6 +106,16 @@ internal sealed partial class SharedProgress {
     /// </summary>
     private static readonly HashSet<string> BitMasks = new() { "BelltownCouriersPurchasedDlgBitmask", "CompletedEndings" };
 
+    /// <summary>
+    /// Decimales del mundo que sí se comparten (los demás son temporizadores o del momento de cada uno). Son posiciones
+    /// que el juego guarda al acabar algo y usa al volver a la sala: dónde quedó el cadáver de Lace (Song_Tower_01) y hacia
+    /// dónde mira, dónde cayó la espada del Guerrero Gris (Coral_39) y hacia dónde viaja la caravana de la araña. Sin
+    /// compartirlos, en el PC que no movía al jefe el cadáver o la espada salían en 0 (fuera de la sala). Gana el último.
+    /// </summary>
+    private static readonly HashSet<string> SharedFloats = new(StringComparer.Ordinal) {
+        "laceCorpsePosX", "laceCorpseScaleX", "greyWarriorDeathX", "CaravanSpiderTravelDirection"
+    };
+
     private static readonly FieldInfo[] BoolFields;
     private static readonly Func<PlayerData, bool>[] BoolGetters;
     private static readonly Action<PlayerData, bool>[] BoolSetters;
@@ -112,6 +125,7 @@ internal sealed partial class SharedProgress {
     private static readonly FieldInfo[] TextFields;
     private static readonly FieldInfo[] SetFields;
     private static readonly FieldInfo[] JsonFields;
+    private static readonly FieldInfo[] FloatFields;
 
     /// <summary>Qué listas de <see cref="SetFields"/> son las del mapa (ver <see cref="CharacterData.MapLists"/>).</summary>
     private static readonly bool[] MapSetFlags;
@@ -127,6 +141,7 @@ internal sealed partial class SharedProgress {
     private PlayerData _snapshotOwner;
     private bool[] _bools = Array.Empty<bool>();
     private int[] _ints = Array.Empty<int>();
+    private float[] _floats = Array.Empty<float>();
     private string[] _texts = Array.Empty<string>();
     private HashSet<string>[] _sets = Array.Empty<HashSet<string>>();
     private string[] _jsons = Array.Empty<string>();
@@ -156,6 +171,7 @@ internal sealed partial class SharedProgress {
         TextFields = fields.Where(f => f.FieldType == typeof(string)).ToArray();
         SetFields = fields.Where(f => f.FieldType == typeof(HashSet<string>) || f.FieldType == typeof(List<string>)).ToArray();
         MapSetFlags = SetFields.Select(f => Array.IndexOf(CharacterData.MapLists, f.Name) >= 0).ToArray();
+        FloatFields = fields.Where(f => f.FieldType == typeof(float) && SharedFloats.Contains(f.Name)).ToArray();
         JsonFields = fields.Where(f => !f.FieldType.IsPrimitive && !f.FieldType.IsEnum && f.FieldType != typeof(string) &&
                                        !SetFields.Contains(f) && f.FieldType.IsClass).ToArray();
         BoolGetters = BoolFields.Select(Getter<bool>).ToArray();
@@ -193,13 +209,15 @@ internal sealed partial class SharedProgress {
 
     /// <summary>Número de campos compartidos (para el registro).</summary>
     public static string Describe() =>
-        $"{BoolFields.Length} sí/no, {IntFields.Length} números, {TextFields.Length} textos, {SetFields.Length} listas y " +
+        $"{BoolFields.Length} sí/no, {IntFields.Length} números, {FloatFields.Length} decimales, {TextFields.Length} textos, " +
+        $"{SetFields.Length} listas y " +
         $"{JsonFields.Length} datos con clase ({string.Join(", ", JsonFields.Select(f => f.Name))})";
 
     /// <summary>Todos los campos compartidos por tipo, uno por línea (diagnóstico).</summary>
     public static string ListFields() =>
         string.Join("\n", BoolFields.Select(f => "bool " + f.Name)
             .Concat(IntFields.Select(f => "int " + f.Name))
+            .Concat(FloatFields.Select(f => "float " + f.Name))
             .Concat(TextFields.Select(f => "text " + f.Name))
             .Concat(SetFields.Select(f => "set " + f.Name))
             .Concat(JsonFields.Select(f => "json " + f.Name)));
@@ -243,6 +261,62 @@ internal sealed partial class SharedProgress {
         for (var i = 0; i < _jsons.Length; i++) {
             into.Add(new DigestEntry(_digestKeys[k++], Fnv(_jsons[i])));
         }
+    }
+
+    /// <summary>
+    /// El detector de desincronía encontró un dato del mundo distinto en un invitado y sigue igual en la comparación
+    /// siguiente: el anfitrión le manda su valor. Pasa con datos que el juego cambia al cargar la partida en un PC (antes
+    /// de la primera comparación, así que nunca se mandaban): «CrowCourtInSession», «farmer_grubGrown_1» y
+    /// «mortKeptWeightedAnklet» salían distintos en cada sesión.
+    /// </summary>
+    internal static void ResendTo(SessionPlayer target, string digestKey) {
+        var progress = _hooked;
+        var session = progress?._session;
+        var playerData = PlayerData.instance;
+        if (session == null || !session.IsHost || !progress._active || target == null || target.IsLocal ||
+            playerData == null || string.IsNullOrEmpty(digestKey) || digestKey.Length < 4) {
+            return;
+        }
+
+        var name = digestKey.Substring(3);
+        Change change;
+        switch (digestKey.Substring(0, 3)) {
+            case "wb:": {
+                var index = Array.FindIndex(BoolFields, f => f.Name == name);
+                if (index < 0) {
+                    return;
+                }
+
+                change = new Change { Kind = Kind.Bool, Index = (ushort) index, Value = BoolGetters[index](playerData) ? 1 : 0 };
+                break;
+            }
+            case "wi:": {
+                var index = Array.FindIndex(IntFields, f => f.Name == name);
+                if (index < 0) {
+                    return;
+                }
+
+                change = new Change { Kind = Kind.Int, Index = (ushort) index, Value = IntGetters[index](playerData) };
+                break;
+            }
+            case "wt:": {
+                var index = Array.FindIndex(TextFields, f => f.Name == name);
+                if (index < 0) {
+                    return;
+                }
+
+                change = new Change { Kind = Kind.Text, Index = (ushort) index, Id = TextFields[index].GetValue(playerData) as string ?? string.Empty };
+                break;
+            }
+            default:
+                return;
+        }
+
+        change.Origin = session.LocalId;
+        var writer = session.BeginTo(target, WorldChange);
+        Write(writer, change);
+        session.EndTo();
+        Log.Info($"Mundo: {name} distinto en el jugador {target.Id}; se le manda el valor del anfitrión");
     }
 
     /// <summary>Huella FNV-1a de un texto (la misma en todos los PC, a diferencia de <c>GetHashCode</c>).</summary>
@@ -367,6 +441,7 @@ internal sealed partial class SharedProgress {
     private void TakeSnapshot(PlayerData playerData) {
         _bools = new bool[BoolGetters.Length];
         _ints = new int[IntGetters.Length];
+        _floats = new float[FloatFields.Length];
         _texts = new string[TextFields.Length];
         _sets = new HashSet<string>[SetFields.Length];
         _jsons = new string[JsonFields.Length];
@@ -376,6 +451,10 @@ internal sealed partial class SharedProgress {
 
         for (var i = 0; i < IntGetters.Length; i++) {
             _ints[i] = IntGetters[i](playerData);
+        }
+
+        for (var i = 0; i < FloatFields.Length; i++) {
+            _floats[i] = (float) FloatFields[i].GetValue(playerData);
         }
 
         for (var i = 0; i < TextFields.Length; i++) {
@@ -421,6 +500,15 @@ internal sealed partial class SharedProgress {
                 NoteFirst(name, value.ToString());
                 var kind = Counters.Contains(name) ? Kind.IntAdd : BitMasks.Contains(name) ? Kind.IntOr : Kind.Int;
                 Send(new Change { Kind = kind, Index = (ushort) i, Value = kind == Kind.IntAdd ? delta : value });
+            }
+        }
+
+        for (var i = 0; i < FloatFields.Length && i < _floats.Length; i++) {
+            var value = (float) FloatFields[i].GetValue(playerData);
+            if (!value.Equals(_floats[i])) {
+                _floats[i] = value;
+                NoteFirst(FloatFields[i].Name, value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+                Send(new Change { Kind = Kind.Float, Index = (ushort) i, Value = FloatBits(value) });
             }
         }
 
@@ -556,6 +644,7 @@ internal sealed partial class SharedProgress {
             case Kind.Int:
             case Kind.IntAdd:
             case Kind.IntOr:
+            case Kind.Float:
                 writer.WriteUShort(change.Index);
                 writer.WriteInt(change.Value);
                 break;
@@ -592,6 +681,13 @@ internal sealed partial class SharedProgress {
                 change.Index = reader.ReadUShort();
                 change.Value = reader.ReadInt();
                 return change.Index < IntFields.Length && BitMasks.Contains(IntFields[change.Index].Name);
+            case Kind.Float: {
+                change.Index = reader.ReadUShort();
+                change.Value = reader.ReadInt();
+                var value = FromBits(change.Value);
+                return change.Index < FloatFields.Length && !float.IsNaN(value) && !float.IsInfinity(value) &&
+                       Math.Abs(value) < 100000f;
+            }
             case Kind.Text:
                 change.Index = reader.ReadUShort();
                 change.Id = reader.ReadString(256);
@@ -652,6 +748,9 @@ internal sealed partial class SharedProgress {
     /// <summary>Un sí/no de una sala (escena, id) se activó con lo llegado de otro PC (palanca, pared, puerta...).</summary>
     public event Action<string, string> RemoteSceneChanged;
 
+    /// <summary>Un entero de una sala (escena, id, valor) cambió con lo llegado de otro PC (máquinas, puertas por fases...).</summary>
+    public event Action<string, string, int> RemoteSceneIntChanged;
+
     /// <summary>Aplica un cambio recibido y lo apunta como ya conocido (para no reenviarlo).</summary>
     private void Apply(in Change change) {
         var playerData = PlayerData.instance;
@@ -689,6 +788,14 @@ internal sealed partial class SharedProgress {
                     IntSetters[change.Index](playerData, IntGetters[change.Index](playerData) | change.Value);
                     _ints[change.Index] = before | change.Value;
                     break;
+                case Kind.Float:
+                    field = FloatFields[change.Index].Name;
+                    FloatFields[change.Index].SetValue(playerData, FromBits(change.Value));
+                    if (change.Index < _floats.Length) {
+                        _floats[change.Index] = FromBits(change.Value);
+                    }
+
+                    break;
                 case Kind.Text:
                     field = TextFields[change.Index].Name;
                     TextFields[change.Index].SetValue(playerData, change.Id);
@@ -717,11 +824,17 @@ internal sealed partial class SharedProgress {
                 RemoteChanged?.Invoke(field, before, isBool, change.Origin);
             } else if (change.Kind == Kind.SceneBool) {
                 RemoteSceneChanged?.Invoke(change.Scene, change.Id);
+            } else if (change.Kind == Kind.SceneInt) {
+                RemoteSceneIntChanged?.Invoke(change.Scene, change.Id, change.Value);
             }
         } catch (Exception e) {
             Log.Warn($"Mundo: al avisar del cambio recibido: {e.GetType().Name}: {e.Message}");
         }
     }
+
+    private static int FloatBits(float value) => BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
+
+    private static float FromBits(int bits) => BitConverter.ToSingle(BitConverter.GetBytes(bits), 0);
 
     private static void AddEntry(object collection, string entry) {
         switch (collection) {

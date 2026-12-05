@@ -334,6 +334,12 @@ internal sealed class DesyncCheck {
         var logged = 0;
         foreach (var difference in differences) {
             Differences++;
+            // Un dato del mundo: manda el anfitrión (se corrige en el invitado)
+            if (difference.Host.HasValue && difference.Guest.HasValue && difference.Key.Length > 3 &&
+                difference.Key[0] == 'w' && difference.Key[2] == ':') {
+                SharedProgress.ResendTo(guest, difference.Key);
+            }
+
             if (logged >= MaxLoggedKeys || !force && !_limiter.Allow(scene, difference.Key, now)) {
                 continue;
             }

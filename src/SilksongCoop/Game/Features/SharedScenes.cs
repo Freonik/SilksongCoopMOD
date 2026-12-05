@@ -79,9 +79,12 @@ internal sealed class SharedScenes {
     /// <summary>
     /// Lo que no es una escena de historia aunque quite el control. Los minijuegos de las pulgas («flea game»): cada uno juega
     /// su ronda en su sitio a la vez (competencia); el final de la ronda («GAME END») esperaba a que el otro entrara en la
-    /// zona del que acabó y lo dejaba congelado hasta entonces.
+    /// zona del que acabó y lo dejaba congelado hasta entonces. Las trampas de los cazadores («hunter trap»): la jaula atrapa a
+    /// la Hornet que pisa la placa y se quedaba esperando a la otra («te espera para una escena») en vez de cerrarse.
     /// </summary>
-    private static readonly string[] SkippedNames = { "bench", "bone beast", "door_", "tube", "caravan", "toll", "flea game" };
+    private static readonly string[] SkippedNames = {
+        "bench", "bone beast", "door_", "tube", "caravan", "toll", "flea game", "hunter trap"
+    };
 
     /// <summary>
     /// Escenas que el buscador no ve (no empiezan por una zona ni le quitan el control a Hornet en su primer paso) y que

@@ -2,6 +2,19 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.36.0)
+
+- **Silk stealing only hits whoever is being drained.** If a Song Handmaiden switches to another player halfway through,
+  the first one's spool stops draining (before, it stayed in "draining" mode) and the new one's starts.
+- **The rising lava in the Abyss is the same for everyone**, at the same height, and waits at each wall until the whole
+  group is past it.
+- **Hunter traps work for everyone**: stepping on a plate fires the sickle or drops the cage on every screen, and the cage
+  breaks for everyone when your partner frees you. Fixed: the cage stayed frozen "waiting for your partner".
+- **Spike pendulums and steam vents move in step** on every screen, even if you arrive later.
+- Boss darkness, Lace's corpse and the Grey Warrior's sword, and room machines (like the silk ration machine) now look the
+  same on every screen.
+- **Fixed: some world data could differ for a guest** from the moment they joined. The host now corrects it on its own.
+
 ## Unreleased (0.35.0)
 
 - **Harpoon rings on chains swing on every screen** when someone hangs from them.
