@@ -8,7 +8,8 @@
   otro PC, porque la charla solo la tiene quien habla con ella. Además, si una escena que empezó otro jugador termina
   en tu PC sin devolverte el control, a los pocos segundos lo recuperas.
 - **Arreglado: tras la escena del prólogo en que Hornet anda débil, el compañero no golpeaba ni recibía golpes** y
-  tenía la cámara fija muy abajo. Esa escena ya no se repite en el otro PC: es solo de quien vive el prólogo.
+  tenía la cámara fija muy abajo. Esa escena ya no se repite en el otro PC: es solo de quien vive el prólogo. Lo mismo
+  con todas las zonas en que Hornet se va desmayando: ya no esperan al compañero ni lo llevan allí.
 - **Arreglado: caído en una zona oscura no veías a tu compañero** hasta que llegaba a una parte con luz. Mientras lo
   miras, la oscuridad es la de la zona donde está él. Y el agujero de luz alrededor de cada compañero también sale en
   las zonas oscuras de una sala clara, no solo en las salas oscuras.
@@ -27,6 +28,16 @@
   mueve al jefe.
 - **Arreglado: con la pausa abierta, Hornet seguía deslizándose** si iba corriendo (en coop la pausa no para el juego).
   Ahora se para en seco.
+- **Arreglado: las trampas, las plataformas que caen o se desmoronan y los puentes que se rompen solo se movían en el
+  PC de quien los activaba.** Ahora se animan en todos a la vez.
+- **Arreglado: al romper los hilos de un santuario de campana, en el otro PC seguían ahí.**
+- **Las palancas que acciona tu compañero se mueven también en tu pantalla**, y la puerta, reja o atajo que abren se abre
+  con su animación, no aparece ya abierta de golpe. Si la acciona cuando no estás en la sala, al entrar la encuentras
+  abierta.
+- **Menos esperas al compañero**: siguen siendo de todos las peleas de jefe, las escenas de historia y los recuerdos,
+  pero los despertares de enemigos o personajes sueltos (pulgas, eruditos, faroles…), los fragmentos de máscara, la
+  mejora de blasones, las charlas con un personaje y la carrera del Maestro de esprint son de cada uno: ya no llevan a
+  tu compañero allí ni le quitan el control.
 - **El mando vibra solo con tus golpes**, no con los de tu compañero.
 - **Los subtítulos de la charla de tu compañero no salen mientras hablas con alguien**, tampoco entre dos charlas
   seguidas de la misma NPC.

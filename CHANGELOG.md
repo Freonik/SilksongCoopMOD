@@ -9,7 +9,8 @@
   giving you control back, you get it back after a few seconds.
 - **Fixed: after the prologue scene where Hornet walks weakened, your partner couldn't hit or be hit** and had the
   camera stuck very low. That scene no longer repeats on the other PC: it belongs only to whoever is playing the
-  prologue.
+  prologue. The same goes for every area where Hornet keeps fainting: they no longer wait for your partner or pull them
+  there.
 - **Fixed: when you were down in a dark area you couldn't see your partner** until they reached a lit part. While you
   watch them, the darkness is the one of the area they are in. The light around each partner also shows up in dark
   areas of a lit room, not only in dark rooms.
@@ -29,6 +30,15 @@
   running the boss.
 - **Fixed: with the pause menu open, Hornet kept sliding** if she was running (in coop, pausing doesn't stop the game).
   Now she stops in place.
+- **Fixed: traps, falling or crumbling platforms and breaking bridges only moved on the PC of whoever triggered
+  them.** Now they animate on every PC at the same time.
+- **Fixed: after breaking the threads of a bell shrine, they were still there on the other PC.**
+- **Levers your partner hits also move on your screen**, and the door, gate or shortcut they open opens with its
+  animation instead of appearing already open. If they hit it while you are not in the room, you find it open when you
+  get there.
+- **Less waiting for your partner**: boss fights, story scenes and memories are still shared, but wake-ups of single
+  enemies or characters (fleas, scholars, lanterns…), mask shards, crest upgrades, conversations with a character and
+  the Sprintmaster race are individual: they no longer pull your partner there or take away their control.
 - **Your controller only vibrates with your own hits**, not your partner's.
 - **Your partner's conversation subtitles don't show while you are talking to someone**, including between two
   back-to-back conversations with the same NPC.

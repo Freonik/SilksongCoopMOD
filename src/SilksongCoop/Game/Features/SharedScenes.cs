@@ -86,14 +86,30 @@ internal sealed class SharedScenes {
     /// La escena débil del prólogo («Weakness Scene», en Tut_01, Tut_03 y Bonetown): Hornet anda débil, su ataque no golpea
     /// («Weak TryAttack») y la cámara se queda fija (<c>CamLock</c>) hasta que se desmaya al final de la sala. Es de quien
     /// vive el prólogo; repetida en un compañero que ya lo pasó, lo dejaba así (un jugador contó que ni pegaba ni le
-    /// pegaban, con la cámara muy abajo).
+    /// pegaban, con la cámara muy abajo). Igual las otras de Hornet débil («Weakness Scene Act3 Final» en Song_25 y
+    /// «Weakness Cog Drop Scene» en Cog_09_Destroyed): ponían al compañero en el sitio de quien se desmayaba.
     /// Los santuarios donde se gana una habilidad («Shrine Weaver …»: lanza, esprint, garra, salto de pared…), los de los
     /// blasones («Crest Get Shrine») y el del hechizo de la Cuna («Silk Needle Spell Get»): la habilidad es de cada personaje,
     /// así que cada uno hace la suya cuando llega; antes ponía al compañero delante del santuario y le quitaba el mando.
+    /// Revisión de todas las escenas detectadas (Modding/docs/silksong/escenas-juntos.md, 06/12): siguen esperando a todos
+    /// las peleas de jefe y sus retos, las cinemáticas y escenas de historia (chamanes, ascensor de la Bodega, inmersión del
+    /// Abismo…), los recuerdos y los corazones de seda. Son de cada uno los despertares de enemigos o personajes sueltos
+    /// (pulgas, crías de la Bestia Campana, eruditos, faroles…), los fragmentos de máscara y la mejora de blasones, las
+    /// charlas con un personaje (Doctor, Costurera, Garmond, Bibliotecaria, Hija de la Forja, borde del mundo: la charla solo
+    /// la tiene quien habla y el otro se quedaba sin mando) y la carrera del Maestro de esprint.
     /// </summary>
     private static readonly string[] SkippedNames = {
-        "bench", "bone beast", "door_", "tube", "caravan", "toll", "flea game", "hunter trap", "ring shout", "weakness scene",
-        "shrine weaver", "crest get shrine", "spell get"
+        "bench", "bone beast", "door_", "tube", "caravan", "toll", "flea game", "hunter trap", "ring shout", "weakness",
+        "shrine weaver", "crest get shrine", "spell get",
+        // Despertares de enemigos o personajes sueltos (no son peleas de jefe ni escenas de historia)
+        "flea distressed", "flea rescue", "bellbeast child", "zaza beckon", "dustroach fg", "wisp flame lantern", "scholar",
+        "wake range", "song pilgrim scene", "initial servitor scene", "wake scene", "garmond fighter",
+        // Lo que gana o mejora cada personaje
+        "heart piece", "crest upgrade shrine",
+        // Charlas con un personaje: solo las tiene quien habla
+        "world edge", "doctor fly", "seamstress", "garmond sleep", "librarian", "forge daughter",
+        // Minijuegos de uno
+        "sprintmaster"
     };
 
     /// <summary>

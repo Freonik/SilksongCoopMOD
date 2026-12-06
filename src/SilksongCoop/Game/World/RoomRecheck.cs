@@ -349,8 +349,12 @@ internal sealed partial class RoomRecheck {
                     joined.ForceActivateLevers();
                     how = "se accionan sus palancas";
                 } else if (go.TryGetComponent<Lever>(out var lever)) {
-                    lever.SetActivated(false);
-                    how = "queda accionada";
+                    if (PlayLever(lever)) {
+                        how = "recibe el golpe con su animación y abre lo suyo con su retraso";
+                    } else {
+                        lever.SetActivated(false);
+                        how = "queda accionada";
+                    }
                 } else if (go.TryGetComponent<Gate>(out var gate)) {
                     gate.Open();
                     how = "se abre";
@@ -417,6 +421,102 @@ internal sealed partial class RoomRecheck {
         }
     }
 
+    /// <summary>
+    /// Una palanca normal (<c>Lever</c>: la mayoría de atajos, puertas y rejas) recibe el golpe del compañero: se hace lo que
+    /// hace su <c>Hit</c> sin Hornet (anima el golpe, suena, saca su efecto y lanza <c>Execute</c>, que abre las puertas y
+    /// rejas conectadas con su animación tras su retraso). Con <c>SetActivated</c> la puerta aparecía ya abierta de golpe.
+    /// La sacudida de cámara no: es del golpe de otro.
+    /// </summary>
+    /// <returns>False si no se pudo (cambió el juego o no se acciona): se usa su estado guardado.</returns>
+    private static bool PlayLever(Lever lever) {
+        if (LeverActivated == null || LeverExecute == null) {
+            return false;
+        }
+
+        try {
+            if (LeverActivated.GetValue(lever) is true) {
+                return true;
+            }
+
+            if (LeverDoesNotActivate?.GetValue(lever) is true) {
+                return false;
+            }
+
+            LeverActivated.SetValue(lever, true);
+            lever.HitBlocked = true;
+            if (LeverAnimator?.GetValue(lever) is Animator animator && animator != null) {
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                foreach (var parameter in animator.parameters) {
+                    if (parameter.name == "Hit" && parameter.type == AnimatorControllerParameterType.Trigger) {
+                        animator.SetTrigger("Hit");
+                    } else if (parameter.name == "Hit Direction" && parameter.type == AnimatorControllerParameterType.Float) {
+                        animator.SetFloat("Hit Direction", 1f);
+                    } else if (parameter.name == "Retracted" && parameter.type == AnimatorControllerParameterType.Bool &&
+                               LeverRetract?.GetValue(lever) is true) {
+                        animator.SetBool("Retracted", true);
+                    }
+                }
+            }
+
+            lever.StartCoroutine((IEnumerator) LeverExecute.Invoke(lever, null));
+            if (LeverHitEffect?.GetValue(lever) is GameObject effect && effect != null) {
+                var point = LeverHitPoint?.GetValue(lever) as Transform;
+                effect.Spawn(point != null ? point.position : lever.transform.position);
+            }
+
+            if (LeverHitSound?.GetValue(lever) is AudioEvent sound) {
+                sound.SpawnAndPlayOneShot(lever.transform.position);
+            }
+
+            return true;
+        } catch (Exception e) {
+            Log.Warn($"Palanca {lever.name}: no se pudo repetir el golpe ({e.GetType().Name}: {e.Message}); se usa su estado guardado");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Las palancas que guardan su estado en un dato del mundo (<c>playerDataBool</c>) y no en la sala: el juego solo lo mira
+    /// al cargarla, así que la palanca que accionó el compañero seguía sin accionar aquí hasta volver a entrar. Con el dato
+    /// ya puesto, reciben su golpe como en <see cref="PlayLever"/>.
+    /// </summary>
+    private void RecheckLevers(string field) {
+        var pd = PlayerData.instance;
+        if (pd == null || LeverPlayerDataBool == null) {
+            return;
+        }
+
+        foreach (var lever in UnityEngine.Object.FindObjectsByType<Lever>(FindObjectsSortMode.None)) {
+            try {
+                if (lever == null || LeverPlayerDataBool.GetValue(lever) as string != field || !pd.GetBool(field)) {
+                    continue;
+                }
+
+                if (LeverActivated?.GetValue(lever) is true) {
+                    continue;
+                }
+
+                if (!PlayLever(lever)) {
+                    lever.SetActivated();
+                }
+
+                Log.Info($"{_scene}/{lever.name}: un compañero accionó la palanca ({field}); aquí recibe el golpe con su animación");
+            } catch (Exception e) {
+                Log.Warn($"Palanca {lever.name} ({field}): {e.GetType().Name}: {e.Message}");
+            }
+        }
+    }
+
+    private static readonly FieldInfo LeverPlayerDataBool = AccessTools.Field(typeof(Lever), "playerDataBool");
+    private static readonly FieldInfo LeverActivated = AccessTools.Field(typeof(Lever), "activated");
+    private static readonly FieldInfo LeverDoesNotActivate = AccessTools.Field(typeof(Lever), "doesNotActivate");
+    private static readonly FieldInfo LeverRetract = AccessTools.Field(typeof(Lever), "retractAfterHit");
+    private static readonly FieldInfo LeverAnimator = AccessTools.Field(typeof(Lever), "animator");
+    private static readonly FieldInfo LeverHitEffect = AccessTools.Field(typeof(Lever), "hitEffect");
+    private static readonly FieldInfo LeverHitPoint = AccessTools.Field(typeof(Lever), "hitEffectPoint");
+    private static readonly FieldInfo LeverHitSound = AccessTools.Field(typeof(Lever), "hitSound");
+    private static readonly MethodInfo LeverExecute = AccessTools.Method(typeof(Lever), "Execute");
+
     /// <summary>Solo con Hornet con control y sin la entrada bloqueada: en una conversación o cinemática de este jugador no se
     /// toca su sala.</summary>
     private static bool CanRecheck() {
@@ -430,6 +530,7 @@ internal sealed partial class RoomRecheck {
     // =====================================================================================================
 
     private void Recheck(string field) {
+        RecheckLevers(field);
         if (_toggles.TryGetValue(field, out var toggles)) {
             foreach (var toggle in toggles) {
                 RecheckToggle(field, toggle);
