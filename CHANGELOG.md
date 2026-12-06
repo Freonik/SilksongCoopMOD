@@ -2,6 +2,39 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.42.0)
+
+- **Fixed: after talking to Shakra, your partner couldn't move.** Her encounter no longer repeats on the other PC, since
+  only whoever talks to her gets the conversation. Also, if a scene another player started ends on your PC without
+  giving you control back, you get it back after a few seconds.
+- **Fixed: after the prologue scene where Hornet walks weakened, your partner couldn't hit or be hit** and had the
+  camera stuck very low. That scene no longer repeats on the other PC: it belongs only to whoever is playing the
+  prologue.
+- **Fixed: when you were down in a dark area you couldn't see your partner** until they reached a lit part. While you
+  watch them, the darkness is the one of the area they are in. The light around each partner also shows up in dark
+  areas of a lit room, not only in dark rooms.
+- **Fixed: after handing your world to a friend so they could host it, the previous host started from scratch** with
+  the opening cinematic, and the friend played with their character. Each world remembers who hosts it: if someone else
+  opens it, everyone keeps their own character. In a world where this already happened, the previous host gets their
+  character back when joining.
+- **Fixed: if you were knocked down while getting up, you stayed standing and couldn't move.** Also, the invulnerability
+  after getting up lasts at least as long as the animation.
+- **Scenes where you earn an ability are individual**: the Weaver shrines (such as the Silkspear one), the crest shrines
+  and the Cradle spell no longer pull your partner to the shrine or take away their control.
+- **Fixed: the bells the Bell Beast launches showed up halfway through their path** on the PC that isn't running
+  the boss. What bosses throw (bells, rocks, spears…) is visible along the whole way.
+- **Fixed: if you broke the host's cocoon more than once, they didn't get it back** and it stayed there to be broken
+  again. It only worked the first time each session.
+- **Fixed: the dust warning of the Bell Beast's falling bells showed up where they didn't fall** on the PC that isn't
+  running the boss.
+- **Fixed: with the pause menu open, Hornet kept sliding** if she was running (in coop, pausing doesn't stop the game).
+  Now she stops in place.
+- **Your controller only vibrates with your own hits**, not your partner's.
+- **Your partner's conversation subtitles don't show while you are talking to someone**, including between two
+  back-to-back conversations with the same NPC.
+- "Boss health" now goes up to **4×**.
+- "Silk to revive" defaults to **6** (it was 9).
+
 ## Unreleased (0.41.0)
 
 - **Installer: leftovers of an old BepInEx** (`winhttp.dll`, `doorstop_config.ini` and `.doorstop_version` without the

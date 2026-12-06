@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using SilksongCoop.Util;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace SilksongCoop.Game.Players;
 
@@ -48,6 +50,23 @@ internal sealed class PartnerDarkness {
     public bool Active => _active;
 
     /// <summary>
+    /// El nivel de oscuridad que se ve ahora: el de la FSM de la viñeta («Darkness Level»), que cambian la sala al cargar y
+    /// las zonas oscuras al entrar y salir. Sin esa FSM, el de la sala.
+    /// </summary>
+    private static int CurrentDarkness(HeroController hero, int sceneLevel) {
+        try {
+            var level = hero.vignetteFSM != null ? hero.vignetteFSM.FsmVariables.GetFsmInt("Darkness Level") : null;
+            if (level != null) {
+                return level.Value;
+            }
+        } catch (Exception) {
+            // Sin la FSM de la viñeta: el de la sala
+        }
+
+        return sceneLevel;
+    }
+
+    /// <summary>
     /// Pone o quita la oscuridad con agujeros. <paramref name="partners"/>: posiciones de los compañeros que se ven en la
     /// sala. Llamar cada frame, después de mover los avatares.
     /// </summary>
@@ -55,7 +74,8 @@ internal sealed class PartnerDarkness {
         var vignette = hero != null ? hero.vignette : null;
         var scene = GameManager.instance != null ? GameManager.instance.sm : null;
         var camera = GameCameras.instance != null ? GameCameras.instance.mainCamera : null;
-        if (vignette == null || camera == null || scene == null || scene.darknessLevel < 1 || partners.Count == 0 ||
+        // La oscuridad de ahora, no la de la sala: una zona oscura (DarknessRegion) oscurece parte de una sala clara
+        if (vignette == null || camera == null || scene == null || CurrentDarkness(hero, scene.darknessLevel) < 1 || partners.Count == 0 ||
             !vignette.enabled || !vignette.gameObject.activeInHierarchy || vignette.sprite == null ||
             !Read(vignette.sprite)) {
             Restore();

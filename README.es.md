@@ -4,7 +4,7 @@
 
 **Mod cooperativo para Hollow Knight: Silksong: juega el mundo entero con tus amigos, en red local o por internet.**
 
-![Versión](https://img.shields.io/badge/versión-0.41.0-7fb2ff)
+![Versión](https://img.shields.io/badge/versión-0.42.0-7fb2ff)
 ![Estado](https://img.shields.io/badge/estado-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows-2f5fb3)
@@ -221,14 +221,14 @@ al momento sin poder cambiarlos.
 
 | Ajuste | Valores | Por defecto |
 |---|---|---|
-| Vida de los jefes | 1× · 1,25× · 1,5× · 2× · 2,5× · 3× | 1,5× |
+| Vida de los jefes | 1× · 1,25× · 1,5× · 2× · 2,5× · 3× · 4× | 1,5× |
 | Vida de los enemigos | 1× · 1,25× · 1,5× · 2× | 1× |
 | Vida extra igual para toda la partida | Sí · No | Sí |
 | Más vida solo con compañero en la sala (si la de arriba está en No) | Sí · No | Sí |
 | Daño recibido | 0,5× · 1× · 1,5× · 2× | 1× |
 | Revivir a los caídos | Sí · No | Sí |
 | Tiempo para revivir | Como el bind · 2 s · 3 s · 5 s | Como el bind |
-| Seda para revivir | 3 · 6 · 9 | 9 |
+| Seda para revivir | 3 · 6 · 9 | 6 |
 | Vida al levantarse | 1 · 2 · 3 · Todas | 1 |
 | Invulnerable al levantarse | 1 · 2 · 3 · 5 s | 2 s |
 | El banco levanta a los caídos | Sí · No | Sí |

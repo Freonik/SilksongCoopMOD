@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using HarmonyLib;
+using SilksongCoop.Game.Players;
 using SilksongCoop.Game.Players.Visuals;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
@@ -385,7 +386,7 @@ internal sealed partial class EnemySync {
         };
 
         try {
-            receiver.ReceiveHitEffect(hit);
+            PartnerVibration.Mute(() => receiver.ReceiveHitEffect(hit));
             _hitEffectsShown++;
         } catch (Exception e) {
             Log.Warn($"Efectos del golpe en {enemy.Path}: {e.Message}");
@@ -455,7 +456,8 @@ internal sealed partial class EnemySync {
         _applyingRemote = true;
         _remoteHitter = from.Id;
         try {
-            enemy.Health.Hit(hit);
+            // El mando vibra solo con los golpes de la Hornet de aquí
+            PartnerVibration.Mute(() => enemy.Health.Hit(hit));
             _hitsApplied++;
         } catch (Exception e) {
             Log.Error($"Golpe de {from.Id} a {enemy.Path}", e);

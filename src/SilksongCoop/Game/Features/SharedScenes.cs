@@ -80,11 +80,30 @@ internal sealed class SharedScenes {
     /// Lo que no es una escena de historia aunque quite el control. Los minijuegos de las pulgas («flea game»): cada uno juega
     /// su ronda en su sitio a la vez (competencia); el final de la ronda («GAME END») esperaba a que el otro entrara en la
     /// zona del que acabó y lo dejaba congelado hasta entonces. Las trampas de los cazadores («hunter trap»): la jaula atrapa a
-    /// la Hornet que pisa la placa y se quedaba esperando a la otra («te espera para una escena») en vez de cerrarse.
+    /// la Hornet que pisa la placa y se quedaba esperando a la otra («te espera para una escena») en vez de cerrarse. El
+    /// encuentro con Shakra («Ring Shout» de «Mapper NPC»): acaba en su charla, que solo tiene quien la mueve; en el otro PC
+    /// la escena le quitaba el mando y se quedaba en «Do Meet» esperando una charla que no llegaba, con Hornet sin moverse.
+    /// La escena débil del prólogo («Weakness Scene», en Tut_01, Tut_03 y Bonetown): Hornet anda débil, su ataque no golpea
+    /// («Weak TryAttack») y la cámara se queda fija (<c>CamLock</c>) hasta que se desmaya al final de la sala. Es de quien
+    /// vive el prólogo; repetida en un compañero que ya lo pasó, lo dejaba así (un jugador contó que ni pegaba ni le
+    /// pegaban, con la cámara muy abajo).
+    /// Los santuarios donde se gana una habilidad («Shrine Weaver …»: lanza, esprint, garra, salto de pared…), los de los
+    /// blasones («Crest Get Shrine») y el del hechizo de la Cuna («Silk Needle Spell Get»): la habilidad es de cada personaje,
+    /// así que cada uno hace la suya cuando llega; antes ponía al compañero delante del santuario y le quitaba el mando.
     /// </summary>
     private static readonly string[] SkippedNames = {
-        "bench", "bone beast", "door_", "tube", "caravan", "toll", "flea game", "hunter trap"
+        "bench", "bone beast", "door_", "tube", "caravan", "toll", "flea game", "hunter trap", "ring shout", "weakness scene",
+        "shrine weaver", "crest get shrine", "spell get"
     };
+
+    /// <summary>
+    /// Lo que se espera, siguiendo una escena de otro PC, con la FSM en un estado sin salida, Hornet sin mando y sin charla
+    /// abierta, antes de devolverle el mando: la escena terminó aquí sin hacerlo (lo que lo devolvía pasa en el otro PC).
+    /// </summary>
+    private const float StuckFollowSeconds = 4f;
+
+    /// <summary>Lo que se vigila una escena seguida: pasado esto, si sigue sin mando es cosa de la escena, no del seguro.</summary>
+    private const float FollowWatchSeconds = 300f;
 
     /// <summary>
     /// Escenas que el buscador no ve (no empiezan por una zona ni le quitan el control a Hornet en su primer paso) y que
@@ -212,6 +231,12 @@ internal sealed class SharedScenes {
     /// <summary>Aviso de espera que se ve ahora (para quitarlo al acabar).</summary>
     private string _noticeShown;
 
+    /// <summary>La escena de otro PC que se está siguiendo aquí (y le quitó el mando a Hornet), para el seguro.</summary>
+    private Start _followed;
+
+    private float _followedAt;
+    private float _stuckSince = -1f;
+
     static SharedScenes() {
         MessageRoutes.Register(Message, Route.Everyone, reliable: true);
     }
@@ -290,7 +315,10 @@ internal sealed class SharedScenes {
             _byId.Clear();
             _startedFsms.Clear();
             _scanned = string.Empty;
+            _followed = null;
         }
+
+        UpdateFollowed();
 
         var gm = GameManager.instance;
         if (_scanned != _scene && _scene.Length > 0 && gm != null && HeroController.instance != null &&
@@ -307,6 +335,71 @@ internal sealed class SharedScenes {
 
         UpdatePending();
         UpdateNotice();
+    }
+
+    /// <summary>Apunta la escena de otro PC que se empieza a seguir aquí, para el seguro de <see cref="UpdateFollowed"/>.</summary>
+    private void Follow(Start start) {
+        _followed = start;
+        _followedAt = Time.unscaledTime;
+        _stuckSince = -1f;
+    }
+
+    /// <summary>
+    /// Seguro de las escenas seguidas: si aquí la FSM se queda en un estado sin salida y Hornet sigue sin mando, sin charla
+    /// abierta, la escena acabó en este PC sin devolverlo (lo que lo devolvía, como la charla con una NPC que mueve otro PC,
+    /// pasa allí). Pasados unos segundos se le devuelve el mando, como lo haría la escena.
+    /// </summary>
+    private void UpdateFollowed() {
+        var start = _followed;
+        if (start == null) {
+            return;
+        }
+
+        var hero = HeroController.instance;
+        var gm = GameManager.instance;
+        if (start.Fsm == null || hero == null || gm == null || Time.unscaledTime - _followedAt > FollowWatchSeconds) {
+            _followed = null;
+            return;
+        }
+
+        if (!hero.controlReqlinquished) {
+            // La escena ya lo devolvió: nada que vigilar
+            _followed = null;
+            return;
+        }
+
+        var fsm = start.Fsm.Fsm;
+        var state = fsm?.ActiveState;
+        var deadEnd = !start.Fsm.enabled || fsm == null || fsm.Finished || state == null ||
+                      state.Transitions == null || state.Transitions.Length == 0;
+        var busy = gm.isPaused || gm.IsInSceneTransition || gm.GameState != GlobalEnums.GameState.PLAYING ||
+                   hero.cState.dead || hero.cState.transitioning || Revive.LocalDowned || LocalDialogue.OpenRecently(1f);
+        if (!deadEnd || busy) {
+            _stuckSince = -1f;
+            return;
+        }
+
+        if (_stuckSince < 0f) {
+            _stuckSince = Time.unscaledTime;
+            return;
+        }
+
+        if (Time.unscaledTime - _stuckSince < StuckFollowSeconds) {
+            return;
+        }
+
+        _followed = null;
+        Log.Warn($"Escenas juntos: {start.Label} acabó aquí en {state?.Name ?? "(sin estado)"} sin devolver el mando a Hornet; " +
+                 "se le devuelve");
+        try {
+            hero.StartAnimationControl();
+            hero.RegainControl();
+            if (PlayerData.instance is { disableInventory: true } pd) {
+                pd.disableInventory = false;
+            }
+        } catch (Exception e) {
+            Log.Warn($"Al devolver el mando tras una escena seguida: {e.Message}");
+        }
     }
 
     private void Scan() {
@@ -1126,6 +1219,7 @@ internal sealed class SharedScenes {
         }
 
         _joined++;
+        Follow(start);
         Log.Info($"Escenas juntos: {start.Label} empieza también aquí (la disparó {(from != null ? NameOf(from) : "otro")})" +
                  (jumpTo != null ? $", desde {current}" : ""));
         if (jumpTo == null) {
@@ -1177,6 +1271,10 @@ internal sealed class SharedScenes {
         }
 
         _joined++;
+        if (!start.Known.KeepControl) {
+            Follow(start);
+        }
+
         Log.Info($"Escenas juntos: {start.Label} empieza también aquí (la empezó {who}), desde {current}");
         _firing = true;
         try {

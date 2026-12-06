@@ -170,6 +170,17 @@ internal sealed partial class EnemySync {
         public List<DirectorSpawn> Spawns;
 
         public ushort SpawnSeq;
+
+        /// <summary>Su cuerpo, si tiene (para saber si se mueve).</summary>
+        public Rigidbody2D Body;
+
+        /// <summary>Cuándo toca mandar otra vez su sitio mientras se mueve (en el PC que lo corre).</summary>
+        public float NextPose;
+
+        /// <summary>El último sitio que llegó del PC que lo corre, y en qué frame (en quien lo sigue).</summary>
+        public string LastPose;
+
+        public int LastPoseFrame = -1;
     }
 
     /// <summary>Hijos de un director de la sala que se siguen como mucho (4 bits por carácter en el aviso).</summary>
@@ -887,7 +898,32 @@ internal sealed partial class EnemySync {
                 _directorStatesSent++;
                 SendDirectorState(director, fsm, state);
             }
+
+            if (poseSent && director.GuideName != null) {
+                director.NextPose = Time.unscaledTime + PoseInterval;
+            } else if (director.GuideName != null && Time.unscaledTime >= director.NextPose && Moving(director)) {
+                // Mientras vuela, su sitio va seguido: si no, quien lo sigue lo veía solo al cambiar de estado (las campanas
+                // de la Bestia Campana aparecían a mitad del recorrido)
+                director.NextPose = Time.unscaledTime + PoseInterval;
+                SendDirectorPose(director);
+            }
         }
+    }
+
+    /// <summary>Cada cuánto se manda el sitio de un director guiado que se mueve (unas 15 veces por segundo).</summary>
+    private const float PoseInterval = 1f / 15f;
+
+    /// <summary>Si un director guiado se mueve por su física (lanzado, cayendo, rebotando).</summary>
+    private static bool Moving(Director director) {
+        var body = director.Body;
+        if (body == null) {
+            body = director.Body = director.Go.GetComponent<Rigidbody2D>();
+            if (body == null) {
+                return false;
+            }
+        }
+
+        return body.simulated && (body.linearVelocity.sqrMagnitude > 0.01f || Mathf.Abs(body.angularVelocity) > 1f);
     }
 
     private void SendDirectorState(Director director, PlayMakerFSM fsm, string state) {
@@ -920,8 +956,11 @@ internal sealed partial class EnemySync {
         _writeRoomEvent.FromState = PoseMark;
         _writeRoomEvent.Event = "pose";
         _writeRoomEvent.ActionIndex = 0;
-        _writeRoomEvent.Text = string.Format(CultureInfo.InvariantCulture, "{0:F3};{1:F3};{2:F2}", position.x, position.y,
-            t.eulerAngles.z);
+        // Con su velocidad: quien lo sigue lo deja moverse igual hasta el siguiente aviso
+        var body = director.Body != null ? director.Body : director.Body = director.Go.GetComponent<Rigidbody2D>();
+        var velocity = body != null ? body.linearVelocity : Vector2.zero;
+        _writeRoomEvent.Text = string.Format(CultureInfo.InvariantCulture, "{0:F3};{1:F3};{2:F2};{3:F2};{4:F2}", position.x,
+            position.y, t.eulerAngles.z, velocity.x, velocity.y);
         _writeRoomEvent.Write(_session.Begin(RoomEventMessage));
         _session.End();
         _writeRoomEvent.Text = string.Empty;
@@ -930,7 +969,15 @@ internal sealed partial class EnemySync {
     /// <summary>Quien sigue a un director guiado: lo pone donde está en el PC que lo corre.</summary>
     private static void ApplyDirectorPose(Director director, string text) {
         var parts = text.Split(';');
-        if (parts.Length != 3 ||
+        var velocity = Vector2.zero;
+        if (parts.Length == 5 &&
+            (!float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out velocity.x) ||
+             !float.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out velocity.y) ||
+             !IsSane(velocity.x) || !IsSane(velocity.y) || velocity.sqrMagnitude > 1000000f)) {
+            return;
+        }
+
+        if (parts.Length is not (3 or 5) ||
             !float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ||
             !float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var y) ||
             !float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var angle) ||
@@ -946,6 +993,9 @@ internal sealed partial class EnemySync {
         if (body != null) {
             body.position = new Vector2(x, y);
             body.rotation = angle;
+            if (parts.Length == 5 && body.bodyType != RigidbodyType2D.Static) {
+                body.linearVelocity = velocity;
+            }
         }
     }
 
@@ -1028,7 +1078,10 @@ internal sealed partial class EnemySync {
             }
 
             if (received.Kind == EnemyFrame.RoomEventKind.DirectorValue && received.FromState == PoseMark) {
-                if (!Leads(director) && director.Following && director.GuideName != null) {
+                // También antes del primer estado: el sitio llega justo antes de él
+                if (!Leads(director) && director.GuideName != null) {
+                    director.LastPose = received.Text;
+                    director.LastPoseFrame = Time.frameCount;
                     ApplyDirectorPose(director, received.Text);
                 }
 
@@ -1092,6 +1145,12 @@ internal sealed partial class EnemySync {
 
                     fsm.SetState(received.FromState);
                     _directorStatesApplied++;
+                    if (director.GuideName != null && director.LastPoseFrame == Time.frameCount && director.LastPose != null) {
+                        // El sitio llegó con estos estados y es el de después de ellos: lo que el estado movió aquí (el
+                        // «Translate» al azar de la campana que cae, que ya venía sumado) se deshace, y el aviso de polvo
+                        // sale donde cae
+                        ApplyDirectorPose(director, director.LastPose);
+                    }
                     if (leftRoar) {
                         StopRoarHere(director.Go.name, received.FromState);
                     }

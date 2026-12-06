@@ -215,6 +215,14 @@ internal sealed partial class RoomRecheck {
                     return;
                 }
 
+                // La campana colgada de un santuario: el hilo se rompe y la campana cae con su animación en vez de saltar al final
+                var bell = PlayThreadedBell(item.gameObject, value);
+                if (bell != null) {
+                    _rechecked++;
+                    Log.Info($"{_scene}/{id} ({item.gameObject.name}): un compañero lo dejó en {value}; {bell}");
+                    return;
+                }
+
                 listeners.DynamicInvoke(value);
                 _rechecked++;
                 Log.Info($"{_scene}/{id} ({item.gameObject.name}): un compañero lo dejó en {value}; aquí también");
@@ -224,6 +232,53 @@ internal sealed partial class RoomRecheck {
 
             return;
         }
+    }
+
+    /// <summary>
+    /// El santuario de campana (<c>StateChangeSequence</c> con su entero guardado) lleva en un hijo la FSM «Break Threads» de
+    /// la campana colgada. Si un compañero ya la soltó (valor 1 o más), esa FSM vuelve a «Choose State» con todos los golpes
+    /// dados: «Snap Start» rompe los hilos, la campana cae y «Save State» pone el estado del santuario. Su <c>OnSetSaveState</c>
+    /// la saltaba al final de golpe (<c>SET BELL RELEASED</c>), o dejaba los hilos puestos con el santuario ya activo.
+    /// </summary>
+    /// <returns>Lo que se hizo, o null si no hay una campana así (se aplica el entero como siempre).</returns>
+    private static string PlayThreadedBell(GameObject go, int value) {
+        if (value < 1) {
+            return null;
+        }
+
+        foreach (var fsm in go.GetComponentsInChildren<PlayMakerFSM>(true)) {
+            if (fsm == null || fsm.FsmName != "Break Threads" || fsm.Fsm == null || fsm.Fsm.GetState("Choose State") == null) {
+                continue;
+            }
+
+            var active = fsm.ActiveStateName;
+            if (active is "Release Bell" or "Set Bell Released") {
+                return "su campana ya está suelta";
+            }
+
+            if (active != "Inert") {
+                // Ya va rompiéndose por el golpe repetido en vivo (EnemySync / escenario): al acabar guarda su estado sola
+                return "su campana ya se está soltando con su animación";
+            }
+
+            var state = fsm.FsmVariables.FindFsmInt("State");
+            var finish = fsm.FsmVariables.FindFsmInt("Finish State");
+            if (state == null || finish == null) {
+                continue;
+            }
+
+            state.Value = finish.Value;
+            var source = fsm.FsmVariables.FindFsmGameObject("Damage Source");
+            var hero = HeroController.instance;
+            if (source != null && hero != null) {
+                source.Value = hero.gameObject;
+            }
+
+            fsm.SetState("Choose State");
+            return "su campana rompe los hilos y cae con su animación";
+        }
+
+        return null;
     }
 
     private void OnRemoteSceneChange(string scene, string id) {
@@ -263,6 +318,14 @@ internal sealed partial class RoomRecheck {
                     return false;
                 }
 
+                // Su FSM ya recibió en vivo el evento del compañero (EnemySync, «eventos de sala») y va camino del final con su
+                // animación: saltarla al estado guardado la dejaba de golpe, sin verse
+                if (Enemies.EnemySync.RecentLiveItemEvent(go)) {
+                    _rechecked++;
+                    Log.Info($"{_scene}/{id} ({go.name}): un compañero lo cambió en esta sala; su animación ya va por el aviso en vivo");
+                    return false;
+                }
+
                 string how;
                 if (go.TryGetComponent<Breakable>(out var breakable)) {
                     // El aviso en vivo (con la semilla y los ángulos del golpe) llega antes por el mismo canal y ya lo rompió con su
@@ -280,6 +343,8 @@ internal sealed partial class RoomRecheck {
                 } else if (LootSync.OpenChest(go)) {
                     // Por su estado «Open», que lleva a «Spawn Items»: este PC recibe su botín del cofre
                     how = "se abre por su estado Open, con su botín";
+                } else if (go.TryGetComponent<Lever_tk2d>(out var tkLever) && PlayTk2dLever(tkLever)) {
+                    how = "recibe el golpe con su animación y abre lo suyo con su retraso";
                 } else if (go.TryGetComponent<JoinedLevers>(out var joined)) {
                     joined.ForceActivateLevers();
                     how = "se accionan sus palancas";
@@ -310,6 +375,46 @@ internal sealed partial class RoomRecheck {
         }
 
         return false;
+    }
+
+    private static readonly FieldInfo TkLeverActivated = AccessTools.Field(typeof(Lever_tk2d), "activated");
+    private static readonly FieldInfo TkLeverCollider = AccessTools.Field(typeof(Lever_tk2d), "activeCollider");
+    private static readonly FieldInfo TkLeverEffects = AccessTools.Field(typeof(Lever_tk2d), "effects");
+    private static readonly MethodInfo TkLeverExecute = AccessTools.Method(typeof(Lever_tk2d), "Execute");
+
+    /// <summary>
+    /// Una palanca de las que se golpean y abren su reja o su puerta unos segundos después (<c>Lever_tk2d</c>, como la de
+    /// Bone_01) recibe el golpe del compañero: se hace lo que hace su <c>Hit</c> sin pasar por Hornet (anima el golpe, suena,
+    /// apaga su zona de golpe y lanza <c>Execute</c>, que abre lo conectado tras su retraso). Su <c>PreSetup</c> la dejaba
+    /// ya accionada y la reja abierta de golpe.
+    /// </summary>
+    /// <returns>False si no se pudo (cambió el juego): se usa su estado guardado.</returns>
+    private static bool PlayTk2dLever(Lever_tk2d lever) {
+        if (TkLeverActivated == null || TkLeverExecute == null) {
+            return false;
+        }
+
+        try {
+            if (TkLeverActivated.GetValue(lever) is true) {
+                return true;
+            }
+
+            TkLeverActivated.SetValue(lever, true);
+            if (TkLeverCollider?.GetValue(lever) is Collider2D collider && collider != null) {
+                collider.enabled = false;
+            }
+
+            if (TkLeverEffects?.GetValue(lever) is GameObject effects && effects != null) {
+                effects.SetActive(true);
+            }
+
+            lever.PlaySound();
+            lever.StartCoroutine((IEnumerator) TkLeverExecute.Invoke(lever, null));
+            return true;
+        } catch (Exception e) {
+            Log.Warn($"Palanca {lever.name}: no se pudo repetir el golpe ({e.GetType().Name}: {e.Message}); se usa su estado guardado");
+            return false;
+        }
     }
 
     /// <summary>Solo con Hornet con control y sin la entrada bloqueada: en una conversación o cinemática de este jugador no se

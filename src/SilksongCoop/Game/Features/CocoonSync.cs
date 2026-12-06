@@ -137,6 +137,12 @@ internal sealed class CocoonSync {
             return;
         }
 
+        if (_session.IsHost) {
+            // Un capullo propio nuevo (o ninguno) se puede volver a reclamar: antes el anfitrión solo recuperaba el suyo la
+            // primera vez que se lo rompía un compañero, y los siguientes se quedaban en el mundo y se podían romper sin fin
+            _claimed.Remove(_session.LocalId);
+        }
+
         _lastSent.CopyFrom(_own);
         _hasSent = true;
         var writer = _session.Begin(State);

@@ -223,6 +223,41 @@ internal static class CharacterData {
         return data;
     }
 
+    /// <summary>
+    /// Saca el personaje de quien guardó una partida completa (su JSON), como <see cref="Extract"/> pero sin la partida
+    /// cargada: campos, mapa y objetos individuales salen del propio JSON. Null si no tiene <c>playerData</c>.
+    /// </summary>
+    public static JObject ExtractFromSave(JObject worldJson) {
+        if (worldJson["playerData"] is not JObject playerJson) {
+            return null;
+        }
+
+        var data = new JObject();
+        ApplyFields(data, playerJson, keepNulls: true);
+        var map = new JObject();
+        foreach (var name in MapLists) {
+            map[name] = CleanMapList(playerJson[name]);
+        }
+
+        data[MapProperty] = map;
+        var taken = new JArray();
+        if (worldJson["sceneData"]?["persistentBools"]?["serializedList"] is JArray list) {
+            foreach (var token in list) {
+                if (token is JObject entry && entry["ID"]?.Type == JTokenType.String && entry["SceneName"]?.Type == JTokenType.String &&
+                    IsTrue(entry, "Value") && !IsTrue(entry, "IsSemiPersistent") && IsIndividualItem((string) entry["ID"])) {
+                    taken.Add((string) entry["SceneName"] + "|" + (string) entry["ID"]);
+                }
+            }
+        }
+
+        data[ItemsProperty] = CleanItemList(taken);
+        return data;
+    }
+
+    /// <summary>Segundos jugados de un personaje guardado (0 si no los lleva).</summary>
+    public static float PlayTimeOf(JObject character) =>
+        character?["playTime"] is JValue { Type: JTokenType.Float or JTokenType.Integer } value ? (float) value : 0f;
+
     /// <summary>Los objetos individuales recogidos en esta partida («sala|id»), de los datos de sala.</summary>
     private static List<string> IndividualItemsTaken() {
         var taken = new List<string>();

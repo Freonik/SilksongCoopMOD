@@ -268,6 +268,12 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         try {
+            PartnerVibration.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("La vibración de cada jugador (los golpes de los compañeros pueden hacer vibrar el mando)", e);
+        }
+
+        try {
             LiftSync.Install(harmony);
         } catch (Exception e) {
             Log.Error("Los ascensores compartidos (cada PC moverá el suyo)", e);
@@ -1113,6 +1119,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             SilksongCoop.Game.World.HudGuard.Update(scene);
         } catch (Exception e) {
             Log.Error("El HUD", e);
+        }
+
+        try {
+            SilksongCoop.Game.Players.HeroHitWatch.Update(scene);
+        } catch (Exception e) {
+            Log.Error("La vigilancia de los golpes a Hornet", e);
         }
 
         try {

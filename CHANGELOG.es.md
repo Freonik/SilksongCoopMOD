@@ -2,6 +2,37 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.42.0)
+
+- **Arreglado: tras hablar con Shakra, el compañero se quedaba sin poder moverse.** Su encuentro ya no se repite en el
+  otro PC, porque la charla solo la tiene quien habla con ella. Además, si una escena que empezó otro jugador termina
+  en tu PC sin devolverte el control, a los pocos segundos lo recuperas.
+- **Arreglado: tras la escena del prólogo en que Hornet anda débil, el compañero no golpeaba ni recibía golpes** y
+  tenía la cámara fija muy abajo. Esa escena ya no se repite en el otro PC: es solo de quien vive el prólogo.
+- **Arreglado: caído en una zona oscura no veías a tu compañero** hasta que llegaba a una parte con luz. Mientras lo
+  miras, la oscuridad es la de la zona donde está él. Y el agujero de luz alrededor de cada compañero también sale en
+  las zonas oscuras de una sala clara, no solo en las salas oscuras.
+- **Arreglado: al pasarle el mundo a un amigo para que lo hospede, el que antes hospedaba empezaba de cero** con la
+  cinemática del inicio, y el amigo jugaba con su personaje. Cada mundo recuerda quién lo hospeda: si lo abre otro, cada
+  uno sigue con su personaje. En un mundo que ya pasó por esto, el que lo hospedaba recupera su personaje al unirse.
+- **Arreglado: si te tumbaban mientras te levantabas, te quedabas de pie sin poder moverte.** Además, la invulnerabilidad
+  al levantarte dura al menos lo que tarda la animación.
+- **Las escenas en que se gana una habilidad son de cada uno**: los santuarios de la Tejedora (como el de la Lanza
+  sedeña), los de los blasones y el hechizo de la Cuna ya no llevan a tu compañero al santuario ni le quitan el control.
+- **Arreglado: las campanas que lanza la Bestia Campana aparecían a mitad del recorrido** en el PC que no mueve al
+  jefe. Lo que lanzan los jefes (campanas, rocas, lanzas…) se ve todo el camino.
+- **Arreglado: si rompías el capullo del anfitrión más de una vez, no lo recuperaba** y su capullo seguía ahí para
+  romperlo otra vez. Solo funcionaba la primera vez de cada partida.
+- **Arreglado: el aviso de polvo de las campanas que caen de la Bestia Campana salía donde no caían** en el PC que no
+  mueve al jefe.
+- **Arreglado: con la pausa abierta, Hornet seguía deslizándose** si iba corriendo (en coop la pausa no para el juego).
+  Ahora se para en seco.
+- **El mando vibra solo con tus golpes**, no con los de tu compañero.
+- **Los subtítulos de la charla de tu compañero no salen mientras hablas con alguien**, tampoco entre dos charlas
+  seguidas de la misma NPC.
+- «Vida de los jefes» admite **4×**.
+- «Seda para revivir» vale **6** por defecto (antes 9).
+
 ## Sin publicar (0.41.0)
 
 - **Instalador: restos de un BepInEx viejo** (`winhttp.dll`, `doorstop_config.ini` y `.doorstop_version` sin la carpeta

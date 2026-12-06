@@ -34,6 +34,97 @@ internal sealed partial class Revive {
     private static readonly Transform[] MovedLights = new Transform[2];
     private static readonly Vector3[] SavedLightPositions = new Vector3[2];
 
+    /// <summary>
+    /// Cada cuánto se mira en qué zona oscura está el compañero que se mira. La oscuridad la ponen las zonas
+    /// (<c>DarknessRegion</c>) según dónde está la Hornet local: caída dentro de una zona oscura, toda la sala se veía negra
+    /// aunque el compañero estuviera en una parte clara. Mientras se le mira, manda la zona en la que está él.
+    /// </summary>
+    private const float DarknessCheckSeconds = 0.25f;
+
+    private static float _darknessCheckedAt = float.NegativeInfinity;
+
+    /// <summary>Nivel de oscuridad puesto por la cámara de la caída (-1: ninguno, manda el juego).</summary>
+    private static int _spectateDarkness = -1;
+
+    private static readonly System.Reflection.FieldInfo RegionLevelField =
+        HarmonyLib.AccessTools.Field(typeof(DarknessRegion), "darknessLevel");
+
+    private static readonly System.Reflection.FieldInfo RegionPriorityField =
+        HarmonyLib.AccessTools.Field(typeof(DarknessRegion), "priority");
+
+    /// <summary>
+    /// La oscuridad que tendría una Hornet en ese punto: la de la zona oscura que lo contiene con más prioridad (como
+    /// <c>DarknessRegion.OnInsideStateChanged</c>) o, fuera de todas, la de la sala.
+    /// </summary>
+    private static int DarknessAt(Vector2 point) {
+        var gm = GameManager.instance;
+        var level = gm != null && gm.sm != null ? gm.sm.darknessLevel : 0;
+        var bestPriority = int.MinValue;
+        foreach (var region in UnityEngine.Object.FindObjectsByType<DarknessRegion>(FindObjectsSortMode.None)) {
+            if (region == null || !region.isActiveAndEnabled) {
+                continue;
+            }
+
+            var inside = false;
+            foreach (var collider in region.GetComponents<Collider2D>()) {
+                if (collider.enabled && collider.OverlapPoint(point)) {
+                    inside = true;
+                    break;
+                }
+            }
+
+            var priority = RegionPriorityField?.GetValue(region) is int p ? p : 0;
+            if (inside && priority > bestPriority && RegionLevelField?.GetValue(region) is int regionLevel) {
+                bestPriority = priority;
+                level = regionLevel;
+            }
+        }
+
+        return level;
+    }
+
+    /// <summary>Pone la oscuridad de la zona del compañero que se mira (solo si cambia).</summary>
+    private static void FollowDarkness(Vector3 position) {
+        if (Time.unscaledTime - _darknessCheckedAt < DarknessCheckSeconds) {
+            return;
+        }
+
+        _darknessCheckedAt = Time.unscaledTime;
+        try {
+            // Un poco por encima de los pies: la zona la toca el cuerpo de Hornet, no el suelo
+            var level = DarknessAt(new Vector2(position.x, position.y + 0.5f));
+            if (level != _spectateDarkness) {
+                if (_spectateDarkness >= 0 || level != DarknessRegion.GetDarknessLevel()) {
+                    Log.Info($"Cámara de la caída: oscuridad {level}, la de donde está el compañero");
+                }
+
+                _spectateDarkness = level;
+                DarknessRegion.SetDarknessLevel(level);
+            }
+        } catch (Exception e) {
+            Log.Warn($"Cámara de la caída: no se pudo poner la oscuridad del compañero: {e.Message}");
+            _darknessCheckedAt = float.PositiveInfinity;
+        }
+    }
+
+    /// <summary>Devuelve la oscuridad de donde está tendida la Hornet local (la que puso el juego).</summary>
+    private static void RestoreDarkness() {
+        if (_spectateDarkness < 0) {
+            return;
+        }
+
+        _spectateDarkness = -1;
+        _darknessCheckedAt = float.NegativeInfinity;
+        try {
+            var hero = HeroController.instance;
+            if (hero != null) {
+                DarknessRegion.SetDarknessLevel(DarknessAt(new Vector2(hero.transform.position.x, hero.transform.position.y + 0.5f)));
+            }
+        } catch (Exception e) {
+            Log.Warn($"Cámara de la caída: no se pudo devolver la oscuridad: {e.Message}");
+        }
+    }
+
     private void UpdateSpectator(HeroController hero, GameManager gm, string scene) {
         var controller = GameCameras.instance != null ? GameCameras.instance.cameraController : null;
         if (controller == null || Time.unscaledTime - _fellAt < SpectateDelay || gm.isPaused || gm.IsInSceneTransition ||
@@ -94,6 +185,8 @@ internal sealed partial class Revive {
                 light.position = new Vector3(_spectatePoint.x, _spectatePoint.y, light.position.z);
             }
         }
+
+        FollowDarkness(position);
     }
 
     /// <summary>Si se puede mirar a ese jugador: en esta sala, dibujado y en pie.</summary>
@@ -118,6 +211,7 @@ internal sealed partial class Revive {
         }
 
         _spectating = 0;
+        RestoreDarkness();
         try {
             // La luz y la viñeta vuelven a Hornet
             for (var i = 0; i < MovedLights.Length; i++) {

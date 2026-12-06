@@ -5,7 +5,7 @@
 **Co-op mod for Hollow Knight: Silksong: play the whole world with your friends, on your local network or over the
 internet.**
 
-![Version](https://img.shields.io/badge/version-0.41.0-7fb2ff)
+![Version](https://img.shields.io/badge/version-0.42.0-7fb2ff)
 ![Status](https://img.shields.io/badge/status-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Platform](https://img.shields.io/badge/platform-Windows-2f5fb3)
@@ -220,14 +220,14 @@ away without being able to change them.
 
 | Setting | Values | Default |
 |---|---|---|
-| Boss health | 1× · 1.25× · 1.5× · 2× · 2.5× · 3× | 1.5× |
+| Boss health | 1× · 1.25× · 1.5× · 2× · 2.5× · 3× · 4× | 1.5× |
 | Enemy health | 1× · 1.25× · 1.5× · 2× | 1× |
 | Same extra health for the whole party | Yes · No | Yes |
 | Extra health only with a partner in the room (if the one above is No) | Yes · No | Yes |
 | Damage taken | 0.5× · 1× · 1.5× · 2× | 1× |
 | Revive fallen players | Yes · No | Yes |
 | Time to revive | Like the bind · 2 s · 3 s · 5 s | Like the bind |
-| Silk to revive | 3 · 6 · 9 | 9 |
+| Silk to revive | 3 · 6 · 9 | 6 |
 | Health on getting up | 1 · 2 · 3 · All | 1 |
 | Invulnerable after getting up | 1 · 2 · 3 · 5 s | 2 s |
 | Benches revive fallen players | Yes · No | Yes |

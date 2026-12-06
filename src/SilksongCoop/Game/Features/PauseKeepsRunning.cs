@@ -2,6 +2,7 @@ using System;
 using GlobalEnums;
 using HarmonyLib;
 using SilksongCoop.Util;
+using UnityEngine;
 
 namespace SilksongCoop.Game.Features;
 
@@ -28,6 +29,13 @@ internal static class PauseKeepsRunning {
             Log.Error("No se encontró GameManager.SetPausedState: en coop la pausa parará el juego");
         }
 
+        var fixedUpdate = AccessTools.Method(typeof(HeroController), "FixedUpdate");
+        if (fixedUpdate != null) {
+            harmony.Patch(fixedUpdate, postfix: new HarmonyMethod(typeof(PauseKeepsRunning), nameof(FixedUpdatePostfix)));
+        } else {
+            Log.Warn("No se encontró HeroController.FixedUpdate: con la pausa abierta Hornet puede seguir deslizándose");
+        }
+
         var die = AccessTools.Method(typeof(HeroController), "Die", new[] { typeof(bool), typeof(bool) });
         if (die != null) {
             harmony.Patch(die, prefix: new HarmonyMethod(typeof(PauseKeepsRunning), nameof(DiePrefix)));
@@ -50,6 +58,33 @@ internal static class PauseKeepsRunning {
             Log.Error("La pausa en coop", e);
         }
     }
+
+    /// <summary>
+    /// Con la pausa abierta el juego no mueve a Hornet (le quita los botones y no anima), pero con el tiempo en marcha
+    /// conservaba la velocidad que llevaba: si iba corriendo, seguía deslizándose quieta por el suelo. Se para en seco a lo
+    /// ancho; si está en el aire, cae recta. No se toca si una escena o el coop la mueven (sin mando), ni en una
+    /// transición de sala.
+    /// </summary>
+    private static void FixedUpdatePostfix(HeroController __instance) {
+        try {
+            var gm = GameManager.instance;
+            if (_fixedFailed || gm == null || !gm.isPaused || !Active || __instance.controlReqlinquished || __instance.cState.dead ||
+                __instance.cState.transitioning || __instance.Body == null) {
+                return;
+            }
+
+            var velocity = __instance.Body.linearVelocity;
+            if (velocity.x != 0f) {
+                __instance.Body.linearVelocity = new Vector2(0f, velocity.y);
+            }
+        } catch (Exception e) {
+            Log.Error("Parar a Hornet con la pausa abierta", e);
+            _fixedFailed = true;
+        }
+    }
+
+    /// <summary>Si falló una vez, no se vuelve a intentar (es cada paso de física: no llenar el registro).</summary>
+    private static bool _fixedFailed;
 
     private static void DiePrefix() {
         try {

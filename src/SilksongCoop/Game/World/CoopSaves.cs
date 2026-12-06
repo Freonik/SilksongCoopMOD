@@ -326,6 +326,9 @@ internal static class CoopSaves {
             return false;
         }
 
+        // Si el mundo lo hospedaba otro (se lo pasaron), cada uno con su personaje
+        data = HostCharacters.TakeOver(world, data);
+
         ActiveWorld = world;
         IsHostWorld = true;
         _enteredGame = false;

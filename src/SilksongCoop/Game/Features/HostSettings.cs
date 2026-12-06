@@ -95,9 +95,9 @@ internal static class HostSettings {
     public static readonly HostOption GroupCaptureOption = new("groupCapture", "Captura en grupo", "Group capture",
         YesNoEs, YesNoEn, 0);
 
-    private static readonly string[] BossHealthLabelsEs = { "1×", "1,25×", "1,5×", "2×", "2,5×", "3×" };
-    private static readonly string[] BossHealthLabelsEn = { "1×", "1.25×", "1.5×", "2×", "2.5×", "3×" };
-    private static readonly float[] BossHealthValues = { 1f, 1.25f, 1.5f, 2f, 2.5f, 3f };
+    private static readonly string[] BossHealthLabelsEs = { "1×", "1,25×", "1,5×", "2×", "2,5×", "3×", "4×" };
+    private static readonly string[] BossHealthLabelsEn = { "1×", "1.25×", "1.5×", "2×", "2.5×", "3×", "4×" };
+    private static readonly float[] BossHealthValues = { 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f };
 
     /// <summary>
     /// Cuánta vida tienen los jefes con un compañero (ver <see cref="Difficulty"/>): con más compañeros se suma lo mismo
@@ -155,10 +155,10 @@ internal static class HostSettings {
 
     /// <summary>
     /// Seda que cuesta el bind que levanta a un caído (el bind normal gasta 9). Con el blasón Maldito, como mucho lo que
-    /// cabe en su carrete. Por defecto 9, como el bind.
+    /// cabe en su carrete. Por defecto 6, menos que el bind (9), para que levantar a un compañero no deje sin seda.
     /// </summary>
     public static readonly HostOption ReviveSilkOption = new("reviveSilk", "Seda para revivir", "Silk to revive",
-        new[] { "3", "6", "9" }, new[] { "3", "6", "9" }, 2);
+        new[] { "3", "6", "9" }, new[] { "3", "6", "9" }, 1);
 
     private static readonly float[] ReviveTimeValues = { 0f, 2f, 3f, 5f };
 

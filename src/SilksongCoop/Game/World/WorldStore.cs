@@ -39,6 +39,13 @@ public sealed class CoopWorldInfo {
     public CoopWorldMode Mode { get; set; }
 
     /// <summary>
+    /// Clave de personaje (<c>PlayerKey</c>, al azar, sin datos del jugador) de quien hospeda el mundo: su personaje es el
+    /// de la partida principal y los demás van en <c>players/</c>. Si otro hospeda el mundo (se lo pasaron), los
+    /// personajes se cambian (<see cref="HostCharacters"/>). Vacía en los mundos de antes.
+    /// </summary>
+    public string OwnerKey { get; set; } = string.Empty;
+
+    /// <summary>
     /// Mundo de Acero en el que cayó el host: se perdió, como la partida de ese modo jugando solo. No se puede volver a
     /// hostear; solo borrar.
     /// </summary>
@@ -340,7 +347,9 @@ internal static class WorldStore {
         }
 
         Directory.CreateDirectory(Path.Combine(Root, id));
-        var info = new CoopWorldInfo { Id = id, Name = name, LastSaved = DateTime.UtcNow, IsNew = true, Mode = mode };
+        var info = new CoopWorldInfo {
+            Id = id, Name = name, LastSaved = DateTime.UtcNow, IsNew = true, Mode = mode, OwnerKey = Settings.Current.PlayerKey
+        };
         WriteInfo(info);
         Log.Info($"Mundo coop creado: {name} ({mode})");
         return info;
@@ -462,6 +471,24 @@ internal static class WorldStore {
     public static void SaveExtra(string worldId, string name, JObject data) {
         var dir = WorldDir(worldId) ?? throw new InvalidOperationException("Id de mundo no válido");
         SafeFile.Write(Path.Combine(dir, name + ".json"), data.ToString(Formatting.None));
+    }
+
+    /// <summary>Quita un archivo de datos del coop del mundo, con su copia (si no, se volvería a leer la copia).</summary>
+    public static void DeleteExtra(string worldId, string name) {
+        var dir = WorldDir(worldId);
+        if (dir == null) {
+            return;
+        }
+
+        foreach (var candidate in SafeFile.Candidates(Path.Combine(dir, name + ".json"))) {
+            try {
+                if (File.Exists(candidate)) {
+                    File.Delete(candidate);
+                }
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                Log.Warn($"No se pudo quitar {Path.GetFileName(candidate)} del mundo: {e.Message}");
+            }
+        }
     }
 
     /// <summary>Guarda los datos de la lista del mundo (p. ej. su código nuevo) sin tocar la partida.</summary>

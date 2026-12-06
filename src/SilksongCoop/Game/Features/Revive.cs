@@ -445,6 +445,13 @@ internal sealed partial class Revive {
     }
 
     private void BeginFall(HeroController hero, PlayerData pd, string scene) {
+        // Si cae otra vez mientras se levanta, el final de esa animación ya no le devuelve el mando: antes la ponía de pie
+        // estando caída y se quedaba parada sin poder moverse
+        if (_wakeUntil > 0f) {
+            Log.Info("Cae otra vez mientras se levantaba: se deja de levantar");
+            FinishWake(false);
+        }
+
         LocalDowned = true;
         _fellAt = Time.unscaledTime;
         _downedTransition = false;
@@ -1093,15 +1100,17 @@ internal sealed partial class Revive {
             }
 
             hero.RemoveInvulnerabilitySource(InvulnerabilitySource);
-            var seconds = HostSettings.ReviveInvulnerableSeconds;
-            if (_startInvulnerable != null) {
-                _startInvulnerable.Invoke(hero, new object[] { seconds });
-            }
-
             const string clip = "Wake Up Ground";
             var duration = hero.AnimCtrl.GetClipDuration(clip);
             if (duration <= 0f || duration > 5f) {
                 duration = 1f;
+            }
+
+            // La invulnerabilidad cubre al menos la animación de levantarse (y un poco más para moverse): mientras se levanta
+            // no puede esquivar, y la animación dura más que los 2 s de antes
+            var seconds = Math.Max(HostSettings.ReviveInvulnerableSeconds, duration + 1f);
+            if (_startInvulnerable != null) {
+                _startInvulnerable.Invoke(hero, new object[] { seconds });
             }
 
             hero.AnimCtrl.PlayClipForced(clip);

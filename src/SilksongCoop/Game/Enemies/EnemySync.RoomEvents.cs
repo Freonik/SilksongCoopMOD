@@ -97,6 +97,56 @@ internal sealed partial class EnemySync {
     /// <summary>Las FSM de esta sala de <see cref="MirroredRoomEvents"/>, con sus eventos.</summary>
     private readonly Dictionary<Fsm, string[]> _mirroredFsms = new();
 
+    /// <summary>
+    /// FSM de objetos guardados de la sala (con <c>PersistentBoolItem</c> o <c>PersistentIntItem</c> en su objeto) que
+    /// esperan un golpe o un aviso y luego se animan: plataformas colgadas de cadenas que caen, trampas, rejas. Cada evento
+    /// que las saca de un estado se repite en los demás PC de la sala, así la animación pasa en todos a la vez en vez de
+    /// saltar al estado guardado. No entran las que ya repite otro camino (enemigos, el escenario compartido, el botín,
+    /// los bancos y lo que se habla o se recoge).
+    /// </summary>
+    private readonly HashSet<Fsm> _sceneItemFsms = new();
+
+    /// <summary>Cuándo se repitió (o se avisó) por última vez un evento de una FSM de objeto guardado, por su objeto.</summary>
+    private static readonly Dictionary<GameObject, float> LiveItemEvents = new();
+
+    /// <summary>Segundos en que el cambio guardado de un objeto no lo salta al final si su FSM ya recibió el evento en vivo.</summary>
+    private const float LiveItemEventSeconds = 30f;
+
+    /// <summary>
+    /// Si la FSM de este objeto guardado recibió hace poco el evento en vivo (aquí o en el PC del compañero): su animación ya
+    /// va en camino y el cambio guardado que llega después no tiene que saltarla al final.
+    /// </summary>
+    internal static bool RecentLiveItemEvent(GameObject go) =>
+        go != null && LiveItemEvents.TryGetValue(go, out var time) && Time.unscaledTime - time < LiveItemEventSeconds;
+
+    private static void NoteLiveItemEvent(Fsm fsm) {
+        var go = fsm?.GameObject;
+        if (go != null) {
+            LiveItemEvents[go] = Time.unscaledTime;
+        }
+    }
+
+    /// <summary>
+    /// Si una FSM es de un objeto guardado de los de <see cref="_sceneItemFsms"/>: su objeto guarda su estado y no es de
+    /// otra sincronía (enemigo, rompible, cofre, banco, recogible, escenario compartido ni de Hornet).
+    /// </summary>
+    private static bool IsSceneItemFsm(PlayMakerFSM fsm) {
+        var go = fsm.gameObject;
+        if (go.GetComponent<PersistentBoolItem>() == null && go.GetComponent<PersistentIntItem>() == null) {
+            return false;
+        }
+
+        if (fsm.FsmName is "Chest Control" or "Unlock Behaviour" || fsm.Fsm.GetState("Spawn Items") != null ||
+            go.GetComponent<Breakable>() != null || go.GetComponent<HealthManager>() != null ||
+            go.GetComponent<InteractableBase>() != null || go.GetComponent<ItemReceptacle>() != null ||
+            go.GetComponent<CollectableItemPickup>() != null || go.GetComponent<BattleScene>() != null ||
+            HeroOwnership.IsOwned(go.transform)) {
+            return false;
+        }
+
+        return !World.SceneryBreaks.IsSharedScenery(go);
+    }
+
     private int _roomEventsSent;
     private int _roomEventsApplied;
 
@@ -361,6 +411,8 @@ internal sealed partial class EnemySync {
         _roomFsmIds.Clear();
         _bossControls.Clear();
         _mirroredFsms.Clear();
+        _sceneItemFsms.Clear();
+        LiveItemEvents.Clear();
         _ledScenes.Clear();
         _followedByFsm.Clear();
         _leadsToEnemy.Clear();
@@ -381,6 +433,10 @@ internal sealed partial class EnemySync {
             var id = EnemyFrame.Hash("fsm:" + PathOf(fsm.transform) + "|" + fsm.FsmName);
             if (_roomFsms.ContainsKey(id)) {
                 // Dos con la misma ruta y nombre: no se sabe cuál es cuál en el otro PC
+                if (_roomFsms[id] != null) {
+                    _sceneItemFsms.Remove(_roomFsms[id].Fsm);
+                }
+
                 _roomFsms[id] = null;
                 if (GuideNameOf(fsm.gameObject.name) != null) {
                     Log.Warn($"{PathOf(fsm.transform)}/{fsm.FsmName}: hay dos con la misma ruta; no se sigue en los otros PC");
@@ -393,6 +449,11 @@ internal sealed partial class EnemySync {
             _roomFsmIds[fsm.Fsm] = id;
             if (bossControl) {
                 _bossControls.Add(fsm.Fsm);
+            }
+
+            if (IsSceneItemFsm(fsm)) {
+                _sceneItemFsms.Add(fsm.Fsm);
+                Log.Info($"{fsm.name}/{fsm.FsmName}: objeto guardado de la sala, sus eventos pasan en todos los PC");
             }
 
             foreach (var mirrored in MirroredRoomEvents) {
@@ -498,7 +559,11 @@ internal sealed partial class EnemySync {
             var name = fsmEvent.Name ?? string.Empty;
             var mirrored = sync._mirroredFsms.TryGetValue(__instance, out var mirroredEvents) &&
                            Array.IndexOf(mirroredEvents, name) >= 0;
-            if (!fromMyEnemy && !sync._bossControls.Contains(__instance) && !mirrored) {
+            // Un objeto guardado de la sala que se anima tras un golpe o un aviso: salvo en su arranque («Init», «Pause»,
+            // donde lee su valor guardado), el evento que lo mueve pasa en todos los PC
+            var sceneItem = !fromMyEnemy && sync._sceneItemFsms.Contains(__instance) &&
+                            __instance.ActiveStateName is not ("Init" or "Pause");
+            if (!fromMyEnemy && !sync._bossControls.Contains(__instance) && !mirrored && !sceneItem) {
                 return;
             }
 
@@ -517,7 +582,11 @@ internal sealed partial class EnemySync {
             }
 
             sync.SendRoomEvent(EnemyFrame.RoomEventKind.Fsm, id, __instance.ActiveStateName ?? string.Empty, name);
-            if (!mirrored) {
+            if (sceneItem) {
+                NoteLiveItemEvent(__instance);
+            }
+
+            if (!mirrored && !sceneItem) {
                 sync.MarkFightMoved(__instance);
             }
         } catch (Exception e) {
@@ -766,6 +835,10 @@ internal sealed partial class EnemySync {
             }
 
             fsm.SendEvent(name);
+            if (_sceneItemFsms.Contains(fsm.Fsm)) {
+                NoteLiveItemEvent(fsm.Fsm);
+            }
+
             MarkFightMoved(fsm.Fsm);
             _roomEventsApplied++;
             Log.Info($"Evento {name} de {fsm.name}/{fsm.FsmName} en {_readRoomEvent.FromState}, del PC de {from.Id}: se repite aquí");

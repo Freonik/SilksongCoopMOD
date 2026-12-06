@@ -159,9 +159,9 @@ internal sealed class SceneryBreaks {
     private readonly List<Pending> _pending = new();
     private readonly Dictionary<string, Component> _map = new();
     private readonly Dictionary<string, PlayMakerFSM> _fsmMap = new();
-    private readonly int[] _sentFsm = new int[16];
-    private readonly int[] _appliedFsm = new int[16];
-    private readonly int[] _droppedFsm = new int[16];
+    private readonly int[] _sentFsm = new int[32];
+    private readonly int[] _appliedFsm = new int[32];
+    private readonly int[] _droppedFsm = new int[32];
     private readonly int[] _sent = new int[32];
     private readonly int[] _applied = new int[32];
     private readonly int[] _dropped = new int[32];
@@ -1258,6 +1258,27 @@ internal sealed class SceneryBreaks {
 
     private static string PreviousName(Fsm fsm) => fsm.PreviousActiveState?.Name ?? string.Empty;
 
+    /// <summary>Una plataforma que se desmorona (Crumble Antic → Break → se rehace sola), con el nombre de FSM dado.</summary>
+    private static FsmKind CrumbleKind(string fsmName, string shortName, Func<Fsm, bool> matches) => new() {
+        Fsm = fsmName, Short = shortName, Matches = matches,
+        Watch = (fsm, state) => state.Name == "Crumble Antic" || state.Name == "Break" && PreviousName(fsm) == "Idle",
+        Target = (_, state) => state.Name == "Break" ? 2 : 1,
+        Reached = (fsm, _) => ActiveName(fsm) is not ("Idle" or "Init" or "Check Collision" or "Check Collision 2" or "Try H Crumble"),
+        Apply = (fsm, target) => {
+            var current = ActiveName(fsm);
+            if (current == "Init") {
+                return false;
+            }
+
+            if (current is "Idle" or "Check Collision" or "Check Collision 2" or "Try H Crumble") {
+                Expect(fsm);
+                fsm.SetState(target == 2 ? "Break" : "Crumble Antic");
+            }
+
+            return true;
+        }
+    };
+
     /// <summary>
     /// Plataformas, derrumbes, rocas y paredes que reaccionan solo a la Hornet de cada PC (pisarlas, chocar, pasar cerca): lo
     /// que dispara un jugador se repite en los demás llevando la FSM al primer estado de la rotura; desde ahí sigue sola con
@@ -1266,20 +1287,72 @@ internal sealed class SceneryBreaks {
     private static void DefineContactFsms() {
         // Plataformas de hueso que se desmoronan al pisarlas (Crumble Antic → Break → se rehacen solas). Un golpe de cabeza
         // desde abajo (BONK) salta directo a «Break».
+        AddFsm(CrumbleKind("bone_crumble_plat", "plataforma de hueso que se desmorona", null));
+
+        // Las mismas plataformas con otro nombre de FSM (Abismo, Cima): «Control» con los estados del desmoronamiento
+        AddFsm(CrumbleKind("Control", "plataforma que se desmorona (FSM Control)",
+            fsm => HasStates(fsm, "Crumble Antic", "Break", "Core Antic", "Check Collision")));
+
+        // Trampas del laberinto de polvo (Dust_Maze_*): la placa saca los pinchos al pisarla (STEP) y el que cae se suelta
+        // cuando alguien pasa por debajo (FALL). Las dispara la Hornet de cada PC: se repiten con su animación en los demás.
         AddFsm(new FsmKind {
-            Fsm = "bone_crumble_plat", Short = "plataforma de hueso que se desmorona",
-            Watch = (fsm, state) => state.Name == "Crumble Antic" || state.Name == "Break" && PreviousName(fsm) == "Idle",
-            Target = (_, state) => state.Name == "Break" ? 2 : 1,
-            Reached = (fsm, _) => ActiveName(fsm) is not ("Idle" or "Init" or "Check Collision" or "Check Collision 2" or "Try H Crumble"),
-            Apply = (fsm, target) => {
+            Fsm = "Control", Short = "placa de pinchos del laberinto",
+            Matches = fsm => HasStates(fsm, "Step", "Activate Spikes", "Damager On"),
+            Watch = (fsm, state) => state.Name == "Step" && PreviousName(fsm) is "Idle" or "",
+            Target = (_, _) => 1,
+            Reached = (fsm, _) => ActiveName(fsm) is not ("Idle" or "Init"),
+            Apply = (fsm, _) => {
                 var current = ActiveName(fsm);
                 if (current == "Init") {
                     return false;
                 }
 
-                if (current is "Idle" or "Check Collision" or "Check Collision 2" or "Try H Crumble") {
+                if (current == "Idle") {
                     Expect(fsm);
-                    fsm.SetState(target == 2 ? "Break" : "Crumble Antic");
+                    fsm.SetState("Step");
+                }
+
+                return true;
+            }
+        });
+        AddFsm(new FsmKind {
+            Fsm = "Control", Short = "pinchos que caen del laberinto",
+            Matches = fsm => HasStates(fsm, "Idle", "Fall Antic", "Fall", "Land") && fsm.GetState("Damager On") == null,
+            Watch = (fsm, state) => state.Name == "Fall Antic" && PreviousName(fsm) is "Idle" or "",
+            Target = (_, _) => 1,
+            Reached = (fsm, _) => ActiveName(fsm) is not ("Idle" or "Init"),
+            Apply = (fsm, _) => {
+                var current = ActiveName(fsm);
+                if (current == "Init") {
+                    return false;
+                }
+
+                if (current == "Idle") {
+                    Expect(fsm);
+                    fsm.SetState("Fall Antic");
+                }
+
+                return true;
+            }
+        });
+
+        // El puente roto de Bonetown y de la entrada de Moss Grotto (FSM «Control»: choques y golpes suman «Impacts» hasta
+        // «Break», que lo hunde y marca «fixerBridgeBroken»). Cada Hornet lo golpea en su PC: la rotura se repite en los demás.
+        AddFsm(new FsmKind {
+            Fsm = "Control", Short = "puente que se rompe",
+            Matches = fsm => HasStates(fsm, "Impact?", "Strike", "Break", "Broken", "End Breaking"),
+            Watch = (_, state) => state.Name == "Break",
+            Target = (_, _) => 1,
+            Reached = (fsm, _) => ActiveName(fsm) is "Break" or "End Breaking" or "Broken",
+            Apply = (fsm, _) => {
+                var current = ActiveName(fsm);
+                if (current is "Init" or "Check") {
+                    return false;
+                }
+
+                if (current is not ("Break" or "End Breaking" or "Broken")) {
+                    Expect(fsm);
+                    fsm.SetState("Break");
                 }
 
                 return true;

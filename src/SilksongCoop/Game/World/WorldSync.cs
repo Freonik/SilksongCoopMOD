@@ -311,7 +311,7 @@ internal sealed class WorldSync {
         var gm = GameManager.instance;
         // Lo que hay en la sala actual pasa a los datos de las salas antes de copiarlos
         gm.SaveLevelState();
-        var character = WorldStore.LoadCharacter(world.Id, key);
+        var character = HostCharacters.Claim(world, key, WorldStore.LoadCharacter(world.Id, key), target.Id);
         var sharedMap = Features.HostSettings.SharedMap;
         if (sharedMap && character != null) {
             // Lo que exploró con el mapa de cada uno pasa al del mundo (y de ahí a todos)

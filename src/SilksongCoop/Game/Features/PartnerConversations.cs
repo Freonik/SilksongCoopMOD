@@ -39,6 +39,9 @@ internal sealed class PartnerConversations {
     /// <summary>Segundos sin línea nueva tras los que el panel se oculta solo.</summary>
     private const float IdleTimeout = 15f;
 
+    /// <summary>Tras cerrarse la charla propia, lo que se sigue sin mostrar la del compañero (otra charla puede seguir).</summary>
+    private const float LocalGrace = 2f;
+
     private static PartnerConversations _active;
 
     /// <summary>Hoja y clave que una acción de diálogo de FSM acaba de preparar (en este frame).</summary>
@@ -138,7 +141,9 @@ internal sealed class PartnerConversations {
     }
 
     public void Update(string scene) {
-        if (_panelShown && (scene != _panelScene || Time.unscaledTime - _panelAt > IdleTimeout)) {
+        // Con una charla propia abierta (o recién cerrada, entre dos seguidas) se lee la propia: la del compañero no se ve
+        if (_panelShown && (scene != _panelScene || Time.unscaledTime - _panelAt > IdleTimeout ||
+                            LocalDialogue.OpenRecently(LocalGrace))) {
             HidePanel();
         }
     }
@@ -466,7 +471,7 @@ internal sealed class PartnerConversations {
             return;
         }
 
-        if (_localOpen || line >= MaxLines) {
+        if (_localOpen || LocalDialogue.OpenRecently(LocalGrace) || line >= MaxLines) {
             return;
         }
 
