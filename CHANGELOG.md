@@ -2,6 +2,18 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.40.0)
+
+- **Fixed: rings that open a gate when you hang from them** now slide down on every screen. Before, on your partner's
+  screen the ring just appeared at the bottom with the gate already open; now it slides down at the same time, the
+  camera shakes and the gate opens with its animation.
+- **Fixed: the elevator ring** now rises and lowers on every screen when someone hangs from it. Before, on your
+  partner's screen the ring stayed down while Hornet rose on her own.
+- **Fixed: rings that ride up a rail** when you hang from them now rise and lower on every screen.
+- **Fixed: waterwheels with rings** (and other moving parts that spin or slide back and forth and that you can touch)
+  are now at the same point on every screen. Before, each one turned at its own pace and your partner hung from a ring
+  that was somewhere else on your screen.
+
 ## Unreleased (0.39.0)
 
 - **Windows installer** (`SilksongCoop Setup.exe`): finds the game folder, adds BepInEx if it's missing, installs or

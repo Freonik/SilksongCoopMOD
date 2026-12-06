@@ -288,7 +288,7 @@ public static class Coop {
 
         var gm = GameManager.instance;
         text.Append($" pausado={gm != null && gm.isPaused} escala={TimeManager.TimeScale:0.##} viaje[{runner.Travel.Describe()}] finales[{runner.Endings.Describe()}] " +
-                    $"needolin[propio={HeroPerformanceRegion.IsPerforming} compañeros={SilksongCoop.Game.Players.PartnerNeedolin.Count}] {runner.Lava.Describe()} {runner.Summary.Describe()} {runner.Markers.Describe()} {runner.Duel.Describe()} {runner.Deliveries.Describe()} {runner.Skins.Describe()} {runner.FarLoot.Describe()} {CrankPlatSync.Describe()} {runner.NonLethal.Describe()} {runner.BindAwareness.Describe()}");
+                    $"needolin[propio={HeroPerformanceRegion.IsPerforming} compañeros={SilksongCoop.Game.Players.PartnerNeedolin.Count}] {runner.Lava.Describe()} {runner.Summary.Describe()} {runner.Markers.Describe()} {runner.Duel.Describe()} {runner.Deliveries.Describe()} {runner.Skins.Describe()} {runner.FarLoot.Describe()} {CrankPlatSync.Describe()} {SilksongCoop.Game.World.RingSlideSync.Describe()} {SilksongCoop.Game.World.RingRideSync.Describe()} {runner.CurveLoops.Describe()} {runner.NonLethal.Describe()} {runner.BindAwareness.Describe()}");
         return text.ToString();
     }
 

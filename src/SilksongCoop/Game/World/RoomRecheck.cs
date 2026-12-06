@@ -248,6 +248,16 @@ internal sealed partial class RoomRecheck {
 
             var go = item.gameObject;
             try {
+                // El aro que abre una reja baja con su animación (su objeto guardado puede estar en otro GameObject)
+                if (RingSlideSync.ApplySaved(item, out var ringHow)) {
+                    if (ringHow != null) {
+                        _rechecked++;
+                        Log.Info($"{_scene}/{id} ({go.name}): un compañero lo cambió en esta sala, aquí {ringHow}");
+                    }
+
+                    return false;
+                }
+
                 if (item.GetCurrentValue() || go.GetComponent<ItemReceptacle>() != null || go.GetComponent<HealthManager>() != null ||
                     go.GetComponent<BattleScene>() != null || go.GetComponent<CollectableItemPickup>() != null) {
                     return false;

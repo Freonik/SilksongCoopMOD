@@ -2,6 +2,18 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.40.0)
+
+- **Arreglado: los aros que abren una reja al colgarse** se ven bajar en todas las pantallas. Antes, en la del compañero,
+  el aro aparecía abajo y la reja abierta de golpe; ahora baja a la vez, tiembla la cámara y la reja se abre con su
+  animación.
+- **Arreglado: el aro ascensor** sube y baja en todas las pantallas cuando alguien se cuelga. Antes, en la del compañero,
+  el aro se quedaba abajo y Hornet subía sola.
+- **Arreglado: los aros que suben por un riel** al colgarse suben y bajan en todas las pantallas.
+- **Arreglado: las norias con aros** (y otras piezas que giran o van y vienen y con las que se choca) están en el mismo
+  punto en todas las pantallas. Antes cada una giraba a su ritmo y el compañero colgaba de un aro que aquí estaba en otro
+  sitio.
+
 ## Sin publicar (0.39.0)
 
 - **Instalador para Windows** (`SilksongCoop Setup.exe`): busca la carpeta del juego, pone BepInEx si falta, instala o

@@ -89,6 +89,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     public Players.StandInSync StandIns { get; } = new();
 
     public RingChainSync Rings { get; } = new();
+    public RingSlideSync RingSlides { get; } = new();
+    public RingRideSync RingRides { get; } = new();
+    public CurveLoopSync CurveLoops { get; } = new();
     public LoopPhaseSync Loops { get; } = new();
     public SemiPersistentSync SemiPersistent { get; } = new();
     public QuestRewardSync QuestRewards { get; } = new();
@@ -273,6 +276,9 @@ internal sealed class CoopRunner : MonoBehaviour {
         try {
             ManualLiftSync.Install(harmony);
             RingChainSync.Install(harmony);
+            RingSlideSync.Install(harmony);
+            RingRideSync.Install(harmony);
+            CurveLoopSync.Install(harmony);
             LoopPhaseSync.Install(harmony);
             SemiPersistentSync.Install(harmony);
             QuestRewardSync.Install(harmony);
@@ -759,6 +765,9 @@ internal sealed class CoopRunner : MonoBehaviour {
         BindAwareness.Detach();
         StandIns.Detach();
         Rings.Detach();
+        RingSlides.Detach();
+        RingRides.Detach();
+        CurveLoops.Detach();
         Loops.Detach();
         SemiPersistent.Detach();
         QuestRewards.Detach();
@@ -841,6 +850,9 @@ internal sealed class CoopRunner : MonoBehaviour {
         BindAwareness.Attach(session);
         StandIns.Attach(session);
         Rings.Attach(session);
+        RingSlides.Attach(session);
+        RingRides.Attach(session);
+        CurveLoops.Attach(session);
         Loops.Attach(session);
         SemiPersistent.Attach(session);
         QuestRewards.Attach(session);
@@ -1109,6 +1121,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             QuestRewards.Update();
             FarLoot.Update(scene);
             Cranks.Update();
+            CurveLoops.Update(scene);
         } catch (Exception e) {
             Log.Error("Los aros con cadena", e);
         }
