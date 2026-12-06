@@ -12,8 +12,8 @@ namespace SilksongCoop.Setup;
 
 /// <summary>
 /// Instalación y desinstalación de SilksongCoop en la carpeta del juego. La instalación comprueba el paquete, mira qué
-/// cargador hay (BepInEx 5 ya puesto se deja; si no hay ninguno, instala el del paquete; BepInEx 6 u otro cargador no se
-/// toca y se avisa), copia el mod a BepInEx\plugins\SilksongCoop y apunta lo que puso en SilksongCoop-install\manifest.txt.
+/// cargador hay (BepInEx 5 ya puesto se deja; si no hay ninguno o solo quedan restos de uno sin su carpeta, instala el del
+/// paquete; BepInEx 6 u otro cargador no se toca y se avisa), copia el mod a BepInEx\plugins\SilksongCoop y apunta lo que puso en SilksongCoop-install\manifest.txt.
 /// La desinstalación deshace solo eso: el mod siempre, y BepInEx únicamente si lo puso el instalador y no quedan otros
 /// plugins. No cambia ningún archivo del juego, así que no hay copias de nada. Los ajustes del mod
 /// (BepInEx\SilksongCoop.settings.json) y las skins del jugador (Skins dentro de la carpeta del mod) se quedan.
@@ -102,20 +102,51 @@ internal sealed class Installer {
         }
     }
 
+    /// <summary>Archivos de arranque de Doorstop, el que carga BepInEx (y otros cargadores) al abrir el juego.</summary>
+    private static readonly string[] BootFiles = { "winhttp.dll", "doorstop_config.ini", ".doorstop_version" };
+
+    private static SetupException BepInEx6Error() => new(L(
+        "Hay BepInEx 6 instalado y SilksongCoop es para BepInEx 5. No lo cambio por no romper tus otros mods: " +
+        "quita BepInEx 6 tú y vuelve a instalar.",
+        "BepInEx 6 is installed and SilksongCoop is for BepInEx 5. I won't replace it so your other mods keep " +
+        "working: remove BepInEx 6 yourself and install again."));
+
+    /// <summary>
+    /// Si los archivos de arranque son restos de un BepInEx al que le borraron la carpeta: doorstop_config.ini apunta a
+    /// BepInEx\ y en BepInEx\core no queda ningún .dll. Sin cargador al que llamar no hacen nada, así que se pueden cambiar
+    /// por los del paquete. Sin doorstop_config.ini no se sabe a quién arrancaban y no se tocan.
+    /// </summary>
+    private static bool IsBepInExLeftover(string game) {
+        var config = Join(game, "doorstop_config.ini");
+        if (!File.Exists(config)) {
+            return false;
+        }
+
+        var target = File.ReadLines(config)
+            .Select(line => Regex.Match(line, @"^\s*target_assembly\s*=\s*(.*?)\s*$", RegexOptions.IgnoreCase))
+            .Where(match => match.Success).Select(match => match.Groups[1].Value.Trim('"').Replace('/', '\\'))
+            .LastOrDefault();
+        if (target == null || !target.StartsWith(@"BepInEx\", StringComparison.OrdinalIgnoreCase)) {
+            return false;
+        }
+
+        var core = Join(game, "BepInEx/core");
+        return !Directory.Exists(core) || !Directory.EnumerateFiles(core, "*.dll").Any();
+    }
+
     /// <summary>
     /// Qué cargador hay en la carpeta. Devuelve la versión de BepInEx 5 que ya está, o null si no hay ninguno (hay que
-    /// instalarlo). Con BepInEx 6 u otro cargador lanza una excepción: no se mezclan dos cargadores.
+    /// instalarlo). Con BepInEx 6 u otro cargador lanza una excepción: no se mezclan dos cargadores. Los restos de un
+    /// BepInEx sin su carpeta cuentan como ningún cargador y se devuelven en <paramref name="leftovers"/>: la
+    /// instalación los cambia por los del paquete.
     /// </summary>
-    private static string DetectLoader(string game) {
+    private static string DetectLoader(string game, out List<string> leftovers) {
+        leftovers = new List<string>();
         var core = Join(game, "BepInEx/core/BepInEx.dll");
         if (File.Exists(core)) {
             var info = FileVersionInfo.GetVersionInfo(core);
             if (File.Exists(Join(game, "BepInEx/core/BepInEx.Core.dll")) || info.FileMajorPart >= 6) {
-                throw new SetupException(L(
-                    "Hay BepInEx 6 instalado y SilksongCoop es para BepInEx 5. No lo cambio por no romper tus otros mods: " +
-                    "quita BepInEx 6 tú y vuelve a instalar.",
-                    "BepInEx 6 is installed and SilksongCoop is for BepInEx 5. I won't replace it so your other mods keep " +
-                    "working: remove BepInEx 6 yourself and install again."));
+                throw BepInEx6Error();
             }
 
             if (info.FileMajorPart != 5) {
@@ -127,16 +158,35 @@ internal sealed class Installer {
             return info.FileVersion ?? "5";
         }
 
-        if (Directory.Exists(Join(game, "MelonLoader")) || File.Exists(Join(game, "winhttp.dll")) ||
-            File.Exists(Join(game, "doorstop_config.ini")) || File.Exists(Join(game, ".doorstop_version"))) {
-            throw new SetupException(L(
-                "Hay otro cargador de mods en esta carpeta (MelonLoader u otro) y SilksongCoop usa BepInEx 5. No mezclo los dos: " +
-                "quita el otro cargador tú y vuelve a instalar.",
-                "Another mod loader is in this folder (MelonLoader or another) and SilksongCoop uses BepInEx 5. I won't mix " +
-                "them: remove the other loader yourself and install again."));
+        // BepInEx 6 no trae BepInEx.dll sino BepInEx.Core.dll
+        if (File.Exists(Join(game, "BepInEx/core/BepInEx.Core.dll"))) {
+            throw BepInEx6Error();
         }
 
-        return null;
+        if (Directory.Exists(Join(game, "MelonLoader"))) {
+            throw new SetupException(L(
+                "Hay MelonLoader en esta carpeta y SilksongCoop usa BepInEx 5. No mezclo los dos: quita MelonLoader tú " +
+                "(la carpeta MelonLoader y version.dll) y vuelve a instalar.",
+                "MelonLoader is in this folder and SilksongCoop uses BepInEx 5. I won't mix them: remove MelonLoader " +
+                "yourself (the MelonLoader folder and version.dll) and install again."));
+        }
+
+        var found = BootFiles.Where(name => File.Exists(Join(game, name))).ToList();
+        if (found.Count == 0) {
+            return null;
+        }
+
+        if (IsBepInExLeftover(game)) {
+            leftovers = found;
+            return null;
+        }
+
+        var names = string.Join(", ", found);
+        throw new SetupException(L(
+            $"Hay otro cargador de mods en esta carpeta ({names}) y SilksongCoop usa BepInEx 5. No mezclo los dos: " +
+            "quita el otro cargador tú y vuelve a instalar.",
+            $"Another mod loader is in this folder ({names}) and SilksongCoop uses BepInEx 5. I won't mix " +
+            "them: remove the other loader yourself and install again."));
     }
 
     /// <summary>Instala en la carpeta del juego (ya comprobada). Lanza una excepción si algo falla.</summary>
@@ -173,9 +223,12 @@ internal sealed class Installer {
         Note(L($"{entries.Count} archivos correctos", $"{entries.Count} files OK"));
 
         // 2. Cargador: BepInEx 5 ya puesto se deja; sin cargador se instala el del paquete
-        var existing = DetectLoader(game);
+        var existing = DetectLoader(game, out var leftovers);
         var installLoader = existing == null;
-        if (installLoader) {
+        if (leftovers.Count > 0) {
+            Note(L($"Hay restos de un BepInEx al que le borraron la carpeta ({string.Join(", ", leftovers)}): se cambian por el BepInEx del paquete.",
+                $"There are leftovers of a BepInEx whose folder was deleted ({string.Join(", ", leftovers)}): they are replaced by the BepInEx in the package."));
+        } else if (installLoader) {
             Note(L("No hay BepInEx en esta carpeta: se instala el del paquete.", "There is no BepInEx in this folder: the one in the package is installed."));
         } else {
             var packaged = Version.TryParse(Regex.Match(ReadLoaderVersion(), @"\d+(\.\d+){1,3}").Value, out var wanted) ? wanted : null;

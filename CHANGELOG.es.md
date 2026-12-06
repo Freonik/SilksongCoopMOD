@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.41.0)
+
+- **Instalador: restos de un BepInEx viejo** (`winhttp.dll`, `doorstop_config.ini` y `.doorstop_version` sin la carpeta
+  `BepInEx`) ya no impiden instalar: el instalador los cambia por su BepInEx. Antes decía que había «otro cargador de
+  mods» y había que borrarlos a mano.
+- Cuando el instalador encuentra otro cargador de mods, ahora dice cuál: MelonLoader, BepInEx 6 o los archivos exactos.
+
 ## Sin publicar (0.40.0)
 
 - **Arreglado: los aros que abren una reja al colgarse** se ven bajar en todas las pantallas. Antes, en la del compañero,

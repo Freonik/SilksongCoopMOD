@@ -34,8 +34,10 @@ El instalador:
   - Comprueba que el paquete está completo y sin cambios (SHA256SUMS.txt) y, al terminar, que lo
     copiado es igual.
   - Instala BepInEx 5.4.23.6 (la release oficial, sin cambios) si no tienes ningún cargador de
-    mods. Si ya tienes un BepInEx 5, lo deja como está y te lo dice. Si hay BepInEx 6 u otro
-    cargador (MelonLoader...), no instala nada y te explica por qué: no se mezclan dos cargadores.
+    mods. Si ya tienes un BepInEx 5, lo deja como está y te lo dice. Si solo quedan restos de un
+    BepInEx al que le borraron la carpeta (winhttp.dll, doorstop_config.ini), los cambia por los
+    suyos. Si hay BepInEx 6 u otro cargador (MelonLoader...), no instala nada y te dice qué
+    encontró: no se mezclan dos cargadores.
   - Copia el mod a <carpeta del juego>\BepInEx\plugins\SilksongCoop.
   - Apunta lo que puso en la carpeta "SilksongCoop-install" dentro de la del juego. No la borres:
     la usa la desinstalación.

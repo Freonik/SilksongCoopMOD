@@ -2,6 +2,13 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.41.0)
+
+- **Installer: leftovers of an old BepInEx** (`winhttp.dll`, `doorstop_config.ini` and `.doorstop_version` without the
+  `BepInEx` folder) no longer stop the install: the installer replaces them with its own BepInEx. Before, it said there
+  was "another mod loader" and you had to delete them by hand.
+- When the installer finds another mod loader, it now says what it found: MelonLoader, BepInEx 6 or the exact files.
+
 ## Unreleased (0.40.0)
 
 - **Fixed: rings that open a gate when you hang from them** now slide down on every screen. Before, on your partner's

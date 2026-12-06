@@ -34,9 +34,10 @@ The installer:
   - Checks that the package is complete and unchanged (SHA256SUMS.txt) and, when done, that what
     it copied is identical.
   - Installs BepInEx 5.4.23.6 (the official release, unmodified) if you have no mod loader. If
-    you already have BepInEx 5 it leaves it as it is and tells you. If there is BepInEx 6 or
-    another loader (MelonLoader...), it installs nothing and explains why: two loaders are not
-    mixed.
+    you already have BepInEx 5 it leaves it as it is and tells you. If only leftovers of a BepInEx
+    whose folder was deleted remain (winhttp.dll, doorstop_config.ini), it replaces them with its
+    own. If there is BepInEx 6 or another loader (MelonLoader...), it installs nothing and tells
+    you what it found: two loaders are not mixed.
   - Copies the mod to <game folder>\BepInEx\plugins\SilksongCoop.
   - Writes down what it put in the "SilksongCoop-install" folder inside the game folder. Don't
     delete it: uninstalling needs it.
