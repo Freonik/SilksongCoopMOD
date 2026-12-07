@@ -352,6 +352,7 @@ internal sealed class WorldSync {
         }
 
         try {
+            CoopSaves.LastSaveFrame = Time.frameCount;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var character = JObject.Parse(GzipText.Decompress(data, MaxCharacterChars));
             // Solo se guardan los campos de personaje conocidos y válidos

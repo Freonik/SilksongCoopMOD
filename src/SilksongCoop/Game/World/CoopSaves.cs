@@ -211,7 +211,11 @@ internal static class CoopSaves {
     // Guardado
     // =====================================================================================================
 
+    /// <summary>Cuadro del último guardado (del mundo, del invitado o de un personaje que llegó): ver los tirones del registro.</summary>
+    public static int LastSaveFrame = -10;
+
     private static void SaveWorld(GameManager gm, Action<bool> callback) {
+        LastSaveFrame = Time.frameCount;
         var world = ActiveWorld;
         var watch = System.Diagnostics.Stopwatch.StartNew();
         try {

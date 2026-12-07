@@ -1357,6 +1357,11 @@ internal sealed class CoopRunner : MonoBehaviour {
     private const float SmallHitchSeconds = 0.04f;
 
     private const int MaxHitchLinesPerMinute = 20;
+
+    /// <summary>Recolecciones de memoria vistas (-1 al empezar) y las del minuto.</summary>
+    private int _lastCollections = -1;
+
+    private int _trafficCollections;
     private int _trafficSmallHitches;
     private int _trafficHitchLines;
 
@@ -1369,6 +1374,15 @@ internal sealed class CoopRunner : MonoBehaviour {
         var now = Time.realtimeSinceStartup; // hora real: el reloj de Unity se puede quedar quieto (ver _realFrame)
         _trafficFrames++;
         var frame = _realFrame;
+        // ¿Hubo limpieza de memoria (recolector) desde el cuadro anterior? Congela el juego como un guardado: así cada
+        // tirón dice cuál de los dos fue, sin adivinar
+        var collections = GC.CollectionCount(0);
+        var collected = _lastCollections >= 0 && collections != _lastCollections;
+        if (collected) {
+            _trafficCollections += collections - _lastCollections;
+        }
+
+        _lastCollections = collections;
         var gm = GameManager.instance;
         var frameScene = gm?.sceneName;
         var sceneChanged = frameScene != _trafficLastScene;
@@ -1388,7 +1402,10 @@ internal sealed class CoopRunner : MonoBehaviour {
                 // Con su hora: así se cruza con lo que pasó justo antes (un guardado, una ráfaga de avisos)
                 if (_trafficHitchLines < MaxHitchLinesPerMinute) {
                     _trafficHitchLines++;
-                    Log.Info($"Tirón de {frame * 1000:0} ms en {frameScene ?? "-"}");
+                    var saved = Time.frameCount - SilksongCoop.Game.World.CoopSaves.LastSaveFrame <= 1;
+                    Log.Info($"Tirón de {frame * 1000:0} ms en {frameScene ?? "-"}" +
+                             (collected ? ", con limpieza de memoria" : string.Empty) +
+                             (saved ? ", con un guardado" : string.Empty));
                 }
             }
 
@@ -1435,13 +1452,14 @@ internal sealed class CoopRunner : MonoBehaviour {
                      $"{_trafficFrames / seconds:0} fps, {_trafficSmallHitches} tirones de más de {SmallHitchSeconds * 1000:0} ms y " +
                      $"{_trafficHitches} de más de {HitchSeconds * 1000:0} ms " +
                      $"(peor {_trafficWorstFrame * 1000:0} ms en {_trafficWorstFrameScene ?? "-"}), {_trafficLoadFrames} " +
-                     $"cuadros de carga; ahora en {GameManager.instance?.sceneName ?? "-"}");
+                     $"cuadros de carga, {_trafficCollections} limpiezas de memoria; ahora en {GameManager.instance?.sceneName ?? "-"}");
         }
 
         _trafficFrames = 0;
         _trafficHitches = 0;
         _trafficSmallHitches = 0;
         _trafficHitchLines = 0;
+        _trafficCollections = 0;
         _trafficWorstFrame = 0f;
         _trafficWorstFrameScene = null;
         _trafficWorstPing = 0;
