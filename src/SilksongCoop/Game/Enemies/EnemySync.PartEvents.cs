@@ -255,4 +255,68 @@ internal sealed partial class EnemySync {
 
     private static bool NameMatches(string name, string sent) =>
         name == sent || sent.Length == MaxPartEventBytes && name.StartsWith(sent, StringComparison.Ordinal);
+
+    /// <summary>Estado de la FSM del flotador que repone las púas tras una tanda.</summary>
+    private const string RestockState = "Restock Antic";
+
+    /// <summary>Estado de la FSM del flotador que avisa a sus púas y dispara.</summary>
+    private const string VolleyState = "Antic";
+
+    /// <summary>Estado de una púa lista para disparar (colgada del flotador).</summary>
+    private const string ReadySpineState = "Idle";
+
+    /// <summary>
+    /// Al tomar un enemigo sin traspaso (quien lo movía se fue a mitad de una tanda), el flotador de púas seguía aquí en
+    /// «Idle», porque su FSM estaba apagada en la marioneta. Según sus púas, se sigue como haría su FSM:
+    /// <list type="bullet">
+    /// <item>con alguna lista, nada;</item>
+    /// <item>con púas colgando pero ya avisadas (la tanda iba a salir), se repite el aviso y la tanda sale;</item>
+    /// <item>sin ninguna (las disparó la marioneta), las repone.</item>
+    /// </list>
+    /// Reponer con púas ya avisadas daba púas de más.
+    /// </summary>
+    private static void ContinueSpineVolley(Enemy enemy) {
+        if (enemy.Root == null) {
+            return;
+        }
+
+        PlayMakerFSM control = null;
+        var ready = 0;
+        var warned = 0;
+        var states = new System.Text.StringBuilder();
+        foreach (var fsm in enemy.Root.GetComponentsInChildren<PlayMakerFSM>(false)) {
+            if (fsm == null) {
+                continue;
+            }
+
+            if (InLocalObject(fsm.transform, enemy.Root.transform)) {
+                var state = fsm.ActiveStateName;
+                states.Append(states.Length > 0 ? "," : string.Empty).Append(state);
+                if (state == ReadySpineState) {
+                    ready++;
+                } else if (Array.IndexOf(BreakableStates, state) < 0 && state != "Break") {
+                    warned++;
+                }
+
+                continue;
+            }
+
+            if (control == null && fsm.gameObject == enemy.Root && fsm.Fsm.GetState(RestockState) != null &&
+                fsm.ActiveStateName is "Idle" or "Peaceful") {
+                control = fsm;
+            }
+        }
+
+        if (control == null || ready > 0) {
+            return;
+        }
+
+        var target = warned > 0 ? VolleyState : RestockState;
+        try {
+            control.SetState(target);
+            Log.Info($"{enemy.Path}: tomado a mitad de una tanda (púas: {(states.Length > 0 ? states.ToString() : "ninguna")}); sigue en {target}");
+        } catch (Exception e) {
+            Log.Warn($"{enemy.Path}: no se pudo seguir su tanda en {target} ({e.Message})");
+        }
+    }
 }

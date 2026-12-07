@@ -480,6 +480,7 @@ internal sealed partial class EnemySync {
 
     private void Clear() {
         _alreadyDeadResends.Clear();
+        _layoutResends.Clear();
         _savedHandovers.Clear();
         _enemies.Clear();
         _byHealth.Clear();
@@ -564,6 +565,7 @@ internal sealed partial class EnemySync {
         UpdateTakeovers(now);
         RefreshAlerts();
         ResendAlreadyDead();
+        ResendLocalLayouts(now);
         UpdatePuppets();
         GuardPuppetFsms(now);
         UpdateFinalFollow();
@@ -626,6 +628,7 @@ internal sealed partial class EnemySync {
             }
 
             _scanned = true;
+            ScheduleLocalLayouts();
             // Las FSM que corrieron antes de registrar a su enemigo se apuntaron como «de nadie»
             _fsmOwners.Clear();
             try {
@@ -1081,6 +1084,7 @@ internal sealed partial class EnemySync {
         enemy.Paused.Clear();
         if (handover == null) {
             ResumeStaleBoss(enemy);
+            ContinueSpineVolley(enemy);
         } else {
             ApplyEnabledMasks(enemy, handover);
             ResumeSilkUse(enemy);
@@ -2198,6 +2202,7 @@ internal sealed partial class EnemySync {
 
         // Alguien entró: estado y vida al momento, y el dueño de la sala le cuenta quién mueve qué y qué murió ya
         _forceSend = true;
+        ScheduleLocalLayouts();
         _nextHealthResend = 0f;
         if (_session.IsLocalSceneOwner) {
             _nextControlResend = 0f;
@@ -2449,7 +2454,7 @@ internal sealed partial class EnemySync {
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
                     $"aplicados {_hitsApplied}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, golpes pasados al director {_directorEventsForwarded}, avisos a púas enviados {_partEventsSent}, repetidos {_partEventsApplied}, púas rotas avisadas {_localBreaksSent}, rotas aquí {_localBreaksApplied}, creados por directores seguidos {_directorSpawnsShown}, sobrantes {_directorSpawnsHidden}, muertes recibidas {_deathsReceived}, tomas {_takeovers}, jefes empezados por zona {_rangeStarts}, FSM de marionetas reapagadas {_puppetFsmsStopped}, carpetas encendidas como en el dueño {_ancestorsActivated}, escondidos como en el dueño {_hiddenByOwner}, traspasos viejos descartados {_staleHandovers}, elecciones de la sala avisadas {_choicesSent}, tomadas {_choicesApplied}; sonidos enviados {_soundsSent}, " +
-                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}; de marionetas al dueño {_eventsToOwner}, recibidos {_eventsFromPuppets}; reclamos enviados {_claimsSent}, recibidos {_claimsReceived}; marcas de jefe enviadas {_flagsSent}, puestas {_flagsApplied}");
+                    $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}, piezas propias mandadas a quien entró {_layoutsSent}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}; de marionetas al dueño {_eventsToOwner}, recibidos {_eventsFromPuppets}; reclamos enviados {_claimsSent}, recibidos {_claimsReceived}; marcas de jefe enviadas {_flagsSent}, puestas {_flagsApplied}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {
                 continue;

@@ -312,6 +312,102 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>Cuándo se vuelven a mandar las piezas propias que cuelgan de los enemigos que mueve este PC.</summary>
+    private readonly List<float> _layoutResends = new();
+
+    private int _layoutsSent;
+
+    /// <summary>
+    /// Alguien entró en la sala (o este PC acaba de mirarla con otros dentro). Las piezas con FSM propia que un enemigo crea
+    /// al aparecer, como las púas del flotador, las elige cada PC por su cuenta (cruz, aspa o abanico, al azar), y la marioneta
+    /// solo se igualaba al dueño en la primera recarga: hasta entonces se veían 6 púas en un PC y 4 en el otro. Un poco
+    /// después, cuando la marioneta ya sabe quién mueve qué, y otra vez por si llegó tarde, se le mandan las del dueño.
+    /// </summary>
+    private void ScheduleLocalLayouts() {
+        var now = Time.unscaledTime;
+        _layoutResends.Add(now + 1.5f);
+        _layoutResends.Add(now + 4f);
+    }
+
+    private void ResendLocalLayouts(float now) {
+        if (_layoutResends.Count == 0) {
+            return;
+        }
+
+        var due = false;
+        for (var i = _layoutResends.Count - 1; i >= 0; i--) {
+            if (now >= _layoutResends[i]) {
+                _layoutResends.RemoveAt(i);
+                due = true;
+            }
+        }
+
+        if (!due) {
+            return;
+        }
+
+        var others = false;
+        foreach (var player in _session.Players) {
+            others |= !player.IsLocal && player.Scene == _scene;
+        }
+
+        if (!others) {
+            return;
+        }
+
+        var parts = 0;
+        foreach (var enemy in _enemies.Values) {
+            if (enemy.Puppet || enemy.Dead || enemy.Root == null || !enemy.Root.activeInHierarchy ||
+                enemy.Controller != _session.LocalId) {
+                continue;
+            }
+
+            foreach (var part in enemy.Parts) {
+                if (part != null && part.gameObject.activeInHierarchy && QueueLocalLayout(enemy, part)) {
+                    parts++;
+                }
+            }
+        }
+
+        if (parts > 0) {
+            _layoutsSent += parts;
+            Log.Info($"{_scene}: se mandan las piezas propias de {parts} enemigos (púas) a quien entró");
+        }
+    }
+
+    /// <summary>
+    /// Pone en la cola de lo creado las piezas con FSM propia que cuelgan de <paramref name="part"/>, si todas están quietas
+    /// (en mitad de una tanda no: ya las iguala la recarga). En la marioneta llegan como una recarga y reemplazan las suyas.
+    /// </summary>
+    private static bool QueueLocalLayout(Enemy enemy, Transform part) {
+        var pieces = new List<GameObject>();
+        for (var i = 0; i < part.childCount; i++) {
+            var child = part.GetChild(i).gameObject;
+            if (!child.activeSelf || !IsLocalObjectName(child.name)) {
+                continue;
+            }
+
+            var fsm = child.GetComponent<PlayMakerFSM>();
+            if (fsm == null || fsm.ActiveStateName != ReadySpineState) {
+                return false;
+            }
+
+            pieces.Add(child);
+        }
+
+        if (pieces.Count == 0 || PendingSpawns.Count + pieces.Count > MaxPendingSpawns) {
+            return false;
+        }
+
+        foreach (var piece in pieces) {
+            PendingSpawns.Add(new Created {
+                Creator = enemy, Copy = piece, Prefab = HeroOwnership.StripClone(piece.name), Pooled = true
+            });
+        }
+
+        return true;
+    }
+
     /// <summary>Gravedad más alta (en valor absoluto) que se acepta para lo creado; el juego usa entre 0 y unas pocas veces 1.</summary>
     private const float MaxSpawnGravity = 100f;
 

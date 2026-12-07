@@ -2,6 +2,13 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.49.0)
+
+- **Fixed: spine floaters showed different spines on each screen** when entering a room (for example six on one and
+  four on the other) until their first volley. Now both screens show the same ones from the start.
+- **Fixed: extra spines on a spine floater** when whoever was moving it left the room in the middle of a volley. The
+  volley now goes on as it would have, and the floater restocks the usual number.
+
 ## Unreleased (0.48.0)
 
 - **Rewards for quests handed in without you.** If the group finishes a quest while you're offline, you get its reward

@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.49.0)
+
+- **Arreglado: los flotadores de púas mostraban púas distintas en cada pantalla** al entrar en una sala (por ejemplo,
+  seis en una y cuatro en la otra) hasta su primera tanda. Ahora las dos pantallas muestran las mismas desde el
+  principio.
+- **Arreglado: púas de más en un flotador de púas** cuando quien lo movía salía de la sala a mitad de una tanda. Ahora
+  la tanda sigue como habría seguido y el flotador repone las de siempre.
+
 ## Sin publicar (0.48.0)
 
 - **Recompensas de las misiones que se entregaron sin ti.** Si el grupo termina una misión mientras no estás conectado,
