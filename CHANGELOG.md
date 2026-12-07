@@ -59,7 +59,12 @@
 - **Your partner's conversation subtitles don't show while you are talking to someone**, including between two
   back-to-back conversations with the same NPC.
 - **The log writes down the ping, fps and hitches over 100 ms every minute**, with the room they happen in, so the
-  source of lag can be found if it shows up again.
+  source of lag can be found if it shows up again. It also notes the longest wait for data from a partner, and every
+  connection notice shown on screen (high ping, unstable connection, no connection) with how long it lasted. Room loads
+  no longer count as hitches.
+- The log no longer reports freezes that never happened: frame times are now measured with a real clock, because the
+  game's own clock can stand still for a few seconds while the PC is busy (for example, while a skin is being prepared)
+  and then catch up all at once.
 - "Boss health" now goes up to **4×**.
 - "Silk to revive" defaults to **6** (it was 9).
 

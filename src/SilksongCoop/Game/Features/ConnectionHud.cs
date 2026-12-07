@@ -1,6 +1,7 @@
 using SilksongCoop.Net;
 using SilksongCoop.Session;
 using SilksongCoop.UI;
+using SilksongCoop.Util;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -60,9 +61,15 @@ internal sealed class ConnectionHud {
     private bool _wasSilent;
     private float _recoveredUntil;
 
+    // Lo que el aviso dijo por última vez en el registro y desde cuándo: cada cambio queda escrito una vez
+    private bool _loggedBad;
+    private Level _loggedLevel = Level.None;
+    private float _loggedSince;
+
     public void Attach(GameSession session) {
         _session = session;
-        _highPing = _wasSilent = false;
+        _highPing = _wasSilent = _loggedBad = false;
+        _loggedLevel = Level.None;
         _recoveredUntil = 0f;
     }
 
@@ -120,6 +127,36 @@ internal sealed class ConnectionHud {
         }
     }
 
+    /// <summary>
+    /// Apunta en el registro cada aviso que aparece y cuánto duró, para que un reporte de lag diga con solo el archivo si
+    /// la conexión se cortó o fue lenta y cuándo. Solo cambia de línea al cambiar el tipo de aviso, no con cada ms.
+    /// </summary>
+    private void LogChange(Level level, SessionPlayer player, double silent, int ping) {
+        var bad = level is Level.Unstable or Level.Lost or Level.HighPing;
+        if (bad == _loggedBad && (!bad || level == _loggedLevel)) {
+            return;
+        }
+
+        var now = Time.realtimeSinceStartup;
+        var who = player != null ? $"J{player.Id}" : "el host";
+        if (bad) {
+            Log.Warn(level switch {
+                Level.Lost => $"Conexión: sin nada de {who} desde hace {silent:0.0} s (ping {ping} ms)",
+                Level.Unstable => $"Conexión: inestable con {who}, {silent:0.0} s sin recibir nada (ping {ping} ms)",
+                _ => $"Conexión: ping alto con {who}, {ping} ms"
+            });
+        } else {
+            Log.Info($"Conexión: recuperada con {who} tras {now - _loggedSince:0.0} s de aviso (ping {ping} ms)");
+        }
+
+        if (bad != _loggedBad) {
+            _loggedSince = now;
+        }
+
+        _loggedBad = bad;
+        _loggedLevel = level;
+    }
+
     /// <summary>Llamar una vez por frame, con el resto del HUD.</summary>
     public void Update(string scene) {
         if (_session == null || scene.Length == 0 || CoopHudCanvas.GameHudHidden() ||
@@ -144,6 +181,7 @@ internal sealed class ConnectionHud {
             level = _highPing ? Level.HighPing : Level.Recovered;
         }
 
+        LogChange(level, player, silent, ping);
         if (level == Level.None) {
             SetVisible(false);
             return;

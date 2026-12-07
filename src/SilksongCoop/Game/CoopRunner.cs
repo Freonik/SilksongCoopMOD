@@ -1016,11 +1016,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             return;
         }
 
+        TickRealFrame();
         LogTraffic(session);
 
         var scene = CurrentScene();
-        if (Time.unscaledDeltaTime > LongFrameSeconds) {
-            Log.Warn($"El juego estuvo parado {Time.unscaledDeltaTime:0.0} s (sala {(scene.Length > 0 ? scene : "cargando")})");
+        if (_realFrame > LongFrameSeconds) {
+            Log.Warn($"El juego estuvo parado {_realFrame:0.0} s (sala {(scene.Length > 0 ? scene : "cargando")})");
         }
 
         // En bloques: un fallo en una parte no salta las demás (sin red un frame, el otro extremo podría cortar)
@@ -1308,6 +1309,21 @@ internal sealed class CoopRunner : MonoBehaviour {
         yield return ui.StartCoroutine(ui.EmergencyReturnToMainMenu());
     }
 
+    // Duración real del último cuadro. Time.unscaledDeltaTime no sirve para esto: con la GPU o la CPU muy cargadas (dos
+    // copias en un PC, una skin que se prepara) Unity deja su reloj quieto unos segundos y luego lo pone al día de golpe
+    // en un cuadro de pocos ms, y el registro decía «parado 12 s» sin que nadie se hubiera parado (medido el 06/12)
+    private readonly System.Diagnostics.Stopwatch _realFrameClock = System.Diagnostics.Stopwatch.StartNew();
+    private int _realFrameCount = -1;
+    private float _realFrame;
+
+    /// <summary>Mide el cuadro que acaba de pasar con un reloj propio; 0 si el anterior no se midió (sin sesión).</summary>
+    private void TickRealFrame() {
+        var elapsed = (float) _realFrameClock.Elapsed.TotalSeconds;
+        _realFrameClock.Restart();
+        _realFrame = Time.frameCount == _realFrameCount + 1 ? elapsed : 0f;
+        _realFrameCount = Time.frameCount;
+    }
+
     /// <summary>Cada cuánto se apunta en el registro lo que gasta la red.</summary>
     private const float TrafficLogSeconds = 60f;
 
@@ -1318,7 +1334,11 @@ internal sealed class CoopRunner : MonoBehaviour {
     private int _trafficFrames;
     private int _trafficHitches;
     private float _trafficWorstFrame;
+    private string _trafficWorstFrameScene;
     private int _trafficWorstPing;
+    private double _trafficWorstSilence;
+    private int _trafficLoadFrames;
+    private string _trafficLastScene;
 
     /// <summary>Un cuadro más largo que esto cuenta como tirón en la línea de la red.</summary>
     private const float HitchSeconds = 0.1f;
@@ -1329,14 +1349,37 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// minuto) y los cuadros por segundo de este PC con sus tirones, para distinguir el lag de la red del de la máquina.
     /// </summary>
     private void LogTraffic(GameSession session) {
-        var now = Time.unscaledTime;
+        var now = Time.realtimeSinceStartup; // hora real: el reloj de Unity se puede quedar quieto (ver _realFrame)
         _trafficFrames++;
-        var frame = Time.unscaledDeltaTime;
-        if (frame > HitchSeconds) {
-            _trafficHitches++;
+        var frame = _realFrame;
+        var gm = GameManager.instance;
+        var frameScene = gm?.sceneName;
+        var sceneChanged = frameScene != _trafficLastScene;
+        _trafficLastScene = frameScene;
+        if (gm == null || gm.IsInSceneTransition || sceneChanged ||
+            gm.GameState is not (GlobalEnums.GameState.PLAYING or GlobalEnums.GameState.PAUSED or GlobalEnums.GameState.CUTSCENE)) {
+            // Las cargas de sala son lentas en cualquier PC (también la primera al unirse, que el juego no marca como
+            // cambio de sala): no cuentan como tirones, solo se apuntan aparte
+            _trafficLoadFrames++;
+        } else {
+            if (frame > HitchSeconds) {
+                _trafficHitches++;
+            }
+
+            if (frame > _trafficWorstFrame) {
+                _trafficWorstFrame = frame;
+                _trafficWorstFrameScene = frameScene;
+            }
         }
 
-        _trafficWorstFrame = Mathf.Max(_trafficWorstFrame, frame);
+        // El silencio más largo del minuto (lo que más tardó en llegar algo del compañero): un ping medio bueno con
+        // silencios de medio segundo se ve en el juego como lag aunque el ping no lo diga
+        if (session.TryGetWorstLink(out _, out var silent, out var linkPing)) {
+            _trafficWorstSilence = Math.Max(_trafficWorstSilence, silent);
+            // El mismo ping que el aviso de conexión: así el «peor» del minuto cuadra con lo que vio el jugador
+            _trafficWorstPing = Math.Max(_trafficWorstPing, linkPing);
+        }
+
         foreach (var player in session.Players) {
             if (!player.IsLocal) {
                 _trafficWorstPing = Math.Max(_trafficWorstPing, PingOf(session, player));
@@ -1362,14 +1405,19 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Info($"Red, último minuto: enviados {(sent - _trafficSent) / 1024f / seconds:0.0} KB/s, recibidos " +
                      $"{(received - _trafficReceived) / 1024f / seconds:0.0} KB/s ({session.Players.Count} jugadores); ping " +
                      string.Join(", ", session.Players.Where(p => !p.IsLocal).Select(p => $"J{p.Id} {PingOf(session, p)} ms")) +
-                     $" (peor {_trafficWorstPing} ms); {_trafficFrames / seconds:0} fps, {_trafficHitches} tirones de más de " +
-                     $"{HitchSeconds * 1000:0} ms (peor {_trafficWorstFrame * 1000:0} ms) en {GameManager.instance?.sceneName ?? "-"}");
+                     $" (peor {_trafficWorstPing} ms), silencio más largo {_trafficWorstSilence * 1000:0} ms; " +
+                     $"{_trafficFrames / seconds:0} fps, {_trafficHitches} tirones de más de {HitchSeconds * 1000:0} ms " +
+                     $"(peor {_trafficWorstFrame * 1000:0} ms en {_trafficWorstFrameScene ?? "-"}), {_trafficLoadFrames} " +
+                     $"cuadros de carga; ahora en {GameManager.instance?.sceneName ?? "-"}");
         }
 
         _trafficFrames = 0;
         _trafficHitches = 0;
         _trafficWorstFrame = 0f;
+        _trafficWorstFrameScene = null;
         _trafficWorstPing = 0;
+        _trafficWorstSilence = 0;
+        _trafficLoadFrames = 0;
 
         _trafficSince = now;
         _trafficSent = sent;

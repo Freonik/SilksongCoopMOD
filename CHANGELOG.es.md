@@ -58,7 +58,12 @@
 - **Los subtítulos de la charla de tu compañero no salen mientras hablas con alguien**, tampoco entre dos charlas
   seguidas de la misma NPC.
 - **El registro anota cada minuto el ping, los fps y los tirones de más de 100 ms**, con la sala en que pasan, para
-  poder ver de dónde viene el lag si vuelve a salir.
+  poder ver de dónde viene el lag si vuelve a salir. También anota la espera más larga a los datos de un compañero y
+  cada aviso de conexión que sale en pantalla (ping alto, conexión inestable, sin conexión) con lo que duró. Las cargas
+  de sala ya no cuentan como tirones.
+- El registro ya no avisa de congelones que no pasaron: la duración de cada cuadro se mide con un reloj real, porque el
+  reloj del juego se puede quedar quieto unos segundos con el PC ocupado (por ejemplo, mientras se prepara una skin) y
+  luego ponerse al día de golpe.
 - «Vida de los jefes» admite **4×**.
 - «Seda para revivir» vale **6** por defecto (antes 9).
 
