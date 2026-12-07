@@ -559,7 +559,8 @@ internal sealed class SharedScenes {
         return false;
     }
 
-    private static bool SkippedByName(PlayMakerFSM fsm) {
+    /// <summary>Si la FSM es de una escena que cada uno vive por su cuenta (<see cref="SkippedNames"/>).</summary>
+    internal static bool SkippedByName(PlayMakerFSM fsm) {
         var names = (fsm.FsmName + " " + fsm.gameObject.name + " " + (fsm.transform.parent != null ? fsm.transform.parent.name : ""))
             .ToLowerInvariant();
         return SkippedNames.Any(names.Contains);
@@ -738,6 +739,58 @@ internal sealed class SharedScenes {
             };
             if (name != null && names.Contains(name)) {
                 return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Si algún estado de la FSM le quita el control a Hornet (una escena: el desmayo del prólogo, una captura, un
+    /// santuario…). Lo usan otras sincronías para no repetir en otro PC lo que es una escena de quien la vive.
+    /// </summary>
+    internal static bool AnyStateTakesControl(Fsm fsm) {
+        foreach (var state in fsm?.States ?? Array.Empty<FsmState>()) {
+            if (state == null) {
+                continue;
+            }
+
+            if (CaptureName.IsMatch(state.Name)) {
+                return true;
+            }
+
+            foreach (var action in state.Actions ?? Array.Empty<FsmStateAction>()) {
+                if (action != null && Relinquishes(action)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Si alguna acción de la FSM coloca, frena o anima a Hornet (su variable «Hero»): el santuario de la Tejedora la pone
+    /// delante y le pone la animación de rezar sin pasar por <c>RelinquishControl</c> (eso lo hace su interacción).
+    /// </summary>
+    internal static bool ActsOnHero(Fsm fsm) {
+        foreach (var state in fsm?.States ?? Array.Empty<FsmState>()) {
+            foreach (var action in state?.Actions ?? Array.Empty<FsmStateAction>()) {
+                if (action == null) {
+                    continue;
+                }
+
+                var type = action.GetType().Name;
+                if (type != "SetPosition" && type != "SetVelocity2d" && !type.StartsWith("Tk2dPlayAnimation", StringComparison.Ordinal)) {
+                    continue;
+                }
+
+                foreach (var field in action.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance)) {
+                    if (field.FieldType == typeof(FsmOwnerDefault) && field.GetValue(action) is FsmOwnerDefault owner &&
+                        owner.OwnerOption == OwnerDefaultOption.SpecifyGameObject && owner.GameObject?.Name == "Hero") {
+                        return true;
+                    }
+                }
             }
         }
 

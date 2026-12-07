@@ -31,6 +31,10 @@
 - **Arreglado: las trampas, las plataformas que caen o se desmoronan y los puentes que se rompen solo se movían en el
   PC de quien los activaba.** Ahora se animan en todos a la vez.
 - **Arreglado: al romper los hilos de un santuario de campana, en el otro PC seguían ahí.**
+- **Arreglado: cuando tu compañero rompía las lianas de seda que tapan a la Bestia Campana, en tu PC seguían ahí** aunque
+  la pelea empezaba. Ahora se rompen en los dos y la pelea empieza con su título en los dos.
+- **Arreglado: los cables trampa (los que sueltan una trampa al tocarlos o cortarlos) solo saltaban en el PC de quien
+  los tocaba.** Ahora saltan en todos los de la sala.
 - **Las palancas que acciona tu compañero se mueven también en tu pantalla**, y la puerta, reja o atajo que abren se abre
   con su animación, no aparece ya abierta de golpe. Si la acciona cuando no estás en la sala, al entrar la encuentras
   abierta.
@@ -41,6 +45,8 @@
 - **El mando vibra solo con tus golpes**, no con los de tu compañero.
 - **Los subtítulos de la charla de tu compañero no salen mientras hablas con alguien**, tampoco entre dos charlas
   seguidas de la misma NPC.
+- **El registro anota cada minuto el ping, los fps y los tirones de más de 100 ms**, con la sala en que pasan, para
+  poder ver de dónde viene el lag si vuelve a salir.
 - «Vida de los jefes» admite **4×**.
 - «Seda para revivir» vale **6** por defecto (antes 9).
 

@@ -13,6 +13,9 @@ namespace SilksongCoop.Game.Players;
 internal static class PartnerVibration {
     private static int _muted;
 
+    /// <summary>Vibraciones que pidió el juego por algo de otro PC y no sonaron (para el diagnóstico).</summary>
+    public static int Skipped { get; private set; }
+
     /// <summary>Lo que se hace dentro de <paramref name="action"/> no hace vibrar el mando.</summary>
     public static void Mute(Action action) {
         _muted++;
@@ -48,6 +51,7 @@ internal static class PartnerVibration {
             return true;
         }
 
+        Skipped++;
         __result = null;
         return false;
     }

@@ -1309,13 +1309,34 @@ internal sealed class CoopRunner : MonoBehaviour {
     private float _trafficSince;
     private long _trafficSent;
     private long _trafficReceived;
+    private int _trafficFrames;
+    private int _trafficHitches;
+    private float _trafficWorstFrame;
+    private int _trafficWorstPing;
+
+    /// <summary>Un cuadro más largo que esto cuenta como tirón en la línea de la red.</summary>
+    private const float HitchSeconds = 0.1f;
 
     /// <summary>
     /// Una línea por minuto con lo que se envió y recibió (con compañeros conectados): así un reporte de tirones o cortes
-    /// dice si la red iba justa con solo el registro.
+    /// dice si la red iba justa con solo el registro. Lleva también el ping de cada compañero (el último y el peor del
+    /// minuto) y los cuadros por segundo de este PC con sus tirones, para distinguir el lag de la red del de la máquina.
     /// </summary>
     private void LogTraffic(GameSession session) {
         var now = Time.unscaledTime;
+        _trafficFrames++;
+        var frame = Time.unscaledDeltaTime;
+        if (frame > HitchSeconds) {
+            _trafficHitches++;
+        }
+
+        _trafficWorstFrame = Mathf.Max(_trafficWorstFrame, frame);
+        foreach (var player in session.Players) {
+            if (!player.IsLocal) {
+                _trafficWorstPing = Math.Max(_trafficWorstPing, PingOf(session, player));
+            }
+        }
+
         if (_trafficSession != session) {
             _trafficSession = session;
             _trafficSince = now;
@@ -1333,13 +1354,28 @@ internal sealed class CoopRunner : MonoBehaviour {
         var seconds = now - _trafficSince;
         if (session.Players.Count > 1) {
             Log.Info($"Red, último minuto: enviados {(sent - _trafficSent) / 1024f / seconds:0.0} KB/s, recibidos " +
-                     $"{(received - _trafficReceived) / 1024f / seconds:0.0} KB/s ({session.Players.Count} jugadores)");
+                     $"{(received - _trafficReceived) / 1024f / seconds:0.0} KB/s ({session.Players.Count} jugadores); ping " +
+                     string.Join(", ", session.Players.Where(p => !p.IsLocal).Select(p => $"J{p.Id} {PingOf(session, p)} ms")) +
+                     $" (peor {_trafficWorstPing} ms); {_trafficFrames / seconds:0} fps, {_trafficHitches} tirones de más de " +
+                     $"{HitchSeconds * 1000:0} ms (peor {_trafficWorstFrame * 1000:0} ms) en {GameManager.instance?.sceneName ?? "-"}");
         }
+
+        _trafficFrames = 0;
+        _trafficHitches = 0;
+        _trafficWorstFrame = 0f;
+        _trafficWorstPing = 0;
 
         _trafficSince = now;
         _trafficSent = sent;
         _trafficReceived = received;
     }
+
+    /// <summary>
+    /// El ping con un compañero. En un invitado solo hay conexión con el anfitrión y su <c>Ping</c> de la lista no se
+    /// actualiza: se usa el de la conexión.
+    /// </summary>
+    private static int PingOf(GameSession session, SessionPlayer player) =>
+        session.IsHost || player.Ping > 0 ? player.Ping : (int) (session.Rtt * 1000);
 
     private void OnApplicationQuit() => Leave();
 

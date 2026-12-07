@@ -94,6 +94,21 @@ internal sealed partial class EnemySync {
         ("Belltown_Shrine", "Holder 3", "FSM", new[] { "ENTER" }), ("Belltown_Shrine", "Holder 4", "FSM", new[] { "ENTER" })
     };
 
+    /// <summary>
+    /// Como <see cref="MirroredRoomEvents"/> pero en cualquier sala, por el principio del nombre del objeto. Los cables
+    /// trampa (Bone_01b, Mosstown_02, Chapel_Wanderer y los del pantano de Shadow_*) sueltan los pinchos o las estacas
+    /// cuando los toca Hornet o un enemigo («TOUCH») o los cortan («CUT»): sin repetirlo, la trampa solo saltaba en el PC
+    /// de quien la tocaba. En los demás pasa lo mismo, también su comprobación de cámara (fuera de la pantalla no salta).
+    /// Las lianas de seda gruesas («Thick Silk Vines»: las que atan a la Bestia Campana en Bone_05_boss y las que cierran
+    /// pasos en Mosstown_02) se rompen con un ataque de seda («DESTROY» de su «Special Detector»): sin repetirlo, en el otro
+    /// PC seguían ahí aunque la pelea empezara (lo contó un jugador).
+    /// </summary>
+    private static readonly (string Prefix, string Fsm, string[] Events)[] MirroredByName = {
+        ("Pilgrim Trap Wire", "Control", new[] { "TOUCH", "CUT" }),
+        ("Swamp Trap Wire", "Control", new[] { "TOUCH", "CUT" }),
+        ("Thick Silk Vines", "Control", new[] { "DESTROY" })
+    };
+
     /// <summary>Las FSM de esta sala de <see cref="MirroredRoomEvents"/>, con sus eventos.</summary>
     private readonly Dictionary<Fsm, string[]> _mirroredFsms = new();
 
@@ -128,7 +143,8 @@ internal sealed partial class EnemySync {
 
     /// <summary>
     /// Si una FSM es de un objeto guardado de los de <see cref="_sceneItemFsms"/>: su objeto guarda su estado y no es de
-    /// otra sincronía (enemigo, rompible, cofre, banco, recogible, escenario compartido ni de Hornet).
+    /// otra sincronía (enemigo, rompible, cofre, banco, recogible, escenario compartido ni de Hornet) ni una escena que le
+    /// quite el mando a Hornet.
     /// </summary>
     private static bool IsSceneItemFsm(PlayMakerFSM fsm) {
         var go = fsm.gameObject;
@@ -142,6 +158,15 @@ internal sealed partial class EnemySync {
             go.GetComponent<CollectableItemPickup>() != null || go.GetComponent<BattleScene>() != null ||
             HeroOwnership.IsOwned(go.transform)) {
             return false;
+        }
+
+        // Una escena que le quita el mando a Hornet (el desmayo del prólogo guarda que ya pasó) es de quien la vive: repetir
+        // sus eventos la empezaba en el compañero, lo que «Escenas juntos» ya evita a propósito. Con todas las FSM de su
+        // objeto: la sacudida de cámara del desmayo («Shake») va aparte de la que quita el mando
+        foreach (var other in go.GetComponents<PlayMakerFSM>()) {
+            if (other != null && Features.SharedScenes.AnyStateTakesControl(other.Fsm)) {
+                return false;
+            }
         }
 
         return !World.SceneryBreaks.IsSharedScenery(go);
@@ -419,12 +444,23 @@ internal sealed partial class EnemySync {
         _lastEntered.Clear();
         _bossRoom = false;
         BossTitleKey = null;
+        var trapWires = 0;
         foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
             if (fsm == null || !InRoom(fsm.gameObject.scene) || fsm.Fsm == null) {
                 continue;
             }
 
             var bossControl = IsBossControl(fsm);
+            // Una escena de cada uno que le quita el mando a Hornet o la mueve (el grito de Shakra al conocerla, «Ring Shout»,
+            // y el santuario de la Tejedora rugen como un jefe) no es una pelea: repetir sus eventos dejaba al compañero sin
+            // mando, a la espera de una charla que solo tiene quien habla, o lo llevaba delante del santuario. Las de esa
+            // lista que no tocan a Hornet (el banco que aparece en los santuarios de campana, peleas sin título) siguen
+            if (bossControl && Features.SharedScenes.SkippedByName(fsm) &&
+                (Features.SharedScenes.AnyStateTakesControl(fsm.Fsm) || Features.SharedScenes.ActsOnHero(fsm.Fsm))) {
+                Log.Info($"{fsm.name}/{fsm.FsmName}: escena de cada uno, no se repite como pelea de jefe");
+                bossControl = false;
+            }
+
             _bossRoom |= bossControl;
             if (EnemyOfFsm(fsm.Fsm) != null) {
                 continue;
@@ -462,6 +498,17 @@ internal sealed partial class EnemySync {
                     Log.Info($"{fsm.name}/{fsm.FsmName}: {string.Join(", ", mirrored.Events)} pasan en todos los PC de la sala");
                 }
             }
+
+            foreach (var mirrored in MirroredByName) {
+                if (fsm.FsmName == mirrored.Fsm && fsm.name.StartsWith(mirrored.Prefix, StringComparison.Ordinal)) {
+                    _mirroredFsms[fsm.Fsm] = mirrored.Events;
+                    trapWires++;
+                }
+            }
+        }
+
+        if (trapWires > 0) {
+            Log.Info($"{trapWires} cables trampa o lianas de seda en {_scene}: lo que les pasa en un PC pasa en todos los de la sala");
         }
 
         if (_bossControls.Count > 0 || _bossRoom) {

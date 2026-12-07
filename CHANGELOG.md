@@ -33,6 +33,10 @@
 - **Fixed: traps, falling or crumbling platforms and breaking bridges only moved on the PC of whoever triggered
   them.** Now they animate on every PC at the same time.
 - **Fixed: after breaking the threads of a bell shrine, they were still there on the other PC.**
+- **Fixed: when your partner broke the silk vines covering the Bell Beast, they were still there on your PC** even
+  though the fight started. Now they break on both and the fight starts with its title on both.
+- **Fixed: trap wires (the ones that set off a trap when touched or cut) only went off on the PC of whoever touched
+  them.** Now they go off on every PC in the room.
 - **Levers your partner hits also move on your screen**, and the door, gate or shortcut they open opens with its
   animation instead of appearing already open. If they hit it while you are not in the room, you find it open when you
   get there.
@@ -42,6 +46,8 @@
 - **Your controller only vibrates with your own hits**, not your partner's.
 - **Your partner's conversation subtitles don't show while you are talking to someone**, including between two
   back-to-back conversations with the same NPC.
+- **The log writes down the ping, fps and hitches over 100 ms every minute**, with the room they happen in, so the
+  source of lag can be found if it shows up again.
 - "Boss health" now goes up to **4×**.
 - "Silk to revive" defaults to **6** (it was 9).
 
