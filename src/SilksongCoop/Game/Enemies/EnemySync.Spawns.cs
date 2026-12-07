@@ -276,6 +276,42 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>Pieza con FSM propia (púas) que recibió su primera copia en este frame, para no vaciarla dos veces.</summary>
+    private readonly Dictionary<Transform, int> _localRefills = new();
+
+    /// <summary>
+    /// Llega una tanda nueva de púas del dueño: el flotador solo se recarga cuando ya disparó todas, así que las que aún
+    /// cuelgan aquí sobran (las que la marioneta tenía de antes de serlo). Sin esto, al entrar en la sala se juntaban las
+    /// suyas y las copias del dueño (6 en vez de 4).
+    /// </summary>
+    private void DropStaleLocalObjects(Transform parent) {
+        var frame = Time.frameCount;
+        if (_localRefills.TryGetValue(parent, out var last) && last == frame) {
+            return;
+        }
+
+        if (_localRefills.Count > 64) {
+            _localRefills.Clear();
+        }
+
+        _localRefills[parent] = frame;
+        var stale = new List<GameObject>();
+        for (var i = 0; i < parent.childCount; i++) {
+            var child = parent.GetChild(i).gameObject;
+            if (child.activeSelf && IsLocalObjectName(child.name)) {
+                stale.Add(child);
+            }
+        }
+
+        foreach (var child in stale) {
+            child.Recycle();
+        }
+
+        if (stale.Count > 0) {
+            Log.Info($"{parent.name}: {stale.Count} piezas propias de antes se reciclan; llegan las del dueño");
+        }
+    }
+
     /// <summary>Gravedad más alta (en valor absoluto) que se acepta para lo creado; el juego usa entre 0 y unas pocas veces 1.</summary>
     private const float MaxSpawnGravity = 100f;
 
@@ -350,6 +386,10 @@ internal sealed partial class EnemySync {
         var parent = parentIndex < enemy.Parts.Count ? enemy.Parts[parentIndex] : null;
         var world = parent != null ? parent.TransformPoint(position) : position;
         var rot = Quaternion.Euler(0f, 0f, rotation);
+        if (parent != null && IsLocalObjectName(name)) {
+            DropStaleLocalObjects(parent);
+        }
+
         GameObject copy;
         _spawningRemote = true;
         try {

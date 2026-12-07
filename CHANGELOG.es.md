@@ -2,6 +2,24 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.46.0)
+
+- **Arreglado: golpes que no hacían daño y enemigos que no herían al compañero al atravesarlos.** Cuando un enemigo se
+  esconde, esquiva o sale del suelo, el juego lo cambia de capa de física; en la pantalla del compañero se quedaba en la
+  anterior y los ataques y el contacto lo atravesaban (Lace, los bichos calavera). Ahora la capa de cada enemigo viaja
+  con él.
+- **Arreglado: los flotadores de púas solo disparaban para quien perseguían.** En las demás pantallas sus púas no
+  salían o no disparaban. Ahora aparecen, disparan y se clavan en el mismo sitio en todas, y la púa que rompe uno se
+  rompe también para los demás (la pieza de la misión solo la recibe quien la rompió).
+- **Arreglado: la campana de las estaciones de Bellway.** Si la pagaba un compañero, en tu pantalla se quedaba sin
+  sonar: ahora sube el mapa, se abre el suelo y se puede llamar a la Bestia Campana también ahí.
+- **Arreglado: los ascensores de plataforma de los muelles de lava** (y los demás del mismo tipo) iban solos hacia cada
+  jugador. Ahora un viaje pasa en todas las pantallas, y el ascensor ya no se va a buscar a uno mientras el otro está
+  encima o esperándolo junto a él en su piso.
+- **Arreglado: tirones al entrar en salas con escenario que se rompe.** Buscar el escenario de la sala tardaba hasta
+  90 ms en un solo cuadro; ahora se reparte en varios.
+- Protocolo de red 25 (todos necesitan la misma versión).
+
 ## Sin publicar (0.45.0)
 
 - **Los enemigos cambian antes al jugador más cercano.** Un enemigo cambia de objetivo tras 1,5 s con alguien

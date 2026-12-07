@@ -113,7 +113,8 @@ internal sealed partial class EnemySync {
     /// </summary>
     private static readonly string[] LocalOnPuppetFsms = { "hornet_multi_wounder", "cog_multihitter" };
 
-    private static bool IsLocalOnPuppet(PlayMakerFSM fsm) => Array.IndexOf(LocalOnPuppetFsms, fsm.FsmName) >= 0;
+    private static bool IsLocalOnPuppet(PlayMakerFSM fsm) =>
+        Array.IndexOf(LocalOnPuppetFsms, fsm.FsmName) >= 0 || InLocalObject(fsm.transform);
 
     private sealed class Enemy {
         public uint Id;
@@ -227,6 +228,9 @@ internal sealed partial class EnemySync {
 
         /// <summary>Marioneta: ya se avisó de que el dueño manda otro número de DamageHero.</summary>
         public bool DamageMismatchLogged;
+
+        /// <summary>Dueño: la capa de la raíz que se envió la última vez (viaja en cada estado; ver EnemyFrame.Entry.HasLayer).</summary>
+        public int LayerSent = -1;
 
         /// <summary>Armazón del que cuelga (ver EnemySync.Rigs; null si no tiene), su Animator y sus piezas animadas.</summary>
         public Transform Rig;
@@ -403,6 +407,8 @@ internal sealed partial class EnemySync {
         MessageRoutes.Register(RoomEventMessage, Route.SameScene, reliable: true);
         MessageRoutes.Register(FightSyncMessage, Route.SameScene, reliable: true);
         MessageRoutes.Register(DirectorSpawnsMessage, Route.SameScene, reliable: false);
+        MessageRoutes.Register(PartEventMessage, Route.SameScene, reliable: true);
+        MessageRoutes.Register(LocalBreakMessage, Route.SameScene, reliable: true);
     }
 
     public void Attach(GameSession session, PlayerSync players, PartnerVitals vitals) {
@@ -422,6 +428,8 @@ internal sealed partial class EnemySync {
         session.On(RoomEventMessage, OnRoomEvent);
         session.On(DirectorSpawnsMessage, OnDirectorSpawns);
         session.On(FightSyncMessage, OnFightSync);
+        session.On(PartEventMessage, OnPartEvent);
+        session.On(LocalBreakMessage, OnLocalBreak);
         session.PlayerSceneChanged += OnPlayerSceneChanged;
         session.PlayerLeft += OnPlayerLeft;
         _scene = string.Empty;
@@ -440,6 +448,8 @@ internal sealed partial class EnemySync {
             _session.On(BattleEvent, null);
             _session.On(RoomEventMessage, null);
             _session.On(FightSyncMessage, null);
+            _session.On(PartEventMessage, null);
+            _session.On(LocalBreakMessage, null);
             _session.On(DirectorSpawnsMessage, null);
             _session.PlayerSceneChanged -= OnPlayerSceneChanged;
             _session.PlayerLeft -= OnPlayerLeft;
@@ -731,6 +741,11 @@ internal sealed partial class EnemySync {
         foreach (var part in health.GetComponentsInChildren<Transform>(true)) {
             if (enemy.Parts.Count >= MaxParts) {
                 break;
+            }
+
+            // Las púas que crea (con FSM propia en cada PC) no son partes: cada PC tiene un número distinto
+            if (InLocalObject(part, health.transform)) {
+                continue;
             }
 
             enemy.Parts.Add(part);
@@ -1225,6 +1240,8 @@ internal sealed partial class EnemySync {
             var rigChanged = enemy.Rig != null && ReadRig(enemy);
             var propsChanged = enemy.Props != null && ReadProps(enemy);
             var damageChanged = enemy.Damagers != null && ReadDamage(enemy);
+            var layer = enemy.Root.layer;
+            var layerChanged = layer != enemy.LayerSent;
             enemy.Holding = HoldsLocalHero(enemy);
             enemy.Busy = BossBusy(enemy);
             var guard = EnemyFrame.Guard(enemy.Health.IsInvincible, enemy.Health.InvincibleFromDirection, enemy.Holding,
@@ -1237,7 +1254,7 @@ internal sealed partial class EnemySync {
 
             var sameLook = !enemy.LookTouched || color == enemy.LastSentColor && Mathf.Abs(z - enemy.LastSentZ) < 0.001f;
             if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
-                emitting == enemy.LastSentEmitting && !rigChanged && !propsChanged && !damageChanged && guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
+                emitting == enemy.LastSentEmitting && !rigChanged && !propsChanged && !damageChanged && !layerChanged && guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
             }
 
@@ -1247,6 +1264,7 @@ internal sealed partial class EnemySync {
             enemy.LastSentParts = parts;
             enemy.LastSentEmitting = emitting;
             enemy.LastSentGuard = guard;
+            enemy.LayerSent = layer;
             enemy.HasSent = true;
             enemy.LastSentAt = time;
             _batch.Add(enemy);
@@ -1265,7 +1283,7 @@ internal sealed partial class EnemySync {
             while (next < _batch.Count && count < EnemyFrame.MaxStatesPerMessage) {
                 var sent = _batch[next];
                 var size = EnemyFrame.StateSize(sent.LookTouched, sent.ParticleParts != 0, sent.Rig != null, sent.RigSent,
-                    sent.Props != null, sent.PropsSent, sent.DamageSent?.Length ?? 0);
+                    sent.Props != null, sent.PropsSent, sent.DamageSent?.Length ?? 0, sent.LayerSent >= 0);
                 if (size > writer.Remaining) {
                     if (count == 0) {
                         // Ni solo cabe: se salta (no debería pasar) para no atascar a los demás
@@ -1281,7 +1299,7 @@ internal sealed partial class EnemySync {
                 count++;
                 EnemyFrame.WriteState(writer, sent.Id, sent.LastSent, sent.LastSentParts, sent.LastSentGuard,
                     sent.LookTouched, sent.LastSentColor, sent.LastSentZ, sent.ParticleParts != 0, sent.LastSentEmitting,
-                    sent.Rig != null, sent.Props != null, sent.DamageSent);
+                    sent.Rig != null, sent.Props != null, sent.DamageSent, sent.LayerSent);
                 if (sent.Rig != null) {
                     EnemyFrame.WriteRig(writer, sent.RigSent);
                 }
@@ -1531,7 +1549,9 @@ internal sealed partial class EnemySync {
 
     /// <summary>Sus <c>DamageHero</c>, en el orden de su jerarquía (el mismo en todos los PC).</summary>
     private static void FindDamagers(Enemy enemy) {
-        var damagers = enemy.Root.GetComponentsInChildren<DamageHero>(true);
+        // Sin las de las púas que crea: cada una lleva el suyo y su número cambia (5 en un PC y 7 en el otro)
+        var damagers = Array.FindAll(enemy.Root.GetComponentsInChildren<DamageHero>(true),
+            d => !InLocalObject(d.transform, enemy.Root.transform));
         if (damagers.Length == 0) {
             return;
         }
@@ -1731,6 +1751,12 @@ internal sealed partial class EnemySync {
 
                 if (entry.HasDamage) {
                     ApplyDamage(enemy, entry.Damage);
+                }
+
+                // La capa de la raíz que puso la FSM del dueño (dormida, escondida, en pelea): con ella la aguja y el
+                // contacto chocan aquí igual que allí
+                if (entry.HasLayer && enemy.Root.layer != entry.Layer) {
+                    enemy.Root.layer = entry.Layer;
                 }
 
                 // La guardia la pone la FSM del dueño: con ella, un golpe bloqueado tampoco quita vida aquí
@@ -2422,7 +2448,7 @@ internal sealed partial class EnemySync {
         }
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
-                    $"aplicados {_hitsApplied}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, golpes pasados al director {_directorEventsForwarded}, creados por directores seguidos {_directorSpawnsShown}, sobrantes {_directorSpawnsHidden}, muertes recibidas {_deathsReceived}, tomas {_takeovers}, jefes empezados por zona {_rangeStarts}, FSM de marionetas reapagadas {_puppetFsmsStopped}, carpetas encendidas como en el dueño {_ancestorsActivated}, escondidos como en el dueño {_hiddenByOwner}, traspasos viejos descartados {_staleHandovers}, elecciones de la sala avisadas {_choicesSent}, tomadas {_choicesApplied}; sonidos enviados {_soundsSent}, " +
+                    $"aplicados {_hitsApplied}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, golpes pasados al director {_directorEventsForwarded}, avisos a púas enviados {_partEventsSent}, repetidos {_partEventsApplied}, púas rotas avisadas {_localBreaksSent}, rotas aquí {_localBreaksApplied}, creados por directores seguidos {_directorSpawnsShown}, sobrantes {_directorSpawnsHidden}, muertes recibidas {_deathsReceived}, tomas {_takeovers}, jefes empezados por zona {_rangeStarts}, FSM de marionetas reapagadas {_puppetFsmsStopped}, carpetas encendidas como en el dueño {_ancestorsActivated}, escondidos como en el dueño {_hiddenByOwner}, traspasos viejos descartados {_staleHandovers}, elecciones de la sala avisadas {_choicesSent}, tomadas {_choicesApplied}; sonidos enviados {_soundsSent}, " +
                     $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}; de marionetas al dueño {_eventsToOwner}, recibidos {_eventsFromPuppets}; reclamos enviados {_claimsSent}, recibidos {_claimsReceived}; marcas de jefe enviadas {_flagsSent}, puestas {_flagsApplied}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {

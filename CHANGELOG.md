@@ -2,6 +2,23 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.46.0)
+
+- **Fixed: some hits did no damage, and enemies didn't hurt a partner when walked through.** When an enemy hides,
+  evades or comes out of the ground, the game moves it to another physics layer; on a partner's screen it stayed on the
+  old one, so attacks and contact went through it (Lace, skull bugs). Each enemy's layer now travels with it.
+- **Fixed: spine floaters only fired for the player they were chasing.** On the other screens their spines didn't
+  appear or didn't shoot. They now appear, fire and stick in the same place on every screen, and a spine broken by one
+  player also breaks for the others (only the one who broke it gets the quest piece).
+- **Fixed: Bellway station bell.** When a partner paid for the station, it stayed silent on your screen: now the map
+  rises, the floor opens and the Bell Beast can be called there too.
+- **Fixed: the platform lifts of the lava docks** (and the other lifts of the same kind) moved on their own toward each
+  player. A ride now happens on every screen, and the lift no longer runs off to fetch one player while the other is
+  on it or waiting next to it on its floor.
+- **Fixed: stutters when entering a room with breakable scenery.** Finding the room's scenery took up to 90 ms in a
+  single frame; it is now spread over several frames.
+- Network protocol 25 (everyone needs the same version).
+
 ## Unreleased (0.45.0)
 
 - **Enemies switch to the nearest player sooner.** An enemy now changes target after 1.5 s with someone clearly

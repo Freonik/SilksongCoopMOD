@@ -77,6 +77,7 @@ internal sealed partial class EnemySync {
 
     private static bool IsProp(Enemy enemy, GameObject go) {
         if (go == enemy.Root || !go.scene.IsValid() || go.GetComponent<PlayMakerFSM>() != null ||
+            InLocalObject(go.transform, enemy.Transform) ||
             go.GetComponent<HealthManager>() != null || go.GetComponentInParent<HeroController>(true) != null ||
             (go.GetComponent<Renderer>() == null && go.GetComponent<tk2dSpriteAnimator>() == null) ||
             enemy.Animator != null && go == enemy.Animator.gameObject) {

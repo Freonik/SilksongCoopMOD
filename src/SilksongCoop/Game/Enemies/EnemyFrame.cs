@@ -98,6 +98,15 @@ internal static class EnemyFrame {
         public bool HasDamage;
 
         public byte[] Damage;
+
+        /// <summary>
+        /// Lleva la capa de física de su raíz: su FSM la cambia (<c>SetLayer</c>, más de 2000 veces en 236 salas). Lace 1
+        /// duerme en la capa 2 y pasa a la de enemigos al empezar la pelea; las calaveras, al esconderse y salir. En la
+        /// marioneta se quedaba en la de antes y ni la aguja le daba ni hacía daño al atravesarla.
+        /// </summary>
+        public bool HasLayer;
+
+        public byte Layer;
     }
 
     /// <summary>Componentes <c>DamageHero</c> de un enemigo cuyo daño viaja, como mucho.</summary>
@@ -197,19 +206,27 @@ internal static class EnemyFrame {
     /// <summary>Bit del byte de orientación: detrás de las partículas va el daño de cada <c>DamageHero</c> (<see cref="Entry.HasDamage"/>).</summary>
     private const byte DamageBit = 64;
 
+    /// <summary>Bit del byte de orientación: detrás del daño va la capa de física (<see cref="Entry.HasLayer"/>).</summary>
+    private const byte LayerBit = 128;
+
+    /// <summary>Capa más alta de Unity.</summary>
+    private const int MaxLayer = 31;
+
     /// <summary>Z más lejos de la que se acepta (las salas usan unas decenas).</summary>
     public const float MaxZ = 1000f;
 
     /// <param name="color">Color del sprite en RGBA, un byte cada uno (R en el más alto).</param>
     public static void WriteState(PacketWriter writer, uint id, in PlayerSnapshot state, ulong parts, byte guard = 0,
         bool hasLook = false, uint color = 0, float z = 0f, bool hasEmitting = false, ulong emitting = 0, bool hasRig = false,
-        bool hasProps = false, byte[] damage = null) {
+        bool hasProps = false, byte[] damage = null, int layer = -1) {
         var damageCount = Math.Min(MaxDamagers, damage?.Length ?? 0);
+        var hasLayer = layer >= 0 && layer <= MaxLayer;
         writer.WriteUInt(id);
         writer.WriteFloat(state.X);
         writer.WriteFloat(state.Y);
         writer.WriteByte((byte) ((state.FacingRight ? 1 : 0) | (hasLook ? LookBit : 0) | (hasEmitting ? EmitBit : 0) | (hasRig ? RigBit : 0) |
-                                (hasProps ? PropBit : 0) | (state.Visible ? ShownBit : 0) | (damageCount > 0 ? DamageBit : 0)));
+                                (hasProps ? PropBit : 0) | (state.Visible ? ShownBit : 0) | (damageCount > 0 ? DamageBit : 0) |
+                                (hasLayer ? LayerBit : 0)));
         writer.WriteByte(guard);
         writer.WriteByte(state.Extra);
         writer.WriteUShort(state.SpriteId);
@@ -231,6 +248,10 @@ internal static class EnemyFrame {
                 writer.WriteByte(damage[i]);
             }
         }
+
+        if (hasLayer) {
+            writer.WriteByte((byte) layer);
+        }
     }
 
     /// <summary>
@@ -238,7 +259,7 @@ internal static class EnemyFrame {
     /// <see cref="WriteProps"/>): los mensajes se llenan por tamaño, no solo por número.
     /// </summary>
     public static int StateSize(bool hasLook, bool hasEmitting, bool hasRig, in RigState rig, bool hasProps,
-        PropState[] props, int damagers = 0) {
+        PropState[] props, int damagers = 0, bool hasLayer = false) {
         var size = 4 + 4 + 4 + 1 + 1 + 1 + 2 + 1 + 2 + 8;
         if (hasLook) {
             size += 4 + 4;
@@ -251,6 +272,10 @@ internal static class EnemyFrame {
         var damageCount = Math.Min(MaxDamagers, damagers);
         if (damageCount > 0) {
             size += 1 + damageCount;
+        }
+
+        if (hasLayer) {
+            size += 1;
         }
 
         if (hasRig) {
@@ -346,6 +371,14 @@ internal static class EnemyFrame {
                 }
             }
 
+            entry.HasLayer = (facing & LayerBit) != 0;
+            if (entry.HasLayer) {
+                entry.Layer = reader.ReadByte();
+                if (entry.Layer > MaxLayer) {
+                    return false;
+                }
+            }
+
             if (entry.HasRig) {
                 ref var rig = ref entry.Rig;
                 rig.X = reader.ReadFloat();
@@ -385,7 +418,7 @@ internal static class EnemyFrame {
             }
 
             if (!Finite(state.X) || !Finite(state.Y) || state.Rotation >= 36000 || GuardDirection(entry.Guard) > 13 ||
-                (entry.Guard & 0x08) != 0 || (facing & ~(1 | LookBit | EmitBit | RigBit | PropBit | ShownBit | DamageBit)) != 0 ||
+                (entry.Guard & 0x08) != 0 || (facing & ~(1 | LookBit | EmitBit | RigBit | PropBit | ShownBit | DamageBit | LayerBit)) != 0 ||
                 entry.HasLook && (!Finite(entry.Z) || Math.Abs(entry.Z) > MaxZ)) {
                 return false;
             }

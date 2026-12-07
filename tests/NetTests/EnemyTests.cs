@@ -159,6 +159,27 @@ public static partial class Program {
                 bad == 0 ? "aceptó cero DamageHero" : "aceptó un daño fuera de rango");
         }
 
+        // Capa de la raíz (Lace dormida en la 2 y en pelea en la 11), detrás del daño, y un enemigo sin ella
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 3);
+        EnemyFrame.WriteState(writer, 11, looked, 3, 0, damage: new byte[] { 1 }, layer: 2);
+        EnemyFrame.WriteState(writer, 12, looked, 3, 0, layer: 11);
+        EnemyFrame.WriteState(writer, 13, looked, 3);
+        Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries) && entries.Count == 3 &&
+               entries[0].HasLayer && entries[0].Layer == 2 && entries[0].HasDamage && entries[0].Damage[0] == 1 &&
+               entries[1].HasLayer && entries[1].Layer == 11 && !entries[1].HasDamage &&
+               !entries[2].HasLayer && entries[2].Id == 13,
+            "la capa no llegó igual");
+        Assert(EnemyFrame.StateSize(false, false, false, default, false, null, 0, true) ==
+               EnemyFrame.StateSize(false, false, false, default, false, null) + 1, "el tamaño no cuenta la capa");
+
+        // Capa fuera de las 32 de Unity: se descarta el mensaje
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
+        EnemyFrame.WriteState(writer, 11, looked, 3, 0, layer: 11);
+        buffer[writer.Length - 1] = 32;
+        Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries), "aceptó una capa fuera de rango");
+
         // Armazón (cuerpo del Cuarto Coro) detrás de las partículas, y otro enemigo sin él
         writer = NewReviveWriter(buffer);
         EnemyFrame.WriteStatesHeader(writer, 77, 5, 2);

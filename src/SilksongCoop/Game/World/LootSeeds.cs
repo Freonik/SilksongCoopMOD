@@ -260,6 +260,69 @@ internal static class LootSeeds {
         return path.ToString();
     }
 
+    /// <summary>
+    /// La misma ruta que <see cref="RoomPath(Transform)"/>, para recorrer muchos objetos de una vez: el nombre con puesto de
+    /// cada nodo se guarda en <paramref name="parts"/> y los hijos de un padre se cuentan en una sola pasada. Sin esto, cada
+    /// objeto comparaba su nombre con todos sus hermanos: en una sala con cientos de matas de hierba bajo un mismo padre eran
+    /// cientos de miles de nombres en un frame (tirones de 150 ms al repetir lo que rompió el compañero).
+    /// </summary>
+    public static string RoomPath(Transform transform, Dictionary<Transform, string> parts) {
+        if (transform == null) {
+            return string.Empty;
+        }
+
+        var chain = new List<string>(8);
+        for (var node = transform; node != null; node = node.parent) {
+            if (!parts.TryGetValue(node, out var part)) {
+                if (node.parent == null) {
+                    part = node.name;
+                    parts[node] = part;
+                } else {
+                    RankChildren(node.parent, parts);
+                    part = parts[node];
+                }
+            }
+
+            chain.Add(part);
+        }
+
+        var path = new StringBuilder();
+        for (var i = chain.Count - 1; i >= 0; i--) {
+            if (path.Length > 0) {
+                path.Append('/');
+            }
+
+            path.Append(chain[i]);
+        }
+
+        return path.ToString();
+    }
+
+    /// <summary>Los nombres con puesto de todos los hijos de un padre (las mismas reglas que <see cref="NameWithRank"/>).</summary>
+    private static void RankChildren(Transform parent, Dictionary<Transform, string> parts) {
+        var count = parent.childCount;
+        var names = new string[count];
+        var totals = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < count; i++) {
+            var name = parent.GetChild(i).name;
+            names[i] = name;
+            totals[name] = totals.TryGetValue(name, out var total) ? total + 1 : 1;
+        }
+
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < count; i++) {
+            var name = names[i];
+            if (name.IndexOf("(Clone)", StringComparison.Ordinal) >= 0 || totals[name] <= 1) {
+                parts[parent.GetChild(i)] = name;
+                continue;
+            }
+
+            var rank = seen.TryGetValue(name, out var before) ? before : 0;
+            seen[name] = rank + 1;
+            parts[parent.GetChild(i)] = $"{name}[{rank}]";
+        }
+    }
+
     private static string NameWithRank(Transform node) {
         var name = node.name;
         var parent = node.parent;

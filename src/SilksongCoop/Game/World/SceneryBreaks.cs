@@ -40,6 +40,9 @@ internal sealed class SceneryBreaks {
     private const float PendingSeconds = 4f;
     private const float RebuildSeconds = 0.3f;
 
+    /// <summary>Desde cuánto se avisa en el registro de lo que tarda el índice o la repetición de una rotura.</summary>
+    private const long SlowIndexMilliseconds = 15;
+
     /// <summary>Líneas del registro por sala (cortar un campo de hierba son decenas de avisos); el resto, en los contadores.</summary>
     private const int LogPerScene = 24;
 
@@ -168,7 +171,13 @@ internal sealed class SceneryBreaks {
     private GameSession _session;
     private string _scene = string.Empty;
     private bool _mapStale = true;
+
+    /// <summary>Siguiente parte del índice de la sala mientras se arma (ver <see cref="IndexStep"/>).</summary>
+    private int _indexStep;
     private float _lastRebuild = float.NegativeInfinity;
+
+    /// <summary>Nombres con puesto de cada nodo mientras se arma el índice (se vacía al acabar).</summary>
+    private readonly Dictionary<Transform, string> _pathParts = new();
     private int _logged;
 
     static SceneryBreaks() {
@@ -836,6 +845,7 @@ internal sealed class SceneryBreaks {
         Expected.Clear();
         BridgeSides.Clear();
         _mapStale = true;
+        _indexStep = 0;
         _applying = false;
         _scene = string.Empty;
     }
@@ -883,16 +893,25 @@ internal sealed class SceneryBreaks {
         if (scene != _scene) {
             _scene = scene;
             _mapStale = true;
+            _indexStep = 0;
             _logged = 0;
             Expected.Clear();
         }
 
-        if (_pending.Count == 0) {
+        if (_pending.Count == 0 && !_mapStale) {
             return;
         }
 
         var gm = GameManager.instance;
         if (HeroController.instance == null || gm == null || gm.IsInSceneTransition || scene.Length == 0) {
+            return;
+        }
+
+        if (_mapStale) {
+            IndexStep();
+        }
+
+        if (_pending.Count == 0) {
             return;
         }
 
@@ -958,12 +977,15 @@ internal sealed class SceneryBreaks {
         bool done;
         _applying = true;
         var scope = p.Seed != 0 ? LootSeeds.Exact(p.Seed) : default;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         try {
             done = p.Kind.Apply(component, p);
         } finally {
             scope.Dispose();
             _applying = false;
         }
+
+        SlowApply(watch, p.Kind.Short, p.Scene, p.Path);
 
         if (done) {
             _applied[p.Kind.Id]++;
@@ -1704,12 +1726,15 @@ internal sealed class SceneryBreaks {
         p.Tried = true;
         bool done;
         _applying = true;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         try {
             Probe(p.Source, fsm.GameObject != null ? fsm.GameObject.transform.position.z : 0f, null);
             done = p.FsmKind.Apply(fsm, p.Target);
         } finally {
             _applying = false;
         }
+
+        SlowApply(watch, p.FsmKind.Short, p.Scene, p.Path);
 
         if (done) {
             _appliedFsm[p.FsmKind.Id - FsmIdBase]++;
@@ -1720,10 +1745,17 @@ internal sealed class SceneryBreaks {
         return done;
     }
 
+    private static void SlowApply(System.Diagnostics.Stopwatch watch, string what, string scene, string path) {
+        var ms = watch.ElapsedMilliseconds;
+        if (ms >= SlowIndexMilliseconds) {
+            Log.Warn($"Escenario: repetir {what} tardó {ms} ms en {scene}/{path}");
+        }
+    }
+
     private Fsm FindFsm(FsmKind kind, string path, out bool gone) {
         gone = false;
         var key = "F" + kind.Id + "|" + path;
-        if (!_mapStale && _fsmMap.TryGetValue(key, out var found)) {
+        if (_fsmMap.TryGetValue(key, out var found)) {
             if (found != null && found.Fsm != null) {
                 return found.Fsm;
             }
@@ -1732,12 +1764,13 @@ internal sealed class SceneryBreaks {
             return null;
         }
 
+        // Mientras se arma el índice de la sala (un tipo por frame) se espera; después, una falta solo vuelve a mirar las FSM
         var now = Time.unscaledTime;
-        if (!_mapStale && now - _lastRebuild < RebuildSeconds) {
+        if (_mapStale || now - _lastRebuild < RebuildSeconds) {
             return null;
         }
 
-        Rebuild();
+        Reindex(0);
         _lastRebuild = now;
         return _fsmMap.TryGetValue(key, out found) && found != null ? found.Fsm : null;
     }
@@ -1792,7 +1825,7 @@ internal sealed class SceneryBreaks {
     private Component Find(Kind kind, string path, out bool gone) {
         gone = false;
         var key = kind.Id + "|" + path;
-        if (!_mapStale && _map.TryGetValue(key, out var found)) {
+        if (_map.TryGetValue(key, out var found)) {
             if (found != null) {
                 return found;
             }
@@ -1801,50 +1834,103 @@ internal sealed class SceneryBreaks {
             return null;
         }
 
+        // Mientras se arma el índice de la sala se espera; después, una falta solo vuelve a mirar los de este tipo
         var now = Time.unscaledTime;
-        if (!_mapStale && now - _lastRebuild < RebuildSeconds) {
+        if (_mapStale || now - _lastRebuild < RebuildSeconds) {
             return null;
         }
 
-        Rebuild();
+        Reindex(kind.Id);
         _lastRebuild = now;
         return _map.TryGetValue(key, out found) && found != null ? found : null;
     }
 
+    /// <summary>El índice de todo lo compartido del escenario en la sala, de una vez (para las órdenes de prueba).</summary>
     private void Rebuild() {
         _map.Clear();
         _fsmMap.Clear();
         _mapStale = false;
-        if (FsmKinds.Count > 0) {
-            foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-                if (fsm == null || !FsmNames.Contains(fsm.FsmName) || !fsm.gameObject.scene.IsValid() || Coop.IsMirrorCopy(fsm.transform)) {
-                    continue;
-                }
+        _indexStep = 0;
+        for (var part = 0; part <= Kinds.Count; part++) {
+            Reindex(part);
+        }
+    }
 
-                foreach (var kind in FsmKinds) {
-                    if (fsm.Fsm == null || !kind.Is(fsm.Fsm)) {
+    /// <summary>
+    /// Un paso del índice de la sala nueva: las FSM y luego un tipo por frame. Cada tipo es una búsqueda en toda la escena
+    /// de unos 3 ms, y eran unas 25 seguidas en el frame del primer corte que llegaba del compañero (tirones de 80 ms, y de
+    /// hasta 180 ms en el PC del amigo). Repartido, no se nota; lo que llegue mientras tanto espera unos frames.
+    /// </summary>
+    private void IndexStep() {
+        if (_indexStep == 0) {
+            _map.Clear();
+            _fsmMap.Clear();
+        }
+
+        Reindex(_indexStep);
+        _indexStep++;
+        if (_indexStep > Kinds.Count) {
+            _indexStep = 0;
+            _mapStale = false;
+            _lastRebuild = Time.unscaledTime;
+        }
+    }
+
+    /// <summary>
+    /// Añade al índice una parte de lo de la sala: 0, las FSM del escenario; n, el tipo n de <see cref="Kinds"/>. Las rutas
+    /// se arman con los nombres de cada padre contados una sola vez.
+    /// </summary>
+    private void Reindex(int part) {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var count = 0;
+        string what;
+        _pathParts.Clear();
+        if (part == 0) {
+            what = "FSM";
+            if (FsmKinds.Count > 0) {
+                foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+                    if (fsm == null || !FsmNames.Contains(fsm.FsmName) || fsm.Fsm == null || !fsm.gameObject.scene.IsValid() ||
+                        Coop.IsMirrorCopy(fsm.transform)) {
                         continue;
                     }
 
-                    var key = "F" + kind.Id + "|" + LootSeeds.RoomPath(fsm.transform);
-                    if (!_fsmMap.ContainsKey(key)) {
-                        _fsmMap[key] = fsm;
+                    string path = null;
+                    foreach (var kind in FsmKinds) {
+                        if (!kind.Is(fsm.Fsm)) {
+                            continue;
+                        }
+
+                        path ??= LootSeeds.RoomPath(fsm.transform, _pathParts);
+                        var key = "F" + kind.Id + "|" + path;
+                        if (!_fsmMap.ContainsKey(key)) {
+                            _fsmMap[key] = fsm;
+                            count++;
+                        }
                     }
                 }
             }
-        }
-
-        foreach (var kind in Kinds) {
+        } else if (part >= 1 && part <= Kinds.Count) {
+            var kind = Kinds[part - 1];
+            what = kind.Name;
             foreach (var obj in Object.FindObjectsByType(kind.Type, FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 if (obj is not Component c || c == null || !c.gameObject.scene.IsValid() || Coop.IsMirrorCopy(c.transform)) {
                     continue;
                 }
 
-                var key = kind.Id + "|" + LootSeeds.RoomPath(c.transform);
+                var key = kind.Id + "|" + LootSeeds.RoomPath(c.transform, _pathParts);
                 if (!_map.ContainsKey(key)) {
                     _map[key] = c;
+                    count++;
                 }
             }
+        } else {
+            return;
+        }
+
+        _pathParts.Clear();
+        var ms = watch.ElapsedMilliseconds;
+        if (ms >= SlowIndexMilliseconds) {
+            Log.Warn($"Escenario: índice de {what} en {ms} ms ({count} nuevos, {_scene})");
         }
     }
 

@@ -601,12 +601,13 @@ internal sealed partial class RoomRecheck {
                 continue;
             }
 
-            // Una máquina de peaje que guarda en un dato del mundo (la de los tubos de la Ciudadela) y que pagó un compañero
-            // de la sala: se abre con su animación, como en su PC; volver a empezarla la apagaba y abría el tubo de golpe
-            if (_changedHere.Contains(field) && fsm.FsmName == "Unlock Behaviour" && fsm.Fsm.GetState("Retract Animation") != null &&
-                fsm.ActiveStateName is "Inert" or "Prompt") {
-                Log.Info($"{fsm.gameObject.name}: {field} lo pagó un compañero en esta sala, aquí se abre con su animación");
-                fsm.SetState("Retract Animation");
+            // Una máquina de peaje que guarda en un dato del mundo (la de los tubos de la Ciudadela, la campana de una
+            // estación de Bellway) y que pagó un compañero: se abre con su animación, como en su PC. Volver a empezarla
+            // apagaba la de la Ciudadela y abría el tubo de golpe; la de Bellway es un NPC y se quedaba sin sonar
+            var opening = TollMachineOpening(fsm);
+            if (opening != null && fsm.ActiveStateName is "Inert" or "Prompt") {
+                Log.Info($"{fsm.gameObject.name}: {field} lo pagó un compañero, aquí se abre con su animación ({opening})");
+                fsm.SetState(opening);
                 _rechecked++;
                 continue;
             }
@@ -1007,13 +1008,36 @@ internal sealed partial class RoomRecheck {
     /// seguía cerrada y se podía volver a pagar. Al cambiar el dato se abre con su animación (o como al cargar la sala).
     /// </summary>
     private static bool ReadTollMachine(PlayMakerFSM fsm, List<string> reads) {
-        if (fsm.FsmName != "Unlock Behaviour" || fsm.Fsm.GetState("Retract Animation") == null ||
-            fsm.FsmVariables.FindFsmString("Unlocked PD Bool")?.Value is not { Length: > 0 } field) {
+        if (TollMachineOpening(fsm) == null) {
+            return false;
+        }
+
+        var variable = fsm.FsmVariables.FindFsmString("Unlocked PD Bool") ?? fsm.FsmVariables.FindFsmString("Pickup PlayerData Bool");
+        if (variable?.Value is not { Length: > 0 } field) {
             return false;
         }
 
         reads.Add(field);
         return true;
+    }
+
+    /// <summary>
+    /// El estado con el que se abre una máquina de peaje («Unlock Behaviour»): «Retract Animation» en las de los tubos de la
+    /// Ciudadela y «Sequence Animation» en las de las estaciones de Bellway («Pickup PlayerData Bool», como
+    /// «UnlockedDocksStation»: sube el mapa, abre el suelo y deja llamar a la Bestia Campana). null si no es una.
+    /// </summary>
+    private static string TollMachineOpening(PlayMakerFSM fsm) {
+        if (fsm.FsmName != "Unlock Behaviour") {
+            return null;
+        }
+
+        if (fsm.Fsm.GetState("Retract Animation") != null) {
+            return "Retract Animation";
+        }
+
+        return fsm.Fsm.GetState("Sequence Animation") != null && fsm.FsmVariables.FindFsmString("Pickup PlayerData Bool") != null
+            ? "Sequence Animation"
+            : null;
     }
 
     /// <summary>

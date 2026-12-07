@@ -386,6 +386,7 @@ internal sealed partial class PlayerSync {
         var z = heroReady ? _hero.transform.position.z : 0f;
         _sampled.Clear();
         PartnerNeedolin.BeginFrame();
+        SilksongCoop.Game.World.MinesLiftSync.BeginFrame();
         foreach (var remote in _remotes.Values) {
             var sameScene = heroReady && _localScene.Length > 0 && remote.Player.Scene == _localScene;
             if (!sameScene) {
@@ -422,6 +423,7 @@ internal sealed partial class PlayerSync {
             }
 
             if (state.Visible) {
+                SilksongCoop.Game.World.MinesLiftSync.AddPartner(remote.Avatar.Position);
                 _grass.Touch(remote.Player.Id, remote.Avatar.Position);
                 _platforms.Touch(remote.Player.Id, remote.Avatar.Root != null ? remote.Avatar.Root.transform : null);
                 _darknessPartners.Add(remote.Avatar.Position);

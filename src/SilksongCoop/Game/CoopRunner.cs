@@ -85,6 +85,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public RumbleSync Rumble { get; } = new();
     public LiftSync Lifts { get; } = new();
     public ManualLiftSync ManualLifts { get; } = new();
+    public MinesLiftSync MinesLifts { get; } = new();
     public CrankPlatSync Cranks { get; } = new();
     public NonLethalRespawnSync NonLethal { get; } = new();
     public Enemies.PartnerBindAwareness BindAwareness { get; } = new();
@@ -290,6 +291,7 @@ internal sealed class CoopRunner : MonoBehaviour {
 
         try {
             ManualLiftSync.Install(harmony);
+            MinesLiftSync.Install(harmony);
             RingChainSync.Install(harmony);
             RingSlideSync.Install(harmony);
             RingRideSync.Install(harmony);
@@ -777,6 +779,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Rumble.Detach();
         Lifts.Detach();
         ManualLifts.Detach();
+        MinesLifts.Detach();
         Cranks.Detach();
         NonLethal.Detach();
         BindAwareness.Detach();
@@ -863,6 +866,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Rumble.Attach(session);
         Lifts.Attach(session);
         ManualLifts.Attach(session);
+        MinesLifts.Attach(session);
         Cranks.Attach(session);
         NonLethal.Attach(session);
         BindAwareness.Attach(session);
@@ -1049,6 +1053,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             Map.LateUpdate();
         } catch (Exception e) {
             Log.Error("Los compañeros en el mapa", e);
+        }
+
+        try {
+            MinesLifts.Update(scene);
+        } catch (Exception e) {
+            Log.Error("Los ascensores de plataforma", e);
         }
 
         try {
