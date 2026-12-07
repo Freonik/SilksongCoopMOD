@@ -161,6 +161,7 @@
   "Couldn't travel": "無法前往",
   "Host's world": "房主的世界",
   "A partner": "一名同伴",
+  "A partner already bought it": "同伴已經買下了",
   "{0} opened a lock: what they used is used up for you too": "{0} 打開了一把鎖：對方用掉的東西，你的也一並用掉",
   "Your key was used up: a partner already opened that lock": "你的鑰匙已被用掉：同伴已打開了那把鎖",
   "Reward for \"{0}\"": "「{0}」的獎勵",

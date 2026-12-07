@@ -161,6 +161,7 @@
   "Couldn't travel": "이동할 수 없습니다",
   "Host's world": "호스트의 월드",
   "A partner": "파트너",
+  "A partner already bought it": "파트너가 이미 구매했습니다",
   "{0} opened a lock: what they used is used up for you too": "{0}님이 자물쇠를 열었습니다: 사용한 것이 당신에게서도 소모됩니다",
   "Your key was used up: a partner already opened that lock": "열쇠가 소모되었습니다: 파트너가 이미 그 자물쇠를 열었습니다",
   "Reward for \"{0}\"": "“{0}” 보상",

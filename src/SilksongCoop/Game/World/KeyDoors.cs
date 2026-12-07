@@ -42,6 +42,7 @@ internal sealed class KeyDoors {
     private const float WatchDelay = 0.5f;
 
     private static readonly FieldInfo IsActivatedField = AccessTools.Field(typeof(ItemReceptacle), "isActivated");
+    private static readonly FieldInfo YesNoOpenedField = AccessTools.Field(typeof(ItemReceptacle), "yesNoOpened");
     private static readonly FieldInfo RequiredItemField = AccessTools.Field(typeof(ItemReceptacle), "requiredItem");
     private static readonly FieldInfo RequiredCountField = AccessTools.Field(typeof(ItemReceptacle), "requiredItemCount");
     private static readonly FieldInfo UnlockField = AccessTools.Field(typeof(ItemReceptacle), "unlock");
@@ -58,6 +59,17 @@ internal sealed class KeyDoors {
     private string _scene = string.Empty;
     private readonly List<(ItemReceptacle Receptacle, Action Handler)> _watched = new();
     private bool _replaying;
+
+    /// <summary>Cerraduras que abrió un compañero mientras aquí estaba abierto su «¿usar…?»: se abren al cerrarse el cuadro.</summary>
+    private readonly List<(string Path, string Who)> _waitingReplays = new();
+
+    /// <summary>
+    /// Cuándo se cerró el cuadro para abrir lo que esperaba. Se deja pasar un segundo: el «No» del juego (que vuelve a
+    /// permitir usar la cerradura) llega al acabar la animación de cierre, y abrirla antes dejaba la cerradura usable.
+    /// </summary>
+    private float _replayAt = float.MaxValue;
+
+    private const float ReplayAfterPromptSeconds = 1f;
     private float _watchAt = float.MaxValue;
     private float _nextReconcile;
 
@@ -100,6 +112,7 @@ internal sealed class KeyDoors {
     public void Update(string scene) {
         if (scene != _scene) {
             Unwatch();
+            _waitingReplays.Clear();
             _scene = scene;
             // Medio segundo después de cargar: cada cerradura ya miró en su Start si estaba abierta
             _watchAt = scene.Length > 0 ? Time.unscaledTime + WatchDelay : float.MaxValue;
@@ -108,6 +121,15 @@ internal sealed class KeyDoors {
         if (Time.unscaledTime >= _watchAt) {
             _watchAt = float.MaxValue;
             Watch();
+        }
+
+        if (_waitingReplays.Count > 0 && !YesNoPrompt.IsOpen() && Time.unscaledTime >= _replayAt) {
+            _replayAt = float.MaxValue;
+            var waiting = _waitingReplays.ToArray();
+            _waitingReplays.Clear();
+            foreach (var (path, who) in waiting) {
+                Replay(path, who);
+            }
         }
 
         if (_session != null && _session.IsHost && Time.unscaledTime >= _nextReconcile) {
@@ -240,6 +262,18 @@ internal sealed class KeyDoors {
         }
 
         if (IsActivatedField?.GetValue(receptacle) is true) {
+            return;
+        }
+
+        // El jugador de aquí tiene abierto el «¿usar…?» de esta misma cerradura: con un «Sí» gastaría su objeto en una
+        // puerta ya abierta. Se cierra como un «No» y se abre cuando el cuadro termina de cerrarse
+        if (YesNoOpenedField?.GetValue(receptacle) is true && YesNoPrompt.IsOpen()) {
+            YesNoPrompt.CloseAsNo($"Cerradura {_scene}/{path}");
+            _replayAt = Time.unscaledTime + ReplayAfterPromptSeconds;
+            if (!_waitingReplays.Contains((path, who))) {
+                _waitingReplays.Add((path, who));
+            }
+
             return;
         }
 

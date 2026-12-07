@@ -268,6 +268,12 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         try {
+            SilksongCoop.Game.World.ShopSold.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Las tiendas con lo ya comprado (con la tienda abierta se podría pagar otra vez lo del mundo)", e);
+        }
+
+        try {
             PartnerVibration.Install(harmony);
         } catch (Exception e) {
             Log.Error("La vibración de cada jugador (los golpes de los compañeros pueden hacer vibrar el mando)", e);

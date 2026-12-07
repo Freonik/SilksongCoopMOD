@@ -33,6 +33,18 @@
 - **Fixed: traps, falling or crumbling platforms and breaking bridges only moved on the PC of whoever triggered
   them.** Now they animate on every PC at the same time.
 - **Fixed: after breaking the threads of a bell shrine, they were still there on the other PC.**
+- **Fixed: benches you pay for each time you sit only flipped over on the PC of whoever paid**, and on the other one
+  their partner sat in mid-air. Now they flip on every PC, you see your partner sitting, and they turn back into a toll
+  machine at the same time. While one is open, another player can sit on it too. Bell benches you buy once already
+  opened for everyone.
+- **Fixed: after paying for a travel tube, it stayed closed on your partner's PC** and they could pay for it again. Now
+  it opens with its animation on every PC.
+- **Fixed: if two players had the "pay?" prompt of a bench or tube, or the "use key?" prompt of a lock, open at the same
+  time, the second one paid again for something already open.** Now, when one pays, the other's prompt closes without
+  charging them, they get control back and see it open.
+- **With a shop open, you can no longer pay for a world item a partner just bought** (like Bellhart furniture): you get
+  the notice "A partner already bought it".
+- **Fixed: a bridge your partner broke vanished at once on your PC** instead of collapsing.
 - **Fixed: when your partner broke the silk vines covering the Bell Beast, they were still there on your PC** even
   though the fight started. Now they break on both and the fight starts with its title on both.
 - **Fixed: trap wires (the ones that set off a trap when touched or cut) only went off on the PC of whoever touched

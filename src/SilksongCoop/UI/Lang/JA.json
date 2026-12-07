@@ -161,6 +161,7 @@
  "Couldn't travel": "移動できませんでした",
  "Host's world": "ホストのワールド",
  "A partner": "パートナー",
+ "A partner already bought it": "仲間がすでに購入しました",
  "{0} opened a lock: what they used is used up for you too": "{0}が鍵を開けました：使われたものはあなたの分も消費されます",
  "Your key was used up: a partner already opened that lock": "鍵が使われました：パートナーがすでにその鍵を開けました",
  "Reward for \"{0}\"": "「{0}」の報酬",

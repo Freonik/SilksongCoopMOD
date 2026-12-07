@@ -1193,6 +1193,62 @@ internal sealed class SceneryBreaks {
             }
         });
 
+        // Bancos de peaje del Almacén (FSM «Behaviour (special)»: Confirm → Flip to Bench → Fade Bench Up → Wait For Sit,
+        // On Bench al sentarse, Timer al levantarse y Flip To Toll). Se paga cada vez y solo lo paga quien se sienta; en el
+        // otro PC seguía la máquina de peaje y el compañero se sentaba en el aire. Lo manda solo el PC que pagó: 1 = se da
+        // la vuelta, 2 = se sienta, 0 = vuelve a ser peaje. Mientras está abierto, otro jugador de la sala también puede
+        // sentarse en él, como en un banco normal
+        AddFsm(new FsmKind {
+            Fsm = "Behaviour (special)", Short = "banco de peaje",
+            Matches = fsm => HasStates(fsm, "Flip to Bench", "Fade Bench Up", "Wait For Sit", "On Bench", "Flip To Toll"),
+            Watch = (fsm, state) => {
+                switch (state.Name) {
+                    case "Flip to Bench" when PreviousName(fsm) == "Confirm":
+                        PaidTollBenches.Add(fsm);
+                        return true;
+                    case "On Bench":
+                        // Sentarse en un banco que abrió otro también lo hace de este PC (manda él cuando se levante)
+                        PaidTollBenches.Add(fsm);
+                        return true;
+                    case "Flip To Toll":
+                        return PaidTollBenches.Remove(fsm);
+                    default:
+                        return false;
+                }
+            },
+            Target = (_, state) => state.Name switch { "Flip to Bench" => 1, "On Bench" => 2, _ => 0 },
+            Reached = (fsm, target) => target switch {
+                1 => ActiveName(fsm) is not ("Inert" or "Init" or "Confirm" or "Inspect" or "End Interaction"),
+                2 => ActiveName(fsm) is "On Bench" or "Start Sitting",
+                _ => ActiveName(fsm) is "Flip To Toll" or "Inert"
+            },
+            Apply = (fsm, target) => {
+                var current = ActiveName(fsm);
+                if (current is "Init" || PaidTollBenches.Contains(fsm)) {
+                    // Sin cargar todavía, o el jugador de aquí está sentado en él: manda este PC
+                    return current is not "Init";
+                }
+
+                switch (target) {
+                    case 1 when current is "Inert" or "Confirm" or "Inspect" or "End Interaction" or "Flip To Toll":
+                        fsm.SetState("Flip to Bench");
+                        break;
+                    case 2 when current is "Flip to Bench" or "Fade Bench Up" or "Wait For Sit" or "Timer":
+                        fsm.SetState("On Bench");
+                        break;
+                    case 2 when current is not ("On Bench" or "Start Sitting"):
+                        // Ya se había dado la vuelta otra vez aquí: aparece con el compañero sentado, como al cargar la sala
+                        fsm.SetState("Start Sitting");
+                        break;
+                    case 0 when current is "On Bench" or "Start Sitting" or "Timer" or "Wait For Sit" or "Fade Bench Up":
+                        fsm.SetState("Flip To Toll");
+                        break;
+                }
+
+                return true;
+            }
+        });
+
         // Rocas con rosarios (FSM «Geo Rock», componente GeoRock): cada golpe sacude y suelta rosarios; al último se rompe
         // («Destroy»). En el otro PC: el golpe se repite con su sacudida y la rotura va por «Heavy Break» (→ «Destroy»), que
         // no mira de qué lado está la Hornet local.
@@ -1539,6 +1595,15 @@ internal sealed class SceneryBreaks {
 
     private static FsmKind FsmKindById(byte id) => id >= FsmIdBase && id - FsmIdBase < FsmKinds.Count ? FsmKinds[id - FsmIdBase] : null;
 
+    /// <summary>
+    /// Cuándo se repitió aquí por última vez una FSM de escenario de otro PC (un puente que se rompe, una plataforma que cae).
+    /// <see cref="RoomRecheck"/> no vuelve a mirar como al cargar la sala lo que guarda ese cambio mientras se anima.
+    /// </summary>
+    internal static float LastFsmRepeat { get; private set; } = float.NegativeInfinity;
+
+    /// <summary>Bancos de peaje del Almacén que abrió (pagó) o en los que se sentó el jugador de este PC: los manda él.</summary>
+    private static readonly HashSet<Fsm> PaidTollBenches = new();
+
     private static void Expect(Fsm fsm) => Expected[fsm] = Time.unscaledTime + ExpectSeconds;
 
     private static bool ConsumeExpected(Fsm fsm) {
@@ -1648,6 +1713,7 @@ internal sealed class SceneryBreaks {
 
         if (done) {
             _appliedFsm[p.FsmKind.Id - FsmIdBase]++;
+            LastFsmRepeat = Time.unscaledTime;
             Note($"Escenario: {p.FsmKind.Short} ({p.FsmKind.Fsm} → {p.Target}) se repite aquí en {p.Scene}/{p.Path}");
         }
 

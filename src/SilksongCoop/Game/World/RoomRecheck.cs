@@ -152,6 +152,12 @@ internal sealed partial class RoomRecheck {
             return;
         }
 
+        if (_pending.Count + _pendingItems.Count == 0) {
+            _closedPrompt = null;
+        } else {
+            CloseSoldPrompt();
+        }
+
         if (_pending.Count + _pendingItems.Count + _pendingInts.Count == 0 || !CanRecheck()) {
             return;
         }
@@ -279,6 +285,45 @@ internal sealed partial class RoomRecheck {
         }
 
         return null;
+    }
+
+    /// <summary>La máquina de peaje cuyo cuadro de pago ya se cerró aquí (una vez por compra del compañero).</summary>
+    private PlayMakerFSM _closedPrompt;
+
+    /// <summary>
+    /// Un compañero acaba de pagar una máquina de peaje (banco con campana, tubo de viaje) mientras el jugador de aquí tiene
+    /// abierto el cuadro de pago de la misma: se cierra como un «No». El cobro lo hace el propio cuadro al decir «Sí», así
+    /// que sin esto se pagaba dos veces lo mismo. La máquina va enseguida a «Retract Animation», que devuelve el mando y
+    /// abre lo suyo con su animación: por el «No» volvía a «Inert», leía el dato ya puesto y se apagaba sin abrir el tubo.
+    /// </summary>
+    private void CloseSoldPrompt() {
+        foreach (var fsm in All<PlayMakerFSM>()) {
+            if (fsm == _closedPrompt || fsm.FsmName != "Unlock Behaviour" || fsm.ActiveStateName != "Prompt" || !InGameScene(fsm) ||
+                fsm.Fsm.GetState("Retract Animation") == null) {
+                continue;
+            }
+
+            var sold = fsm.FsmVariables.FindFsmString("Unlocked PD Bool")?.Value is { Length: > 0 } field && _pending.Contains(field);
+            if (!sold && fsm.TryGetComponent<PersistentBoolItem>(out var item)) {
+                sold = _pendingItems.Contains(item.GetId());
+            }
+
+            if (!sold) {
+                continue;
+            }
+
+            _closedPrompt = fsm;
+            YesNoPrompt.CloseAsNo(fsm.gameObject.name);
+            try {
+                fsm.SetState("Retract Animation");
+                _rechecked++;
+                Log.Info($"{fsm.gameObject.name}: se abre con su animación");
+            } catch (Exception e) {
+                Log.Warn($"{fsm.gameObject.name}: no se pudo abrir: {e.GetType().Name}: {e.Message}");
+            }
+
+            return;
+        }
     }
 
     private void OnRemoteSceneChange(string scene, string id) {
@@ -531,6 +576,16 @@ internal sealed partial class RoomRecheck {
 
     private void Recheck(string field) {
         RecheckLevers(field);
+
+        // Lo rompió un compañero que está en esta sala y aquí ya se está animando (el puente roto marca
+        // «fixerBridgeBroken» al empezar a caer): en su PC nada se vuelve a mirar hasta volver a entrar, y hacerlo aquí
+        // apagaba el puente a los 50 ms de empezar a romperse y sacaba sus restos de golpe
+        if (_changedHere.Contains(field) && Time.unscaledTime - SceneryBreaks.LastFsmRepeat < LiveSceneryWindow) {
+            Log.Info($"{field}: lo cambió un compañero en esta sala mientras se rompía algo; se queda como en su PC hasta " +
+                     "volver a entrar");
+            return;
+        }
+
         if (_toggles.TryGetValue(field, out var toggles)) {
             foreach (var toggle in toggles) {
                 RecheckToggle(field, toggle);
@@ -543,6 +598,16 @@ internal sealed partial class RoomRecheck {
 
         foreach (var fsm in fsms) {
             if (fsm == null || !fsm.enabled || !fsm.gameObject.activeInHierarchy || fsm.Fsm == null) {
+                continue;
+            }
+
+            // Una máquina de peaje que guarda en un dato del mundo (la de los tubos de la Ciudadela) y que pagó un compañero
+            // de la sala: se abre con su animación, como en su PC; volver a empezarla la apagaba y abría el tubo de golpe
+            if (_changedHere.Contains(field) && fsm.FsmName == "Unlock Behaviour" && fsm.Fsm.GetState("Retract Animation") != null &&
+                fsm.ActiveStateName is "Inert" or "Prompt") {
+                Log.Info($"{fsm.gameObject.name}: {field} lo pagó un compañero en esta sala, aquí se abre con su animación");
+                fsm.SetState("Retract Animation");
+                _rechecked++;
                 continue;
             }
 
@@ -568,6 +633,9 @@ internal sealed partial class RoomRecheck {
             }
         }
     }
+
+    /// <summary>Segundos tras repetir una FSM de escenario en que un cambio guardado del compañero de la sala no se vuelve a mirar.</summary>
+    private const float LiveSceneryWindow = 3f;
 
     private void RecheckToggle(string field, Toggle toggle) {
         if (toggle.Component == null) {
@@ -913,7 +981,7 @@ internal sealed partial class RoomRecheck {
             }
 
             reads.Clear();
-            if (!ReadStart(fsm, reads)) {
+            if (!ReadStart(fsm, reads) && !ReadTollMachine(fsm, reads)) {
                 continue;
             }
 
@@ -931,6 +999,21 @@ internal sealed partial class RoomRecheck {
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Máquina de peaje que guarda en un dato del mundo (FSM «Unlock Behaviour» con «Unlocked PD Bool», la de los tubos de la
+    /// Ciudadela). <see cref="ReadStart"/> no la toma porque abierta llama al método del tubo; sin esto, en el compañero
+    /// seguía cerrada y se podía volver a pagar. Al cambiar el dato se abre con su animación (o como al cargar la sala).
+    /// </summary>
+    private static bool ReadTollMachine(PlayMakerFSM fsm, List<string> reads) {
+        if (fsm.FsmName != "Unlock Behaviour" || fsm.Fsm.GetState("Retract Animation") == null ||
+            fsm.FsmVariables.FindFsmString("Unlocked PD Bool")?.Value is not { Length: > 0 } field) {
+            return false;
+        }
+
+        reads.Add(field);
+        return true;
     }
 
     /// <summary>

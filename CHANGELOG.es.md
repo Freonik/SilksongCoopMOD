@@ -31,6 +31,18 @@
 - **Arreglado: las trampas, las plataformas que caen o se desmoronan y los puentes que se rompen solo se movían en el
   PC de quien los activaba.** Ahora se animan en todos a la vez.
 - **Arreglado: al romper los hilos de un santuario de campana, en el otro PC seguían ahí.**
+- **Arreglado: los bancos que se pagan cada vez para sentarse solo se daban la vuelta en el PC de quien pagaba**, y en el
+  otro su compañero se sentaba en el aire. Ahora se dan la vuelta en todos, se ve al compañero sentado y vuelven a ser
+  máquina de peaje a la vez. Mientras está abierto, otro jugador también puede sentarse. Los bancos con campana que se
+  compran una vez ya se abrían para todos.
+- **Arreglado: al pagar un tubo de viaje, en el PC del compañero seguía cerrado** y podía volver a pagarlo. Ahora se abre
+  con su animación en todos.
+- **Arreglado: si dos jugadores tenían abierto a la vez el «¿pagar?» de un banco o un tubo, o el «¿usar llave?» de una
+  cerradura, el segundo pagaba otra vez lo que ya estaba abierto.** Ahora, cuando uno paga, al otro se le cierra el cuadro
+  sin cobrarle, recupera el control y lo ve abrirse.
+- **Con la tienda abierta ya no se puede pagar lo del mundo que acaba de comprar un compañero** (como los muebles de
+  Bellhart): sale el aviso «Un compañero ya lo compró».
+- **Arreglado: un puente que rompía tu compañero desaparecía de golpe en tu PC** en vez de caer.
 - **Arreglado: cuando tu compañero rompía las lianas de seda que tapan a la Bestia Campana, en tu PC seguían ahí** aunque
   la pelea empezaba. Ahora se rompen en los dos y la pelea empieza con su título en los dos.
 - **Arreglado: los cables trampa (los que sueltan una trampa al tocarlos o cortarlos) solo saltaban en el PC de quien

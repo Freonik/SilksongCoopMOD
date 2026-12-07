@@ -161,6 +161,7 @@
  "Couldn't travel": "Не удалось отправиться",
  "Host's world": "Мир хоста",
  "A partner": "Напарник",
+ "A partner already bought it": "Напарник уже это купил",
  "{0} opened a lock: what they used is used up for you too": "{0} открыл замок: то, что он использовал, потрачено и у тебя",
  "Your key was used up: a partner already opened that lock": "Твой ключ потрачен: напарник уже открыл этот замок",
  "Reward for \"{0}\"": "Награда за «{0}»",
