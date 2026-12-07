@@ -26,7 +26,7 @@ namespace SilksongCoop.UI;
 /// entra en él sin pasar por «Iniciar partida». Las partidas normales del juego nunca se tocan.
 /// </para>
 /// </summary>
-internal sealed class MultiplayerMenu : GameStyledMenu {
+internal sealed partial class MultiplayerMenu : GameStyledMenu {
     public static MultiplayerMenu Instance { get; private set; }
 
     private const int StartPage = 0;
@@ -318,6 +318,7 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
 
         BuildReportPage(ReportPage);
         BuildLobbyPages();
+        BuildBackupPages();
         ShowPage(StartPage, instant: true);
     }
 
@@ -568,6 +569,8 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
             ShowPage(HostPage);
         } else if (CurrentPage is FriendsPage or RecentPage) {
             ShowPage(JoinPage);
+        } else if (BackupsBack()) {
+            // Las páginas de copias vuelven a la anterior de las suyas
         } else {
             ShowPage(StartPage);
         }
@@ -660,11 +663,39 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
 
         foreach (var world in worlds) {
             var captured = world;
-            var row = AddRow(_worldList, "World-" + world.Id, 84, 20);
-            AddButton(row, DescribeWorld(world), () => HostWorld(captured), 30, 1150);
-            AddButton(row, Lang.T("Borrar", "Delete"), () => AskDelete(captured), 30, 260);
+            // El juego devolvía la letra de estos botones a 45 al mostrarlos y el nombre del mundo, más ancho que su botón,
+            // se montaba sobre «Copias»: letra fija y anchos que no se encogen
+            var row = AddRow(_worldList, "World-" + world.Id, 84, 60);
+            FixRowButton(AddButton(row, DescribeWorld(world), () => HostWorld(captured), WorldRowFontSize, 860), 860);
+            FixRowButton(AddButton(row, Lang.T("Copias", "Backups"), () => OpenBackups(captured), WorldRowFontSize, 190), 190);
+            FixRowButton(AddButton(row, Lang.T("Borrar", "Delete"), () => AskDelete(captured), WorldRowFontSize, 170), 170);
         }
     }
+
+    /// <summary>Botón de una fila de mundos: con su letra y un ancho que el diseño no reduce.</summary>
+    private static void FixRowButton(MenuButton button, float width) {
+        if (button == null) {
+            return;
+        }
+
+        // Es el que devuelve el botón al tamaño de letra del juego cada vez que se muestra
+        foreach (var scaler in button.GetComponentsInChildren<ChangeTextFontScaleOnHandHeld>(true)) {
+            DestroyImmediate(scaler);
+        }
+
+        var label = button.GetComponentInChildren<Text>(true);
+        if (label != null) {
+            label.fontSize = WorldRowFontSize;
+        }
+
+        var element = button.GetComponent<LayoutElement>();
+        if (element != null) {
+            element.minWidth = width;
+            element.preferredWidth = width;
+        }
+    }
+
+    private const int WorldRowFontSize = 34;
 
     private static string DescribeWorld(CoopWorldInfo world) {
         var text = world.Name;

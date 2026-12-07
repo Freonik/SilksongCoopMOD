@@ -60,6 +60,12 @@ internal static class HeroOwnership {
 
     // Parches pendientes y hechos
     private static readonly Queue<Type> PendingTypes = new();
+
+    /// <summary>
+    /// Métodos de los tipos ya abiertos, por mirar y vigilar de uno en uno: el tiempo se comprueba tras cada método y no
+    /// tras cada tipo, porque uno grande (el de Hornet) vigilaba decenas de una vez y daba un parón de más de 1 s al entrar.
+    /// </summary>
+    private static readonly Queue<MethodInfo> PendingMethods = new();
     private static readonly HashSet<Type> SeenTypes = new();
     private static readonly HashSet<MethodBase> PatchedMethods = new();
     private static readonly Dictionary<MethodBase, bool> SpawnMemo = new();
@@ -230,6 +236,7 @@ internal static class HeroOwnership {
         }
 
         _hero = hero;
+        ForgetOwnedCache();
         Clear();
         if (hero != null) {
             EnqueueTypesOf(hero.gameObject);
@@ -238,6 +245,7 @@ internal static class HeroOwnership {
 
     public static void Clear() {
         OwnedSet.Clear();
+        ForgetOwnedCache();
         Owned.Clear();
         _depth = 0;
     }
@@ -253,6 +261,7 @@ internal static class HeroOwnership {
             if (root.GameObject == null || !root.GameObject.activeInHierarchy && !IsUnderHero(root.Transform)) {
                 if (root.Transform != null) {
                     OwnedSet.Remove(root.Transform);
+                    ForgetOwnedCache();
                 }
 
                 Owned.RemoveAt(i);
@@ -279,19 +288,49 @@ internal static class HeroOwnership {
         return false;
     }
 
+    /// <summary>
+    /// Respuestas de <see cref="IsOwned"/> en este cuadro, por objeto. Cada FSM activa lo pregunta hasta cinco veces por
+    /// cuadro (entrar, Update, FixedUpdate, LateUpdate, salir) y subir por sus padres cada vez costaba milisegundos en las
+    /// salas con muchos enemigos y escenario. Se vacía en cada cuadro y cuando cambia lo que es de Hornet.
+    /// </summary>
+    private static readonly Dictionary<int, bool> OwnedCache = new();
+
+    private static int _ownedCacheFrame = -1;
+    private static bool _heroAlive;
+
+    private static void ForgetOwnedCache() {
+        OwnedCache.Clear();
+        _ownedCacheFrame = -1;
+    }
+
     /// <summary>Si un transform cuelga de Hornet o de algo que ella creó.</summary>
     public static bool IsOwned(Transform t) {
-        if (_hero == null) {
+        var frame = Time.frameCount;
+        if (frame != _ownedCacheFrame) {
+            OwnedCache.Clear();
+            _ownedCacheFrame = frame;
+            _heroAlive = _hero != null;
+        }
+
+        if (!_heroAlive || t is null) {
             return false;
         }
 
-        for (var x = t; x != null; x = x.parent) {
-            if (x == _hero || OwnedSet.Contains(x)) {
-                return true;
+        var id = t.GetInstanceID();
+        if (OwnedCache.TryGetValue(id, out var cached)) {
+            return cached;
+        }
+
+        var owned = false;
+        for (var x = t; x is not null; x = x.parent) {
+            if (ReferenceEquals(x, _hero) || OwnedSet.Contains(x)) {
+                owned = true;
+                break;
             }
         }
 
-        return false;
+        OwnedCache[id] = owned;
+        return owned;
     }
 
     /// <summary>Raíz (Hornet o creada) de la que cuelga un transform, o null.</summary>
@@ -346,6 +385,7 @@ internal static class HeroOwnership {
         _nextId = (ushort) (_nextId == ushort.MaxValue ? 1 : _nextId + 1);
         Owned.Add(root);
         OwnedSet.Add(t);
+        ForgetOwnedCache();
         EnqueueTypesOf(go);
     }
 
@@ -565,7 +605,7 @@ internal static class HeroOwnership {
             Log.Info($"Propiedad de Hornet: {_touchPatched} avisos de contacto vigilados");
         }
 
-        if (PendingTypes.Count == 0) {
+        if (PendingTypes.Count == 0 && PendingMethods.Count == 0) {
             if (!_announcedDrain) {
                 _announcedDrain = true;
                 Log.Info($"Propiedad de Hornet: {SeenTypes.Count} tipos revisados, {_patchedCount} métodos que crean algo vigilados");
@@ -574,51 +614,68 @@ internal static class HeroOwnership {
             return;
         }
 
-        while (PendingTypes.Count > 0 && watch.Elapsed.TotalMilliseconds < PatchBudgetMs) {
-            var type = PendingTypes.Dequeue();
-            try {
-                PatchType(type);
-            } catch (Exception e) {
-                Log.Warn($"Propiedad de Hornet: no se pudo revisar {type.FullName}: {e.Message}");
+        while (watch.Elapsed.TotalMilliseconds < PatchBudgetMs) {
+            if (PendingMethods.Count > 0) {
+                PatchIfSpawns(PendingMethods.Dequeue());
+            } else if (PendingTypes.Count > 0) {
+                var type = PendingTypes.Dequeue();
+                try {
+                    QueueType(type);
+                } catch (Exception e) {
+                    Log.Warn($"Propiedad de Hornet: no se pudo revisar {type.FullName}: {e.Message}");
+                }
+            } else {
+                break;
             }
         }
     }
 
-    /// <summary>Vigila los métodos de un tipo (y de sus clases anidadas: corrutinas, lambdas) que pueden crear algo.</summary>
-    private static void PatchType(Type type) {
+    /// <summary>Pone en cola los métodos de un tipo (y de sus clases anidadas: corrutinas, lambdas) y de sus bases.</summary>
+    private static void QueueType(Type type) {
         for (var t = type; t != null && t != typeof(MonoBehaviour) && IsGameAssembly(t.Assembly); t = t.BaseType) {
             if (t != type && !SeenTypes.Add(t)) {
                 break;
             }
 
-            PatchDeclared(t);
+            QueueDeclared(t);
         }
     }
 
-    private static void PatchDeclared(Type type) {
+    private static void QueueDeclared(Type type) {
         foreach (var method in type.GetMethods(AllDeclared)) {
-            if (method.IsAbstract || method.IsGenericMethodDefinition || method.ContainsGenericParameters ||
-                PatchedMethods.Contains(method) || method.GetMethodBody() == null || !CanSpawn(method, 0)) {
-                continue;
-            }
-
-            try {
-                var prefix = method.IsStatic
-                    ? new HarmonyMethod(typeof(HeroOwnership), nameof(StaticPrefix))
-                    : new HarmonyMethod(typeof(HeroOwnership), nameof(InstancePrefix));
-                _harmony.Patch(method, prefix: prefix, finalizer: new HarmonyMethod(typeof(HeroOwnership), nameof(PopFinalizer)));
-                PatchedMethods.Add(method);
-                _patchedCount++;
-            } catch (Exception e) {
-                PatchedMethods.Add(method);
-                Log.Warn($"Propiedad de Hornet: no se pudo vigilar {type.Name}.{method.Name}: {e.Message}");
-            }
+            PendingMethods.Enqueue(method);
         }
 
         foreach (var nested in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic)) {
             if (!nested.ContainsGenericParameters && SeenTypes.Add(nested)) {
-                PatchDeclared(nested);
+                QueueDeclared(nested);
             }
+        }
+    }
+
+    /// <summary>Vigila un método si puede crear algo.</summary>
+    private static void PatchIfSpawns(MethodInfo method) {
+        try {
+            if (method.IsAbstract || method.IsGenericMethodDefinition || method.ContainsGenericParameters ||
+                PatchedMethods.Contains(method) || method.GetMethodBody() == null || !CanSpawn(method, 0)) {
+                return;
+            }
+        } catch (Exception e) {
+            PatchedMethods.Add(method);
+            Log.Warn($"Propiedad de Hornet: no se pudo revisar {method.DeclaringType?.Name}.{method.Name}: {e.Message}");
+            return;
+        }
+
+        try {
+            var prefix = method.IsStatic
+                ? new HarmonyMethod(typeof(HeroOwnership), nameof(StaticPrefix))
+                : new HarmonyMethod(typeof(HeroOwnership), nameof(InstancePrefix));
+            _harmony.Patch(method, prefix: prefix, finalizer: new HarmonyMethod(typeof(HeroOwnership), nameof(PopFinalizer)));
+            PatchedMethods.Add(method);
+            _patchedCount++;
+        } catch (Exception e) {
+            PatchedMethods.Add(method);
+            Log.Warn($"Propiedad de Hornet: no se pudo vigilar {method.DeclaringType?.Name}.{method.Name}: {e.Message}");
         }
     }
 

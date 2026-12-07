@@ -358,7 +358,7 @@ internal sealed partial class EnemySync {
             return true;
         }
 
-        switch (AccessTools.Field(action.GetType(), "storeResult")?.GetValue(action)) {
+        switch (StoreResultField(action.GetType())?.GetValue(action)) {
             case FsmFloat f:
                 value = f.Value;
                 return true;
@@ -368,6 +368,18 @@ internal sealed partial class EnemySync {
             default:
                 return false;
         }
+    }
+
+    /// <summary>Campo «storeResult» de cada tipo de acción, buscado una vez (se lee con cada ataque de cada jefe).</summary>
+    private static readonly System.Collections.Generic.Dictionary<Type, System.Reflection.FieldInfo> StoreResultFields = new();
+
+    private static System.Reflection.FieldInfo StoreResultField(Type type) {
+        if (!StoreResultFields.TryGetValue(type, out var field)) {
+            field = AccessTools.Field(type, "storeResult");
+            StoreResultFields[type] = field;
+        }
+
+        return field;
     }
 
     private static bool TryWriteValue(FsmStateAction action, float value) {
@@ -385,7 +397,7 @@ internal sealed partial class EnemySync {
             return true;
         }
 
-        switch (AccessTools.Field(action.GetType(), "storeResult")?.GetValue(action)) {
+        switch (StoreResultField(action.GetType())?.GetValue(action)) {
             case FsmFloat f:
                 f.Value = value;
                 return true;

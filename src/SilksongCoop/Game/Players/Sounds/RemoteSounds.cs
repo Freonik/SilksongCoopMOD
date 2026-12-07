@@ -327,13 +327,35 @@ internal sealed class RemoteSounds {
 
     private AudioClip ClipOf(uint hash) => FindClip(hash, _owner);
 
+    /// <summary>
+    /// Clips y fuentes que no aparecieron ni recorriendo todo lo cargado: no se buscan otra vez hasta cargar otra sala.
+    /// Antes se recorría todo cada 3 s mientras faltara uno (tirones de 10–100 ms).
+    /// </summary>
+    private static readonly HashSet<uint> MissedClips = new();
+
+    private static readonly HashSet<uint> MissedTemplates = new();
+    private static bool _missesHooked;
+
+    private static void EnsureMissesHooked() {
+        if (_missesHooked) {
+            return;
+        }
+
+        _missesHooked = true;
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, _) => {
+            MissedClips.Clear();
+            MissedTemplates.Clear();
+        };
+    }
+
     /// <summary>El clip cargado en este PC con esa huella de nombre (también para los sonidos de los enemigos).</summary>
     public static AudioClip FindClip(uint hash, string who) {
         if (Clips.TryGetValue(hash, out var clip) && clip != null) {
             return clip;
         }
 
-        if (Time.unscaledTime - _clipsBuilt >= RebuildInterval) {
+        EnsureMissesHooked();
+        if (!MissedClips.Contains(hash) && Time.unscaledTime - _clipsBuilt >= RebuildInterval) {
             _clipsBuilt = Time.unscaledTime;
             Clips.Clear();
             foreach (var loaded in Resources.FindObjectsOfTypeAll<AudioClip>()) {
@@ -345,6 +367,8 @@ internal sealed class RemoteSounds {
             if (Clips.TryGetValue(hash, out clip) && clip != null) {
                 return clip;
             }
+
+            MissedClips.Add(hash);
         }
 
         if (Missing.Add(hash)) {
@@ -372,7 +396,8 @@ internal sealed class RemoteSounds {
                 return template;
             }
 
-            if (Time.unscaledTime - _templatesBuilt >= RebuildInterval) {
+            EnsureMissesHooked();
+            if (!MissedTemplates.Contains(e.Source) && Time.unscaledTime - _templatesBuilt >= RebuildInterval) {
                 _templatesBuilt = Time.unscaledTime;
                 Templates.Clear();
                 foreach (var source in Resources.FindObjectsOfTypeAll<AudioSource>()) {
@@ -384,6 +409,8 @@ internal sealed class RemoteSounds {
                 if (Templates.TryGetValue(e.Source, out template) && template != null) {
                     return template;
                 }
+
+                MissedTemplates.Add(e.Source);
             }
         }
 

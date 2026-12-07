@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using SilksongCoop.Util;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace SilksongCoop.Game.Players;
@@ -72,6 +73,12 @@ internal sealed class PartnerDarkness {
     /// </summary>
     public void Update(HeroController hero, List<Vector3> partners) {
         var vignette = hero != null ? hero.vignette : null;
+        // La textura se lee en cuanto hay Vignette, aunque no haga falta todavía: así su coste cae en la carga del mundo
+        // y no en el primer cuadro con un compañero en una sala oscura (medio segundo parado en un PC de pruebas)
+        if (vignette != null && vignette.sprite != null && vignette.sprite != _sprite) {
+            Read(vignette.sprite);
+        }
+
         var scene = GameManager.instance != null ? GameManager.instance.sm : null;
         var camera = GameCameras.instance != null ? GameCameras.instance.mainCamera : null;
         // La oscuridad de ahora, no la de la sala: una zona oscura (DarknessRegion) oscurece parte de una sala clara
@@ -252,7 +259,9 @@ internal sealed class PartnerDarkness {
 
     /// <summary>
     /// Copia legible del trozo de textura del sprite (la del juego no se puede leer desde el código: se pasa por una
-    /// RenderTexture). Una vez por sprite.
+    /// RenderTexture). Una vez por sprite. Solo se copia el trozo del sprite y se lee sin esperar a la tarjeta gráfica
+    /// (<see cref="AsyncGPUReadback"/>): copiar el atlas entero y leerlo con <c>ReadPixels</c> paraba el juego hasta 3 s al
+    /// entrar en una sala oscura. Mientras llega, se ve la oscuridad del juego.
     /// </summary>
     private bool Read(Sprite sprite) {
         if (sprite == _sprite) {
@@ -263,26 +272,65 @@ internal sealed class PartnerDarkness {
         _texels = null;
         var texture = sprite.texture;
         var rect = sprite.textureRect;
-        var target = RenderTexture.GetTemporary(texture.width, texture.height, 0, RenderTextureFormat.ARGB32,
-            RenderTextureReadWrite.sRGB);
-        var previous = RenderTexture.active;
+        var width = Mathf.Max(1, (int) rect.width);
+        var height = Mathf.Max(1, (int) rect.height);
+        var target = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        var released = false;
+        void Release() {
+            if (!released) {
+                released = true;
+                RenderTexture.ReleaseTemporary(target);
+            }
+        }
+
         try {
-            Graphics.Blit(texture, target);
-            RenderTexture.active = target;
-            _width = Mathf.Max(1, (int) rect.width);
-            _height = Mathf.Max(1, (int) rect.height);
-            var copy = new Texture2D(_width, _height, TextureFormat.RGBA32, false);
-            copy.ReadPixels(new Rect(rect.x, rect.y, _width, _height), 0, 0, false);
-            _texels = copy.GetPixels32();
-            Object.Destroy(copy);
-            Log.Info($"Oscuridad con compañeros: leída la textura {sprite.name} ({_width}x{_height})");
-        } catch (System.Exception e) {
+            // Solo el trozo del sprite: escala y desplazamiento en coordenadas de la textura
+            Graphics.Blit(texture, target, new Vector2(rect.width / texture.width, rect.height / texture.height),
+                new Vector2(rect.x / texture.width, rect.y / texture.height));
+            if (!SystemInfo.supportsAsyncGPUReadback) {
+                ReadNow(sprite, target, width, height);
+                Release();
+                return _texels != null;
+            }
+
+            AsyncGPUReadback.Request(target, 0, TextureFormat.RGBA32, request => {
+                Release();
+                if (sprite != _sprite) {
+                    return;
+                }
+
+                if (request.hasError) {
+                    Log.Warn($"Oscuridad con compañeros: no se pudo leer {sprite.name}");
+                    return;
+                }
+
+                _width = width;
+                _height = height;
+                _texels = request.GetData<Color32>().ToArray();
+                Log.Info($"Oscuridad con compañeros: leída la textura {sprite.name} ({width}x{height})");
+            });
+        } catch (Exception e) {
+            Release();
             Log.Warn($"Oscuridad con compañeros: no se pudo leer {sprite.name}: {e.Message}");
-        } finally {
-            RenderTexture.active = previous;
-            RenderTexture.ReleaseTemporary(target);
         }
 
         return _texels != null;
+    }
+
+    /// <summary>Lectura en el momento, para las tarjetas que no leen sin esperar.</summary>
+    private void ReadNow(Sprite sprite, RenderTexture target, int width, int height) {
+        var previous = RenderTexture.active;
+        try {
+            RenderTexture.active = target;
+            var copy = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            copy.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+            _width = width;
+            _height = height;
+            _texels = copy.GetPixels32();
+            Object.Destroy(copy);
+            Log.Info($"Oscuridad con compañeros: leída la textura {sprite.name} ({width}x{height}, en el momento)");
+        } finally {
+            RenderTexture.active = previous;
+        }
     }
 }

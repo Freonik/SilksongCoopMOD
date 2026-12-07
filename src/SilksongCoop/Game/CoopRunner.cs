@@ -369,9 +369,9 @@ internal sealed class CoopRunner : MonoBehaviour {
             _closingWasHost = true;
         };
 
-        // Cerrar el juego siendo host con invitados: se recogen sus personajes, se guarda el mundo y entonces se cierra
+        // Cerrar el juego siendo host (con invitados o solo): se recogen sus personajes, se guarda el mundo y entonces se cierra
         Application.wantsToQuit += () => {
-            if (_quitReady || !World.HasGuestsToSave) {
+            if (_quitReady || !(World.HasGuestsToSave || HostWorldOpen)) {
                 return true;
             }
 
@@ -406,10 +406,18 @@ internal sealed class CoopRunner : MonoBehaviour {
         yield return next;
     }
 
+    /// <summary>Si se está jugando un mundo propio: al cerrar el juego hay que guardarlo aunque no haya invitados.</summary>
+    private static bool HostWorldOpen =>
+        CoopSaves.ActiveWorld != null && CoopSaves.IsHostWorld && HeroController.instance != null;
+
     private IEnumerator CollectGuestsAndQuit() {
         yield return World.CollectGuests(CollectTimeout);
-        if (CoopSaves.IsHostWorld && HeroController.instance != null) {
-            GameManager.instance.SaveGame(null);
+        var gm = GameManager.instance;
+        if (HostWorldOpen && gm != null && !gm.IsMemoryScene()) {
+            gm.SaveGame(null);
+        } else if (HostWorldOpen) {
+            // Dentro de una memoria la partida lleva su estado y no el del personaje: se queda el último guardado automático
+            Log.Warn("Cierre del juego dentro de una memoria: no se guarda el mundo, se conserva el último guardado");
         }
 
         _quitReady = true;
@@ -977,6 +985,21 @@ internal sealed class CoopRunner : MonoBehaviour {
     }
 
     private void Update() {
+        // También cuenta en el desglose del cuadro (solo con partida: sin ella el LateUpdate no cierra el cuadro)
+        var measured = Session != null;
+        if (measured) {
+            FrameCost.Start();
+        }
+
+        UpdateParts();
+        if (measured) {
+            FrameCost.Lap(FrameCost.Part.Update);
+        }
+    }
+
+    private void UpdateParts() {
+        // Lo que terminó en segundo plano (mundo para quien entra, personaje del invitado) vuelve aquí
+        MainThread.Drain();
         NoticeVersionRejections();
         // Una sola consulta de versiones por sesión (si el jugador no la apagó); sin red o con el repositorio privado, solo el registro
         try {
@@ -1035,258 +1058,380 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Warn($"El juego estuvo parado {_realFrame:0.0} s (sala {(scene.Length > 0 ? scene : "cargando")})");
         }
 
+        // Cuánto tarda cada parte del mod en este cuadro (el registro lo dice si un cuadro del mod se alarga)
+        FrameCost.Start();
+
         // En bloques: un fallo en una parte no salta las demás (sin red un frame, el otro extremo podría cortar)
         try {
+            var probe1 = FrameCost.Now;
             session.SetLocalScene(scene);
+            FrameCost.Probe("session.SetLocalScene", probe1);
+            var probe2 = FrameCost.Now;
             Players.SetLocalScene(scene);
+            FrameCost.Probe("Players.SetLocalScene", probe2);
         } catch (Exception e) {
             Log.Error("La sala local", e);
         }
 
         try {
+            var probe3 = FrameCost.Now;
             Players.UpdateOwnership();
+            FrameCost.Probe("Players.UpdateOwnership", probe3);
         } catch (Exception e) {
             Log.Error("Lo que crea Hornet", e);
         }
+        FrameCost.Lap(FrameCost.Part.LocalState);
 
         try {
+            var probe4 = FrameCost.Now;
             Map.LateUpdate();
+            FrameCost.Probe("Map.LateUpdate", probe4);
         } catch (Exception e) {
             Log.Error("Los compañeros en el mapa", e);
         }
 
         try {
+            var probe5 = FrameCost.Now;
             MinesLifts.Update(scene);
+            FrameCost.Probe("MinesLifts.Update", probe5);
         } catch (Exception e) {
             Log.Error("Los ascensores de plataforma", e);
         }
 
         try {
+            var probe6 = FrameCost.Now;
             Desync.Update(scene);
+            FrameCost.Probe("Desync.Update", probe6);
         } catch (Exception e) {
             Log.Error("El detector de desincronía", e);
         }
 
         try {
+            var probe7 = FrameCost.Now;
             Chat.Update(scene);
+            FrameCost.Probe("Chat.Update", probe7);
         } catch (Exception e) {
             Log.Error("Los mensajes rápidos", e);
         }
 
         try {
+            var probe8 = FrameCost.Now;
             Fleas.Update(scene);
+            FrameCost.Probe("Fleas.Update", probe8);
         } catch (Exception e) {
             Log.Error("El marcador de las pulgas", e);
         }
 
         try {
+            var probe9 = FrameCost.Now;
             Runner.Update(scene);
+            FrameCost.Probe("Runner.Update", probe9);
         } catch (Exception e) {
             Log.Error("El corredor de las carreras", e);
         }
 
         try {
+            var probe10 = FrameCost.Now;
             Lava.Update(scene);
+            FrameCost.Probe("Lava.Update", probe10);
         } catch (Exception e) {
             Log.Error("La lava compartida", e);
         }
 
         try {
+            var probe11 = FrameCost.Now;
             Dice.Update(scene);
+            FrameCost.Probe("Dice.Update", probe11);
         } catch (Exception e) {
             Log.Error("Los dados a la vista", e);
         }
 
         try {
+            var probe12 = FrameCost.Now;
             Summary.Update();
+            FrameCost.Probe("Summary.Update", probe12);
         } catch (Exception e) {
             Log.Error("El resumen de la partida", e);
         }
 
         try {
+            var probe13 = FrameCost.Now;
             Talk.Update();
+            FrameCost.Probe("Talk.Update", probe13);
         } catch (Exception e) {
             Log.Error("El chat", e);
         }
 
         try {
+            var probe14 = FrameCost.Now;
             Markers.Update();
+            FrameCost.Probe("Markers.Update", probe14);
         } catch (Exception e) {
             Log.Error("Las marcas del mapa", e);
         }
 
         try {
+            var probe15 = FrameCost.Now;
             Duel.Update();
+            FrameCost.Probe("Duel.Update", probe15);
         } catch (Exception e) {
             Log.Error("El duelo", e);
         }
 
         try {
+            var probe16 = FrameCost.Now;
             StoryScenes.Update(scene);
+            FrameCost.Probe("StoryScenes.Update", probe16);
         } catch (Exception e) {
             Log.Error("Escenas juntos", e);
         }
 
         try {
+            var probe17 = FrameCost.Now;
             Conversations.Update(scene);
+            FrameCost.Probe("Conversations.Update", probe17);
         } catch (Exception e) {
             Log.Error("Las charlas de los compañeros", e);
         }
 
         try {
+            var probe18 = FrameCost.Now;
             StandIns.Update(scene);
+            FrameCost.Probe("StandIns.Update", probe18);
         } catch (Exception e) {
             Log.Error("Los dobles de Hornet", e);
         }
 
         try {
+            var probe19 = FrameCost.Now;
             SilksongCoop.Game.World.HudGuard.Update(scene);
+            FrameCost.Probe("SilksongCoop.Game.World.HudGuard.Update", probe19);
         } catch (Exception e) {
             Log.Error("El HUD", e);
         }
+        FrameCost.Lap(FrameCost.Part.Features);
 
         try {
+            var probe20 = FrameCost.Now;
             SilksongCoop.Game.Players.HeroHitWatch.Update(scene);
+            FrameCost.Probe("SilksongCoop.Game.Players.HeroHitWatch.Update", probe20);
         } catch (Exception e) {
             Log.Error("La vigilancia de los golpes a Hornet", e);
         }
 
         try {
+            var probe21 = FrameCost.Now;
             Rings.Update();
+            FrameCost.Probe("Rings.Update", probe21);
+            var probe22 = FrameCost.Now;
             Loops.Update(scene);
+            FrameCost.Probe("Loops.Update", probe22);
+            var probe23 = FrameCost.Now;
             QuestRewards.Update();
+            FrameCost.Probe("QuestRewards.Update", probe23);
+            var probe24 = FrameCost.Now;
             FarLoot.Update(scene);
+            FrameCost.Probe("FarLoot.Update", probe24);
+            var probe25 = FrameCost.Now;
             Cranks.Update();
+            FrameCost.Probe("Cranks.Update", probe25);
+            var probe26 = FrameCost.Now;
             CurveLoops.Update(scene);
+            FrameCost.Probe("CurveLoops.Update", probe26);
         } catch (Exception e) {
             Log.Error("Los aros con cadena", e);
         }
 
         try {
+            var probe27 = FrameCost.Now;
             Deliveries.Update(scene);
+            FrameCost.Probe("Deliveries.Update", probe27);
         } catch (Exception e) {
             Log.Error("Las entregas", e);
         }
 
         try {
+            var probe28 = FrameCost.Now;
             Cape.LateUpdate();
+            FrameCost.Probe("Cape.LateUpdate", probe28);
         } catch (Exception e) {
             Log.Error("El color de la capa", e);
         }
 
         try {
+            var probe29 = FrameCost.Now;
             Skins.Update();
+            FrameCost.Probe("Skins.Update", probe29);
         } catch (Exception e) {
             Log.Error("Las skins", e);
         }
 
         try {
+            var probe30 = FrameCost.Now;
             Progress.Update();
+            FrameCost.Probe("Progress.Update", probe30);
         } catch (Exception e) {
             Log.Error("El mundo compartido", e);
         }
 
         // Antes que la sala: el rompible que llega por un aviso en vivo se rompe con su botín antes de que el cambio guardado lo rompa sin él
         try {
+            var probe31 = FrameCost.Now;
             Loot.Update(scene);
+            FrameCost.Probe("Loot.Update", probe31);
         } catch (Exception e) {
             Log.Error("El botín compartido", e);
         }
 
         try {
+            var probe32 = FrameCost.Now;
             Scenery.Update(scene);
+            FrameCost.Probe("Scenery.Update", probe32);
         } catch (Exception e) {
             Log.Error("El escenario compartido", e);
         }
 
         try {
+            var probe33 = FrameCost.Now;
             Rooms.Update(scene);
+            FrameCost.Probe("Rooms.Update", probe33);
         } catch (Exception e) {
             Log.Error("La sala ante los cambios del mundo", e);
         }
+        FrameCost.Lap(FrameCost.Part.Room);
 
         try {
+            var probe34 = FrameCost.Now;
             Keys.Update(scene);
+            FrameCost.Probe("Keys.Update", probe34);
         } catch (Exception e) {
             Log.Error("Las cerraduras con llave", e);
         }
 
         try {
+            var probe35 = FrameCost.Now;
             Players.SendLocalState(Time.unscaledTimeAsDouble);
+            FrameCost.Probe("Players.SendLocalState", probe35);
         } catch (Exception e) {
             Log.Error("El estado local", e);
         }
+        FrameCost.Lap(FrameCost.Part.LocalState);
 
         try {
+            var probe36 = FrameCost.Now;
             session.Update();
+            FrameCost.Probe("session.Update", probe36);
         } catch (Exception e) {
             Log.Error("La red", e);
         }
+        FrameCost.Lap(FrameCost.Part.Network);
 
         try {
+            var probe37 = FrameCost.Now;
             Players.UpdateAvatars();
+            FrameCost.Probe("Players.UpdateAvatars", probe37);
         } catch (Exception e) {
             Log.Error("Los compañeros", e);
         }
 
         try {
+            var probe38 = FrameCost.Now;
             World.Update();
+            FrameCost.Probe("World.Update", probe38);
         } catch (Exception e) {
             Log.Error("El guardado del mundo", e);
         }
+        FrameCost.Lap(FrameCost.Part.Update);
 
         try {
+            var probe39 = FrameCost.Now;
             HostSettings.Update();
+            FrameCost.Probe("HostSettings.Update", probe39);
+            var probe40 = FrameCost.Now;
             Vitals.Update();
+            FrameCost.Probe("Vitals.Update", probe40);
+            var probe41 = FrameCost.Now;
             Map.Update();
+            FrameCost.Probe("Map.Update", probe41);
+            var probe42 = FrameCost.Now;
             Travel.Update();
+            FrameCost.Probe("Travel.Update", probe42);
+            var probe43 = FrameCost.Now;
             Invites.Update();
+            FrameCost.Probe("Invites.Update", probe43);
+            var probe44 = FrameCost.Now;
             Endings.Update();
+            FrameCost.Probe("Endings.Update", probe44);
         } catch (Exception e) {
             Log.Error("El estado de los compañeros o los viajes", e);
         }
 
         try {
+            var probe45 = FrameCost.Now;
             Revive.Update();
+            FrameCost.Probe("Revive.Update", probe45);
         } catch (Exception e) {
             Log.Error("Caer y revivir", e);
         }
 
         try {
+            var probe46 = FrameCost.Now;
             Cocoons.Update(scene);
+            FrameCost.Probe("Cocoons.Update", probe46);
+            var probe47 = FrameCost.Now;
             Captures.Update();
+            FrameCost.Probe("Captures.Update", probe47);
+            var probe48 = FrameCost.Now;
             Curse.Update();
+            FrameCost.Probe("Curse.Update", probe48);
         } catch (Exception e) {
             Log.Error("Los capullos compartidos", e);
         }
 
         try {
+            var probe49 = FrameCost.Now;
             Enemies.Update(scene);
+            FrameCost.Probe("Enemies.Update", probe49);
         } catch (Exception e) {
             Log.Error("Los enemigos compartidos", e);
         }
+        FrameCost.Lap(FrameCost.Part.PlayersEnemies);
 
         // Después de dibujar a los remotos: el HUD de los compañeros usa la posición de sus marionetas
         try {
+            var probe50 = FrameCost.Now;
             Hud.Update(scene);
+            FrameCost.Probe("Hud.Update", probe50);
+            var probe51 = FrameCost.Now;
             Bosses.Update(scene);
+            FrameCost.Probe("Bosses.Update", probe51);
+            var probe52 = FrameCost.Now;
             EnemyHealthBars.Update(scene);
+            FrameCost.Probe("EnemyHealthBars.Update", probe52);
+            var probe53 = FrameCost.Now;
             Connection.Update(scene);
+            FrameCost.Probe("Connection.Update", probe53);
         } catch (Exception e) {
             Log.Error("El HUD de los compañeros", e);
         }
 
         try {
+            var probe54 = FrameCost.Now;
             Revive.UpdateHud(scene);
+            FrameCost.Probe("Revive.UpdateHud", probe54);
         } catch (Exception e) {
             Log.Error("Los textos de caer y revivir", e);
         }
 
         try {
+            var probe55 = FrameCost.Now;
             Presence.Update();
+            FrameCost.Probe("Presence.Update", probe55);
         } catch (Exception e) {
             Log.Error("La presencia de Steam", e);
         }
+        FrameCost.Lap(FrameCost.Part.Hud);
+        FrameCost.EndFrame();
 
         if (_closing != null && _closing == Session) {
             _closing = null;
@@ -1413,7 +1558,8 @@ internal sealed class CoopRunner : MonoBehaviour {
                 if (_trafficHitchLines < MaxHitchLinesPerMinute) {
                     _trafficHitchLines++;
                     var saved = Time.frameCount - SilksongCoop.Game.World.CoopSaves.LastSaveFrame <= 1;
-                    Log.Info($"Tirón de {frame * 1000:0} ms en {frameScene ?? "-"}" +
+                    Log.Info($"Tirón de {frame * 1000:0} ms en {frameScene ?? "-"} (el mod: {FrameCost.LastFrameMs:0.0} ms" +
+                             (FrameCost.LastFrameMs >= 1.0 ? $", sobre todo {FrameCost.LastWorstPart}" : string.Empty) + ")" +
                              (collected ? ", con limpieza de memoria" : string.Empty) +
                              (saved ? ", con un guardado" : string.Empty));
                 }

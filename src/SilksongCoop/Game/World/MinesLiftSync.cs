@@ -25,6 +25,9 @@ namespace SilksongCoop.Game.World;
 /// PC se lo quitaban uno al otro y el ascensor subía y bajaba sin parar. Se lo lleva quien llama cuando el otro se
 /// aparta del hueco.</item>
 /// <item>Quien entra en la sala recibe dónde está cada uno y si va en marcha.</item>
+/// <item>El de Belltown_06 empieza cerrado («Starts Locked»; la placa de la sala le manda UNLOCK por «Lift Delay»): cuando
+/// se abre en un PC («Locked» → «Unlock»), los demás le mandan UNLOCK al suyo. Quien entra en la sala con el suyo aún
+/// cerrado también lo recibe.</item>
 /// </list>
 /// </summary>
 internal sealed class MinesLiftSync {
@@ -38,6 +41,9 @@ internal sealed class MinesLiftSync {
     private const byte PhaseMoveDown = 2;
     private const byte PhaseIdleDown = 3;
     private const byte PhaseIdleUp = 4;
+    private const byte PhaseUnlock = 5;
+
+    private static readonly string[] LockedStates = { "Locked", "Locked Bob" };
 
     /// <summary>Margen a cada lado del ascensor en el que una Hornet cuenta como «encima» (ancho) y alto sobre su suelo.</summary>
     private const float OnMarginX = 0.6f;
@@ -164,7 +170,10 @@ internal sealed class MinesLiftSync {
                 continue;
             }
 
-            if (state == "Bob") {
+            if (state == "Unlock" && Array.IndexOf(LockedStates, previous) >= 0) {
+                Log.Info($"Ascensor {lift.Fsm.name}: se abre aquí; se avisa a la sala");
+                Send(lift, PhaseUnlock, lift.IsDown.Value);
+            } else if (state == "Bob") {
                 if (_sent < 30) {
                     Log.Info($"Ascensor {lift.Fsm.name}: viaje desde {previous} ({lift.Reason ?? "sin evento visto"})");
                 }
@@ -312,6 +321,7 @@ internal sealed class MinesLiftSync {
         PhaseMoveUp => "sube",
         PhaseMoveDown => "baja",
         PhaseIdleDown => "quieto abajo",
+        PhaseUnlock => "abierto",
         _ => "quieto arriba"
     };
 
@@ -332,6 +342,11 @@ internal sealed class MinesLiftSync {
             if (state is "Init" or "Pause" or "Wait Persistent" or "Start Locked?" or "Start Unlocked" or "Start Up" or "Start Down") {
                 // Todavía colocándose al cargar: no dice nada fiable
                 continue;
+            }
+
+            if (Array.IndexOf(LockedStates, state) < 0 && lift.Fsm.Fsm.GetState("Locked") != null) {
+                // Abierto aquí: si en su PC sigue cerrado, se abre (no hace nada si ya lo está)
+                Send(lift, PhaseUnlock, lift.IsDown.Value);
             }
 
             var phase = state switch {
@@ -355,12 +370,23 @@ internal sealed class MinesLiftSync {
         var phase = reader.ReadByte();
         var isDown = reader.ReadByte() == 1;
         var y = reader.ReadFloat();
-        if (from == null || from.IsLocal || scene != _scene || path.Length == 0 || phase > PhaseIdleUp || float.IsNaN(y) ||
+        if (from == null || from.IsLocal || scene != _scene || path.Length == 0 || phase > PhaseUnlock || float.IsNaN(y) ||
             float.IsInfinity(y) || Mathf.Abs(y) > 100000f) {
             return;
         }
 
         var lift = _lifts.Find(l => l.Fsm != null && l.Path == path);
+        if (phase == PhaseUnlock) {
+            if (lift != null && Array.IndexOf(LockedStates, lift.Fsm.ActiveStateName) >= 0) {
+                lift.Fsm.SendEvent("UNLOCK");
+                lift.LastState = lift.Fsm.ActiveStateName;
+                _applied++;
+                Log.Info($"Ascensor {lift.Fsm.name}: abierto como en el PC de {from.Id} ({lift.LastState})");
+            }
+
+            return;
+        }
+
         if (lift == null || lift.Fsm.ActiveStateName is "Init" or "Pause" or "Wait Persistent" or "Locked" or "Locked Bob" or
                 "Start Locked?") {
             // Todavía arrancando o cerrado con llave en este PC: lo deja como está

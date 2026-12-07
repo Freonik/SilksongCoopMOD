@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics;
 using SilksongCoop.Game.Players.Visuals;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
@@ -14,10 +15,23 @@ internal sealed partial class PlayerSync {
     /// <summary>Si el jugador está quieto, se repite su estado cada tantos ticks (para que se sepa que sigue ahí).</summary>
     private const int IdleResendTicks = 6;
 
+    /// <summary>Cuadros medidos de una marioneta nueva y lo que ya cuenta como lento (va al registro).</summary>
+    private const int MeasuredFrames = 30;
+
+    private const double SlowAvatarMs = 10.0;
+    private static readonly double MsPerTick = 1000.0 / Stopwatch.Frequency;
+
     private sealed class Remote {
         public SessionPlayer Player;
         public readonly SnapshotBuffer Buffer = new();
         public RemoteAvatar Avatar;
+
+        /// <summary>Cuadros que quedan por medir de la marioneta recién creada, y lo peor de cada parte en ellos.</summary>
+        public int MeasureFrames;
+
+        public double MeasureMs;
+        public double MeasureMirrorMs;
+        public double MeasureSoundsMs;
 
         /// <summary>X a la que se la dibuja sentada en el banco compartido (null si no comparte banco con esta Hornet).</summary>
         public float? BenchX;
@@ -410,14 +424,37 @@ internal sealed partial class PlayerSync {
         var paused = gm != null && gm.isPaused;
         _darknessPartners.Clear();
         foreach (var (remote, state) in _sampled) {
-            remote.Avatar ??= new RemoteAvatar(remote.Player.Name, _hero, Font);
+            // Los primeros cuadros de una marioneta se miden: es cuando más copia el espejo (para el registro, si tarda)
+            var measuring = remote.Avatar == null || remote.MeasureFrames > 0;
+            var start = measuring ? Stopwatch.GetTimestamp() : 0L;
+            if (remote.Avatar == null) {
+                remote.Avatar = new RemoteAvatar(remote.Player.Name, _hero, Font);
+                remote.MeasureFrames = MeasuredFrames;
+                remote.MeasureMs = 0;
+                remote.MeasureMirrorMs = 0;
+                remote.MeasureSoundsMs = 0;
+            }
+
             remote.Avatar.SetNameVisible(state.Visible && !paused && Features.HostSettings.ShowNames);
             remote.Avatar.Apply(state, z);
+            var mirrorStart = measuring ? Stopwatch.GetTimestamp() : 0L;
             if (remote.Mirror != null) {
                 remote.Mirror.Apply(remote.Buffer.RenderTick, remote.Avatar, _hero.transform);
             }
 
+            var soundsStart = measuring ? Stopwatch.GetTimestamp() : 0L;
             remote.Sounds?.Update(remote.Buffer.RenderTick, remote.Avatar.Body.position, _hero.transform);
+            if (measuring) {
+                var end = Stopwatch.GetTimestamp();
+                var frameMs = (end - start) * MsPerTick;
+                remote.MeasureMs = System.Math.Max(remote.MeasureMs, frameMs);
+                remote.MeasureMirrorMs = System.Math.Max(remote.MeasureMirrorMs, (soundsStart - mirrorStart) * MsPerTick);
+                remote.MeasureSoundsMs = System.Math.Max(remote.MeasureSoundsMs, (end - soundsStart) * MsPerTick);
+                if (--remote.MeasureFrames == 0 && remote.MeasureMs >= SlowAvatarMs) {
+                    Util.Log.Info($"Marioneta de {remote.Player.Name} al aparecer en {_localScene}: peor cuadro {remote.MeasureMs:0.0} ms " +
+                             $"(espejo {remote.MeasureMirrorMs:0.0}, sonidos {remote.MeasureSoundsMs:0.0})");
+                }
+            }
             if (state.Visible && state.Performing) {
                 PartnerNeedolin.AddSource(remote.Avatar.Position);
             }

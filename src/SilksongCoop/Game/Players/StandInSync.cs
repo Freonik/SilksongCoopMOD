@@ -63,6 +63,16 @@ internal sealed class StandInSync {
     private GameObject _local;
     private string _localPath;
     private float _nextSend;
+
+    /// <summary>
+    /// Cuándo se puede volver a buscar el doble propio o el de un compañero que no apareció. Buscarlo recorre la sala entera
+    /// y se hacía con cada envío (15 por segundo) mientras Hornet seguía escondida sin doble (caída en lava o en un peligro).
+    /// </summary>
+    private float _nextLocalFind;
+
+    private readonly Dictionary<string, float> _missedPaths = new();
+
+    private const float RetryFind = 1f;
     private int _sent;
     private int _shown;
     private readonly Dictionary<ushort, Remote> _remotes = new();
@@ -135,8 +145,12 @@ internal sealed class StandInSync {
             return;
         }
 
-        if (_local == null || !_local.activeInHierarchy || !Drawn(_local)) {
+        if ((_local == null || !_local.activeInHierarchy || !Drawn(_local)) && now >= _nextLocalFind) {
             var found = FindStandIn(hero);
+            if (found == null) {
+                _nextLocalFind = now + RetryFind;
+            }
+
             if (found != _local) {
                 EndLocal();
                 _local = found;
@@ -330,7 +344,20 @@ internal sealed class StandInSync {
                 Remove(remote);
             }
 
+            var now = Time.unscaledTime;
+            if (_missedPaths.TryGetValue(path, out var retryAt) && now < retryAt) {
+                return;
+            }
+
+            if (_missedPaths.Count > 64) {
+                _missedPaths.Clear();
+            }
+
             var source = Find(path);
+            if (source == null) {
+                _missedPaths[path] = now + RetryFind;
+            }
+
             var copy = source != null ? VisualCopy(source, from.Id) : null;
             if (copy == null) {
                 return;

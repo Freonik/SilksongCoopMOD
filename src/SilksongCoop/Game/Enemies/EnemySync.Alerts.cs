@@ -73,6 +73,8 @@ internal sealed partial class EnemySync {
             }
         }
 
+        // Una sola sincronización de la física por cuadro, no una por enemigo
+        var synced = false;
         for (var i = _alertRefreshQueue.Count - 1; i >= 0; i--) {
             var (enemy, frame) = (_alertRefreshQueue[i].Key, _alertRefreshQueue[i].Value);
             if (Time.frameCount < frame) {
@@ -85,7 +87,11 @@ internal sealed partial class EnemySync {
             }
 
             try {
-                Physics2D.SyncTransforms();
+                if (!synced) {
+                    synced = true;
+                    Physics2D.SyncTransforms();
+                }
+
                 foreach (var range in enemy.Root.GetComponentsInChildren(_alertRangeType, false)) {
                     if (range is Behaviour behaviour && behaviour.isActiveAndEnabled) {
                         _alertRefresh.Invoke(range, null);

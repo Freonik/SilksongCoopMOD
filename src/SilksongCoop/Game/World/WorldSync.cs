@@ -331,13 +331,32 @@ internal sealed class WorldSync {
             }
         }
 
-        var json = JObject.Parse(SaveDataUtility.SerializeSaveData(new SaveGameData(gm.playerData, gm.sceneData)));
+        // En el hilo del juego solo lo que lee la partida; el resto (unos cientos de ms con un mundo grande: el tirón del
+        // anfitrión al entrar alguien) va en segundo plano y el envío vuelve aquí
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var save = SaveDataUtility.SerializeSaveData(new SaveGameData(gm.playerData, gm.sceneData));
         var fresh = CharacterData.CreateNew(gm.playerData);
-        CharacterData.ApplyToWorld(json, character ?? fresh, fresh, sharedMap);
-        var data = GzipText.Compress(json.ToString(Formatting.None));
-        _session.SendLargeTo(target, LargeWorld, data);
-        Log.Info($"Mundo enviado al jugador {target.Id} ({data.Length / 1024} KB, personaje " +
-                 $"{(character != null ? "guardado" : "nuevo desde cero")})");
+        var missed = CharacterData.MissedQuests(character, gm.playerData);
+        var summary = CharacterSummary.From(character ?? fresh).ToLog();
+        var inGame = watch.ElapsedMilliseconds;
+        var session = _session;
+        MainThread.Run("Mundo para el jugador " + target.Id, () => {
+            var json = JObject.Parse(save);
+            CharacterData.ApplyToWorld(json, character ?? fresh, fresh, sharedMap);
+            return GzipText.Compress(json.ToString(Formatting.None));
+        }, data => {
+            // Si se fue o volvió a entrar con otra conexión mientras tanto, este mundo ya no es para nadie
+            if (_session != session || session == null || !_keys.TryGetValue(target.Id, out var current) || current != key) {
+                Log.Info($"Mundo del jugador {target.Id} listo, pero ya no está: no se envía");
+                return;
+            }
+
+            session.SendLargeTo(target, LargeWorld, data);
+            Log.Info($"Mundo enviado al jugador {target.Id} ({data.Length / 1024} KB, {inGame} ms en el juego, personaje " +
+                     $"{(character != null ? "guardado" : "nuevo desde cero")}: {summary})");
+            // Las misiones que el grupo terminó sin él: recibe sus recompensas al entrar
+            QuestRewardSync.SendMissed(target, missed);
+        });
     }
 
     private void ReceiveCharacter(SessionPlayer from, byte[] data) {
@@ -356,9 +375,13 @@ internal sealed class WorldSync {
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var character = JObject.Parse(GzipText.Decompress(data, MaxCharacterChars));
             // Solo se guardan los campos de personaje conocidos y válidos
-            WorldStore.SaveCharacter(world.Id, key, CharacterData.Sanitize(character));
+            character = CharacterData.Sanitize(character);
+            var summary = CharacterSummary.From(character);
+            RescueIfWorse(from, world, key, summary);
+            // El nombre lo pone el anfitrión (el que viniera en el personaje ya lo descartó Sanitize)
+            WorldStore.SaveCharacter(world.Id, key, character, from.Name);
             _awaitingSave.Remove(from.Id);
-            Log.Info($"Personaje del jugador {from.Id} guardado en el mundo ({watch.ElapsedMilliseconds} ms)");
+            Log.Info($"Personaje del jugador {from.Id} guardado en el mundo ({watch.ElapsedMilliseconds} ms: {summary.ToLog()})");
             // El mundo se guarda pronto si hace rato que no: los personajes se guardan cada 30 s y el mundo cada 2 min, y
             // si el host se cerraba de golpe, los invitados conservaban objetos cuyos datos del mundo volvían atrás
             if (Time.unscaledTime - _lastWorldSave > CharacterWorldGap) {
@@ -367,6 +390,32 @@ internal sealed class WorldSync {
         } catch (Exception e) when (e is JsonException or InvalidDataException or IOException) {
             Log.Warn($"No se pudo guardar el personaje del jugador {from.Id}: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// Si el personaje que llega tiene menos de lo que no se pierde jugando (máscaras, seda, aguja, habilidades, varias
+    /// herramientas, tiempo) que el guardado, antes de pisarlo se hace una copia de rescate del mundo con el anterior y se
+    /// avisa al anfitrión: desde «Copias» del menú se puede devolver. El nuevo se guarda igual: si de verdad jugó así, no se
+    /// pierde lo que haga desde ahora.
+    /// </summary>
+    private static void RescueIfWorse(SessionPlayer from, CoopWorldInfo world, string key, CharacterSummary incoming) {
+        var saved = WorldStore.LoadCharacter(world.Id, key);
+        if (saved == null) {
+            return;
+        }
+
+        var before = CharacterSummary.From(saved);
+        var losses = CharacterSummary.Losses(before, incoming);
+        if (losses.Count == 0) {
+            return;
+        }
+
+        var backup = WorldStore.Backup(world.Id, BackupKind.Rescue);
+        Log.Warn($"El personaje del jugador {from.Id} llegó con menos progreso que el guardado ({string.Join(", ", losses)}). " +
+                 $"Antes: {before.ToLog()}. Ahora: {incoming.ToLog()}. El anterior queda en la copia {backup ?? "(no se pudo hacer)"}");
+        Notice.Show(Lang.F("{0} llegó con menos progreso del que tenía. Su personaje anterior queda guardado: en el menú, «Copias» del mundo.",
+            "{0} arrived with less progress than before. Their previous character is kept: in the menu, the world's \"Backups\".",
+            from.Name), 10f);
     }
 
     private void OnPlayerLeft(SessionPlayer player) {

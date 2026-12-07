@@ -461,20 +461,39 @@ internal sealed class LavaSync {
         _remoteVelocity = velocity;
     }
 
+    /// <summary>Cuánto de la diferencia con la lava del dueño se corrige por segundo (con la velocidad, sin saltos).</summary>
+    private const float FollowGain = 3f;
+
+    /// <summary>Velocidad de corrección más alta sobre la del dueño.</summary>
+    private const float MaxFollowCorrection = 4f;
+
+    /// <summary>A partir de esta diferencia se pone en su sitio de golpe (llegó tarde a la sala, un corte de red).</summary>
+    private const float SnapDistance = 2f;
+
     private void Follow() {
         var transform = _fsm.transform;
         var position = transform.position;
-        // Entre mensaje y mensaje sigue con la velocidad del dueño; si se aleja, se corrige
+        // Entre mensaje y mensaje sigue con la velocidad del dueño
         var expected = _remoteY + _remoteVelocity * (Time.unscaledTime - _lastState);
-        if (Mathf.Abs(position.y - expected) > 0.05f) {
-            transform.position = new Vector3(position.x, Mathf.Abs(position.y - expected) > 2f
-                ? expected
-                : Mathf.Lerp(position.y, expected, 0.5f), position.z);
+        var error = expected - position.y;
+        if (Mathf.Abs(error) > SnapDistance || _body == null) {
+            if (Mathf.Abs(error) > 0.01f) {
+                // Sin cuerpo, suave y sin depender de los fps; con él, solo de golpe si está muy lejos
+                var step = Mathf.Abs(error) > SnapDistance ? 1f : 1f - Mathf.Exp(-FollowGain * Time.unscaledDeltaTime);
+                transform.position = new Vector3(position.x, position.y + error * step, position.z);
+            }
+
+            if (_body != null) {
+                _body.linearVelocity = new Vector2(0f, _remoteVelocity);
+            }
+
+            return;
         }
 
-        if (_body != null) {
-            _body.linearVelocity = new Vector2(0f, _remoteVelocity);
-        }
+        // La diferencia se corrige con la velocidad: antes se movía la lava a saltos cada cuadro hacia la del dueño, y cada
+        // paquete que llegaba antes o después hacía temblar la lava (con 240 fps, medio camino por cuadro)
+        var correction = Mathf.Clamp(error * FollowGain, -MaxFollowCorrection, MaxFollowCorrection);
+        _body.linearVelocity = new Vector2(0f, _remoteVelocity + correction);
     }
 
     public string Describe() => _fsm == null

@@ -31,6 +31,28 @@ internal static class VisualAssets {
     private static float _materialsBuilt = -100f;
     private static readonly Dictionary<uint, Material> MaterialsByHash = new();
 
+    /// <summary>
+    /// Lo que no apareció ni recorriendo todo lo cargado: no se vuelve a buscar hasta que se cargue otra sala (con ella
+    /// llegan recursos nuevos). Antes se recorría todo cada 3 s mientras faltara, y eso eran tirones de 10–100 ms.
+    /// </summary>
+    private static readonly HashSet<uint> MissedSprites = new();
+    private static readonly HashSet<uint> MissedCollections = new();
+    private static readonly HashSet<uint> MissedMaterials = new();
+    private static readonly HashSet<uint> MissedPrefabHashes = new();
+    private static readonly HashSet<string> MissedPrefabNames = new();
+
+    static VisualAssets() {
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, _) => ForgetMisses();
+    }
+
+    private static void ForgetMisses() {
+        MissedSprites.Clear();
+        MissedCollections.Clear();
+        MissedMaterials.Clear();
+        MissedPrefabHashes.Clear();
+        MissedPrefabNames.Clear();
+    }
+
     private static readonly StringBuilder PathBuilder = new();
     private static readonly List<string> PathParts = new();
 
@@ -82,7 +104,7 @@ internal static class VisualAssets {
             return sprite;
         }
 
-        if (Time.unscaledTime - _spritesBuilt < RebuildInterval) {
+        if (MissedSprites.Contains(hash) || Time.unscaledTime - _spritesBuilt < RebuildInterval) {
             return null;
         }
 
@@ -91,7 +113,12 @@ internal static class VisualAssets {
             HashOf(s);
         }
 
-        return SpritesByHash.TryGetValue(hash, out sprite) ? sprite : Missing<Sprite>("sprite", hash);
+        if (SpritesByHash.TryGetValue(hash, out sprite)) {
+            return sprite;
+        }
+
+        MissedSprites.Add(hash);
+        return Missing<Sprite>("sprite", hash);
     }
 
     public static tk2dSpriteCollectionData FindCollection(uint hash) {
@@ -103,7 +130,7 @@ internal static class VisualAssets {
             return collection;
         }
 
-        if (Time.unscaledTime - _collectionsBuilt < RebuildInterval) {
+        if (MissedCollections.Contains(hash) || Time.unscaledTime - _collectionsBuilt < RebuildInterval) {
             return null;
         }
 
@@ -112,7 +139,12 @@ internal static class VisualAssets {
             HashOf(c);
         }
 
-        return CollectionsByHash.TryGetValue(hash, out collection) ? collection : Missing<tk2dSpriteCollectionData>("colección", hash);
+        if (CollectionsByHash.TryGetValue(hash, out collection)) {
+            return collection;
+        }
+
+        MissedCollections.Add(hash);
+        return Missing<tk2dSpriteCollectionData>("colección", hash);
     }
 
     /// <summary>Material cargado (un recurso, no una copia) por la huella de su nombre.</summary>
@@ -125,7 +157,7 @@ internal static class VisualAssets {
             return material;
         }
 
-        if (Time.unscaledTime - _materialsBuilt < RebuildInterval) {
+        if (MissedMaterials.Contains(hash) || Time.unscaledTime - _materialsBuilt < RebuildInterval) {
             return null;
         }
 
@@ -136,7 +168,12 @@ internal static class VisualAssets {
             }
         }
 
-        return MaterialsByHash.TryGetValue(hash, out material) ? material : Missing<Material>("material", hash);
+        if (MaterialsByHash.TryGetValue(hash, out material)) {
+            return material;
+        }
+
+        MissedMaterials.Add(hash);
+        return Missing<Material>("material", hash);
     }
 
     /// <summary>
@@ -158,11 +195,16 @@ internal static class VisualAssets {
             return list;
         }
 
-        if (!RebuildPrefabs()) {
+        if (MissedPrefabNames.Contains(name) || !RebuildPrefabs()) {
             return null;
         }
 
-        return PrefabsByName.TryGetValue(name, out list) ? list : null;
+        if (PrefabsByName.TryGetValue(name, out list)) {
+            return list;
+        }
+
+        MissedPrefabNames.Add(name);
+        return null;
     }
 
     /// <summary>Prefabs cargados por la huella de su nombre (sin esperar a que llegue el nombre).</summary>
@@ -175,11 +217,16 @@ internal static class VisualAssets {
             return list;
         }
 
-        if (!RebuildPrefabs()) {
+        if (MissedPrefabHashes.Contains(hash) || !RebuildPrefabs()) {
             return null;
         }
 
-        return PrefabsByHash.TryGetValue(hash, out list) ? list : null;
+        if (PrefabsByHash.TryGetValue(hash, out list)) {
+            return list;
+        }
+
+        MissedPrefabHashes.Add(hash);
+        return null;
     }
 
     private static bool RebuildPrefabs() {

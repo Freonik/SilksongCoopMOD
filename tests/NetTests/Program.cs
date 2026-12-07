@@ -52,6 +52,7 @@ public static partial class Program {
         RunInterpolationTests();
         RunCongestionTests();
         RunSafeFileTests();
+        RunBackupRetentionTests();
         RunWorldTests();
         RunVisualTests();
         RunLogSummaryTests();

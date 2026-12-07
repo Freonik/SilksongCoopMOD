@@ -2,6 +2,31 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.48.0)
+
+- **Recompensas de las misiones que se entregaron sin ti.** Si el grupo termina una misión mientras no estás conectado,
+  al volver a entrar recibes su recompensa.
+- **Arreglado: el ascensor cerrado de Bellhart** (el que se abre con la placa) seguía cerrado en la pantalla del
+  compañero. Ahora se abre para todos, también para quien entra después.
+- **Copias de seguridad que se restauran desde el menú.** En «Hostear una partida» cada mundo tiene «Copias»: la lista dice la fecha,
+  las horas de juego y quién estaba, y cada copia muestra cómo iba cada personaje (máscaras, seda, aguja, habilidades,
+  herramientas, rosarios). Se puede devolver el mundo entero o solo un personaje a esa copia; lo de antes se guarda en
+  otra copia, por si te arrepientes. Se guardan las últimas de cada sesión y una por día.
+- **Copia de rescate:** si un personaje llega al anfitrión con menos progreso que el que tenía guardado (menos máscaras,
+  habilidades, herramientas…), lo anterior se guarda aparte, sale un aviso y se puede recuperar desde «Copias».
+- **Cerrar el juego como anfitrión guarda el mundo** también cuando juegas solo.
+- **Menos tirones:**
+  - al entrar un amigo, el anfitrión ya no se congela casi un segundo mientras le prepara el mundo;
+  - al cargar el mundo ya no hay un parón de más de 1 s;
+  - en las salas oscuras con un compañero ya no se congela hasta 3 s la primera vez;
+  - el mod ya no busca una y otra vez lo que no está en la sala;
+  - la lava compartida se mueve suave.
+- **Arreglado:** si un dato del mundo con muchos valores (como las misiones) quedaba distinto en un invitado, ya no
+  seguía así hasta volver a entrar: el anfitrión se lo manda entero.
+- **Arreglado:** en la lista de mundos de «Hostear una partida», el nombre largo de un mundo se montaba sobre el botón «Copias».
+- El registro dice cuánto de cada tirón es del mod y qué parte del mod tarda, para encontrar el lag en cada PC.
+- Protocolo de red 27 (todos necesitan la misma versión).
+
 ## Sin publicar (0.47.0)
 
 - **La misión de la Costurera (la capa) es de cada jugador.** Antes, si la entregaba un compañero, a ti te salía

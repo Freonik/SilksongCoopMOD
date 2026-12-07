@@ -13,6 +13,7 @@
         <Compile Include="..\..\src\SilksongCoop\Session\**\*.cs" Link="Session\%(RecursiveDir)%(Filename)%(Extension)" />
         <Compile Include="..\..\src\SilksongCoop\Game\Players\PlayerSnapshot.cs;..\..\src\SilksongCoop\Game\Players\SnapshotBuffer.cs" Link="Game\%(Filename)%(Extension)" />
         <Compile Include="..\..\src\SilksongCoop\Util\SafeFile.cs" Link="Util\SafeFile.cs" />
+        <Compile Include="..\..\src\SilksongCoop\Game\World\BackupRetention.cs" Link="Game\BackupRetention.cs" />
         <Compile Include="..\..\src\SilksongCoop\Game\Players\Visuals\VisualFrame.cs" Link="Game\VisualFrame.cs" />
         <Compile Include="..\..\src\SilksongCoop\Util\CharacterKey.cs" Link="Util\CharacterKey.cs" />
         <Compile Include="..\..\src\SilksongCoop\Util\GzipText.cs" Link="Util\GzipText.cs" />

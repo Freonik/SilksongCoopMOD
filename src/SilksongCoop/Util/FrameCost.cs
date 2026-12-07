@@ -31,7 +31,7 @@ internal static class FrameCost {
     private const int Parts = (int) Part.Count;
 
     /// <summary>Frame del mod que ya cuenta como tirón.</summary>
-    private const double SlowFrameMs = 50.0;
+    private const double SlowFrameMs = 15.0;
 
     private const float SlowWarnInterval = 10f;
 
@@ -45,6 +45,12 @@ internal static class FrameCost {
     private static int _slowFrames;
     private static float _nextSlowWarn;
 
+    /// <summary>Lo que tardó el mod en el último cuadro medido (para la línea de «Tirón» del registro).</summary>
+    public static double LastFrameMs { get; private set; }
+
+    /// <summary>La parte que más tardó en el último cuadro medido.</summary>
+    public static string LastWorstPart { get; private set; } = string.Empty;
+
     /// <summary>Empieza a contar (al principio del Update o del LateUpdate del mod).</summary>
     public static void Start() => _mark = Stopwatch.GetTimestamp();
 
@@ -55,6 +61,34 @@ internal static class FrameCost {
         _mark = now;
     }
 
+    /// <summary>Una llamada que ya cuenta como lenta para <see cref="Probe"/>.</summary>
+    private const double SlowCallMs = 5.0;
+
+    private const float SlowCallInterval = 120f;
+    private static readonly System.Collections.Generic.Dictionary<string, float> NextSlowCall = new();
+
+    /// <summary>Marca para <see cref="Probe"/>.</summary>
+    public static long Now => Stopwatch.GetTimestamp();
+
+    /// <summary>
+    /// Si una sola llamada tardó más de <see cref="SlowCallMs"/> desde <paramref name="since"/>, lo dice con su nombre
+    /// (como mucho cada 2 min por llamada): el desglose por partes dice dónde, esto dice qué.
+    /// </summary>
+    public static void Probe(string name, long since) {
+        var ms = (Stopwatch.GetTimestamp() - since) * MsPerTick;
+        if (ms < SlowCallMs) {
+            return;
+        }
+
+        var now = UnityEngine.Time.unscaledTime;
+        if (NextSlowCall.TryGetValue(name, out var next) && now < next) {
+            return;
+        }
+
+        NextSlowCall[name] = now + SlowCallInterval;
+        Log.Info($"Lento: {name} tardó {ms:0.0} ms en un cuadro");
+    }
+
     /// <summary>Al final del frame del mod: suma lo de este frame y avisa si fue un tirón.</summary>
     public static void EndFrame() {
         long sum = 0;
@@ -62,6 +96,15 @@ internal static class FrameCost {
             sum += Frame[i];
         }
 
+        LastFrameMs = sum * MsPerTick;
+        var worstPart = 0;
+        for (var i = 1; i < Parts; i++) {
+            if (Frame[i] > Frame[worstPart]) {
+                worstPart = i;
+            }
+        }
+
+        LastWorstPart = Names[worstPart];
         if (sum * MsPerTick > SlowFrameMs) {
             _slowFrames++;
             if (UnityEngine.Time.unscaledTime >= _nextSlowWarn) {

@@ -525,13 +525,22 @@ internal sealed partial class RoomRecheck {
     /// al cargarla, así que la palanca que accionó el compañero seguía sin accionar aquí hasta volver a entrar. Con el dato
     /// ya puesto, reciben su golpe como en <see cref="PlayLever"/>.
     /// </summary>
+    private Lever[] _levers = Array.Empty<Lever>();
+    private int _leversFrame = -1;
+
     private void RecheckLevers(string field) {
         var pd = PlayerData.instance;
         if (pd == null || LeverPlayerDataBool == null) {
             return;
         }
 
-        foreach (var lever in UnityEngine.Object.FindObjectsByType<Lever>(FindObjectsSortMode.None)) {
+        // Las palancas de la sala, buscadas una vez por cuadro: llegan varios campos cambiados juntos
+        if (_leversFrame != Time.frameCount) {
+            _leversFrame = Time.frameCount;
+            _levers = UnityEngine.Object.FindObjectsByType<Lever>(FindObjectsSortMode.None);
+        }
+
+        foreach (var lever in _levers) {
             try {
                 if (lever == null || LeverPlayerDataBool.GetValue(lever) as string != field || !pd.GetBool(field)) {
                     continue;

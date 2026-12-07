@@ -34,6 +34,9 @@ internal sealed class QuestRewardSync {
 
     private const int MaxNameBytes = 128;
 
+    /// <summary>Recompensas en espera como mucho (las de quien vuelve tras muchas misiones incluidas).</summary>
+    private const int MaxPending = 64;
+
     /// <summary>Premio de misión que no es un objeto: la mejora de la aguja (<c>nailUpgrades</c>).</summary>
     private const string NeedleUpgrade = "#needle";
 
@@ -216,9 +219,34 @@ internal sealed class QuestRewardSync {
         }
     }
 
+    /// <summary>
+    /// Anfitrión: a un jugador que vuelve, las misiones que el grupo terminó sin él, para que reciba sus recompensas (las
+    /// recibe al tener el mando en el mundo, como las de una misión que entrega un compañero).
+    /// </summary>
+    public static void SendMissed(SessionPlayer target, List<string> names) {
+        var sync = _active;
+        if (sync?._session == null || target == null || names == null || names.Count == 0 || !sync._session.IsHost) {
+            return;
+        }
+
+        var sent = 0;
+        foreach (var name in names) {
+            if (sent >= MaxPending || string.IsNullOrEmpty(name) || System.Text.Encoding.UTF8.GetByteCount(name) > MaxNameBytes) {
+                continue;
+            }
+
+            var writer = sync._session.BeginTo(target, Message);
+            writer.WriteString(name);
+            sync._session.EndTo();
+            sent++;
+        }
+
+        Log.Info($"Al jugador {target.Id} le faltan las recompensas de {sent} misión(es) terminadas sin él: {string.Join(", ", System.Linq.Enumerable.Take(names, MaxPending))}");
+    }
+
     private void OnMessage(SessionPlayer from, PacketReader reader) {
         var name = reader.ReadString(MaxNameBytes);
-        if (from == null || from.IsLocal || string.IsNullOrEmpty(name) || _pending.Count >= 32) {
+        if (from == null || from.IsLocal || string.IsNullOrEmpty(name) || _pending.Count >= MaxPending) {
             return;
         }
 
@@ -233,7 +261,10 @@ internal sealed class QuestRewardSync {
 
         var hero = HeroController.instance;
         var gm = GameManager.instance;
-        if (hero == null || gm == null || gm.IsInSceneTransition) {
+        // Solo jugando en el mundo: al volver a entrar, el aviso llega con el juego aún en el menú, y el Hornet y la partida
+        // del menú (los de la sesión anterior) se tiraban al cargar el mundo
+        if (hero == null || gm == null || gm.IsInSceneTransition || CoopSaves.ActiveWorld == null ||
+            gm.GameState != GlobalEnums.GameState.PLAYING) {
             return;
         }
 

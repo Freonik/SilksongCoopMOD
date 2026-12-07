@@ -143,6 +143,14 @@ internal static class CharacterData {
     /// <summary>Propiedad del JSON del personaje con sus misiones propias (<see cref="IndividualQuests"/>).</summary>
     private const string QuestsProperty = "_quests";
 
+    /// <summary>
+    /// Misiones del grupo que ya estaban terminadas la última vez que se guardó el personaje. Las que el mundo tenga
+    /// terminadas y no estén aquí se terminaron sin él: al volver recibe su recompensa (<see cref="MissedQuests"/>).
+    /// </summary>
+    private const string QuestsDoneProperty = "_questsDone";
+
+    private const int MaxQuestNames = 500;
+
     private const int MaxIndividualItems = 400;
 
     /// <summary>Campos que se toman del host para un personaje nuevo: empieza donde reaparece el host.</summary>
@@ -226,7 +234,9 @@ internal static class CharacterData {
         var quests = IndividualQuests.DataType != null
             ? typeof(PlayerData).GetField(IndividualQuests.Field)?.GetValue(playerData)
             : null;
-        data[QuestsProperty] = quests != null ? IndividualQuests.Extract(JToken.FromObject(quests, Serializer)) : new JArray();
+        var questsJson = quests != null ? JToken.FromObject(quests, Serializer) : null;
+        data[QuestsProperty] = questsJson != null ? IndividualQuests.Extract(questsJson) : new JArray();
+        data[QuestsDoneProperty] = CompletedGroupQuests(questsJson);
         return data;
     }
 
@@ -259,7 +269,67 @@ internal static class CharacterData {
 
         data[ItemsProperty] = CleanItemList(taken);
         data[QuestsProperty] = IndividualQuests.Clean(IndividualQuests.Extract(playerJson[IndividualQuests.Field]));
+        data[QuestsDoneProperty] = CompletedGroupQuests(playerJson[IndividualQuests.Field]);
         return data;
+    }
+
+    /// <summary>Nombres de las misiones del grupo terminadas en un JSON de misiones (<c>QuestCompletionData</c>).</summary>
+    private static JArray CompletedGroupQuests(JToken questData) {
+        var names = new JArray();
+        if (questData?["savedData"] is not JArray list) {
+            return names;
+        }
+
+        foreach (var entry in list) {
+            if (entry is JObject obj && obj["Name"]?.Type == JTokenType.String && !IndividualQuests.Is((string) obj["Name"]) &&
+                obj["Data"]?["IsCompleted"]?.Type == JTokenType.Boolean && (bool) obj["Data"]["IsCompleted"] &&
+                names.Count < MaxQuestNames) {
+                names.Add((string) obj["Name"]);
+            }
+        }
+
+        return names;
+    }
+
+    private static JArray CleanQuestNames(JToken token) {
+        var clean = new JArray();
+        if (token is not JArray list) {
+            return clean;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in list.Take(MaxQuestNames)) {
+            if (entry.Type == JTokenType.String && (string) entry is { Length: > 0 and <= 128 } name && seen.Add(name)) {
+                clean.Add(name);
+            }
+        }
+
+        return clean;
+    }
+
+    /// <summary>
+    /// Misiones del grupo que el mundo tiene terminadas y el personaje no tenía la última vez que se guardó: se terminaron
+    /// mientras no estaba. Vacío para un personaje nuevo o guardado antes de que se llevara la cuenta (no se sabe).
+    /// </summary>
+    public static List<string> MissedQuests(JObject character, PlayerData world) {
+        var missed = new List<string>();
+        if (character?[QuestsDoneProperty] is not JArray done || world == null) {
+            return missed;
+        }
+
+        var had = new HashSet<string>(CleanQuestNames(done).Select(t => (string) t), StringComparer.Ordinal);
+        var quests = typeof(PlayerData).GetField(IndividualQuests.Field)?.GetValue(world);
+        if (quests == null) {
+            return missed;
+        }
+
+        foreach (var name in CompletedGroupQuests(JToken.FromObject(quests, Serializer))) {
+            if (!had.Contains((string) name)) {
+                missed.Add((string) name);
+            }
+        }
+
+        return missed;
     }
 
     /// <summary>Segundos jugados de un personaje guardado (0 si no los lleva).</summary>
@@ -638,6 +708,10 @@ internal static class CharacterData {
 
         if (character[QuestsProperty] != null) {
             clean[QuestsProperty] = IndividualQuests.Clean(character[QuestsProperty]);
+        }
+
+        if (character[QuestsDoneProperty] != null) {
+            clean[QuestsDoneProperty] = CleanQuestNames(character[QuestsDoneProperty]);
         }
 
         return clean;

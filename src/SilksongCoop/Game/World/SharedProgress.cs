@@ -279,6 +279,20 @@ internal sealed partial class SharedProgress {
         }
 
         var name = digestKey.Substring(3);
+        if (digestKey.StartsWith("wj:", StringComparison.Ordinal)) {
+            // Un dato con clase distinto: se le manda entero el del anfitrión (antes no se corregía y la diferencia seguía
+            // hasta volver a entrar)
+            var info = Array.Find(JsonFields, f => f.Name == name);
+            var json = info != null ? ToJson(info.GetValue(playerData)) : null;
+            if (json == null) {
+                return;
+            }
+
+            session.SendLargeTo(target, LargeField, GzipText.Compress(name + "\n" + json));
+            Log.Info($"Mundo: {name} distinto en el jugador {target.Id}; se le manda el del anfitrión ({json.Length} caracteres)");
+            return;
+        }
+
         Change change;
         switch (digestKey.Substring(0, 3)) {
             case "wb:": {

@@ -2,6 +2,31 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.48.0)
+
+- **Rewards for quests handed in without you.** If the group finishes a quest while you're offline, you get its reward
+  when you rejoin.
+- **Fixed: the locked Bellhart lift** (the one opened by the pressure plate) stayed locked on your partner's screen. It
+  now opens for everyone, including whoever comes in later.
+- **Backups you can restore from the menu.** In "Host a game" every world has "Backups": the list shows the date, the
+  play time and who was there, and each backup shows how every character was doing (masks, silk, needle, abilities,
+  tools, rosaries). You can roll back the whole world or just one character to that backup; what was there before is
+  kept in another backup, in case you change your mind. The last ones of each session and one per day are kept.
+- **Rescue backup:** if a character reaches the host with less progress than the one it had saved (fewer masks,
+  abilities, tools…), the old one is kept aside, a notice shows up and you can get it back from "Backups".
+- **Quitting the game as host saves the world** also when you play alone.
+- **Less stutter:**
+  - when a friend joins, the host no longer freezes for almost a second while preparing their world;
+  - loading the world no longer stalls for more than 1 s;
+  - dark rooms with a partner no longer freeze for up to 3 s the first time;
+  - the mod no longer keeps searching for things that aren't in the room;
+  - the shared lava moves smoothly.
+- **Fixed:** if a world value with many entries (like quests) ended up different on a guest, it no longer stayed that
+  way until rejoining: the host sends the whole value.
+- **Fixed:** in the "Host a game" world list, a long world name overlapped the "Backups" button.
+- The log says how much of each hitch comes from the mod and which part of the mod is slow, to find lag on each PC.
+- Network protocol 27 (everyone needs the same version).
+
 ## Unreleased (0.47.0)
 
 - **The Seamstress quest (the cape) is now per player.** Before, if a partner handed it in, it showed as completed for
