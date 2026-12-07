@@ -2,6 +2,20 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.47.0)
+
+- **The Seamstress quest (the cape) is now per player.** Before, if a partner handed it in, it showed as completed for
+  you, the Seamstress no longer asked for it and you never got the cape. Now each player accepts it, gathers their own
+  cores and hands it in to get their cape. If someone already handed it in on your save and you don't have the cape, it
+  shows as accepted again: bring the cores to the Seamstress. Every other quest is still shared by the group.
+- **Fixed: rewards only the player who handed in the quest got.** Some rewards come from the character you hand the
+  quest to, not from the quest itself: the Pinsmith's first needle upgrade, the Druid's tool, the Song Knight's tool,
+  Sherma's spool piece and the Bellhart house key. Everyone gets them now. If a partner trades the Druid's tool for the
+  upgraded one, you get it too.
+- **Fixed: quests changed by the host didn't reach the guest until they rejoined.** The same happened with other world
+  data of that kind (rumours, delivered mementos). They now arrive right away.
+- Network protocol 26 (everyone needs the same version).
+
 ## Unreleased (0.46.0)
 
 - **Fixed: some hits did no damage, and enemies didn't hurt a partner when walked through.** When an enemy hides,

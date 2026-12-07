@@ -594,7 +594,13 @@ internal sealed partial class SharedProgress {
         }
 
         try {
-            return JToken.FromObject(value, CharacterData.Serializer).ToString(Formatting.None);
+            var token = JToken.FromObject(value, CharacterData.Serializer);
+            if (IndividualQuests.DataType != null && value.GetType() == IndividualQuests.DataType) {
+                // Las misiones de cada jugador no se comparan ni se envían
+                IndividualQuests.Strip(token);
+            }
+
+            return token.ToString(Formatting.None);
         } catch (Exception e) {
             Log.Warn($"Mundo: no se pudo convertir a JSON un {value.GetType().Name} ({e.GetType().Name})");
             return null;
@@ -870,7 +876,13 @@ internal sealed partial class SharedProgress {
     }
 
     private void OnLarge(SessionPlayer from, byte kind, byte[] data) {
-        if (kind != LargeField || _session == null || from == null) {
+        if (kind != LargeField || _session == null) {
+            return;
+        }
+
+        // En el invitado lo grande llega sin remitente: es del anfitrión. Antes se descartaba, y los datos con clase que
+        // cambiaba el anfitrión (misiones, rumores...) solo llegaban al invitado al entrar
+        if (from == null && (_session.IsHost || !_session.TryGetPlayer(GameSession.HostPlayerId, out from) || from == null)) {
             return;
         }
 
@@ -930,6 +942,13 @@ internal sealed partial class SharedProgress {
         try {
             var token = JToken.Parse(json);
             var current = field.GetValue(playerData);
+            if (fieldName == IndividualQuests.Field) {
+                // Las de cada jugador vienen quitadas: se conservan las de este PC
+                IndividualQuests.Put(token, current != null
+                    ? IndividualQuests.Extract(JToken.FromObject(current, CharacterData.Serializer))
+                    : new JArray());
+            }
+
             if (current != null && token is JObject) {
                 using var reader = token.CreateReader();
                 PopulateSerializer.Populate(reader, current);
@@ -942,6 +961,41 @@ internal sealed partial class SharedProgress {
         } catch (Exception e) {
             Log.Warn($"Mundo: no se pudo poner {fieldName} recibido ({e.GetType().Name}: {e.Message})");
         }
+    }
+
+    /// <summary>
+    /// Borra las misiones de cada jugador que este personaje tiene terminadas sin su habilidad (las entregó un compañero
+    /// con una versión anterior, cuando eran del grupo): así su NPC se la vuelve a ofrecer. Devuelve cuántas.
+    /// </summary>
+    public static int DropQuestsWithoutAbility() {
+        var playerData = PlayerData.instance;
+        var quests = playerData?.QuestCompletionData;
+        if (quests == null) {
+            return 0;
+        }
+
+        var dropped = new List<string>();
+        try {
+            foreach (var pair in IndividualQuests.Abilities) {
+                var ability = typeof(PlayerData).GetField(pair.Value, BindingFlags.Public | BindingFlags.Instance);
+                if (ability == null || ability.GetValue(playerData) is not false || !quests.GetData(pair.Key).IsCompleted) {
+                    continue;
+                }
+
+                // Vuelve a «aceptada»: se aceptó en el grupo, sale en el diario y su NPC espera la entrega de este jugador
+                quests.SetData(pair.Key, QuestCompletionData.Accepted);
+                dropped.Add(pair.Key);
+            }
+        } catch (Exception e) {
+            Log.Warn($"Misiones de cada jugador: no se pudieron revisar ({e.GetType().Name}: {e.Message})");
+        }
+
+        if (dropped.Count > 0) {
+            Log.Info($"Misiones de cada jugador terminadas por un compañero sin darte su habilidad: {string.Join(", ", dropped)}; " +
+                     "vuelven a estar aceptadas aquí para que las entregues tú");
+        }
+
+        return dropped.Count;
     }
 
     private static readonly JsonSerializer PopulateSerializer = BuildPopulateSerializer();

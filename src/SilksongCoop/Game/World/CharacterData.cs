@@ -140,6 +140,9 @@ internal static class CharacterData {
     /// <summary>Los objetos individuales que recogió el personaje («sala|id»).</summary>
     private const string ItemsProperty = "_items";
 
+    /// <summary>Propiedad del JSON del personaje con sus misiones propias (<see cref="IndividualQuests"/>).</summary>
+    private const string QuestsProperty = "_quests";
+
     private const int MaxIndividualItems = 400;
 
     /// <summary>Campos que se toman del host para un personaje nuevo: empieza donde reaparece el host.</summary>
@@ -220,6 +223,10 @@ internal static class CharacterData {
 
         data[MapProperty] = map;
         data[ItemsProperty] = new JArray(IndividualItemsTaken().Cast<object>().ToArray());
+        var quests = IndividualQuests.DataType != null
+            ? typeof(PlayerData).GetField(IndividualQuests.Field)?.GetValue(playerData)
+            : null;
+        data[QuestsProperty] = quests != null ? IndividualQuests.Extract(JToken.FromObject(quests, Serializer)) : new JArray();
         return data;
     }
 
@@ -251,6 +258,7 @@ internal static class CharacterData {
         }
 
         data[ItemsProperty] = CleanItemList(taken);
+        data[QuestsProperty] = IndividualQuests.Clean(IndividualQuests.Extract(playerJson[IndividualQuests.Field]));
         return data;
     }
 
@@ -628,6 +636,10 @@ internal static class CharacterData {
             clean[ItemsProperty] = CleanItemList(character[ItemsProperty]);
         }
 
+        if (character[QuestsProperty] != null) {
+            clean[QuestsProperty] = IndividualQuests.Clean(character[QuestsProperty]);
+        }
+
         return clean;
     }
 
@@ -657,6 +669,13 @@ internal static class CharacterData {
         }
 
         ApplyIndividualItems(worldJson, character);
+        // Las misiones de cada jugador: las suyas, no las de quien guardó el mundo. Un personaje de antes de este cambio las
+        // tiene terminadas si ya recibió su habilidad
+        if (playerJson[IndividualQuests.Field] is JObject quests) {
+            IndividualQuests.Put(quests, character[QuestsProperty] is JArray own
+                ? IndividualQuests.Clean(own)
+                : IndividualQuests.FromAbilities(playerJson));
+        }
     }
 
     /// <summary>

@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.47.0)
+
+- **La misión de la Costurera (la capa) es de cada jugador.** Antes, si la entregaba un compañero, a ti te salía
+  terminada, la Costurera ya no te la pedía y te quedabas sin capa. Ahora cada uno la acepta, junta sus núcleos y la
+  entrega para recibir su capa. Si en tu partida ya la entregó otro y no tienes la capa, vuelve a salirte aceptada:
+  llévale los núcleos a la Costurera. Las demás misiones siguen siendo del grupo.
+- **Arreglado: recompensas que solo recibía quien entregaba la misión.** Algunas recompensas las da el personaje al
+  entregar y no la misión: la primera mejora de la aguja del herrero de Bellhart, la herramienta del Druida, la del
+  Caballero de la Canción, la pieza de carrete de Sherma y la llave de la casa de Bellhart. Ahora las reciben todos. Si
+  un compañero cambia en el Druida la herramienta por la mejorada, tú también la recibes.
+- **Arreglado: las misiones que cambiaba el anfitrión no llegaban al invitado hasta volver a entrar.** Pasaba lo mismo
+  con otros datos del mundo de ese tipo (rumores, recuerdos entregados). Ahora llegan al momento.
+- Protocolo de red 26 (todos necesitan la misma versión).
+
 ## Sin publicar (0.46.0)
 
 - **Arreglado: golpes que no hacían daño y enemigos que no herían al compañero al atravesarlos.** Cuando un enemigo se

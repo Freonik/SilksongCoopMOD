@@ -16,6 +16,17 @@ namespace SilksongCoop.Game.World;
 /// todos y cada uno recibe en su PC la recompensa de esa misión (<c>RewardItem</c> × <c>RewardCount</c>), salvo que ya no
 /// pueda tener más (una herramienta o un objeto único que ya tiene). Lo que gasta la entrega (objetos, rosarios) sale solo
 /// del inventario de quien entrega, como en el juego.
+/// <para>
+/// Las misiones que dan una habilidad son de cada jugador (<see cref="IndividualQuests"/>): no se avisa al terminarlas, y
+/// cada pocos segundos se borran las que este personaje tiene terminadas sin su habilidad, para que su NPC se la ofrezca.
+/// </para>
+/// <para>
+/// Algunas misiones no tienen <c>RewardItem</c>: el premio lo da la FSM del NPC, solo a quien entrega (<see cref="NpcRewards"/>:
+/// la primera mejora de la aguja, las herramientas del Druida y del Caballero de la Canción, la pieza de carrete de Sherma
+/// y la llave de la casa de Bellhart). A los demás se les da lo mismo aquí. Lo mismo con los trueques que cambian una
+/// herramienta por otra cuando el contador del trueque es del mundo (<see cref="TradedTools"/>): si uno lo completa, los
+/// demás ya no pueden.
+/// </para>
 /// </summary>
 internal sealed class QuestRewardSync {
     /// <summary>Un jugador terminó una misión (jugador → todos): su nombre.</summary>
@@ -23,8 +34,58 @@ internal sealed class QuestRewardSync {
 
     private const int MaxNameBytes = 128;
 
+    /// <summary>Premio de misión que no es un objeto: la mejora de la aguja (<c>nailUpgrades</c>).</summary>
+    private const string NeedleUpgrade = "#needle";
+
+    /// <summary>Premio de misión que no es un objeto: media pieza de carrete de seda (prefab «Silk Spool Instant»).</summary>
+    private const string SpoolPiece = "#spool";
+
+    /// <summary>Aviso global al que el carrete del HUD responde alargándose (FSM «Animate» de Spool).</summary>
+    private const string SpoolMaxUpEvent = "SPOOL MAX UP";
+
+    /// <summary>Prefijo del aviso de un trueque: lo sigue el nombre de la herramienta conseguida.</summary>
+    private const string TradePrefix = "#trade:";
+
+    /// <summary>Tope de mejoras de la aguja (la FSM del herrero no pasa de 4).</summary>
+    private const int MaxNeedleUpgrades = 4;
+
+    /// <summary>
+    /// Misiones cuyo premio da la FSM del NPC (sin <c>RewardItem</c>): misión → objeto (por su nombre) o premio especial.
+    /// <list type="bullet">
+    /// <item>«A Pinsmiths Tools»: el herrero de Bellhart sube la aguja (las siguientes mejoras se pagan, cada uno las
+    /// suyas).</item>
+    /// <item>«Mossberry Collection 1»: el Druida da «Mosscreep Tool 1».</item>
+    /// <item>«Song Knight»: el caballero da «Reserve Bind» tras su diálogo.</item>
+    /// <item>«Save Sherma»: Sherma da media pieza de carrete (después de cerrar la misión).</item>
+    /// <item>«Belltown House Mid»: con las dos misiones de la casa, el recepcionista de Bellhart da la llave.</item>
+    /// </list>
+    /// </summary>
+    private static readonly Dictionary<string, string> NpcRewards = new(StringComparer.Ordinal) {
+        ["A Pinsmiths Tools"] = NeedleUpgrade,
+        ["Mossberry Collection 1"] = "Mosscreep Tool 1",
+        ["Song Knight"] = "Reserve Bind",
+        ["Save Sherma"] = SpoolPiece,
+        ["Belltown House Mid"] = "Belltown House Key"
+    };
+
+    /// <summary>
+    /// Herramientas de un trueque del mundo → la que sustituyen: el Druida cambia «Mosscreep Tool 1» por la 2 al cuarto
+    /// fruto (<c>druidMossBerriesSold</c> es del mundo, así que solo puede hacerlo uno).
+    /// </summary>
+    private static readonly Dictionary<string, string> TradedTools = new(StringComparer.Ordinal) {
+        ["Mosscreep Tool 2"] = "Mosscreep Tool 1"
+    };
+
+    /// <summary>Cada cuánto se mira si hay una misión de cada jugador terminada sin su habilidad.</summary>
+    private const float AbilityCheckInterval = 5f;
+
     private static QuestRewardSync _active;
     private static bool _applying;
+
+    /// <summary>Cuándo terminó aquí una misión de cada jugador (su habilidad llega con el diálogo del NPC, después).</summary>
+    private static float _localIndividualEnd = float.NegativeInfinity;
+
+    private const float IndividualEndGrace = 120f;
     private static PropertyInfo _rewardItem;
     private static PropertyInfo _rewardCount;
     private static PropertyInfo _isCompleted;
@@ -34,7 +95,9 @@ internal sealed class QuestRewardSync {
 
     private GameSession _session;
     private readonly List<string> _pending = new();
+    private readonly Dictionary<string, FullQuestBase> _quests = new();
     private int _given;
+    private float _nextAbilityCheck;
 
     static QuestRewardSync() {
         MessageRoutes.Register(Message, Route.Everyone, reliable: true);
@@ -55,12 +118,48 @@ internal sealed class QuestRewardSync {
 
         harmony.Patch(end, prefix: new HarmonyMethod(typeof(QuestRewardSync), nameof(EndPrefix)),
             postfix: new HarmonyMethod(typeof(QuestRewardSync), nameof(EndPostfix)));
+
+        var unlock = AccessTools.Method(typeof(ToolItem), nameof(ToolItem.Unlock));
+        if (unlock == null) {
+            Log.Warn("Recompensas de misión: no se encontró ToolItem.Unlock; los trueques del Druida solo los recibe quien los hace");
+            return;
+        }
+
+        harmony.Patch(unlock, prefix: new HarmonyMethod(typeof(QuestRewardSync), nameof(UnlockPrefix)),
+            postfix: new HarmonyMethod(typeof(QuestRewardSync), nameof(UnlockPostfix)));
+    }
+
+    private static void UnlockPrefix(ToolItem __instance, out bool __state) {
+        try {
+            __state = __instance != null && __instance.IsUnlocked;
+        } catch (Exception) {
+            __state = true;
+        }
+    }
+
+    /// <summary>Una herramienta de trueque conseguida aquí (no por el mod): se avisa a los demás para que la reciban.</summary>
+    private static void UnlockPostfix(ToolItem __instance, bool __state) {
+        var sync = _active;
+        if (sync == null || _applying || __state || __instance == null || !TradedTools.ContainsKey(__instance.name) ||
+            sync._session == null || !sync._session.CanSend) {
+            return;
+        }
+
+        try {
+            var writer = sync._session.Begin(Message);
+            writer.WriteString(TradePrefix + __instance.name);
+            sync._session.End();
+            Log.Info($"Trueque hecho aquí: «{__instance.name}»; los demás la reciben en lugar de «{TradedTools[__instance.name]}»");
+        } catch (Exception e) {
+            Log.Warn($"Recompensas de misión: al avisar del trueque: {e.GetType().Name}: {e.Message}");
+        }
     }
 
     public void Attach(GameSession session) {
         _session = session;
         _active = this;
         _pending.Clear();
+        _nextAbilityCheck = 0f;
         session.On(Message, OnMessage);
     }
 
@@ -101,6 +200,13 @@ internal sealed class QuestRewardSync {
                 return;
             }
 
+            if (IndividualQuests.Is(name)) {
+                // Su NPC da la habilidad unos instantes después (tras el diálogo): mientras, no se toma por una de antes
+                _localIndividualEnd = Time.unscaledTime;
+                Log.Info($"Misión «{name}» terminada aquí: es de cada jugador, los demás la hacen en su partida");
+                return;
+            }
+
             var writer = sync._session.Begin(Message);
             writer.WriteString(name);
             sync._session.End();
@@ -121,13 +227,23 @@ internal sealed class QuestRewardSync {
 
     /// <summary>Cada frame: las recompensas pendientes, cuando Hornet está en una sala y con el mando.</summary>
     public void Update() {
-        if (_pending.Count == 0) {
+        if (_pending.Count == 0 && Time.unscaledTime < _nextAbilityCheck) {
             return;
         }
 
         var hero = HeroController.instance;
         var gm = GameManager.instance;
-        if (hero == null || gm == null || gm.IsInSceneTransition || !hero.acceptingInput) {
+        if (hero == null || gm == null || gm.IsInSceneTransition) {
+            return;
+        }
+
+        // Revisar las misiones no necesita el mando (al cargar, Hornet está sentada en el banco)
+        if (Time.unscaledTime >= _nextAbilityCheck) {
+            _nextAbilityCheck = Time.unscaledTime + AbilityCheckInterval;
+            CheckAbilities();
+        }
+
+        if (_pending.Count == 0 || !hero.acceptingInput) {
             return;
         }
 
@@ -136,23 +252,68 @@ internal sealed class QuestRewardSync {
         Give(name);
     }
 
-    private void Give(string name) {
-        FullQuestBase quest = null;
+    /// <summary>Las misiones de cada jugador terminadas aquí sin su habilidad se borran (ver <see cref="IndividualQuests"/>).</summary>
+    private void CheckAbilities() {
+        if (_session != null && Time.unscaledTime - _localIndividualEnd > IndividualEndGrace) {
+            SharedProgress.DropQuestsWithoutAbility();
+        }
+    }
+
+    private FullQuestBase Quest(string name) {
+        if (_quests.TryGetValue(name, out var cached) && cached != null) {
+            return cached;
+        }
+
         foreach (var found in Resources.FindObjectsOfTypeAll<FullQuestBase>()) {
             if (found != null && found.name == name) {
-                quest = found;
-                break;
+                _quests[name] = found;
+                return found;
             }
         }
 
+        return null;
+    }
+
+    private void Give(string name) {
+        if (name.StartsWith(TradePrefix, StringComparison.Ordinal)) {
+            GiveTrade(name.Substring(TradePrefix.Length));
+            return;
+        }
+
+        var quest = Quest(name);
         if (quest == null) {
             Log.Warn($"Recompensa de la misión «{name}»: no se encontró la misión");
             return;
         }
 
+        if (IndividualQuests.Is(name)) {
+            Log.Info($"Misión «{name}» terminada por un compañero: es de cada jugador, aquí sigue como estaba");
+            return;
+        }
+
         _applying = true;
         try {
-            if (_rewardItem.GetValue(quest) is not SavedItem item) {
+            var item = _rewardItem.GetValue(quest) as SavedItem;
+            var count = _rewardCount?.GetValue(quest) is int amount ? Math.Max(1, amount) : 1;
+            if (item == null && NpcRewards.TryGetValue(name, out var npcReward)) {
+                switch (npcReward) {
+                    case NeedleUpgrade:
+                        GiveNeedleUpgrade(name, quest);
+                        return;
+                    case SpoolPiece:
+                        GiveSpoolPiece(name, quest);
+                        return;
+                }
+
+                item = FindItem(npcReward);
+                count = 1;
+                if (item == null) {
+                    Log.Warn($"Recompensa de la misión «{name}» que da su NPC: no se encontró «{npcReward}»");
+                    return;
+                }
+            }
+
+            if (item == null) {
                 Log.Info($"La misión «{name}» no tiene recompensa de objeto: nada que dar aquí");
                 return;
             }
@@ -162,7 +323,6 @@ internal sealed class QuestRewardSync {
                 return;
             }
 
-            var count = _rewardCount?.GetValue(quest) is int amount ? Math.Max(1, amount) : 1;
             if (_getMany != null) {
                 _getMany.Invoke(item, new object[] { count, true });
             } else if (_getOne != null) {
@@ -171,11 +331,119 @@ internal sealed class QuestRewardSync {
                 }
             }
 
-            _given++;
             Log.Info($"Recompensa de la misión «{name}» que entregó un compañero: {item.name} × {count}");
-            SilksongCoop.UI.Notice.Show(SilksongCoop.UI.Lang.F("Recompensa de «{0}»", "Reward for \"{0}\"", QuestTitle(quest, name)), 4f);
+            Notify(quest, name);
         } catch (Exception e) {
             Log.Warn($"Recompensa de la misión «{name}»: {e.GetType().Name}: {e.Message}");
+        } finally {
+            _applying = false;
+        }
+    }
+
+    /// <summary>Un objeto por su nombre: herramienta (lista del juego) u otro objeto guardable cargado.</summary>
+    private static SavedItem FindItem(string itemName) {
+        try {
+            if (ToolItemManager.GetToolByName(itemName) is { } tool) {
+                return tool;
+            }
+        } catch (Exception) {
+            // Sin el gestor de herramientas: se busca entre los objetos cargados
+        }
+
+        foreach (var found in Resources.FindObjectsOfTypeAll<SavedItem>()) {
+            if (found != null && found.name == itemName) {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private void Notify(FullQuestBase quest, string name) {
+        _given++;
+        SilksongCoop.UI.Notice.Show(SilksongCoop.UI.Lang.F("Recompensa de «{0}»", "Reward for \"{0}\"", QuestTitle(quest, name)), 4f);
+    }
+
+    /// <summary>La mejora de la aguja del herrero (lo que hace su objeto «Needle Upgrade»: sube <c>nailUpgrades</c>).</summary>
+    private void GiveNeedleUpgrade(string name, FullQuestBase quest) {
+        var playerData = PlayerData.instance;
+        if (playerData == null) {
+            return;
+        }
+
+        if (playerData.nailUpgrades >= MaxNeedleUpgrades) {
+            Log.Info($"Recompensa de «{name}»: la aguja ya está al máximo ({playerData.nailUpgrades})");
+            return;
+        }
+
+        playerData.nailUpgrades++;
+        playerData.InvNailHasNew = true;
+        playerData.InvPaneHasNew = true;
+        Log.Info($"Recompensa de la misión «{name}» que entregó un compañero: mejora de la aguja ({playerData.nailUpgrades})");
+        Notify(quest, name);
+    }
+
+    /// <summary>Media pieza de carrete, como la pantalla «Silk Spool UI»: la segunda mitad sube la seda máxima.</summary>
+    private void GiveSpoolPiece(string name, FullQuestBase quest) {
+        var playerData = PlayerData.instance;
+        var hero = HeroController.instance;
+        if (playerData == null || hero == null) {
+            return;
+        }
+
+        if (playerData.silkSpoolParts < 1) {
+            playerData.silkSpoolParts = 1;
+        } else {
+            hero.AddToMaxSilk(1);
+            playerData.silkSpoolParts = 0;
+            try {
+                // El HUD alarga el carrete con este aviso, el mismo que manda la pantalla del carrete del juego
+                EventRegister.SendEvent(SpoolMaxUpEvent);
+            } catch (Exception e) {
+                Log.Warn($"Recompensa de «{name}»: carrete del HUD: {e.GetType().Name}: {e.Message}");
+            }
+        }
+
+        try {
+            GameManager.instance?.CheckSilkSpoolAchievements();
+        } catch (Exception e) {
+            Log.Warn($"Recompensa de «{name}»: logros del carrete: {e.GetType().Name}: {e.Message}");
+        }
+
+        Log.Info($"Recompensa de la misión «{name}» que entregó un compañero: pieza de carrete (seda máxima {playerData.silkMax}, piezas {playerData.silkSpoolParts})");
+        Notify(quest, name);
+    }
+
+    /// <summary>Un compañero hizo un trueque del mundo: aquí se cambia la herramienta igual (la vieja queda oculta, como en el juego).</summary>
+    private void GiveTrade(string toolName) {
+        if (!TradedTools.TryGetValue(toolName, out var replaced)) {
+            Log.Warn($"Trueque desconocido de un compañero: «{toolName}»");
+            return;
+        }
+
+        _applying = true;
+        try {
+            var tool = ToolItemManager.GetToolByName(toolName);
+            if (tool == null) {
+                Log.Warn($"Trueque de un compañero: no se encontró «{toolName}»");
+                return;
+            }
+
+            if (tool.IsUnlocked) {
+                Log.Info($"Trueque de un compañero: «{toolName}» ya la tienes");
+                return;
+            }
+
+            var old = ToolItemManager.GetToolByName(replaced);
+            if (old != null && old.IsUnlocked) {
+                old.Lock();
+            }
+
+            tool.Unlock();
+            _given++;
+            Log.Info($"Trueque que hizo un compañero: «{toolName}» en lugar de «{replaced}»");
+        } catch (Exception e) {
+            Log.Warn($"Trueque de un compañero «{toolName}»: {e.GetType().Name}: {e.Message}");
         } finally {
             _applying = false;
         }
