@@ -33,6 +33,14 @@ internal sealed class HostOption {
     public string ValueLabel(int index) => Lang.T(_spanishValues[index], _englishValues[index]);
 }
 
+/// <summary>Un grupo de ajustes que se muestran juntos en los menús (la pausa y la sala de espera).</summary>
+internal sealed class HostOptionGroup {
+    public string Name;
+    public string Title;
+    public string TitleEn;
+    public HostOption[] Options;
+}
+
 /// <summary>
 /// Ajustes de la partida que decide el anfitrión y valen para todos: si la pausa para el juego, si se pueden regalar
 /// rosarios, si se puede ir con un compañero, revivir, captura en grupo y la vida extra de jefes y enemigos. Se guardan en el mundo del anfitrión (<see cref="CoopWorldInfo.HostOptions"/>),
@@ -216,6 +224,40 @@ internal static class HostSettings {
         ShowBossBarOption, ShowEnemyBarsOption, SharedMapOption
     };
 
+    /// <summary>
+    /// Grupos en el orden en que se ven: lo de más peso (vida) primero y, dentro de cada uno, también. Como mucho 6 por grupo:
+    /// con más, la página no cabe hasta «Volver». Los usan la pausa y la sala de espera.
+    /// </summary>
+    public static readonly HostOptionGroup[] Groups = {
+        new() {
+            Name = "vida", Title = "Vida y dificultad", TitleEn = "Health and difficulty",
+            Options = new[] { BossHealthOption, EnemyHealthOption, PartnerInRoomOption, WholePartyOption, DamageTakenOption }
+        },
+        new() {
+            Name = "revivir", Title = "Caer y revivir", TitleEn = "Falling and reviving",
+            Options = new[] { ReviveFallen, ReviveTimeOption, ReviveSilkOption, ReviveHealth, ReviveInvulnerability, ReviveBench }
+        },
+        new() {
+            Name = "pantalla", Title = "Pantalla", TitleEn = "Screen",
+            Options = new[] {
+                ShowNamesOption, ShowPartnerHealthOption, ShowArrowsOption, ShowNoticesOption, ShowBossBarOption,
+                ShowEnemyBarsOption
+            }
+        },
+        new() {
+            Name = "mapa", Title = "Mapa", TitleEn = "Map",
+            Options = new[] { PartnersOnMapOption, PartnersOnMapWithoutCompassOption, PartnerMarkersOption, SharedMapOption }
+        },
+        new() {
+            Name = "viajes", Title = "Viajes", TitleEn = "Travel",
+            Options = new[] { AllowPartnerTravel, TravelTogetherOption, RespawnWithHostOption }
+        },
+        new() {
+            Name = "partida", Title = "Partida", TitleEn = "Game",
+            Options = new[] { PauseStopsGame, AllowRosaryGifts, AllowMatchHostOption, GroupCaptureOption }
+        }
+    };
+
     private static readonly int[] ReviveSeconds = { 1, 2, 3, 5 };
 
     private static readonly int[] Values = new int[Options.Length];
@@ -357,7 +399,7 @@ internal static class HostSettings {
             return;
         }
 
-        var world = CoopSaves.IsHostWorld ? CoopSaves.ActiveWorld : null;
+        var world = CurrentWorld();
         var id = world?.Id;
         if (id == _loadedWorld) {
             return;
@@ -389,7 +431,7 @@ internal static class HostSettings {
         }
 
         Values[index] = value;
-        var world = CoopSaves.IsHostWorld ? CoopSaves.ActiveWorld : null;
+        var world = CurrentWorld();
         if (world != null && !string.IsNullOrEmpty(world.Id)) {
             world.HostOptions ??= new();
             world.HostOptions[option.Key] = value;
@@ -403,6 +445,13 @@ internal static class HostSettings {
         Log.Info($"Ajustes de la partida: {Describe()}");
         Broadcast();
     }
+
+    /// <summary>
+    /// El mundo cuyos ajustes se editan: el que se juega o, en la sala de espera, el que se va a jugar (así lo que se
+    /// elige antes de empezar se guarda en el mundo y no se pierde al cargarlo).
+    /// </summary>
+    private static CoopWorldInfo CurrentWorld() =>
+        CoopSaves.IsHostWorld ? CoopSaves.ActiveWorld : WaitingRoom.PendingWorld;
 
     private static void Broadcast() {
         if (_session == null || !_session.CanSend) {

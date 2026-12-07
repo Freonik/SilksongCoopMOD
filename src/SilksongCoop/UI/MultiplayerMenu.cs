@@ -4,8 +4,10 @@ using System.Globalization;
 using System.Linq;
 using GlobalEnums;
 using SilksongCoop.Game;
+using SilksongCoop.Game.Features;
 using SilksongCoop.Game.World;
 using SilksongCoop.Net.Crypto;
+using SilksongCoop.Session;
 using SilksongCoop.Steam;
 using SilksongCoop.Util;
 using UnityEngine;
@@ -19,8 +21,9 @@ namespace SilksongCoop.UI;
 /// inicio (nombre, estado y salir de la partida), hostear (elegir el mundo coop y el puerto), crear un mundo nuevo o desde
 /// una partida, borrar un mundo y unirse (dirección, puerto y código, o con un amigo de Steam o una partida reciente).
 /// <para>
-/// Al hostear se elige un mundo y se abre la partida con él; al unirse, el mundo del host llega solo y se entra en él sin
-/// pasar por «Iniciar partida». Las partidas normales del juego nunca se tocan.
+/// Al hostear se elige un mundo y se abre la sala de espera: el anfitrión ve el código, ajusta las opciones y quién está
+/// listo, y pulsa «Empezar»; al unirse se entra en esa sala y, con la partida en marcha, el mundo del host llega solo y se
+/// entra en él sin pasar por «Iniciar partida». Las partidas normales del juego nunca se tocan.
 /// </para>
 /// </summary>
 internal sealed class MultiplayerMenu : GameStyledMenu {
@@ -35,6 +38,11 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private const int ReportPage = 6;
     private const int FriendsPage = 7;
     private const int RecentPage = 8;
+    private const int LobbyPage = 9;
+    private const int LobbyOptionsPage = 10;
+
+    /// <summary>Primera página de los grupos de opciones de la sala (una por grupo de <see cref="HostSettings.Groups"/>).</summary>
+    private const int LobbyGroupPageBase = 20;
 
     /// <summary>Cuántos amigos de Steam con partida caben en su página.</summary>
     private const int MaxFriendRows = 4;
@@ -87,6 +95,22 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private MenuButton _updateButton;
     private MenuButton _checkUpdatesButton;
     private string _updateUrl;
+
+    // Sala de espera
+    private Text _lobbyTitle;
+    private Text _lobbyInfo;
+    private Text _lobbyPlayers;
+    private Text _lobbyStatus;
+    private Text _lobbyCodeText;
+    private GameObject _lobbyCodeRow;
+    private MenuButton _lobbyShowCodeButton;
+    private MenuButton _lobbyStartButton;
+    private MenuButton _lobbyOptionsButton;
+    private MenuButton _lobbyReadyButton;
+    private readonly System.Collections.Generic.Dictionary<HostOption, MenuButton> _lobbyOptionButtons = new();
+
+    /// <summary>Cuántos invitados faltaban por estar listos cuando el anfitrión pulsó «Empezar» la primera vez.</summary>
+    private int _startWarnedFor = -1;
 
     /// <summary>Añade el botón y la pantalla si el menú principal aún no los tiene. Barato: llamar cada frame.</summary>
     public static void EnsureInstalled() {
@@ -218,8 +242,8 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         AddButton(codeButtons, Lang.T("Copiar código", "Copy code"), CopyCode, 34, 420);
 
         var host = NewPage(HostPage);
-        AddText(host, Lang.T("Elige el mundo que vas a abrir. Tus amigos entran en él con tu dirección y el código de la partida.",
-            "Choose the world to open. Your friends join it with your address and the game code."), 34);
+        AddText(host, Lang.T("Elige el mundo que vas a abrir. Se abre una sala: tus amigos entran con tu dirección y el código, y empiezas cuando estén todos.",
+            "Choose the world to open. A room opens: your friends join with your address and the code, and you start when everyone is in."), 34);
         AddSpace(host, 10);
         _hostPort = AddInput(host, Lang.T("Puerto", "Port"), settings.Port.ToString(), 5, InputField.ContentType.IntegerNumber);
         AddSpace(host, 10);
@@ -293,19 +317,213 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         _recentList = NewBox(recent, "RecentGames");
 
         BuildReportPage(ReportPage);
+        BuildLobbyPages();
         ShowPage(StartPage, instant: true);
+    }
+
+    // =====================================================================================================
+    // Sala de espera
+    // =====================================================================================================
+
+    /// <summary>
+    /// La sala: el mundo, el código (solo el anfitrión), quién está y quién está listo, y los botones de cada papel. Los
+    /// jugadores van en una lista a la izquierda dentro de una columna centrada, como el resto de listas del menú.
+    /// </summary>
+    private void BuildLobbyPages() {
+        var lobby = NewPage(LobbyPage, menu: true);
+        _lobbyTitle = AddText(lobby, string.Empty, HeadingSize, title: true);
+        _lobbyInfo = AddParagraph(lobby, InfoSize);
+        _lobbyCodeRow = AddMenuRow(lobby, "LobbyCode", spacing: LeftRowSpacing);
+        _lobbyCodeText = AddText(_lobbyCodeRow, string.Empty, InfoSize);
+        _lobbyShowCodeButton = AddButton(_lobbyCodeRow, Lang.T("Mostrar código", "Show code"), ToggleCode);
+        AddButton(_lobbyCodeRow, Lang.T("Copiar código", "Copy code"), CopyCode);
+        var players = AddList(lobby, "LobbyPlayers");
+        _lobbyPlayers = AddParagraph(players, InfoSize, natural: true);
+        var buttons = AddMenuRow(lobby, "LobbyButtons", spacing: LeftRowSpacing);
+        _lobbyStartButton = AddButton(buttons, Lang.T("Empezar", "Start"), StartGame);
+        _lobbyOptionsButton = AddButton(buttons, Lang.T("Opciones de la partida", "Game options"), () => ShowPage(LobbyOptionsPage));
+        _lobbyReadyButton = AddButton(buttons, Lang.T("Estoy listo", "I'm ready"), ToggleReady);
+        _lobbyStatus = AddParagraph(lobby, InfoSize);
+
+        var options = NewPage(LobbyOptionsPage, menu: true);
+        AddParagraph(options, InfoSize).text = Lang.T("Se guardan en este mundo y los ven todos los que entran.",
+            "They are saved in this world and everyone who joins sees them.");
+        AddSection(options);
+        var groups = AddList(options, "Groups");
+        for (var i = 0; i < HostSettings.Groups.Length; i++) {
+            var group = HostSettings.Groups[i];
+            var page = LobbyGroupPageBase + i;
+            AddButton(groups, Lang.T(group.Title, group.TitleEn), () => ShowPage(page));
+
+            var groupPage = NewPage(page, menu: true);
+            AddSection(groupPage);
+            var list = AddList(groupPage, "Options");
+            foreach (var option in group.Options) {
+                var chosen = option;
+                _lobbyOptionButtons[option] = AddButton(list, string.Empty, () => {
+                    HostSettings.Set(chosen, (HostSettings.Get(chosen) + 1) % chosen.Choices);
+                    RefreshLobbyOptions();
+                });
+            }
+        }
+    }
+
+    private void RefreshLobbyOptions() {
+        foreach (var pair in _lobbyOptionButtons) {
+            SetButtonText(pair.Value, $"{pair.Key.Label}: {pair.Key.ValueLabel(HostSettings.Get(pair.Key))}");
+        }
+    }
+
+    /// <summary>El anfitrión pulsa «Empezar». Si hay invitados sin marcar «listo», avisa y empieza a la segunda pulsación.</summary>
+    private void StartGame() {
+        var runner = CoopRunner.Instance;
+        var session = runner?.Session;
+        if (Busy || session == null || !session.IsHost || !runner.Room.CanStart) {
+            return;
+        }
+
+        var waiting = session.Players.Count - 1 - runner.Room.CountReady();
+        if (waiting > 0 && _startWarnedFor != waiting) {
+            _startWarnedFor = waiting;
+            _lobbyStatus.text = Lang.F("A {0} jugador(es) les falta marcar que están listos. Pulsa «Empezar» otra vez para empezar igual.",
+                "{0} player(s) haven't said they're ready. Press Start again to start anyway.", waiting);
+            return;
+        }
+
+        var error = Coop.StartRoom();
+        _lobbyStatus.text = error ?? Lang.T("Cargando la partida...", "Loading the game...");
+    }
+
+    private void ToggleReady() {
+        var room = CoopRunner.Instance?.Room;
+        var session = CoopRunner.Instance?.Session;
+        if (room == null || session == null || session.IsHost) {
+            return;
+        }
+
+        room.SetReady(!room.View.IsReady(session.LocalId));
+    }
+
+    /// <summary>Sale de la sala: el anfitrión la cierra para todos y el invitado se va; los dos vuelven a su página.</summary>
+    private void LeaveRoom() {
+        var host = CoopRunner.Instance?.Session?.IsHost ?? false;
+        Coop.Leave();
+        _codeVisible = false;
+        ShowPage(host ? HostPage : JoinPage);
+    }
+
+    /// <summary>Pone al día la sala cada frame mientras se ve (jugadores, listos, botones y estado).</summary>
+    private void RefreshLobby() {
+        var runner = CoopRunner.Instance;
+        var session = runner?.Session;
+        if (session == null) {
+            // Se cerró la partida (el anfitrión la cerró, se cortó la conexión o el mundo no pudo cargarse): se vuelve con el motivo
+            var reason = runner != null ? runner.Status : string.Empty;
+            ShowPage(JoinPage);
+            _joinStatus.text = reason;
+            return;
+        }
+
+        var room = runner.Room;
+        var view = room.View;
+        var host = session.IsHost;
+        SetText(_lobbyTitle, string.IsNullOrEmpty(view.World) || view.World == "?"
+            ? Lang.T("Sala de espera", "Waiting room")
+            : Lang.F("Sala de espera: {0}", "Waiting room: {0}", view.World));
+        SetText(_lobbyInfo, view.Started
+            ? Lang.T("La partida está en marcha: entrando...", "The game is under way: joining...")
+            : host
+                ? Lang.T("Tus amigos entran con tu código. Cuando estén todos, pulsa «Empezar». «Volver» cierra la sala.",
+                    "Your friends join with your code. When everyone is in, press Start. Back closes the room.")
+                : Lang.T("Marca que estás listo. El anfitrión empieza la partida cuando estén todos. «Volver» te saca de la sala.",
+                    "Say you're ready. The host starts the game when everyone is in. Back takes you out of the room."));
+
+        _lobbyCodeRow.SetActive(host);
+        if (host) {
+            // Oculto por defecto: lo que se ve en una pantalla compartida o en un directo no debe dar acceso a la partida
+            var code = _codeVisible ? session.RoomCode : "****-****";
+            SetText(_lobbyCodeText, Lang.F("Código: {0}", "Code: {0}", code));
+            SetButtonText(_lobbyShowCodeButton, _codeVisible ? Lang.T("Ocultar código", "Hide code") : Lang.T("Mostrar código", "Show code"));
+        }
+
+        var text = new System.Text.StringBuilder();
+        foreach (var entry in view.Entries) {
+            if (text.Length > 0) {
+                text.Append('\n');
+            }
+
+            var name = session.TryGetPlayer(entry.Id, out var player) ? player.Name : "?";
+            text.Append(name);
+            if (player != null && player.IsLocal) {
+                text.Append(Lang.T(" (tú)", " (you)"));
+            }
+
+            text.Append("  ·  ");
+            text.Append(entry.Id == GameSession.HostPlayerId ? Lang.T("anfitrión", "host")
+                : entry.Ready ? Lang.T("listo", "ready") : Lang.T("esperando", "waiting"));
+        }
+
+        SetText(_lobbyPlayers, text.ToString());
+        _lobbyStartButton.gameObject.SetActive(host);
+        _lobbyOptionsButton.gameObject.SetActive(host);
+        _lobbyReadyButton.gameObject.SetActive(!host);
+        if (host) {
+            SetEnabled(_lobbyStartButton, room.CanStart);
+        } else {
+            SetButtonText(_lobbyReadyButton, view.IsReady(session.LocalId)
+                ? Lang.T("Ya no estoy listo", "I'm not ready")
+                : Lang.T("Estoy listo", "I'm ready"));
+            SetEnabled(_lobbyReadyButton, !view.Started);
+        }
+
+        // El aviso de «Empezar» solo vale mientras no cambie quién falta
+        if (host && _startWarnedFor >= 0 && _startWarnedFor != session.Players.Count - 1 - room.CountReady()) {
+            _startWarnedFor = -1;
+            _lobbyStatus.text = string.Empty;
+        }
+    }
+
+    private static void SetEnabled(MenuButton button, bool enabled) {
+        if (button.interactable != enabled) {
+            button.interactable = enabled;
+        }
+    }
+
+    /// <summary>
+    /// Con la partida conectada y sin mundo cargado, quien se une ve la sala: si la pantalla del mod está abierta cambia a ella
+    /// y si no (entró desde una invitación de Steam estando en el título) la abre.
+    /// </summary>
+    private void ShowRoomToGuest(CoopRunner runner) {
+        var session = runner.Session;
+        if (session == null || session.IsHost || !runner.Room.InRoom || Busy || CurrentPage == LobbyPage) {
+            return;
+        }
+
+        if (Screen.gameObject.activeInHierarchy) {
+            if (CurrentPage is JoinPage or FriendsPage or RecentPage or StartPage) {
+                ShowPage(LobbyPage);
+            }
+
+            return;
+        }
+
+        var ui = UIManager.instance;
+        if (ui != null && ui.menuState == MainMenuState.MAIN_MENU && GameManager.instance != null &&
+            GameManager.instance.GameState == GameState.MAIN_MENU) {
+            Open(LobbyPage);
+        }
     }
 
     // =====================================================================================================
     // Navegación
     // =====================================================================================================
 
-    private void Open() {
+    private void Open(int page = StartPage) {
         if (Busy) {
             return;
         }
 
-        ShowPage(StartPage, instant: true);
+        ShowPage(page, instant: true);
         UIManager.instance.StartCoroutine(OpenRoutine());
     }
 
@@ -334,6 +552,12 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         if (CurrentPage == StartPage) {
             SaveFields();
             UIManager.instance.StartCoroutine(LeaveRoutine());
+        } else if (CurrentPage == LobbyPage) {
+            LeaveRoom();
+        } else if (CurrentPage == LobbyOptionsPage) {
+            ShowPage(LobbyPage);
+        } else if (CurrentPage >= LobbyGroupPageBase) {
+            ShowPage(LobbyOptionsPage);
         } else if (CurrentPage is NewWorldPage or FromSavePage or ConfirmPage) {
             ShowPage(HostPage);
         } else if (CurrentPage is FriendsPage or RecentPage) {
@@ -373,6 +597,11 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
         } else if (page == FromSavePage) {
             _slotStatus.text = string.Empty;
             ReadSlots();
+        } else if (page == LobbyPage) {
+            _lobbyStatus.text = string.Empty;
+            _startWarnedFor = -1;
+        } else if (page >= LobbyGroupPageBase) {
+            RefreshLobbyOptions();
         }
     }
 
@@ -383,7 +612,7 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
     private static bool TryPort(InputField field, out int port) =>
         int.TryParse(field.text, out port) && port is > 0 and < 65536;
 
-    /// <summary>Abre la partida con ese mundo: sesión en el puerto elegido (con el código del mundo) y carga del mundo.</summary>
+    /// <summary>Abre la sala de ese mundo: sesión en el puerto elegido (con el código del mundo), sin cargar el mundo aún.</summary>
     private void HostWorld(CoopWorldInfo world) {
         if (Busy) {
             return;
@@ -402,7 +631,7 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
 
         SaveFields(port);
         _codeVisible = false;
-        var code = Coop.HostWorld(world.Id, port);
+        var code = Coop.OpenRoom(world.Id, port);
         if (code == null) {
             // El runner dejó el motivo en su estado (puerto ocupado...)
             var reason = CoopRunner.Instance != null ? CoopRunner.Instance.Status : string.Empty;
@@ -410,7 +639,8 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
             return;
         }
 
-        _hostStatus.text = Lang.T("Abriendo el mundo...", "Opening the world...");
+        _hostStatus.text = string.Empty;
+        ShowPage(LobbyPage);
     }
 
     /// <summary>Vuelve a dibujar la lista de mundos (al mostrar la página, y tras crear o borrar uno).</summary>
@@ -937,6 +1167,14 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
             SetText(_joinStatus, session != null && !string.IsNullOrEmpty(world) ? world : status);
         } else if (CurrentPage == HostPage && session != null && !string.IsNullOrEmpty(_hostStatus.text)) {
             SetText(_hostStatus, status);
+        }
+
+        if (CurrentPage == LobbyPage && !Busy) {
+            RefreshLobby();
+        }
+
+        if (runner != null) {
+            ShowRoomToGuest(runner);
         }
 
         // Con el mundo en marcha, la pantalla del mod se cierra para dejar paso al juego (hosteando o al entrar el invitado)

@@ -123,7 +123,22 @@ public static class Coop {
     /// el código del mundo (se crea la primera vez y se recuerda). Devuelve el código, o null si no se pudo (el motivo
     /// queda en el estado del mod).
     /// </summary>
-    public static string HostWorld(string worldId, int port = CoopRunner.DefaultPort, string roomCode = null) {
+    public static string HostWorld(string worldId, int port = CoopRunner.DefaultPort, string roomCode = null) =>
+        OpenWorld(worldId, port, roomCode, waitingRoom: false);
+
+    /// <summary>
+    /// Abre la partida con ese mundo pero sin cargarlo: queda la sala de espera, donde entran los amigos y se ajustan las
+    /// opciones hasta que el anfitrión pulsa «Empezar» (<see cref="StartRoom"/>). Devuelve el código, o null si no se pudo.
+    /// </summary>
+    public static string OpenRoom(string worldId, int port = CoopRunner.DefaultPort, string roomCode = null) =>
+        OpenWorld(worldId, port, roomCode, waitingRoom: true);
+
+    /// <summary>El anfitrión empieza la partida de la sala de espera. Devuelve el motivo si no se pudo, o null.</summary>
+    public static string StartRoom() => CoopRunner.Instance != null
+        ? CoopRunner.Instance.Room.Start()
+        : "Mod inactivo";
+
+    private static string OpenWorld(string worldId, int port, string roomCode, bool waitingRoom) {
         var runner = CoopRunner.Instance;
         if (runner == null) {
             return null;
@@ -155,6 +170,11 @@ public static class Coop {
             // El código del mundo se recuerda para reutilizarlo (solo en este PC; nunca va al registro)
             world.RoomCode = session.RoomCode;
             WorldStore.UpdateInfo(world);
+        }
+
+        if (waitingRoom) {
+            runner.Room.Open(world);
+            return session.RoomCode;
         }
 
         if (!CoopSaves.Start(world)) {

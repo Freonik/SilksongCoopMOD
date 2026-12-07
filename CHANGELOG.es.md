@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.43.0)
+
+- **Nuevo: sala de espera.** Desde el menú del título el anfitrión abre una partida: al elegir un mundo ya no se
+  carga de golpe, se abre una sala donde ve el código, cambia las opciones de la partida (los mismos grupos que en la
+  pausa, guardadas en ese mundo) y ve quién entró y quién está listo. Los amigos entran con el código (o por Steam) y
+  pulsan *Estoy listo*. Cuando el anfitrión pulsa *Empezar* (si alguien no está listo, avisa una vez y empieza a la
+  segunda pulsación), todos cargan la partida y aparecen junto al anfitrión. *Volver* cierra la sala para el
+  anfitrión y saca de ella al invitado.
+- **Nuevo: entrar después.** Con la partida en marcha se puede seguir entrando con el mismo código, y la sala avisa de
+  que ya empezó: quien llega tarde, quien se cayó o quien cerró el juego entra y el mod lo lleva a la sala y al punto
+  del anfitrión en cuanto puede jugar (tras el prólogo, si su personaje es nuevo). El ajuste del anfitrión «Ir con un
+  compañero» no afecta a esta llegada. Nadie tiene que parar ni volver al título.
+- Protocolo de red 23 (todos necesitan la misma versión): mensajes 127 y 128 de la sala.
+
 ## Sin publicar (0.42.0)
 
 - **Arreglado: tras hablar con Shakra, el compañero se quedaba sin poder moverse.** Su encuentro ya no se repite en el

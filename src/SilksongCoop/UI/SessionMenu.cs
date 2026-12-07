@@ -62,48 +62,17 @@ internal sealed class SessionMenu : GameStyledMenu {
     /// Grupos en el orden en que se ven: lo de más peso (vida) primero y, dentro de cada uno, también. Como mucho 6 por grupo:
     /// con más, la página no cabe hasta «Volver».
     /// </summary>
-    private static readonly SettingsGroup[] SettingsGroups = {
-        new() {
-            Page = HealthGroupPage, Name = "vida", Title = "Vida y dificultad", TitleEn = "Health and difficulty",
-            Options = new[] {
-                HostSettings.BossHealthOption, HostSettings.EnemyHealthOption, HostSettings.PartnerInRoomOption,
-                HostSettings.WholePartyOption, HostSettings.DamageTakenOption
-            }
-        },
-        new() {
-            Page = ReviveGroupPage, Name = "revivir", Title = "Caer y revivir", TitleEn = "Falling and reviving",
-            Options = new[] {
-                HostSettings.ReviveFallen, HostSettings.ReviveTimeOption, HostSettings.ReviveSilkOption,
-                HostSettings.ReviveHealth, HostSettings.ReviveInvulnerability, HostSettings.ReviveBench
-            }
-        },
-        new() {
-            Page = ScreenGroupPage, Name = "pantalla", Title = "Pantalla", TitleEn = "Screen",
-            Options = new[] {
-                HostSettings.ShowNamesOption, HostSettings.ShowPartnerHealthOption, HostSettings.ShowArrowsOption,
-                HostSettings.ShowNoticesOption, HostSettings.ShowBossBarOption, HostSettings.ShowEnemyBarsOption
-            }
-        },
-        new() {
-            Page = MapGroupPage, Name = "mapa", Title = "Mapa", TitleEn = "Map",
-            Options = new[] {
-                HostSettings.PartnersOnMapOption, HostSettings.PartnersOnMapWithoutCompassOption,
-                HostSettings.PartnerMarkersOption, HostSettings.SharedMapOption
-            }
-        },
-        new() {
-            Page = TravelGroupPage, Name = "viajes", Title = "Viajes", TitleEn = "Travel",
-            Options = new[] {
-                HostSettings.AllowPartnerTravel, HostSettings.TravelTogetherOption, HostSettings.RespawnWithHostOption
-            }
-        },
-        new() {
-            Page = MatchGroupPage, Name = "partida", Title = "Partida", TitleEn = "Game",
-            Options = new[] {
-                HostSettings.PauseStopsGame, HostSettings.AllowRosaryGifts, HostSettings.AllowMatchHostOption,
-                HostSettings.GroupCaptureOption
-            }
-        }
+    private static readonly SettingsGroup[] SettingsGroups = HostSettings.Groups.Select(group => new SettingsGroup {
+        Page = GroupPageOf(group.Name), Name = group.Name, Title = group.Title, TitleEn = group.TitleEn, Options = group.Options
+    }).ToArray();
+
+    private static int GroupPageOf(string name) => name switch {
+        "vida" => HealthGroupPage,
+        "revivir" => ReviveGroupPage,
+        "pantalla" => ScreenGroupPage,
+        "mapa" => MapGroupPage,
+        "viajes" => TravelGroupPage,
+        _ => MatchGroupPage
     };
 
     private static bool IsGroupPage(int page) =>

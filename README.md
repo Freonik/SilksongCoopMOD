@@ -5,7 +5,7 @@
 **Co-op mod for Hollow Knight: Silksong: play the whole world with your friends, on your local network or over the
 internet.**
 
-![Version](https://img.shields.io/badge/version-0.42.0-7fb2ff)
+![Version](https://img.shields.io/badge/version-0.43.0-7fb2ff)
 ![Status](https://img.shields.io/badge/status-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Platform](https://img.shields.io/badge/platform-Windows-2f5fb3)
@@ -152,10 +152,13 @@ package's `README.txt` explains it step by step.
 1. **Host**: main menu › *Multiplayer* › *Host a game* › *New world* (or pick one) › *Create*. With Steam, your friends
    can already join; to invite someone: *Pause › Multiplayer › Invite via Steam*. By IP, share your **address**, the
    **port** (26960) and the **code** shown on screen (also in *Pause › Multiplayer*).
+   Choosing a world opens the **waiting room**: you see the code, adjust the game options and who is ready, and press
+   *Start* when everyone is in. Everyone loads together and appears beside you.
 2. **Guest through Steam**: accept the invite or press *Join game* in the Steam friends list. Also from
    *Multiplayer › Join a game › Steam friends*.
 3. **Guest by IP**: main menu › *Multiplayer* › *Join a game*, with the address, port and code (*Paste address and
-   code* pastes them in one go). Next time, from *Recent games*.
+   code* pastes them in one go). Next time, from *Recent games*. You enter the waiting room: press *I'm ready* and
+   wait for the host to start.
 4. **Over the internet by IP**: the host forwards **UDP port 26960** on their router (or you use a gaming VPN such as
    Radmin VPN, ZeroTier or Tailscale). Through Steam or at home nothing needs to be opened.
 

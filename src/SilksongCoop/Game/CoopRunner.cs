@@ -68,6 +68,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Dónde se juega y con cuántos, en la presencia de Steam.</summary>
     public SteamPresence Presence { get; } = new();
 
+    /// <summary>Sala de espera: quién está y quién está listo antes de empezar, y la entrada después.</summary>
+    public WaitingRoom Room { get; } = new();
+
     public PartnerConversations Conversations { get; } = new();
     public DeliveryEscort Deliveries { get; } = new();
     public KeyDoors Keys { get; } = new();
@@ -355,6 +358,8 @@ internal sealed class CoopRunner : MonoBehaviour {
                 Leave();
             }
         };
+        // Quien entra al mundo del anfitrión va solo a su escena y a su punto cuando pueda jugar
+        World.GuestEntering += () => Travel.QueueArrival();
         World.WorldRejected += reason => {
             Log.Warn($"No se pudo entrar en el mundo del host: {reason}");
             SetStatus(reason);
@@ -800,6 +805,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Enemies.Detach();
         HostSettings.Detach();
         Presence.Detach();
+        Room.Detach();
         Log.SessionClock = null;
         session.Dispose();
         // Fuera también de la sala de Steam del host (si la hay)
@@ -871,6 +877,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         FarLoot.Attach(session, World);
         MatchHost.Attach(session);
         Presence.Attach(session);
+        Room.Attach(session);
         session.Connected += () => {
             SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
             RememberRecentGame(session);

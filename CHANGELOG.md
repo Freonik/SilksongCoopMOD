@@ -2,6 +2,19 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.43.0)
+
+- **New: waiting room.** From the title menu the host opens a game: choosing a world no longer loads it right away, it
+  opens a room where the host sees the code, changes the game options (the same groups as in the pause menu, saved in
+  that world) and sees who has joined and who is ready. Friends join with the code (or through Steam) and press *I'm
+  ready*. When the host presses *Start* (if someone isn't ready, it warns once and starts on the second press),
+  everyone loads the game and appears beside the host. *Back* closes the room for the host and takes a guest out of it.
+- **New: join later.** With the game under way you can keep joining with the same code, and the room shows that it has
+  started: whoever arrives late, whoever dropped or whoever closed the game gets in and the mod takes them to the host's
+  room and spot as soon as they can play (after the prologue, if their character is new). The host's *Go to a partner*
+  setting doesn't affect this arrival. Nobody has to stop or go back to the title.
+- Network protocol 23 (everyone needs the same version): messages 127 and 128 for the room.
+
 ## Unreleased (0.42.0)
 
 - **Fixed: after talking to Shakra, your partner couldn't move.** Her encounter no longer repeats on the other PC, since

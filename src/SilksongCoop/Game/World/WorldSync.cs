@@ -101,6 +101,12 @@ internal sealed class WorldSync {
     /// </summary>
     public event Action<string> WorldRejected;
 
+    /// <summary>
+    /// El invitado empieza a cargar el mundo del host (la primera vez, tarde o tras una caída): quien lo oye lo lleva al
+    /// punto del anfitrión cuando pueda jugar.
+    /// </summary>
+    public event Action GuestEntering;
+
     static WorldSync() {
         MessageRoutes.Register(Identify, Route.Server, reliable: true);
         MessageRoutes.Register(SaveNow, Route.Everyone, reliable: true);
@@ -243,7 +249,10 @@ internal sealed class WorldSync {
         JoinStatus = Lang.T("Entrando en el mundo...", "Entering the world...");
         if (!CoopSaves.StartGuest(world)) {
             Reject(Lang.T("No se pudo entrar en el mundo", "Could not enter the world"));
+            return;
         }
+
+        GuestEntering?.Invoke();
     }
 
     private void Reject(string status) {

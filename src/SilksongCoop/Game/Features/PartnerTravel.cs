@@ -52,6 +52,25 @@ internal sealed class PartnerTravel {
 
     private string _groundScene;
 
+    /// <summary>
+    /// Lo que espera quien entra a un mundo ya en marcha para ir al sitio del anfitrión (hasta cuándo se intenta; 0 si no
+    /// hay nada pendiente).
+    /// </summary>
+    private float _arrivalUntil;
+
+    private float _arrivalNextTry;
+
+    /// <summary>La petición en curso (y su resultado) es la de la llegada, no un «Ir con» del jugador.</summary>
+    private bool _asksArrival;
+
+    private bool _resultIsArrival;
+
+    /// <summary>Lo más que se intenta la llegada (el anfitrión puede estar en una escena o una memoria).</summary>
+    private const float ArrivalSeconds = 150f;
+
+    /// <summary>Entre intento e intento de la llegada.</summary>
+    private const float ArrivalRetrySeconds = 4f;
+
     static PartnerTravel() {
         MessageRoutes.Register(GoToRequest, Route.Server, reliable: true);
         MessageRoutes.Register(GoToQuery, Route.Server, reliable: true);
@@ -84,6 +103,66 @@ internal sealed class PartnerTravel {
         _waitingFor = 0;
         _hasResult = false;
         _resultScene = null;
+        _arrivalUntil = 0f;
+        _asksArrival = false;
+        _resultIsArrival = false;
+    }
+
+    /// <summary>
+    /// Quien entra al mundo del anfitrión (la primera vez, tarde o tras una caída) va solo a su escena y a su punto en cuanto
+    /// pueda jugar: así nadie tiene que pararse ni buscar al grupo. Lo llama el invitado al empezar a cargar el mundo.
+    /// </summary>
+    public void QueueArrival() {
+        if (_session == null || _session.IsHost) {
+            return;
+        }
+
+        _arrivalUntil = Time.unscaledTime + ArrivalSeconds;
+        _arrivalNextTry = Time.unscaledTime + 2f;
+        Log.Info("Llegada al mundo: se irá al punto del anfitrión en cuanto se pueda");
+    }
+
+    /// <summary>Pide ir con el anfitrión sin pasar por el ajuste «Ir con un compañero» (no es un viaje por gusto).</summary>
+    private void RequestArrival() {
+        _waitingFor = GameSession.HostPlayerId;
+        _asksArrival = true;
+        _askedAt = Time.unscaledTime;
+        _hasResult = false;
+        var writer = _session.Begin(GoToRequest);
+        writer.WriteUShort(GameSession.HostPlayerId);
+        writer.WriteByte(1);
+        _session.End();
+    }
+
+    /// <summary>Cada frame: si toca, intenta la llegada pendiente.</summary>
+    private void UpdateArrival() {
+        if (_arrivalUntil <= 0f) {
+            return;
+        }
+
+        var now = Time.unscaledTime;
+        if (now > _arrivalUntil || _session == null || _session.IsHost || !Coop.InWorld || Coop.IsWorldHost) {
+            if (now > _arrivalUntil) {
+                Log.Info("Llegada al mundo: no se pudo ir al anfitrión a tiempo; se queda donde reapareció");
+            }
+
+            _arrivalUntil = 0f;
+            return;
+        }
+
+        if (now < _arrivalNextTry || _waitingFor != 0 || _hasResult || !_session.CanSend) {
+            return;
+        }
+
+        var gm = GameManager.instance;
+        // Primero el prólogo de un personaje nuevo y el banco donde reaparece: se espera a poder jugar
+        if (gm == null || gm.isPaused || gm.GameState != GlobalEnums.GameState.PLAYING || GuestPrologue.Pending ||
+            CoopRunner.CurrentScene() == "Opening_Sequence" || LocalBusy() != null) {
+            return;
+        }
+
+        _arrivalNextTry = now + ArrivalRetrySeconds;
+        RequestArrival();
     }
 
     // =====================================================================================================
@@ -159,9 +238,15 @@ internal sealed class PartnerTravel {
     public void Update() {
         TrackGround();
         UpdateLocal();
+        UpdateArrival();
         if (_waitingFor != 0 && !_hasResult && Time.unscaledTime - _askedAt > AnswerTimeout) {
             _waitingFor = 0;
-            Notice.Show(Lang.T("El compañero no respondió", "The partner didn't answer"));
+            // La llegada se reintenta en silencio; solo un «Ir con» del jugador avisa
+            if (!_asksArrival) {
+                Notice.Show(Lang.T("El compañero no respondió", "The partner didn't answer"));
+            }
+
+            _asksArrival = false;
         }
 
         if (!_hasResult) {
@@ -177,8 +262,19 @@ internal sealed class PartnerTravel {
         _hasResult = false;
         var busy = LocalBusy();
         if (busy != null) {
-            Notice.Show(busy);
+            // La llegada vuelve a intentarse sola cuando se pueda; un «Ir con» del jugador se avisa
+            if (_resultIsArrival) {
+                _arrivalNextTry = Time.unscaledTime + ArrivalRetrySeconds;
+            } else {
+                Notice.Show(busy);
+            }
+
             return;
+        }
+
+        if (_resultIsArrival) {
+            _arrivalUntil = 0f;
+            _resultIsArrival = false;
         }
 
         var hero = HeroController.instance;
@@ -210,8 +306,20 @@ internal sealed class PartnerTravel {
         }
 
         _waitingFor = 0;
+        var arrival = _asksArrival;
+        _asksArrival = false;
         var name = _session.TryGetPlayer(targetId, out var target) ? target.Name : "?";
         if (refusal != Ok) {
+            if (arrival) {
+                // El anfitrión no puede recibir ahora (escena, memoria, cayó): se reintenta; si es otro motivo, se deja
+                Log.Info($"Llegada al mundo: el anfitrión no puede ahora (motivo {refusal})");
+                if (refusal is NoPartner or NotAllowed) {
+                    _arrivalUntil = 0f;
+                }
+
+                return;
+            }
+
             Notice.Show(Describe(refusal, name));
             Log.Info($"Ir con el jugador {targetId}: no (motivo {refusal})");
             return;
@@ -220,11 +328,15 @@ internal sealed class PartnerTravel {
         // Lo que llega se comprueba: un punto imposible o una sala sin nombre no se usa
         if (string.IsNullOrEmpty(scene) || float.IsNaN(x) || float.IsNaN(y) || Mathf.Abs(x) > 10000f ||
             Mathf.Abs(y) > 10000f) {
-            Notice.Show(Lang.T("No se pudo ir con el compañero", "Couldn't go to the partner"));
+            if (!arrival) {
+                Notice.Show(Lang.T("No se pudo ir con el compañero", "Couldn't go to the partner"));
+            }
+
             return;
         }
 
         _hasResult = true;
+        _resultIsArrival = arrival;
         _resultScene = scene;
         _resultPosition = new Vector2(x, y);
         Log.Info($"Ir con el jugador {targetId}: a {scene}");
@@ -249,8 +361,12 @@ internal sealed class PartnerTravel {
         }
 
         var targetId = reader.ReadUShort();
+        // La llegada de quien entra al mundo: solo hacia el anfitrión y sin pasar por el ajuste de «Ir con un compañero»
+        var arrival = reader.Remaining > 0 && reader.ReadByte() == 1;
         byte refusal = Ok;
-        if (!HostSettings.PartnerTravel) {
+        if (arrival && targetId != GameSession.HostPlayerId) {
+            refusal = NoPartner;
+        } else if (!HostSettings.PartnerTravel && !arrival) {
             refusal = NotAllowed;
         } else if (targetId == from.Id || !_session.TryGetPlayer(targetId, out _)) {
             refusal = NoPartner;

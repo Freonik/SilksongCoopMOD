@@ -4,7 +4,7 @@
 
 **Mod cooperativo para Hollow Knight: Silksong: juega el mundo entero con tus amigos, en red local o por internet.**
 
-![Versión](https://img.shields.io/badge/versión-0.42.0-7fb2ff)
+![Versión](https://img.shields.io/badge/versión-0.43.0-7fb2ff)
 ![Estado](https://img.shields.io/badge/estado-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows-2f5fb3)
@@ -153,10 +153,13 @@ del paquete lo explica paso a paso.
    Steam, tus amigos ya pueden unirse; para invitar a alguien: *Pausa › Multijugador › Invitar por Steam*. Por IP,
    pasa tu **dirección**, el **puerto** (26960) y el **código** que sale en pantalla (también en
    *Pausa › Multijugador*).
+   Al elegir un mundo se abre la **sala de espera**: ves el código, ajustas las opciones de la partida y quién está
+   listo, y pulsas *Empezar* cuando estén todos. Todos cargan a la vez y aparecen a tu lado.
 2. **Invitado por Steam**: acepta la invitación o pulsa *Unirse a la partida* en la lista de amigos de Steam. También
    desde *Multijugador › Unirse a una partida › Amigos de Steam*.
 3. **Invitado por IP**: menú principal › *Multijugador* › *Unirse a una partida*, con la dirección, el puerto y el
-   código (*Pegar dirección y código* los pega de una vez). Las siguientes veces, desde *Partidas recientes*.
+   código (*Pegar dirección y código* los pega de una vez). Las siguientes veces, desde *Partidas recientes*. Entras
+   en la sala de espera: pulsa *Estoy listo* y espera a que el anfitrión empiece.
 4. **Por internet por IP**: el host abre el puerto **UDP 26960** en su router (o usan una VPN de juego como Radmin
    VPN, ZeroTier o Tailscale). Por Steam o en la misma casa no hace falta abrir nada.
 

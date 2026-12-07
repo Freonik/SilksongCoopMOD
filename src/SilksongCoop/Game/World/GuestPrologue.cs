@@ -43,6 +43,9 @@ internal static class GuestPrologue {
         Log.Info("Prólogo de los invitados: listo");
     }
 
+    /// <summary>Si el prólogo está por verse o en marcha (hasta entonces no se va al punto del anfitrión).</summary>
+    public static bool Pending => _queued || _redirect;
+
     /// <summary>Lo llama quien entra en el mundo de otro, justo antes de cargarlo.</summary>
     public static void QueueIfNew(SaveGameData world) {
         _queued = false;
