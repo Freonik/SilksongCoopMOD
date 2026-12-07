@@ -53,24 +53,36 @@ internal static class SafeFile {
 
     private static readonly object Gate = new();
 
-    /// <summary>Lo pendiente de cada archivo: solo cuenta el último texto (uno más nuevo sustituye al que esperaba).</summary>
-    private static readonly Dictionary<string, string> Pending = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Lo pendiente de cada archivo: quien arma su texto. Solo cuenta el último (uno más nuevo sustituye al que esperaba).
+    /// </summary>
+    private static readonly Dictionary<string, Func<string>> Pending = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly List<string> Order = new();
     private static string _writing;
     private static Thread _worker;
 
+    /// <summary>Veces que se reintenta armar un texto que falló (lo que lee cambió a mitad, en el hilo del juego).</summary>
+    private const int ProduceAttempts = 3;
+
     /// <summary>
     /// Como <see cref="Write"/>, pero en otro hilo y en orden. Forzar el archivo al disco tarda decenas de ms (cientos en
     /// un disco duro o con el PC cargado), y en el hilo del juego cada personaje que llegaba cada 30 s era un tirón.
     /// </summary>
-    public static void WriteLater(string path, string text) {
+    public static void WriteLater(string path, string text) => WriteLater(path, () => text);
+
+    /// <summary>
+    /// Como el otro, pero el texto también se arma en ese hilo: convertir el mundo entero a texto tardaba 50–70 ms en el
+    /// hilo del juego (más en un PC lento), un tirón cada 30 s en el anfitrión. El juego hace lo mismo con sus partidas
+    /// (<c>SaveDataUtility.AddTaskToAsyncQueue</c> serializa la partida viva en otro hilo).
+    /// </summary>
+    public static void WriteLater(string path, Func<string> produce) {
         lock (Gate) {
             if (!Pending.ContainsKey(path)) {
                 Order.Add(path);
             }
 
-            Pending[path] = text;
+            Pending[path] = produce;
             if (_worker == null) {
                 _worker = new Thread(WriteLoop) { IsBackground = true, Name = "SilksongCoop.SafeFile" };
                 _worker.Start();
@@ -106,7 +118,7 @@ internal static class SafeFile {
     private static void WriteLoop() {
         while (true) {
             string path;
-            string text;
+            Func<string> produce;
             lock (Gate) {
                 while (Order.Count == 0) {
                     Monitor.Wait(Gate);
@@ -114,16 +126,28 @@ internal static class SafeFile {
 
                 path = Order[0];
                 Order.RemoveAt(0);
-                text = Pending[path];
+                produce = Pending[path];
                 Pending.Remove(path);
                 _writing = path;
             }
 
             try {
                 var watch = Stopwatch.StartNew();
+                string text;
+                for (var attempt = 1;; attempt++) {
+                    try {
+                        text = produce() ?? throw new InvalidDataException("texto vacío");
+                        break;
+                    } catch (Exception e) when (attempt < ProduceAttempts && e is InvalidOperationException or NullReferenceException) {
+                        // Una lista de la partida cambió mientras se leía: se vuelve a armar
+                    }
+                }
+
+                var produced = watch.ElapsedMilliseconds;
                 Write(path, text);
                 if (watch.ElapsedMilliseconds >= 50) {
-                    Log.Info($"Guardar {Path.GetFileName(path)} en el disco tardó {watch.ElapsedMilliseconds} ms (en segundo plano)");
+                    Log.Info($"Guardar {Path.GetFileName(path)} en segundo plano: {produced} ms armando el texto, " +
+                             $"{watch.ElapsedMilliseconds - produced} ms en el disco");
                 }
             } catch (Exception e) {
                 Log.Warn($"No se pudo guardar {Path.GetFileName(path)}: {e.Message}");

@@ -2,6 +2,14 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.44.1)
+
+- **Fixed: the host stuttered every 30 seconds.** Turning the whole world into text for saving took 50-70 ms on the
+  game thread (more on a slow PC) each time a guest's character arrived. It is now done in the background, as the game
+  does with its own saves: measured: 4-11 ms in the game and no stutters over 40 ms in a whole minute.
+- The log says whether each stutter came with a memory cleanup or a save.
+- Same network protocol as 0.44.0 (24): 0.44.0 and 0.44.1 can play together.
+
 ## Unreleased (0.44.0)
 
 - **Fixed: enemies that hide did no damage to a partner.** Skull bugs (and any enemy whose damage turns off while it

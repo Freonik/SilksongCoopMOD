@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.44.1)
+
+- **Arreglado: el anfitrión daba un tirón cada 30 segundos.** Convertir el mundo entero en texto para guardarlo tardaba
+  50-70 ms en el hilo del juego (más en un PC lento) cada vez que llegaba el personaje de un invitado. Ahora se hace en
+  segundo plano, como guarda el juego sus partidas: medido: 4-11 ms en el juego y ningún tirón de más de
+  40 ms en un minuto entero.
+- El registro dice si cada tirón vino con una limpieza de memoria o con un guardado.
+- Mismo protocolo de red que la 0.44.0 (24): la 0.44.0 y la 0.44.1 pueden jugar juntas.
+
 ## Sin publicar (0.44.0)
 
 - **Arreglado: los enemigos que se esconden no le hacían daño al compañero.** Las calaveras de hueso (y cualquier

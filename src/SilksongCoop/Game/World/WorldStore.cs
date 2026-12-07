@@ -396,8 +396,8 @@ internal static class WorldStore {
         var dir = WorldDir(info.Id) ?? throw new InvalidOperationException("Id de mundo no válido");
         Directory.CreateDirectory(dir);
         data.playerData.UpdateDate();
-        // El texto sale aquí (lee la partida del juego); el disco, en segundo plano: forzarlo era un tirón en cada guardado
-        SafeFile.WriteLater(Path.Combine(dir, WorldFile), SaveDataUtility.SerializeSaveData(data));
+        // Texto y disco en segundo plano, como guarda el juego sus partidas: en el hilo del juego eran 50–70 ms cada 30 s
+        SafeFile.WriteLater(Path.Combine(dir, WorldFile), () => SaveDataUtility.SerializeSaveData(data));
 
         info.PlayTime = data.playerData.playTime;
         info.Area = data.playerData.mapZone.ToString();
