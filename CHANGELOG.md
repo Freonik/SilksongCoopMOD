@@ -6,7 +6,7 @@
 
 - **New: waiting room.** From the title menu the host opens a game: choosing a world no longer loads it right away, it
   opens a room where the host sees the code, changes the game options (the same groups as in the pause menu, saved in
-  that world) and sees who has joined and who is ready. Friends join with the code (or through Steam) and press *I'm
+  that world) and sees who has joined, who is ready and each player's ping. Friends join with the code (or through Steam) and press *I'm
   ready*. When the host presses *Start* (if someone isn't ready, it warns once and starts on the second press),
   everyone loads the game and appears beside the host. *Back* closes the room for the host and takes a guest out of it.
 - **New: join later.** With the game under way you can keep joining with the same code, and the room shows that it has

@@ -6,7 +6,7 @@
 
 - **Nuevo: sala de espera.** Desde el menú del título el anfitrión abre una partida: al elegir un mundo ya no se
   carga de golpe, se abre una sala donde ve el código, cambia las opciones de la partida (los mismos grupos que en la
-  pausa, guardadas en ese mundo) y ve quién entró y quién está listo. Los amigos entran con el código (o por Steam) y
+  pausa, guardadas en ese mundo) y ve quién entró, quién está listo y el ping de cada uno. Los amigos entran con el código (o por Steam) y
   pulsan *Estoy listo*. Cuando el anfitrión pulsa *Empezar* (si alguien no está listo, avisa una vez y empieza a la
   segunda pulsación), todos cargan la partida y aparecen junto al anfitrión. *Volver* cierra la sala para el
   anfitrión y saca de ella al invitado.

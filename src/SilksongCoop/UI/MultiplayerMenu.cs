@@ -461,6 +461,12 @@ internal sealed class MultiplayerMenu : GameStyledMenu {
             text.Append("  ·  ");
             text.Append(entry.Id == GameSession.HostPlayerId ? Lang.T("anfitrión", "host")
                 : entry.Ready ? Lang.T("listo", "ready") : Lang.T("esperando", "waiting"));
+            // El ping de cada invitado con el anfitrión (el anfitrión no tiene): así se ve antes de empezar si alguien
+            // va a ir con retraso
+            if (player != null && entry.Id != GameSession.HostPlayerId) {
+                text.Append("  ·  ");
+                text.Append(Lang.F("{0} ms", "{0} ms", player.Ping));
+            }
         }
 
         SetText(_lobbyPlayers, text.ToString());

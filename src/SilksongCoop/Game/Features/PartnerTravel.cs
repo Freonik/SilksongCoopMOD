@@ -100,6 +100,10 @@ internal sealed class PartnerTravel {
     }
 
     private void Clear() {
+        if (_arrivalUntil > 0f) {
+            Log.Info("Llegada al mundo: se deja (la partida se reinició)");
+        }
+
         _waitingFor = 0;
         _hasResult = false;
         _resultScene = null;
@@ -141,12 +145,16 @@ internal sealed class PartnerTravel {
         }
 
         var now = Time.unscaledTime;
-        if (now > _arrivalUntil || _session == null || _session.IsHost || !Coop.InWorld || Coop.IsWorldHost) {
-            if (now > _arrivalUntil) {
-                Log.Info("Llegada al mundo: no se pudo ir al anfitrión a tiempo; se queda donde reapareció");
-            }
-
+        var cancel = now > _arrivalUntil ? "no se pudo ir al anfitrión a tiempo; se queda donde reapareció"
+            : _session == null ? "sin partida"
+            : _session.IsHost ? "este PC es el anfitrión"
+            : !Coop.InWorld ? "sin mundo abierto"
+            : Coop.IsWorldHost ? "el mundo es de este PC"
+            : null;
+        if (cancel != null) {
+            Log.Info($"Llegada al mundo: se deja ({cancel})");
             _arrivalUntil = 0f;
+            _arrivalWait = null;
             return;
         }
 
@@ -156,14 +164,30 @@ internal sealed class PartnerTravel {
 
         var gm = GameManager.instance;
         // Primero el prólogo de un personaje nuevo y el banco donde reaparece: se espera a poder jugar
-        if (gm == null || gm.isPaused || gm.GameState != GlobalEnums.GameState.PLAYING || GuestPrologue.Pending ||
-            CoopRunner.CurrentScene() == "Opening_Sequence" || LocalBusy() != null) {
+        var wait = gm == null ? "sin juego"
+            : gm.isPaused ? "pausa"
+            : gm.GameState != GlobalEnums.GameState.PLAYING ? $"estado {gm.GameState}"
+            : GuestPrologue.Pending ? "prólogo del personaje nuevo"
+            : CoopRunner.CurrentScene() == "Opening_Sequence" ? "secuencia de inicio"
+            : LocalBusy();
+        if (wait != null) {
+            // Una línea por motivo nuevo: si se queda esperando, el registro dice qué la frena
+            if (wait != _arrivalWait) {
+                Log.Info($"Llegada al mundo: se espera ({wait})");
+                _arrivalWait = wait;
+            }
+
             return;
         }
 
+        _arrivalWait = null;
         _arrivalNextTry = now + ArrivalRetrySeconds;
+        Log.Info("Llegada al mundo: se pide ir al anfitrión");
         RequestArrival();
     }
+
+    /// <summary>Lo último que frenó la llegada (para no repetirlo en el registro).</summary>
+    private string _arrivalWait;
 
     // =====================================================================================================
     // Quien pide
@@ -213,7 +237,9 @@ internal sealed class PartnerTravel {
             return Lang.T("Ahora no se puede: estás cayendo", "Not now: you're falling");
         }
 
-        if (pd.atBench) {
+        // Sentada de verdad es atBench y sin mando: el juego deja atBench puesto al aparecer de pie junto al banco (quien
+        // entra a un mundo ya empezado) y entonces la llegada al anfitrión se quedaba esperando para siempre
+        if (pd.atBench && hero.controlReqlinquished) {
             return Lang.T("Levántate del banco primero", "Get up from the bench first");
         }
 
