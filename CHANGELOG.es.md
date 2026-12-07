@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.45.0)
+
+- **Los enemigos cambian antes al jugador más cercano.** Un enemigo cambia de objetivo tras 1,5 s con alguien
+  claramente más cerca (eran 5 s), y en los que caminan por el suelo la altura cuenta el doble: quien sube a una
+  plataforma ya no se queda con su atención mientras su compañero está al lado. Los jefes siguen con sus turnos.
+
 ## Sin publicar (0.44.1)
 
 - **Arreglado: el anfitrión daba un tirón cada 30 segundos.** Convertir el mundo entero en texto para guardarlo tardaba

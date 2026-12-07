@@ -2,6 +2,12 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.45.0)
+
+- **Enemies switch to the nearest player sooner.** An enemy now changes target after 1.5 s with someone clearly
+  closer (it was 5 s), and for enemies that walk on the ground, height counts double: a player up on a platform no
+  longer keeps their attention while their partner is next to them. Bosses keep their own turns.
+
 ## Unreleased (0.44.1)
 
 - **Fixed: the host stuttered every 30 seconds.** Turning the whole world into text for saving took 50-70 ms on the

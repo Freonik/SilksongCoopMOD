@@ -66,7 +66,17 @@ internal sealed partial class EnemySync {
     /// <summary>Hasta esta distancia, al tomar un enemigo se pone donde estaba en el PC que lo movía.</summary>
     private const float HandoverSnapDistance = 4f;
 
-    private const float SwitchSeconds = 5f;
+    /// <summary>
+    /// Lo que tiene que durar esa ventaja para cambiar. Eran 5 s: el usuario subía a una plataforma y el enemigo lo seguía
+    /// buscando a él con su amigo al lado (07/12). El margen de <see cref="SwitchMargin"/> evita que vaya y venga.
+    /// </summary>
+    private const float SwitchSeconds = 1.5f;
+
+    /// <summary>
+    /// Para un enemigo que camina (con gravedad), la altura cuenta tanto más que la distancia en horizontal: quien está en
+    /// una plataforma encima no está a su alcance, aunque en línea recta quede cerca.
+    /// </summary>
+    private const float GroundHeightWeight = 2f;
 
     /// <summary>Quien le pegó hace poco cuenta como tanto más cerca, durante este tiempo.</summary>
     private const float ThreatBonus = 7f;
@@ -2308,6 +2318,14 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>
+    /// Si camina por el suelo (cuerpo con gravedad): los que vuelan llegan igual arriba que a un lado. En la marioneta el
+    /// mod pone el cuerpo en Kinematic: cuenta el tipo que tenía antes (la gravedad no se toca).
+    /// </summary>
+    private static bool Walks(Enemy enemy) =>
+        enemy.Body != null && (enemy.BodyChanged ? enemy.BodyType : enemy.Body.bodyType) == RigidbodyType2D.Dynamic &&
+        enemy.Body.gravityScale > 0.01f;
+
     private bool Eligible(ushort id) {
         var vitals = _vitals?.Get(id);
         return vitals == null || (!vitals.Dead && !vitals.Paused);
@@ -2326,8 +2344,14 @@ internal sealed partial class EnemySync {
         ushort best = 0;
         var bestDistance = float.MaxValue;
         var currentDistance = float.MaxValue;
+        var walks = Walks(enemy);
         foreach (var candidate in _candidates) {
-            var distance = Vector2.Distance(at, candidate.Value);
+            var offset = candidate.Value - at;
+            if (walks) {
+                offset.y *= GroundHeightWeight;
+            }
+
+            var distance = offset.magnitude;
             if (candidate.Key == enemy.LastHitter && now - enemy.LastHitAt < ThreatSeconds) {
                 distance -= ThreatBonus;
             }
