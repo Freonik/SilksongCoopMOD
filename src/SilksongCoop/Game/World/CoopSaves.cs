@@ -213,6 +213,7 @@ internal static class CoopSaves {
 
     private static void SaveWorld(GameManager gm, Action<bool> callback) {
         var world = ActiveWorld;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         try {
             gm.SaveLevelState();
             var playerData = gm.playerData;
@@ -220,12 +221,13 @@ internal static class CoopSaves {
             if (!IsHostWorld) {
                 // Mundo de otro: el personaje va al host, aquí no se escribe nada
                 GuestSaving?.Invoke(playerData);
+                Log.Info($"Guardado del invitado: {watch.ElapsedMilliseconds} ms en el juego");
                 Complete(callback, true);
                 return;
             }
 
             WorldStore.Save(world, new SaveGameData(playerData, gm.sceneData));
-            Log.Info($"Mundo coop guardado: {world.Name}");
+            Log.Info($"Mundo coop guardado: {world.Name} ({watch.ElapsedMilliseconds} ms en el juego; el disco, en segundo plano)");
             Saved?.Invoke(world);
             Complete(callback, true);
         } catch (Exception e) {

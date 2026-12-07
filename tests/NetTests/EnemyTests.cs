@@ -134,6 +134,31 @@ public static partial class Program {
                !entries[2].HasEmitting && entries[2].Id == 13,
             "las partículas que emiten no llegaron igual");
 
+        // Daño de cada DamageHero (la calavera escondida no hace daño y al salir sí), con partículas y sin nada
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 3);
+        EnemyFrame.WriteState(writer, 11, looked, 3, 0, damage: new byte[] { 0, 1, 2 });
+        EnemyFrame.WriteState(writer, 12, looked, 3, 0, hasEmitting: true, emitting: 6, damage: new byte[] { 1 });
+        EnemyFrame.WriteState(writer, 13, looked, 3, 0, damage: Array.Empty<byte>());
+        Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries) && entries.Count == 3 &&
+               entries[0].HasDamage && entries[0].Damage.Length == 3 && entries[0].Damage[0] == 0 && entries[0].Damage[2] == 2 &&
+               entries[1].HasDamage && entries[1].Damage[0] == 1 && entries[1].HasEmitting && entries[1].Emitting == 6 &&
+               !entries[2].HasDamage && entries[2].Id == 13,
+            "el daño de los DamageHero no llegó igual");
+        Assert(EnemyFrame.StateSize(false, false, false, default, false, null, 3) ==
+               EnemyFrame.StateSize(false, false, false, default, false, null) + 4, "el tamaño no cuenta el daño");
+
+        // Daño fuera de rango o con cero DamageHero: se descarta el mensaje
+        foreach (var bad in new[] { (byte) (EnemyFrame.MaxDamageAmount + 1), (byte) 0 }) {
+            writer = NewReviveWriter(buffer);
+            EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
+            EnemyFrame.WriteState(writer, 11, looked, 3, 0, damage: new byte[] { 1 });
+            var damageAt = writer.Length - 2; // cantidad y el único daño, al final
+            buffer[bad == 0 ? damageAt : damageAt + 1] = bad == 0 ? (byte) 0 : bad;
+            Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries),
+                bad == 0 ? "aceptó cero DamageHero" : "aceptó un daño fuera de rango");
+        }
+
         // Armazón (cuerpo del Cuarto Coro) detrás de las partículas, y otro enemigo sin él
         writer = NewReviveWriter(buffer);
         EnemyFrame.WriteStatesHeader(writer, 77, 5, 2);

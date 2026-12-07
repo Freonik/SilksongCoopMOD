@@ -2,6 +2,22 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.44.0)
+
+- **Fixed: enemies that hide did no damage to a partner.** Skull bugs (and any enemy whose damage turns off while it
+  hides or burrows and back on when it comes out) only hurt the player whose PC moves them: on the other screens they
+  kept their "hidden" damage of 0. Each enemy's damage now travels with it.
+- **Fixed: thrown projectiles without gravity on the other screens.** The moss spitter pilgrim's grass ball (and other
+  shots that get their gravity in the same moment they are thrown) flew straight up on a partner's screen and never hit
+  them.
+- **Fixed: stutters every 30 seconds.** Saving the world and each guest's character (every 30 s) wrote to disk on the
+  game thread, a stutter of up to a tenth of a second or more on a slow disk. Disk writes now happen in the background
+  (the game still waits for them when closing).
+- **Fixed: flood of messages when someone is down.** While a player was down, a room zone that turns an enemy around
+  (the spikes in Bone Bottom) counted as a scene and was sent to the room 50 times a second.
+- The log marks each stutter of more than 40 ms with its time, and each save says how long it took.
+- Network protocol 24 (everyone needs the same version).
+
 ## Unreleased (0.43.0)
 
 - **New: waiting room.** From the title menu the host opens a game: choosing a world no longer loads it right away, it

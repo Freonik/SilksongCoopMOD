@@ -75,7 +75,9 @@ internal sealed partial class EnemySync {
         }
 
         var hero = HeroController.instance;
-        if (hero == null || !hero.controlReqlinquished) {
+        // Caída (sin mando hasta que la levanten) no es una escena: con ella en el suelo, la zona de los pinchos de
+        // Bone_02 que manda «GO UP» a la calavera que la toca reclamaba a la calavera y se avisaba 50 veces por segundo
+        if (hero == null || !hero.controlReqlinquished || Features.Revive.LocalDowned || IsEnemyMessenger(__instance)) {
             sync.LeadScene(__instance, state.Name);
             return;
         }
@@ -105,10 +107,22 @@ internal sealed partial class EnemySync {
         sync.LeadScene(__instance, state.Name);
     }
 
+    /// <summary>
+    /// FSM «enemy_message» de la sala (101 en 22 salas): una zona que, cuando la toca un enemigo, le manda un evento (darse
+    /// la vuelta: «GO UP», «GO LEFT»…). La toca el enemigo, no el jugador: no es una escena, y en la marioneta el evento
+    /// no hace nada (lo obedece el PC que la mueve, donde también la toca).
+    /// </summary>
+    private static bool IsEnemyMessenger(Fsm fsm) => fsm.Name == "enemy_message";
+
     /// <summary>La FSM de la sala lleva una escena reclamada aquí: cada estado en que entra se avisa a los demás.</summary>
     private void LeadScene(Fsm fsm, string stateName) {
         if (!_ledScenes.Contains(fsm) || _session == null || !_session.CanSend ||
             !_roomFsmIds.TryGetValue(fsm, out var id)) {
+            return;
+        }
+
+        // Una escena no pasa por el mismo estado más de unas veces por segundo: si lo hace es un bucle de la FSM
+        if (Flooding(id, "escena " + stateName)) {
             return;
         }
 

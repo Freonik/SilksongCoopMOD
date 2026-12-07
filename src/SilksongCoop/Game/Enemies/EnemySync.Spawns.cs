@@ -268,10 +268,16 @@ internal sealed partial class EnemySync {
         writer.WriteFloat(scale.y);
         writer.WriteFloat(velocity.x);
         writer.WriteFloat(velocity.y);
+        // La gravedad también: el escupidor de musgo saca la bola del pool y en el mismo frame le pone gravedad y
+        // velocidad (SetGravity2dScale a {Projectile}, como otras 37 FSM). Sin ella, la copia volaba recta hacia arriba
+        writer.WriteFloat(body != null ? body.gravityScale : float.NaN);
         if (summon != null) {
             writer.WriteUInt(_byHealth[summon].Id);
         }
     }
+
+    /// <summary>Gravedad más alta (en valor absoluto) que se acepta para lo creado; el juego usa entre 0 y unas pocas veces 1.</summary>
+    private const float MaxSpawnGravity = 100f;
 
     private void OnSpawns(SessionPlayer from, PacketReader reader) {
         var sceneHash = reader.ReadUShort();
@@ -290,9 +296,11 @@ internal sealed partial class EnemySync {
             var rotation = reader.ReadFloat();
             var scale = new Vector2(reader.ReadFloat(), reader.ReadFloat());
             var velocity = new Vector2(reader.ReadFloat(), reader.ReadFloat());
+            var gravity = reader.ReadFloat();
             var summonId = (flags & SummonFlag) != 0 ? reader.ReadUInt() : 0u;
             if (!Sane(position.x) || !Sane(position.y) || !Sane(position.z) || !Sane(rotation) || !Sane(scale.x) ||
-                !Sane(scale.y) || !Sane(velocity.x) || !Sane(velocity.y) || prefab.Length == 0) {
+                !Sane(scale.y) || !Sane(velocity.x) || !Sane(velocity.y) || prefab.Length == 0 ||
+                !float.IsNaN(gravity) && (float.IsInfinity(gravity) || Math.Abs(gravity) > MaxSpawnGravity)) {
                 return;
             }
 
@@ -302,7 +310,7 @@ internal sealed partial class EnemySync {
 
             try {
                 var copy = SpawnCopy(enemy, prefab, (flags & 1) != 0, (flags & 2) != 0, parent, position, rotation, scale,
-                    velocity);
+                    velocity, gravity);
                 if (summonId != 0) {
                     AdoptSummon(from, enemy, copy, prefab, summonId);
                 } else {
@@ -333,7 +341,7 @@ internal sealed partial class EnemySync {
         !float.IsNaN(value) && !float.IsInfinity(value) && Math.Abs(value) <= EnemyFrame.MaxCoordinate;
 
     private GameObject SpawnCopy(Enemy enemy, string name, bool pooled, bool active, byte parentIndex, Vector3 position,
-        float rotation, Vector2 scale, Vector2 velocity) {
+        float rotation, Vector2 scale, Vector2 velocity, float gravity) {
         var prefab = PrefabNamed(name);
         if (prefab == null) {
             return null;
@@ -361,6 +369,9 @@ internal sealed partial class EnemySync {
         var body = copy.GetComponent<Rigidbody2D>();
         if (body != null) {
             body.linearVelocity = velocity;
+            if (!float.IsNaN(gravity)) {
+                body.gravityScale = gravity;
+            }
         }
 
         if (copy.activeSelf != active) {

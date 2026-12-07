@@ -283,6 +283,8 @@ internal static class WorldStore {
                 return;
             }
 
+            // Lo que aún se está escribiendo en segundo plano entra en la copia
+            SafeFile.Flush(SafeFile.WaitMilliseconds);
             var backups = Path.Combine(dir, BackupFolder);
             var target = Path.Combine(backups, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"));
             Directory.CreateDirectory(target);
@@ -315,6 +317,8 @@ internal static class WorldStore {
     public static void Delete(string id) {
         var dir = WorldDir(id);
         if (dir != null && Directory.Exists(dir)) {
+            // Un guardado pendiente en segundo plano volvería a crear la carpeta después de borrarla
+            SafeFile.Flush(SafeFile.WaitMilliseconds);
             Directory.Delete(dir, true);
             Log.Info($"Mundo coop borrado: {id}");
         }
@@ -392,7 +396,8 @@ internal static class WorldStore {
         var dir = WorldDir(info.Id) ?? throw new InvalidOperationException("Id de mundo no válido");
         Directory.CreateDirectory(dir);
         data.playerData.UpdateDate();
-        SafeFile.Write(Path.Combine(dir, WorldFile), SaveDataUtility.SerializeSaveData(data));
+        // El texto sale aquí (lee la partida del juego); el disco, en segundo plano: forzarlo era un tirón en cada guardado
+        SafeFile.WriteLater(Path.Combine(dir, WorldFile), SaveDataUtility.SerializeSaveData(data));
 
         info.PlayTime = data.playerData.playTime;
         info.Area = data.playerData.mapZone.ToString();
@@ -437,7 +442,8 @@ internal static class WorldStore {
     public static void SaveCharacter(string worldId, string playerKey, JObject character) {
         var path = CharacterPath(worldId, playerKey) ?? throw new InvalidOperationException("Id o clave no válidos");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        SafeFile.Write(path, character.ToString(Formatting.None));
+        // En segundo plano: llega uno por invitado cada 30 s y escribirlo en el hilo del juego era un tirón
+        SafeFile.WriteLater(path, character.ToString(Formatting.None));
     }
 
     /// <summary>La clave debe ser hexadecimal (<see cref="CharacterKey"/>): no puede salirse de la carpeta del mundo.</summary>

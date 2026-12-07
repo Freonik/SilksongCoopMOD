@@ -2,6 +2,22 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.44.0)
+
+- **Arreglado: los enemigos que se esconden no le hacían daño al compañero.** Las calaveras de hueso (y cualquier
+  enemigo cuyo daño se apaga al esconderse o enterrarse y se enciende al salir) solo herían al jugador cuyo PC las
+  mueve: en las otras pantallas se quedaban con el daño 0 de «escondidas». Ahora el daño de cada enemigo viaja con él.
+- **Arreglado: proyectiles sin gravedad en las otras pantallas.** La bola de hierba del peregrino escupidor de musgo (y
+  otros disparos que reciben su gravedad en el mismo momento de lanzarlos) subía recta en la pantalla del compañero y
+  nunca le daba.
+- **Arreglado: tirones cada 30 segundos.** Guardar el mundo y el personaje de cada invitado (cada 30 s) escribía en el
+  disco en el hilo del juego: un tirón de una décima de segundo o más en un disco lento. Ahora el disco se escribe en
+  segundo plano (al cerrar el juego se espera a que termine).
+- **Arreglado: ráfaga de mensajes con alguien caído.** Con un jugador caído, una zona de la sala que hace girar a un
+  enemigo (los pinchos de Fondo de Huesos) contaba como escena y se avisaba a la sala 50 veces por segundo.
+- El registro marca cada tirón de más de 40 ms con su hora, y cada guardado dice cuánto tardó.
+- Protocolo de red 24 (todos necesitan la misma versión).
+
 ## Sin publicar (0.43.0)
 
 - **Nuevo: sala de espera.** Desde el menú del título el anfitrión abre una partida: al elegir un mundo ya no se

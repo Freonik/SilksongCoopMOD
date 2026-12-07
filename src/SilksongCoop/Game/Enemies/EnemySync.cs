@@ -207,6 +207,17 @@ internal sealed partial class EnemySync {
         public ParticleSystem[] PartParticles;
         public ulong ParticleParts;
 
+        /// <summary>
+        /// Sus <c>DamageHero</c> en el orden de su jerarquía (los <see cref="EnemyFrame.MaxDamagers"/> primeros; null si no
+        /// tiene) y lo último que se envió (dueño) de su daño. Ver <see cref="ReadDamage"/>.
+        /// </summary>
+        public DamageHero[] Damagers;
+
+        public byte[] DamageSent;
+
+        /// <summary>Marioneta: ya se avisó de que el dueño manda otro número de DamageHero.</summary>
+        public bool DamageMismatchLogged;
+
         /// <summary>Armazón del que cuelga (ver EnemySync.Rigs; null si no tiene), su Animator y sus piezas animadas.</summary>
         public Transform Rig;
         public Animator RigAnimator;
@@ -719,6 +730,7 @@ internal sealed partial class EnemySync {
         enemy.InitialHp = health.hp;
         enemy.InitialParts = ReadParts(enemy);
         FindParticles(enemy);
+        FindDamagers(enemy);
         RegisterRig(enemy);
         RegisterProps(enemy);
         enemy.InitialColor = ColorOf(enemy);
@@ -1202,6 +1214,7 @@ internal sealed partial class EnemySync {
             var emitting = ReadEmitting(enemy);
             var rigChanged = enemy.Rig != null && ReadRig(enemy);
             var propsChanged = enemy.Props != null && ReadProps(enemy);
+            var damageChanged = enemy.Damagers != null && ReadDamage(enemy);
             enemy.Holding = HoldsLocalHero(enemy);
             enemy.Busy = BossBusy(enemy);
             var guard = EnemyFrame.Guard(enemy.Health.IsInvincible, enemy.Health.InvincibleFromDirection, enemy.Holding,
@@ -1214,7 +1227,7 @@ internal sealed partial class EnemySync {
 
             var sameLook = !enemy.LookTouched || color == enemy.LastSentColor && Mathf.Abs(z - enemy.LastSentZ) < 0.001f;
             if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
-                emitting == enemy.LastSentEmitting && !rigChanged && !propsChanged && guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
+                emitting == enemy.LastSentEmitting && !rigChanged && !propsChanged && !damageChanged && guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
             }
 
@@ -1242,7 +1255,7 @@ internal sealed partial class EnemySync {
             while (next < _batch.Count && count < EnemyFrame.MaxStatesPerMessage) {
                 var sent = _batch[next];
                 var size = EnemyFrame.StateSize(sent.LookTouched, sent.ParticleParts != 0, sent.Rig != null, sent.RigSent,
-                    sent.Props != null, sent.PropsSent);
+                    sent.Props != null, sent.PropsSent, sent.DamageSent?.Length ?? 0);
                 if (size > writer.Remaining) {
                     if (count == 0) {
                         // Ni solo cabe: se salta (no debería pasar) para no atascar a los demás
@@ -1258,7 +1271,7 @@ internal sealed partial class EnemySync {
                 count++;
                 EnemyFrame.WriteState(writer, sent.Id, sent.LastSent, sent.LastSentParts, sent.LastSentGuard,
                     sent.LookTouched, sent.LastSentColor, sent.LastSentZ, sent.ParticleParts != 0, sent.LastSentEmitting,
-                    sent.Rig != null, sent.Props != null);
+                    sent.Rig != null, sent.Props != null, sent.DamageSent);
                 if (sent.Rig != null) {
                     EnemyFrame.WriteRig(writer, sent.RigSent);
                 }
@@ -1506,6 +1519,69 @@ internal sealed partial class EnemySync {
         enemy.ParticleParts = count == 0 ? 0 : count >= 64 ? ulong.MaxValue : (1UL << count) - 1;
     }
 
+    /// <summary>Sus <c>DamageHero</c>, en el orden de su jerarquía (el mismo en todos los PC).</summary>
+    private static void FindDamagers(Enemy enemy) {
+        var damagers = enemy.Root.GetComponentsInChildren<DamageHero>(true);
+        if (damagers.Length == 0) {
+            return;
+        }
+
+        var count = Math.Min(damagers.Length, EnemyFrame.MaxDamagers);
+        enemy.Damagers = new DamageHero[count];
+        Array.Copy(damagers, enemy.Damagers, count);
+        enemy.DamageSent = new byte[count];
+        for (var i = 0; i < count; i++) {
+            enemy.DamageSent[i] = DamageByte(enemy.Damagers[i]);
+        }
+    }
+
+    private static byte DamageByte(DamageHero damager) =>
+        damager == null ? (byte) 0 : (byte) Mathf.Clamp(damager.damageDealt, 0, EnemyFrame.MaxDamageAmount);
+
+    /// <summary>
+    /// Dueño: el daño de cada DamageHero ahora (lo cambia su FSM: las calaveras de hueso lo ponen a 0 al esconderse y a 1
+    /// al salir). Lo guarda en <c>DamageSent</c>, que viaja en cada estado, y dice si cambió.
+    /// </summary>
+    private static bool ReadDamage(Enemy enemy) {
+        var changed = false;
+        for (var i = 0; i < enemy.Damagers.Length; i++) {
+            var amount = DamageByte(enemy.Damagers[i]);
+            if (amount != enemy.DamageSent[i]) {
+                enemy.DamageSent[i] = amount;
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// En la marioneta, el daño que tiene cada DamageHero en el dueño. Se pone en cada estado, no solo al cambiar: los que
+    /// tienen <c>resetOnEnable</c> vuelven a su valor de inicio cada vez que su parte se enciende.
+    /// </summary>
+    private static void ApplyDamage(Enemy enemy, byte[] damage) {
+        if (enemy.Dead || enemy.Damagers == null || damage == null) {
+            return;
+        }
+
+        if (damage.Length != enemy.Damagers.Length) {
+            // Otra jerarquía que la del dueño: no se sabe qué número es de cuál
+            if (!enemy.DamageMismatchLogged) {
+                enemy.DamageMismatchLogged = true;
+                Log.Warn($"Daño de {enemy.Path}: el dueño tiene {damage.Length} DamageHero y aquí hay {enemy.Damagers.Length}; se deja el de aquí");
+            }
+
+            return;
+        }
+
+        for (var i = 0; i < damage.Length; i++) {
+            var damager = enemy.Damagers[i];
+            if (damager != null && damager.damageDealt != damage[i]) {
+                damager.damageDealt = damage[i];
+            }
+        }
+    }
+
     /// <summary>Cuáles de sus partículas emiten ahora (las enciende y apaga su FSM con Play/Stop).</summary>
     private static ulong ReadEmitting(Enemy enemy) {
         if (enemy.ParticleParts == 0) {
@@ -1641,6 +1717,10 @@ internal sealed partial class EnemySync {
 
                 if (entry.HasLook) {
                     ApplyLook(enemy, entry.Color, entry.Z);
+                }
+
+                if (entry.HasDamage) {
+                    ApplyDamage(enemy, entry.Damage);
                 }
 
                 // La guardia la pone la FSM del dueño: con ella, un golpe bloqueado tampoco quita vida aquí

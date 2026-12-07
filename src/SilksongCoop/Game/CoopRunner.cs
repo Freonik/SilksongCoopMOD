@@ -1351,6 +1351,16 @@ internal sealed class CoopRunner : MonoBehaviour {
     private const float HitchSeconds = 0.1f;
 
     /// <summary>
+    /// Un tirón pequeño: con cientos de fps, un cuadro de 40 ms ya se nota. Se cuentan aparte y cada uno deja una línea con
+    /// su hora (como mucho <see cref="MaxHitchLinesPerMinute"/> por minuto).
+    /// </summary>
+    private const float SmallHitchSeconds = 0.04f;
+
+    private const int MaxHitchLinesPerMinute = 20;
+    private int _trafficSmallHitches;
+    private int _trafficHitchLines;
+
+    /// <summary>
     /// Una línea por minuto con lo que se envió y recibió (con compañeros conectados): así un reporte de tirones o cortes
     /// dice si la red iba justa con solo el registro. Lleva también el ping de cada compañero (el último y el peor del
     /// minuto) y los cuadros por segundo de este PC con sus tirones, para distinguir el lag de la red del de la máquina.
@@ -1371,6 +1381,15 @@ internal sealed class CoopRunner : MonoBehaviour {
         } else {
             if (frame > HitchSeconds) {
                 _trafficHitches++;
+            }
+
+            if (frame > SmallHitchSeconds) {
+                _trafficSmallHitches++;
+                // Con su hora: así se cruza con lo que pasó justo antes (un guardado, una ráfaga de avisos)
+                if (_trafficHitchLines < MaxHitchLinesPerMinute) {
+                    _trafficHitchLines++;
+                    Log.Info($"Tirón de {frame * 1000:0} ms en {frameScene ?? "-"}");
+                }
             }
 
             if (frame > _trafficWorstFrame) {
@@ -1413,13 +1432,16 @@ internal sealed class CoopRunner : MonoBehaviour {
                      $"{(received - _trafficReceived) / 1024f / seconds:0.0} KB/s ({session.Players.Count} jugadores); ping " +
                      string.Join(", ", session.Players.Where(p => !p.IsLocal).Select(p => $"J{p.Id} {PingOf(session, p)} ms")) +
                      $" (peor {_trafficWorstPing} ms), silencio más largo {_trafficWorstSilence * 1000:0} ms; " +
-                     $"{_trafficFrames / seconds:0} fps, {_trafficHitches} tirones de más de {HitchSeconds * 1000:0} ms " +
+                     $"{_trafficFrames / seconds:0} fps, {_trafficSmallHitches} tirones de más de {SmallHitchSeconds * 1000:0} ms y " +
+                     $"{_trafficHitches} de más de {HitchSeconds * 1000:0} ms " +
                      $"(peor {_trafficWorstFrame * 1000:0} ms en {_trafficWorstFrameScene ?? "-"}), {_trafficLoadFrames} " +
                      $"cuadros de carga; ahora en {GameManager.instance?.sceneName ?? "-"}");
         }
 
         _trafficFrames = 0;
         _trafficHitches = 0;
+        _trafficSmallHitches = 0;
+        _trafficHitchLines = 0;
         _trafficWorstFrame = 0f;
         _trafficWorstFrameScene = null;
         _trafficWorstPing = 0;
@@ -1438,7 +1460,13 @@ internal sealed class CoopRunner : MonoBehaviour {
     private static int PingOf(GameSession session, SessionPlayer player) =>
         session.IsHost || player.Ping > 0 ? player.Ping : (int) (session.Rtt * 1000);
 
-    private void OnApplicationQuit() => Leave();
+    private void OnApplicationQuit() {
+        Leave();
+        // Los guardados van al disco en segundo plano: el juego no se cierra hasta escribir lo pendiente
+        if (!SafeFile.Flush(SafeFile.WaitMilliseconds)) {
+            Log.Warn("Al cerrar quedó un guardado sin escribir del todo (se conserva el anterior)");
+        }
+    }
 
     private void OnDestroy() {
         Leave();

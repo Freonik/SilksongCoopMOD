@@ -266,9 +266,10 @@ internal sealed class WorldSync {
             return;
         }
 
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         var json = CharacterData.Extract(playerData).ToString(Formatting.None);
         _session.SendLargeToHost(LargeCharacter, GzipText.Compress(json));
-        Log.Info("Personaje enviado al host");
+        Log.Info($"Personaje enviado al host ({watch.ElapsedMilliseconds} ms)");
     }
 
     // =====================================================================================================
@@ -351,11 +352,12 @@ internal sealed class WorldSync {
         }
 
         try {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             var character = JObject.Parse(GzipText.Decompress(data, MaxCharacterChars));
             // Solo se guardan los campos de personaje conocidos y válidos
             WorldStore.SaveCharacter(world.Id, key, CharacterData.Sanitize(character));
             _awaitingSave.Remove(from.Id);
-            Log.Info($"Personaje del jugador {from.Id} guardado en el mundo");
+            Log.Info($"Personaje del jugador {from.Id} guardado en el mundo ({watch.ElapsedMilliseconds} ms)");
             // El mundo se guarda pronto si hace rato que no: los personajes se guardan cada 30 s y el mundo cada 2 min, y
             // si el host se cerraba de golpe, los invitados conservaban objetos cuyos datos del mundo volvían atrás
             if (Time.unscaledTime - _lastWorldSave > CharacterWorldGap) {
