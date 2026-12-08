@@ -173,11 +173,11 @@ internal sealed class ManualLiftSync {
         }
     }
 
-    /// <summary>Alguien entra en la sala de este PC: se le dice dónde está cada ascensor manual y hacia dónde va.</summary>
+    /// <summary>Alguien entra en la sala de este PC: el dueño de la sala le dice dónde está cada ascensor manual y hacia dónde va.</summary>
     private void OnPlayerSceneChanged(SessionPlayer player) {
         var local = _session?.LocalPlayer;
         if (_type == null || player == null || player.IsLocal || local == null || !_session.CanSend ||
-            string.IsNullOrEmpty(local.Scene) || player.Scene != local.Scene) {
+            !_session.IsLocalSceneOwner || string.IsNullOrEmpty(local.Scene) || player.Scene != local.Scene) {
             return;
         }
 
@@ -222,7 +222,12 @@ internal sealed class ManualLiftSync {
                 _unlocked.SetValue(lift, true);
             }
 
-            _posT.SetValue(lift, Mathf.Clamp01(posT));
+            var wanted = Mathf.Clamp01(posT);
+            if (!(_posT.GetValue(lift) is float current && Mathf.Abs(current - wanted) < 0.25f && LiftSync.HeroAboard(lift.transform))) {
+                // Con la Hornet montada y una diferencia pequeña no se recoloca: el ascensor no da un salto bajo sus pies
+                _posT.SetValue(lift, wanted);
+            }
+
             _velocity.SetValue(lift, velocity);
             if (kind == KindStop || (kind == KindState && value == 0)) {
                 _stopMoving.Invoke(lift, new object[] { kind == KindStop && value == 1 });
@@ -234,6 +239,14 @@ internal sealed class ManualLiftSync {
 
             _updatePosition.Invoke(lift, null);
             _applied++;
+            if (kind != KindState && _session != null && _session.CanSend && _session.IsLocalSceneOwner) {
+                // El dueño de la sala fija el estado final: si dos PC lo movieron a la vez, todos acaban donde él
+                Send(lift, KindState, (sbyte) Mathf.RoundToInt(Target(lift)));
+                if (_applied <= 30) {
+                    Log.Info($"Ascensor manual: {scene}/{lift.name} lo movió {from.Id}; el dueño de la sala manda su estado final");
+                }
+            }
+
             if (_applied <= 30) {
                 Log.Info($"Ascensor manual: {scene}/{lift.name} en t={posT:0.00} como en el PC de {from.Id} " +
                          $"({(kind == KindStop || value == 0 ? "parado" : value < 0 ? "a la izquierda" : "a la derecha")})");

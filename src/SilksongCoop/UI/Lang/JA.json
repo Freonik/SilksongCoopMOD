@@ -461,5 +461,7 @@
  "Close the game before restoring a backup: the world has to be closed.": "バックアップを復元する前にゲームを閉じてください：ワールドを閉じた状態である必要があります。",
  "Backup restored. The previous state was kept in a \"before restoring\" backup.": "バックアップを復元しました。以前の状態は「復元前」のバックアップに保存されています。",
  "The backup could not be restored (see the mod's log).": "バックアップを復元できませんでした（Modのログを確認してください）。",
- "Backups": "バックアップ"
+ "Backups": "バックアップ",
+ "Wait for the partner to answer": "相手の返答を待ってください",
+ "Wait for the previous gift to arrive": "前のプレゼントが届くまでお待ちください"
 }

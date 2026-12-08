@@ -335,6 +335,15 @@ internal sealed partial class EnemySync {
         // Nuevo dueño esperando el traspaso
         public float TakeDeadline = -1f;
 
+        /// <summary>
+        /// Golpes, paradas y daños sin golpe que llegaron mientras este PC esperaba el traspaso (aún marioneta): se aplican
+        /// en orden al tomar el control. Nulo si no hay.
+        /// </summary>
+        public List<PendingHit> PendingHits;
+
+        /// <summary>Ya se avisó en el registro de un golpe encolado o reenviado en este traspaso (para no inundarlo).</summary>
+        public bool HandoverHitLogged;
+
         // Reparto (solo el dueño de la sala)
         public ushort Candidate;
         public float CandidateSince;
@@ -1106,6 +1115,7 @@ internal sealed partial class EnemySync {
             ? ": " + string.Join(", ", handover.States.ConvertAll(s => $"{s.Key}={s.Value}"))
             : string.Empty;
         Log.Info($"Muevo {enemy.Root.name} ({why}{(handover != null ? $", {setStates} FSM cambiadas{states}" : string.Empty)})");
+        ApplyPendingHits(enemy);
     }
 
     /// <summary>Dibuja cada marioneta donde dice su dueño, un poco en el pasado para que el movimiento sea continuo.</summary>
@@ -1830,7 +1840,9 @@ internal sealed partial class EnemySync {
             // Una espera de traspaso vieja (le tocó y enseguida pasó a otro): sin borrarla, este PC lo tomaba igual al
             // cumplirse y dos PC movían el mismo enemigo
             enemy.TakeDeadline = -1f;
+            enemy.PendingHits = null;
         }
+        enemy.HandoverHitLogged = false;
         if (enemy.Dead || enemy.Health == null || enemy.Health.isDead) {
             return;
         }
@@ -1843,7 +1855,10 @@ internal sealed partial class EnemySync {
         } else if (controller == me && enemy.Puppet) {
             // Si el que lo movía sigue en la sala, se espera su traspaso; si no, se sigue desde aquí
             var previousHere = _session.TryGetPlayer(previous, out var player) && player.Scene == _scene && previous != me;
-            if (previousHere) {
+            if (previousHere && HasUsableSavedHandover(enemy)) {
+                // El traspaso llegó antes que el reparto: no hace falta esperar
+                TakeControl(enemy, null, "traspaso ya recibido");
+            } else if (previousHere) {
                 enemy.TakeDeadline = Time.unscaledTime + HandoverWait;
             } else if (enemy.Holding) {
                 // Se fue con el enemigo agarrándolo (la Mosca de Losa se lo llevó a la jaula): en su PC la sala se
@@ -1891,6 +1906,7 @@ internal sealed partial class EnemySync {
             if (enemy.TakeDeadline >= 0f && now >= enemy.TakeDeadline) {
                 if (enemy.Controller != _session.LocalId) {
                     enemy.TakeDeadline = -1f;
+                    enemy.PendingHits = null;
                     continue;
                 }
 
@@ -2037,6 +2053,14 @@ internal sealed partial class EnemySync {
 
         _savedHandovers.Remove(enemy.Id);
         return Time.unscaledTime - saved.Value <= SavedHandoverSeconds ? saved.Key : null;
+    }
+
+    /// <summary>Hay un traspaso guardado, reciente y de la asignación inmediatamente anterior a la de este PC (no se gasta).</summary>
+    private bool HasUsableSavedHandover(Enemy enemy) {
+        return _savedHandovers.TryGetValue(enemy.Id, out var saved) &&
+               Time.unscaledTime - saved.Value <= SavedHandoverSeconds &&
+               saved.Key.To == _session.LocalId &&
+               enemy.Ownership.AcceptsHandover(saved.Key.EpochKnown, saved.Key.Epoch);
     }
 
     private void OnHandover(SessionPlayer from, PacketReader reader) {
@@ -2204,6 +2228,7 @@ internal sealed partial class EnemySync {
         // Alguien entró: estado y vida al momento, y el dueño de la sala le cuenta quién mueve qué y qué murió ya
         _forceSend = true;
         ScheduleLocalLayouts();
+        ResendDirectorStates();
         _nextHealthResend = 0f;
         if (_session.IsLocalSceneOwner) {
             _nextControlResend = 0f;

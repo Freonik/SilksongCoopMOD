@@ -62,7 +62,17 @@ internal sealed class MinesLiftSync {
 
     private static readonly string[] IdleStates = { "Up", "Down", "Up Inactive", "Down Inactive" };
 
-    private static readonly List<Vector2> Partners = new();
+    /// <summary>Un compañero visible en la sala: dónde, quién (0 si no se sabe) y cuándo se vio por última vez.</summary>
+    private struct PartnerSeen {
+        public Vector2 Position;
+        public ushort Id;
+        public float Time;
+    }
+
+    /// <summary>Más viejo que esto (s) un dato de posición de compañero ya no cuenta.</summary>
+    private const float PartnerMaxAge = 3f;
+
+    private static readonly List<PartnerSeen> Partners = new();
 
     private static MinesLiftSync _active;
     private static bool _applying;
@@ -109,7 +119,28 @@ internal sealed class MinesLiftSync {
     /// <summary>Cada frame, desde <c>PlayerSync.UpdateAvatars</c>: vacía la lista de compañeros visibles de la sala.</summary>
     public static void BeginFrame() => Partners.Clear();
 
-    public static void AddPartner(Vector2 heroPosition) => Partners.Add(heroPosition);
+    public static void AddPartner(Vector2 heroPosition) => AddPartner(heroPosition, 0);
+
+    /// <summary>Un compañero visible esta vez: con su id se descartan los caídos y los que ya no están en la sala.</summary>
+    public static void AddPartner(Vector2 heroPosition, ushort playerId) =>
+        Partners.Add(new PartnerSeen { Position = heroPosition, Id = playerId, Time = UnityEngine.Time.unscaledTime });
+
+    /// <summary>Si el compañero cuenta para retener el ascensor: reciente, en la sala de este PC, en la sesión y de pie.</summary>
+    private bool PartnerCounts(PartnerSeen partner) {
+        if (UnityEngine.Time.unscaledTime - partner.Time > PartnerMaxAge) {
+            return false;
+        }
+
+        if (partner.Id == 0 || _session == null) {
+            return true;
+        }
+
+        if (!_session.TryGetPlayer(partner.Id, out var player) || player.IsLocal || player.Scene != _session.LocalPlayer?.Scene) {
+            return false;
+        }
+
+        return CoopRunner.Instance?.Revive.IsDowned(partner.Id) != true;
+    }
 
     public void Attach(GameSession session) {
         _session = session;
@@ -257,7 +288,12 @@ internal sealed class MinesLiftSync {
             var liftY = lift.Fsm.transform.position.y;
             var atBottom = Mathf.Abs(liftY - lift.BottomY.Value) < Mathf.Abs(liftY - lift.TopY.Value);
             string why = null;
-            foreach (var partner in Partners) {
+            foreach (var seen in Partners) {
+                if (!sync.PartnerCounts(seen)) {
+                    continue;
+                }
+
+                var partner = seen.Position;
                 if (Inside(partner, bounds, NearMarginX, OnBelow, NearAbove)) {
                     why = "un compañero lo está usando";
                     break;
@@ -325,10 +361,11 @@ internal sealed class MinesLiftSync {
         _ => "quieto arriba"
     };
 
-    /// <summary>Alguien entra en la sala de este PC: se le dice dónde está cada ascensor y si va en marcha.</summary>
+    /// <summary>Alguien entra en la sala de este PC: el dueño de la sala le dice dónde está cada ascensor y si va en marcha.</summary>
     private void OnPlayerSceneChanged(SessionPlayer player) {
         var local = _session?.LocalPlayer;
-        if (player == null || player.IsLocal || local == null || !_session.CanSend || string.IsNullOrEmpty(local.Scene) ||
+        if (player == null || player.IsLocal || local == null || !_session.CanSend || !_session.IsLocalSceneOwner ||
+            string.IsNullOrEmpty(local.Scene) ||
             player.Scene != local.Scene || local.Scene != _scene) {
             return;
         }
@@ -393,6 +430,29 @@ internal sealed class MinesLiftSync {
             return;
         }
 
+        var aboard = LiftSync.HeroAboard(lift.Fsm.transform);
+        if (phase is PhaseBob or PhaseMoveUp or PhaseMoveDown) {
+            var state = lift.Fsm.ActiveStateName;
+            var localTravelling = state is "Bob" or "Move Up" or "Move Down";
+            var localUp = state == "Move Up" || state != "Move Down" && lift.IsDown.Value;
+            var remoteUp = phase == PhaseMoveUp || phase == PhaseBob && isDown;
+            if (localTravelling && localUp != remoteUp) {
+                // Dos PC mandaron el ascensor en direcciones contrarias casi a la vez: manda el dueño de la sala
+                if (_session != null && _session.IsLocalSceneOwner) {
+                    Log.Info($"Ascensor {lift.Fsm.name}: el viaje de {from.Id} choca con el de aquí; lo decide el dueño de la sala (se mantiene el de aquí)");
+                    Send(lift, localUp ? PhaseMoveUp : PhaseMoveDown, lift.IsDown.Value);
+                    return;
+                }
+
+                if (_session == null || _session.OwnerOf(_session.LocalPlayer?.Scene) != from.Id) {
+                    return;
+                }
+
+                Log.Info($"Ascensor {lift.Fsm.name}: cambia de dirección porque lo decide el dueño de la sala ({from.Id})");
+                aboard = true; // a medio camino no se recoloca la altura
+            }
+        }
+
         var low = Mathf.Min(lift.BottomY.Value, lift.TopY.Value) - 1f;
         var high = Mathf.Max(lift.BottomY.Value, lift.TopY.Value) + 1f;
         y = Mathf.Clamp(y, low, high);
@@ -401,13 +461,19 @@ internal sealed class MinesLiftSync {
             var transform = lift.Fsm.transform;
             switch (phase) {
                 case PhaseBob:
-                    MoveTo(transform, y);
+                    if (!aboard) {
+                        MoveTo(transform, y);
+                    }
+
                     lift.IsDown.Value = isDown;
                     lift.Fsm.SetState("Bob");
                     break;
                 case PhaseMoveUp:
                 case PhaseMoveDown:
-                    MoveTo(transform, y);
+                    if (!aboard) {
+                        MoveTo(transform, y);
+                    }
+
                     lift.IsDown.Value = phase == PhaseMoveUp;
                     lift.Fsm.SetState(phase == PhaseMoveUp ? "Move Up" : "Move Down");
                     break;
@@ -416,6 +482,13 @@ internal sealed class MinesLiftSync {
                     if (Array.IndexOf(IdleStates, lift.Fsm.ActiveStateName) >= 0 && lift.IsDown.Value == down) {
                         // Ya está en el mismo extremo
                         return;
+                    }
+
+                    if (aboard) {
+                        // La Hornet va montada: viaja con el ascensor en vez de saltar de golpe
+                        lift.IsDown.Value = !down;
+                        lift.Fsm.SetState(down ? "Move Down" : "Move Up");
+                        break;
                     }
 
                     MoveTo(transform, down ? lift.BottomY.Value : lift.TopY.Value);

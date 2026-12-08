@@ -1243,7 +1243,8 @@ internal sealed partial class EnemySync {
                 return director.Lead == null;
             }
 
-            if (director.Lead == null && IsDamageEvent(name)) {
+            // Un evento de sala que aplica el mod (llegó de otro PC) no se devuelve: con 3 o más jugadores rebotaba
+            if (director.Lead == null && !_applyingRoomEvent && IsDamageEvent(name)) {
                 ForwardDirectorEvent(director, fsm, name);
             }
 
@@ -1251,6 +1252,29 @@ internal sealed partial class EnemySync {
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Alguien entró en la sala: los directores que corre este PC vuelven a mandar su estado, su sitio y sus hijos
+    /// encendidos aunque no hayan cambiado (quien llega tarde no vio los anteriores).
+    /// </summary>
+    private void ResendDirectorStates() {
+        var count = 0;
+        foreach (var director in _directors) {
+            if (!director.WasLeading || director.Go == null) {
+                continue;
+            }
+
+            Array.Clear(director.Sent, 0, director.Sent.Length);
+            director.ActiveSent = null;
+            director.NextActiveSend = 0f;
+            director.NextPose = 0f;
+            count++;
+        }
+
+        if (count > 0) {
+            Log.Info($"Entró alguien: {count} directores vuelven a mandar su estado");
+        }
     }
 
     private static bool IsDamageEvent(string name) =>

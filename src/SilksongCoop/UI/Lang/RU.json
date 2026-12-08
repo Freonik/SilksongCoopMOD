@@ -461,5 +461,7 @@
  "Close the game before restoring a backup: the world has to be closed.": "Закройте игру перед восстановлением копии: мир должен быть закрыт.",
  "Backup restored. The previous state was kept in a \"before restoring\" backup.": "Копия восстановлена. Прежнее состояние сохранено в копии «до восстановления».",
  "The backup could not be restored (see the mod's log).": "Не удалось восстановить копию (см. журнал мода).",
- "Backups": "Копии"
+ "Backups": "Копии",
+ "Wait for the partner to answer": "Подождите ответа напарника",
+ "Wait for the previous gift to arrive": "Подождите, пока придёт предыдущий подарок"
 }

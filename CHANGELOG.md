@@ -2,6 +2,27 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.50.0)
+
+- **Fixed: hits that did nothing** when an enemy passed from one player to the other right as someone struck it. The
+  hit now counts.
+- **"Go to them" takes you next to your partner**, where they're standing, not to the last safe spot of the room. It
+  says no if your partner is down or changing rooms, and you can't ask again while waiting for the answer.
+- **Fixed: a double rosary gift** when pressing "Give rosaries" twice quickly. You now wait for the first one to
+  arrive.
+- **Fixed: joining a boss fight that had already started** (like the Widow's bells): the attacks that the room runs
+  now match from the moment you come in.
+- **Rings that rise along a rail, with two players hanging:** the ring no longer drops when one lets go while the
+  other is still hanging, and it does drop if someone leaves the room hanging from it.
+- **Lifts:**
+  - if two players call the same lift to different floors at once, it goes where the first player in the room sent
+    it, on both screens;
+  - when you come into a room, the lift is where the first player in the room has it;
+  - riding a lift, it no longer jumps when your partner's position for it arrives.
+- **Mine lifts** (the platforms of the lava docks and the like): a partner who is down or has left no longer keeps
+  the lift from coming to you.
+- **Your partner stops where they stop:** their character no longer slides a little past the spot where they halted.
+
 ## Unreleased (0.49.0)
 
 - **Fixed: spine floaters showed different spines on each screen** when entering a room (for example six on one and

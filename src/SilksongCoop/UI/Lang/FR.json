@@ -461,5 +461,7 @@
  "Close the game before restoring a backup: the world has to be closed.": "Il faut fermer la partie avant de restaurer une sauvegarde : le monde doit être fermé.",
  "Backup restored. The previous state was kept in a \"before restoring\" backup.": "Sauvegarde restaurée. L'état précédent a été conservé dans une sauvegarde « avant restauration ».",
  "The backup could not be restored (see the mod's log).": "La sauvegarde n'a pas pu être restaurée (voir le journal du mod).",
- "Backups": "Sauvegardes"
+ "Backups": "Sauvegardes",
+ "Wait for the partner to answer": "Attends la réponse du partenaire",
+ "Wait for the previous gift to arrive": "Attends que le cadeau précédent arrive"
 }

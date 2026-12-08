@@ -82,7 +82,7 @@ internal sealed class RingSlideSync {
     private static bool _sliderReady;
 
     /// <summary>Ascensores con un compañero colgado (en su PC).</summary>
-    private static readonly HashSet<HarpoonRingSlider> RemoteRiders = new();
+    private static readonly Dictionary<HarpoonRingSlider, HashSet<ushort>> RemoteRiders = new();
 
     private GameSession _session;
 
@@ -155,10 +155,17 @@ internal sealed class RingSlideSync {
         _sent = _applied = 0;
         RemoteRiders.Clear();
         session.On(Message, OnMessage);
+        session.PlayerLeft += OnPlayerLeft;
+        session.PlayerSceneChanged += OnPlayerSceneChanged;
     }
 
     public void Detach() {
-        _session?.On(Message, null);
+        if (_session != null) {
+            _session.On(Message, null);
+            _session.PlayerLeft -= OnPlayerLeft;
+            _session.PlayerSceneChanged -= OnPlayerSceneChanged;
+        }
+
         if (_active == this) {
             _active = null;
         }
@@ -330,7 +337,7 @@ internal sealed class RingSlideSync {
     /// La Hornet de este PC se suelta mientras un compañero sigue colgado: el aro se queda arriba, como en el PC del compañero.
     /// </summary>
     private static bool SliderHeroOffPrefix(HarpoonRingSlider __instance) {
-        if (_applying || __instance == null || !RemoteRiders.Contains(__instance) || _sliderActivated.GetValue(__instance) is not true) {
+        if (_applying || __instance == null || !RemoteRiders.ContainsKey(__instance) || _sliderActivated.GetValue(__instance) is not true) {
             return true;
         }
 
@@ -351,15 +358,22 @@ internal sealed class RingSlideSync {
     }
 
     /// <summary>Un compañero se cuelga o se suelta del ascensor en su PC.</summary>
-    private static void ApplySlider(HarpoonRingSlider slider, bool on) {
+    private static void ApplySlider(HarpoonRingSlider slider, bool on, ushort playerId) {
         if (!slider.isActiveAndEnabled) {
+            RemoveRider(slider, playerId);
             return;
         }
 
         if (on) {
-            RemoteRiders.Add(slider);
-        } else {
-            RemoteRiders.Remove(slider);
+            if (!RemoteRiders.TryGetValue(slider, out var riders)) {
+                riders = new HashSet<ushort>();
+                RemoteRiders[slider] = riders;
+            }
+
+            riders.Add(playerId);
+        } else if (RemoveRider(slider, playerId) > 0) {
+            // Otro compañero sigue colgado en su PC: el aro se queda arriba
+            return;
         }
 
         var localOn = _sliderOnRing.GetValue(slider) is true;
@@ -382,7 +396,75 @@ internal sealed class RingSlideSync {
         Log.Info($"Aro ascensor {slider.name}: {(on ? "sube con el compañero colgado" : "baja: el compañero se soltó")}");
     }
 
-    private static bool AnyoneOn(HarpoonRingSlider slider) => _sliderOnRing.GetValue(slider) is true || RemoteRiders.Contains(slider);
+    /// <summary>Quita a un jugador de los que cuelgan de un aro y devuelve cuántos quedan.</summary>
+    private static int RemoveRider(HarpoonRingSlider slider, ushort id) {
+        if (!RemoteRiders.TryGetValue(slider, out var riders)) {
+            return 0;
+        }
+
+        riders.Remove(id);
+        if (riders.Count == 0) {
+            RemoteRiders.Remove(slider);
+        }
+
+        return riders.Count;
+    }
+
+    private void OnPlayerLeft(SessionPlayer player) => ReleaseRidersOf(player);
+
+    private void OnPlayerSceneChanged(SessionPlayer player) {
+        if (player == null) {
+            return;
+        }
+
+        if (player.IsLocal) {
+            // Sala nueva en este PC: los aros de la anterior ya no existen
+            RemoteRiders.Clear();
+            return;
+        }
+
+        if (player.Scene != _session?.LocalPlayer?.Scene) {
+            ReleaseRidersOf(player);
+        }
+    }
+
+    /// <summary>Un compañero se fue o cambió de sala colgado: nadie manda su suelta, así que se baja el aro aquí si no queda nadie.</summary>
+    private static void ReleaseRidersOf(SessionPlayer player) {
+        if (player == null || player.IsLocal || RemoteRiders.Count == 0 || !_sliderReady) {
+            return;
+        }
+
+        List<HarpoonRingSlider> held = null;
+        foreach (var pair in RemoteRiders) {
+            if (pair.Value.Contains(player.Id)) {
+                (held ??= new List<HarpoonRingSlider>()).Add(pair.Key);
+            }
+        }
+
+        if (held == null) {
+            return;
+        }
+
+        foreach (var slider in held) {
+            if (slider == null) {
+                RemoteRiders.Remove(slider);
+                continue;
+            }
+
+            var wasApplying = _applying;
+            _applying = true;
+            try {
+                Log.Info($"Aro ascensor {slider.name}: se suelta porque {player.Id} se fue o cambió de sala colgado");
+                ApplySlider(slider, false, player.Id);
+            } catch (Exception e) {
+                Log.Warn($"Aro ascensor: no se pudo soltar tras irse {player.Id} ({e.GetType().Name}: {e.Message})");
+            } finally {
+                _applying = wasApplying;
+            }
+        }
+    }
+
+    private static bool AnyoneOn(HarpoonRingSlider slider) => _sliderOnRing.GetValue(slider) is true || RemoteRiders.ContainsKey(slider);
 
     private static void StartSliderMove(HarpoonRingSlider slider, bool up, bool noDelay = false) {
         var show = (GameObject) (up ? _sliderUpObject : _sliderDownObject).GetValue(slider);
@@ -504,7 +586,7 @@ internal sealed class RingSlideSync {
                     _applied++;
                 }
             } else if (_sliderReady && Find<HarpoonRingSlider>(path) is { } slider) {
-                ApplySlider(slider, kind == KindSliderOn);
+                ApplySlider(slider, kind == KindSliderOn, from.Id);
                 _applied++;
             }
         } catch (Exception e) {

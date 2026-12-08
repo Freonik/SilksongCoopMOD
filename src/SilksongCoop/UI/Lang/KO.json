@@ -461,5 +461,7 @@
   "Close the game before restoring a backup: the world has to be closed.": "백업을 복원하기 전에 게임을 닫으세요: 월드가 닫혀 있어야 합니다.",
   "Backup restored. The previous state was kept in a \"before restoring\" backup.": "백업을 복원했습니다. 이전 상태는 \"복원 전\" 백업에 보관되어 있습니다.",
   "The backup could not be restored (see the mod's log).": "백업을 복원할 수 없습니다 (모드 로그를 확인하세요).",
-  "Backups": "백업"
+  "Backups": "백업",
+ "Wait for the partner to answer": "상대의 응답을 기다리세요",
+ "Wait for the previous gift to arrive": "이전 선물이 도착할 때까지 기다리세요"
 }

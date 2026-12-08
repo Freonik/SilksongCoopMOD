@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using SilksongCoop.Game.Players;
@@ -410,15 +411,126 @@ internal sealed partial class EnemySync {
         // El dueño de la sala lo apunta para el reparto (quien pega cuenta como más cerca)
         enemy.LastHitter = from.Id;
         enemy.LastHitAt = Time.unscaledTime;
-        if (_readHit.Controller != _session.LocalId || enemy.Puppet || !enemy.Alive) {
+        var me = _session.LocalId;
+        if (!enemy.Alive) {
             return;
         }
 
+        if (enemy.Puppet) {
+            if (enemy.Controller == me && enemy.TakeDeadline >= 0f) {
+                // Espero el traspaso: el golpe se guarda y se aplica al tomar el control
+                QueueHit(enemy, from.Id);
+            } else if (_readHit.Controller == me && enemy.Controller != me && enemy.Controller != from.Id) {
+                // Ya soltó el enemigo y el que pegó aún lo creía mío: se lo paso a quien lo mueve ahora
+                ForwardHit(enemy, from.Id);
+            }
+
+            return;
+        }
+
+        // Si el que pegó tenía al dueño anterior pero ahora lo muevo yo, el golpe vale igual
+        if (_readHit.Controller != me && enemy.Controller != me) {
+            return;
+        }
+
+        ApplyReadHit(enemy, from.Id);
+    }
+
+    /// <summary>Golpe o parada recibido durante un traspaso, con quién lo mandó y cuándo llegó.</summary>
+    private sealed class PendingHit {
+        public EnemyFrame.Hit Frame;
+        public ushort From;
+        public float At;
+    }
+
+    private const int MaxPendingHits = 16;
+    private const float PendingHitSeconds = 3f;
+
+    private void QueueHit(Enemy enemy, ushort from) {
+        enemy.PendingHits ??= new List<PendingHit>();
+        if (enemy.PendingHits.Count >= MaxPendingHits) {
+            return;
+        }
+
+        var frame = new EnemyFrame.Hit();
+        CopyHit(_readHit, frame);
+        enemy.PendingHits.Add(new PendingHit { Frame = frame, From = from, At = Time.unscaledTime });
+        if (!enemy.HandoverHitLogged) {
+            enemy.HandoverHitLogged = true;
+            Log.Info($"{enemy.Root.name}: espero el traspaso; guardo los golpes de {from} para aplicarlos al tomarlo");
+        }
+    }
+
+    /// <summary>Al tomar el control: aplica en orden los golpes guardados que no caducaron.</summary>
+    private void ApplyPendingHits(Enemy enemy) {
+        var pending = enemy.PendingHits;
+        enemy.PendingHits = null;
+        if (pending == null || pending.Count == 0) {
+            return;
+        }
+
+        var now = Time.unscaledTime;
+        var applied = 0;
+        var saved = new EnemyFrame.Hit();
+        CopyHit(_readHit, saved);
+        try {
+            foreach (var item in pending) {
+                if (now - item.At > PendingHitSeconds || !enemy.Alive || enemy.Puppet) {
+                    continue;
+                }
+
+                CopyHit(item.Frame, _readHit);
+                ApplyReadHit(enemy, item.From);
+                applied++;
+            }
+        } finally {
+            CopyHit(saved, _readHit);
+        }
+
+        Log.Info($"{enemy.Root.name}: aplico {applied} de {pending.Count} golpes guardados durante el traspaso");
+    }
+
+    /// <summary>Reenvía el golpe leído a quien mueve ahora el enemigo (el mismo mensaje, con otro destinatario).</summary>
+    private void ForwardHit(Enemy enemy, ushort from) {
+        if (!_session.CanSend) {
+            return;
+        }
+
+        _readHit.Controller = enemy.Controller;
+        _readHit.Write(_session.Begin(HitMessage));
+        _session.End();
+        if (!enemy.HandoverHitLogged) {
+            enemy.HandoverHitLogged = true;
+            Log.Info($"{enemy.Root.name}: golpe de {from} para mí, pero ya lo mueve {enemy.Controller}: se lo reenvío");
+        }
+    }
+
+    private static void CopyHit(EnemyFrame.Hit source, EnemyFrame.Hit target) {
+        target.SceneHash = source.SceneHash;
+        target.Id = source.Id;
+        target.Controller = source.Controller;
+        target.Damage = source.Damage;
+        target.AttackType = source.AttackType;
+        target.NailElement = source.NailElement;
+        target.SpecialType = source.SpecialType;
+        target.Direction = source.Direction;
+        target.Magnitude = source.Magnitude;
+        target.StunDamage = source.StunDamage;
+        target.IgnoreInvulnerable = source.IgnoreInvulnerable;
+        target.NonLethal = source.NonLethal;
+        target.Blocked = source.Blocked;
+        target.Kind = source.Kind;
+        target.Part = source.Part;
+    }
+
+    /// <summary>En el dueño: aplica el golpe, la parada o el daño sin golpe que hay en <c>_readHit</c>.</summary>
+    private void ApplyReadHit(Enemy enemy, ushort fromId) {
+        var from = fromId;
         if (_readHit.Kind == EnemyFrame.HitKind.Parried) {
             try {
                 ApplyParried(enemy);
             } catch (Exception e) {
-                Log.Error($"Parada de {from.Id} contra {enemy.Path}", e);
+                Log.Error($"Parada de {from} contra {enemy.Path}", e);
             }
 
             return;
@@ -430,11 +542,11 @@ internal sealed partial class EnemySync {
         }
 
         if (_readHit.Kind == EnemyFrame.HitKind.Extra) {
-            ApplyExtra(enemy, from.Id);
+            ApplyExtra(enemy, from);
             return;
         }
 
-        var source = RemoteSource(from.Id);
+        var source = RemoteSource(from);
         var hit = new HitInstance {
             Source = source,
             AttackType = (AttackTypes) _readHit.AttackType,
@@ -455,13 +567,13 @@ internal sealed partial class EnemySync {
         // La ventana tras un golpe ya la pasó la marioneta del que pegó: aquí no lo descarta
         EvasionByHit(enemy.Health) = 0f;
         _applyingRemote = true;
-        _remoteHitter = from.Id;
+        _remoteHitter = from;
         try {
             // El mando vibra solo con los golpes de la Hornet de aquí
             PartnerVibration.Mute(() => enemy.Health.Hit(hit));
             _hitsApplied++;
         } catch (Exception e) {
-            Log.Error($"Golpe de {from.Id} a {enemy.Path}", e);
+            Log.Error($"Golpe de {from} a {enemy.Path}", e);
         } finally {
             _applyingRemote = false;
             _remoteHitter = 0;

@@ -2,6 +2,27 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.50.0)
+
+- **Arreglado: golpes que no hacían nada** cuando un enemigo pasaba de un jugador al otro justo al pegarle. Ahora el
+  golpe cuenta.
+- **«Ir a su lado» te lleva junto a tu compañero**, donde está, y no al último sitio seguro de la sala. Dice que no si
+  tu compañero ha caído o está cambiando de sala, y no se puede volver a pedir mientras esperas la respuesta.
+- **Arreglado: regalo doble de rosarios** al pulsar «Dar rosarios» dos veces seguidas. Ahora se espera a que llegue el
+  primero.
+- **Arreglado: entrar en una pelea de jefe ya empezada** (como las campanas de la Viuda): los ataques que lleva la sala
+  coinciden desde que entras.
+- **Aros que suben por un riel, con dos colgados:** el aro ya no baja cuando uno se suelta y el otro sigue colgado, y
+  sí baja si alguien sale de la sala colgado de él.
+- **Ascensores:**
+  - si dos jugadores llaman al mismo ascensor a pisos distintos a la vez, va adonde lo mandó el primero de la sala, en
+    las dos pantallas;
+  - al entrar en una sala, el ascensor está donde lo tiene el primero de la sala;
+  - montada en un ascensor, ya no da un salto cuando llega dónde lo tiene tu compañero.
+- **Ascensores de la mina** (las plataformas de los muelles de lava y parecidos): un compañero caído o que ya se fue
+  no impide que el ascensor venga a buscarte.
+- **Tu compañero se para donde se para:** su personaje ya no se desliza un poco más allá del sitio donde se detuvo.
+
 ## Sin publicar (0.49.0)
 
 - **Arreglado: los flotadores de púas mostraban púas distintas en cada pantalla** al entrar en una sala (por ejemplo,

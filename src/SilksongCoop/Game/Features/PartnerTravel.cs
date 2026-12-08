@@ -203,12 +203,17 @@ internal sealed class PartnerTravel {
             return Lang.T("El host no permite ir con un compañero", "The host doesn't allow going to a partner");
         }
 
+        if (_waitingFor != 0) {
+            return Lang.T("Espera a que responda el compañero", "Wait for the partner to answer");
+        }
+
         var busy = LocalBusy();
         if (busy != null) {
             return busy;
         }
 
         _waitingFor = targetId;
+        _asksArrival = false;
         _askedAt = Time.unscaledTime;
         _hasResult = false;
         var writer = _session.Begin(GoToRequest);
@@ -486,7 +491,7 @@ internal sealed class PartnerTravel {
             return PartnerBusy;
         }
 
-        if (hero.cState.dead) {
+        if (hero.cState.dead || Revive.LocalDowned) {
             return PartnerDead;
         }
 
@@ -494,8 +499,14 @@ internal sealed class PartnerTravel {
             return PartnerMemory;
         }
 
+        // Sin un suelo pisado en esta sala, o a mitad de una transición, no hay un sitio fiable (el punto de reaparición
+        // de pinchos puede ser de otra sala): se contesta «ocupado» y quien pide lo intenta luego
+        if (_groundScene != current || hero.cState.transitioning) {
+            return PartnerBusy;
+        }
+
         scene = current;
-        position = _groundScene == current ? _ground : (Vector2) PlayerData.instance.hazardRespawnLocation;
+        position = _ground;
         return Ok;
     }
 

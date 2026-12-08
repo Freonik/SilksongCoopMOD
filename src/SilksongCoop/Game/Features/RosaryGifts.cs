@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using UnityEngine;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
 using SilksongCoop.UI;
@@ -28,8 +30,20 @@ internal sealed class RosaryGifts {
     private const byte ReasonNoRoom = 4;
     private const byte ReasonBadAmount = 5;
 
+    /// <summary>Segundos que se espera la respuesta de un regalo antes de dejar dar otro.</summary>
+    private const float PendingSeconds = 5f;
+
+    /// <summary>Anfitrión: segundos que se resta lo aprobado, hasta que llegan los vitales ya descontados del que regala.</summary>
+    private const float ApprovedSeconds = 2f;
+
     private GameSession _session;
     private PartnerVitals _vitals;
+
+    /// <summary>Hora (sin escala) en que quien regala pidió un regalo aún sin respuesta; 0 si no hay.</summary>
+    private float _giftAskedAt;
+
+    /// <summary>Anfitrión: lo aprobado por jugador y hasta cuándo, porque sus vitales aún no reflejan el descuento.</summary>
+    private readonly Dictionary<ushort, (int Amount, float Until)> _approved = new();
 
     /// <summary>Último resultado para el panel (dar, recibir o el motivo del rechazo).</summary>
     public string LastMessage {
@@ -53,6 +67,8 @@ internal sealed class RosaryGifts {
     public void Attach(GameSession session, PartnerVitals vitals) {
         _session = session;
         _vitals = vitals;
+        _giftAskedAt = 0f;
+        _approved.Clear();
         LastMessage = string.Empty;
         session.On(GiftRequest, OnRequest);
         session.On(GiftResult, OnResult);
@@ -98,6 +114,11 @@ internal sealed class RosaryGifts {
             return Lang.F("Solo tienes {0} rosarios", "You only have {0} rosaries", pd.geo);
         }
 
+        if (_giftAskedAt > 0f && Time.unscaledTime - _giftAskedAt < PendingSeconds) {
+            return Lang.T("Espera a que llegue el regalo anterior", "Wait for the previous gift to arrive");
+        }
+
+        _giftAskedAt = Time.unscaledTime;
         var writer = _session.Begin(GiftRequest);
         writer.WriteUShort(targetId);
         writer.WriteInt(amount);
@@ -123,6 +144,13 @@ internal sealed class RosaryGifts {
             return;
         }
 
+        // Los vitales del propio anfitrión se leen en vivo: solo se descuenta lo aprobado a los demás
+        if (from.Id != _session.LocalId) {
+            _approved.TryGetValue(from.Id, out var previous);
+            var now = Time.unscaledTime;
+            _approved[from.Id] = ((previous.Until > now ? previous.Amount : 0) + amount, now + ApprovedSeconds);
+        }
+
         Log.Info($"Regalo de {amount} rosarios de {from.Id} a {targetId}");
         Deliver(targetId, Received, from.Id, amount, 0);
         Deliver(from.Id, Sent, targetId, amount, 0);
@@ -142,7 +170,8 @@ internal sealed class RosaryGifts {
         }
 
         var giver = _vitals?.Get(giverId);
-        if (giver == null || giver.Rosaries < amount) {
+        var committed = _approved.TryGetValue(giverId, out var pending) && pending.Until > Time.unscaledTime ? pending.Amount : 0;
+        if (giver == null || giver.Rosaries - committed < amount) {
             return ReasonNotEnough;
         }
 
@@ -190,6 +219,10 @@ internal sealed class RosaryGifts {
     }
 
     private void Apply(byte kind, ushort otherId, int amount, byte reason) {
+        if (kind != Received) {
+            _giftAskedAt = 0f;
+        }
+
         var name = _session != null && _session.TryGetPlayer(otherId, out var other) ? other.Name : "?";
         var pd = PlayerData.instance;
         var hero = HeroController.instance;

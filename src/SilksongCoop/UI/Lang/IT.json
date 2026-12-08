@@ -461,5 +461,7 @@
  "Close the game before restoring a backup: the world has to be closed.": "Chiudi la partita prima di ripristinare una copia: il mondo deve essere chiuso.",
  "Backup restored. The previous state was kept in a \"before restoring\" backup.": "Copia ripristinata. Lo stato precedente è stato conservato in una copia «prima del ripristino».",
  "The backup could not be restored (see the mod's log).": "Impossibile ripristinare la copia (vedi il registro del mod).",
- "Backups": "Copie"
+ "Backups": "Copie",
+ "Wait for the partner to answer": "Aspetta la risposta del compagno",
+ "Wait for the previous gift to arrive": "Aspetta che arrivi il regalo precedente"
 }

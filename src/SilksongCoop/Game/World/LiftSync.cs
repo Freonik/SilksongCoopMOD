@@ -150,11 +150,26 @@ internal sealed class LiftSync {
         }
     }
 
-    /// <summary>Alguien entra en la sala de este PC: se le dice dónde está cada ascensor.</summary>
+    /// <summary>
+    /// Si la Hornet de este PC va montada en el ascensor (por posición: dentro de su ancho y entre un poco por debajo y el
+    /// alto de la cabina). Sirve para no teletransportarlo de golpe mientras la lleva.
+    /// </summary>
+    internal static bool HeroAboard(Transform platform) {
+        var hero = HeroController.instance;
+        if (hero == null || platform == null) {
+            return false;
+        }
+
+        var at = hero.transform.position;
+        var lift = platform.position;
+        return Mathf.Abs(at.x - lift.x) <= 4f && at.y >= lift.y - 1.5f && at.y <= lift.y + 4f;
+    }
+
+    /// <summary>Alguien entra en la sala de este PC: el dueño de la sala le dice dónde está cada ascensor (uno solo, sin pisarse).</summary>
     private void OnPlayerSceneChanged(SessionPlayer player) {
         var local = _session?.LocalPlayer;
         if (_moveToStop == null || player == null || player.IsLocal || local == null || !_session.CanSend ||
-            string.IsNullOrEmpty(local.Scene) || player.Scene != local.Scene) {
+            !_session.IsLocalSceneOwner || string.IsNullOrEmpty(local.Scene) || player.Scene != local.Scene) {
             return;
         }
 
@@ -213,8 +228,34 @@ internal sealed class LiftSync {
             }
 
             var here = (int) _currentStop.GetValue(lift);
+            var aboard = HeroAboard(lift.transform);
+            var fromOwner = _session != null && _session.OwnerOf(_session.LocalPlayer?.Scene) == from.Id;
+            if (kind == KindMove && Moving(lift) && here != stop) {
+                // Dos PC pidieron destinos distintos casi a la vez: manda el dueño de la sala
+                if (_session != null && _session.IsLocalSceneOwner) {
+                    Log.Info($"Ascensores: {scene}/{lift.name} ya va a la parada {here}; el viaje a {stop} de {from.Id} no cuenta, " +
+                             "se le vuelve a decir el del dueño");
+                    SendMove(lift, here, lift.transform.position.y);
+                    return;
+                }
+
+                if (!fromOwner) {
+                    return;
+                }
+
+                Log.Info($"Ascensores: {scene}/{lift.name} cambia a la parada {stop} porque lo decide el dueño de la sala ({from.Id})");
+                aboard = true; // a medio camino no se recoloca la altura: sigue desde donde está
+            }
+
             if (kind == KindState && (flags & 2) == 0) {
                 // Quieto en su parada: se coloca allí sin viajar (como al cargar la sala)
+                if (aboard && here != stop) {
+                    // La Hornet va montada: viaja con el ascensor en vez de saltar de golpe
+                    _moveToStop.Invoke(lift, new object[] { (int) stop, false });
+                    Log.Info($"Ascensores: {scene}/{lift.name} va a la parada {stop} con la Hornet montada, como en el PC de {from.Id}");
+                    return;
+                }
+
                 if (here != stop || Mathf.Abs(lift.transform.position.y - y) > 0.05f) {
                     _currentStop.SetValue(lift, (int) stop);
                     _setInitialPos?.Invoke(lift, null);
@@ -230,7 +271,10 @@ internal sealed class LiftSync {
 
             // El mismo viaje desde la misma altura
             var position = lift.transform.position;
-            lift.transform.position = new Vector3(position.x, y, position.z);
+            if (!aboard) {
+                lift.transform.position = new Vector3(position.x, y, position.z);
+            }
+
             _moveToStop.Invoke(lift, new object[] { (int) stop, false });
             _applied++;
             if (_applied <= 30) {

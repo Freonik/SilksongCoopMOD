@@ -15,6 +15,12 @@ internal sealed partial class PlayerSync {
     /// <summary>Si el jugador está quieto, se repite su estado cada tantos ticks (para que se sepa que sigue ahí).</summary>
     private const int IdleResendTicks = 6;
 
+    /// <summary>
+    /// Al dejar de cambiar el estado se sigue mandando tantos ticks más, aunque sea igual: el receptor extrapola unos ticks
+    /// pasado el último estado y, sin esto, al frenar en seco la marioneta se pasaría y volvería.
+    /// </summary>
+    private const int SettleTicks = 3;
+
     /// <summary>Cuadros medidos de una marioneta nueva y lo que ya cuenta como lento (va al registro).</summary>
     private const int MeasuredFrames = 30;
 
@@ -64,6 +70,7 @@ internal sealed partial class PlayerSync {
     private PlayerSnapshot _lastSent;
     private uint _lastSentTick;
     private bool _hasLastSent;
+    private int _settleLeft;
 
     private string _localScene = string.Empty;
     private ushort _localSceneHash;
@@ -217,7 +224,16 @@ internal sealed partial class PlayerSync {
             SpriteId = (ushort) (drawn ?? _heroSprite).spriteId
         };
 
-        if (!_hasLastSent || !state.SameLook(_lastSent) || _tick - _lastSentTick >= IdleResendTicks) {
+        var changed = !_hasLastSent || !state.SameLook(_lastSent);
+        if (changed) {
+            _settleLeft = SettleTicks;
+        }
+
+        if (changed || _settleLeft > 0 || _tick - _lastSentTick >= IdleResendTicks) {
+            if (!changed && _settleLeft > 0) {
+                _settleLeft--;
+            }
+
             var writer = _session.Begin(MessageType.PlayerState);
             state.Write(writer);
             _session.End();
@@ -460,7 +476,7 @@ internal sealed partial class PlayerSync {
             }
 
             if (state.Visible) {
-                SilksongCoop.Game.World.MinesLiftSync.AddPartner(remote.Avatar.Position);
+                SilksongCoop.Game.World.MinesLiftSync.AddPartner(remote.Avatar.Position, remote.Player.Id);
                 _grass.Touch(remote.Player.Id, remote.Avatar.Position);
                 _platforms.Touch(remote.Player.Id, remote.Avatar.Root != null ? remote.Avatar.Root.transform : null);
                 _darknessPartners.Add(remote.Avatar.Position);

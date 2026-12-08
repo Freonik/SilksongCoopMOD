@@ -461,5 +461,7 @@
   "Close the game before restoring a backup: the world has to be closed.": "還原備份前請先關閉遊戲：世界必須處於關閉狀態。",
   "Backup restored. The previous state was kept in a \"before restoring\" backup.": "備份已還原。之前的狀態保存在一個「還原前」備份中。",
   "The backup could not be restored (see the mod's log).": "無法還原備份（請查看模組日誌）。",
-  "Backups": "備份"
+  "Backups": "備份",
+ "Wait for the partner to answer": "請等待隊友回應",
+ "Wait for the previous gift to arrive": "請等待上一個禮物送達"
 }
