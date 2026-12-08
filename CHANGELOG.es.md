@@ -9,6 +9,9 @@
   principio.
 - **Arreglado: púas de más en un flotador de púas** cuando quien lo movía salía de la sala a mitad de una tanda. Ahora
   la tanda sigue como habría seguido y el flotador repone las de siempre.
+- **Arreglado: enemigos escondidos que no salían al pasar tu compañero.** Los que esperan enterrados o dormidos a que
+  te acerques (como el peregrino que salta del suelo junto a los flotadores de púas) solo salían por quien los
+  controlaba; si pasaba el otro jugador, seguían escondidos. Ahora salen por cualquiera de los dos.
 
 ## Sin publicar (0.48.0)
 

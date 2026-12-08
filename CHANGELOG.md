@@ -8,6 +8,9 @@
   four on the other) until their first volley. Now both screens show the same ones from the start.
 - **Fixed: extra spines on a spine floater** when whoever was moving it left the room in the middle of a volley. The
   volley now goes on as it would have, and the floater restocks the usual number.
+- **Fixed: hidden enemies that didn't come out when your partner walked by.** Those that wait buried or asleep for you
+  to come close (like the pilgrim that jumps out of the ground near the spine floaters) only came out for whoever was
+  controlling them; if the other player walked by, they stayed hidden. Now they come out for either of you.
 
 ## Unreleased (0.48.0)
 
