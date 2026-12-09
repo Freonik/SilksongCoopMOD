@@ -40,7 +40,7 @@ internal sealed class SteamPresence {
     public void Update() {
         var now = Time.unscaledTime;
         var steam = SteamLink.Platform;
-        if (_session == null || steam == null || now < _next) {
+        if (_session == null || steam == null || now < _next || !_session.IsActive) {
             return;
         }
 

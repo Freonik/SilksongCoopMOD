@@ -274,7 +274,7 @@ public abstract class NetPeer : IDisposable {
                 }
 
                 if (now - connection.LastReceive > NetConstants.TimeoutSeconds) {
-                    LogWarning($"Se corta por tiempo la conexión con {Describe(connection)}: {connection.DescribeStats(now)}");
+                    LogWarning($"Se corta por tiempo la conexión {DescribeFrom(connection)}: {connection.DescribeStats(now)}");
                     CloseConnection(connection, DisconnectReason.Timeout, false);
                     continue;
                 }
@@ -283,7 +283,7 @@ public abstract class NetPeer : IDisposable {
                 if (!connection.SilenceReported && connection.State == ConnectionState.Connected &&
                     now - connection.LastReceive > SilenceWarningSeconds) {
                     connection.SilenceReported = true;
-                    LogWarning($"No llega nada de {Describe(connection)}: {connection.DescribeStats(now)}");
+                    LogWarning($"No llega nada {DescribeFrom(connection)}: {connection.DescribeStats(now)}");
                 }
 
                 if (CanSend(connection)) {
@@ -599,9 +599,9 @@ public abstract class NetPeer : IDisposable {
     /// <summary>Segundos sin recibir nada a partir de los que se avisa en el registro (el corte llega con <see cref="NetConstants.TimeoutSeconds"/>).</summary>
     private const double SilenceWarningSeconds = 3;
 
-    /// <summary>Quién es el otro extremo, para el registro, sin su dirección.</summary>
-    internal string Describe(NetConnection connection) =>
-        this is NetServer ? $"el jugador {connection.Id}" : "el host";
+    /// <summary>De quién llega la red, para el registro («del host», «del jugador 2»), sin su dirección.</summary>
+    internal string DescribeFrom(NetConnection connection) =>
+        this is NetServer ? $"del jugador {connection.Id}" : "del host";
 
     public virtual void Dispose() {
         if (_disposed) {

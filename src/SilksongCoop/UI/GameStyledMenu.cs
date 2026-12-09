@@ -342,7 +342,7 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         if (width > 0) {
             element.preferredWidth = width;
             // De ancho fijo: en alemán, ruso o francés el texto es más largo y se salía; así se encoge hasta caber
-            ShrinkToFit(buttonObject.GetComponentInChildren<Text>(true));
+            ShrinkToFit(buttonObject.GetComponentInChildren<Text>(true), width);
         }
 
         if (alignLeft) {
@@ -356,9 +356,26 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         return button;
     }
 
-    /// <summary>Que el texto se encoja (hasta el 60 % de su tamaño) en vez de salirse de su caja, que es de ancho fijo.</summary>
-    private static void ShrinkToFit(Text label) {
+    /// <summary>
+    /// Que el texto se encoja (hasta el 60 % de su tamaño) en vez de salirse de su caja, que es de ancho fijo.
+    /// <paramref name="width"/>: el ancho del botón, si el texto es el de un botón del juego.
+    /// </summary>
+    protected static void ShrinkToFit(Text label, float width = 0f) {
         if (label == null) {
+            return;
+        }
+
+        // El texto de un botón del juego lleva un ContentSizeFitter que lo estira a su ancho natural (y un salto de línea al
+        // final): el ajuste de Unity nunca lo encogía y en alemán el nombre del mundo se montaba sobre «Copias». Se calcula a
+        // mano el tamaño con el que cabe
+        if (width > 0f && label.GetComponent<ContentSizeFitter>() != null) {
+            label.resizeTextForBestFit = false;
+            var minSize = Mathf.Max(10, Mathf.RoundToInt(label.fontSize * 0.6f));
+            var preferred = label.preferredWidth;
+            if (preferred > width) {
+                label.fontSize = Mathf.Max(minSize, Mathf.FloorToInt(label.fontSize * width * 0.97f / preferred));
+            }
+
             return;
         }
 
@@ -463,6 +480,8 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         background.GetComponent<Image>().color = BannerColor;
 
         var logo = DiscordLogo();
+        // Margen a cada lado del texto de abajo: el del logo (y el mismo a la derecha, para que siga centrado)
+        var textMargin = 24f;
         if (logo != null) {
             var logoObject = new GameObject("Logo", typeof(RectTransform), typeof(Image));
             logoObject.transform.SetParent(root, false);
@@ -471,6 +490,7 @@ internal abstract class GameStyledMenu : MonoBehaviour {
             var width = BannerLogoHeight * logo.rect.width / logo.rect.height;
             logoRect.sizeDelta = new Vector2(width, BannerLogoHeight);
             logoRect.anchoredPosition = new Vector2(48f + width / 2f, 0f);
+            textMargin = 48f + width + 12f;
             var image = logoObject.GetComponent<Image>();
             image.sprite = logo;
             image.preserveAspect = true;
@@ -486,7 +506,11 @@ internal abstract class GameStyledMenu : MonoBehaviour {
 
         var line = new GameObject("Subtitle", typeof(RectTransform), typeof(Text));
         line.transform.SetParent(root, false);
-        Stretch((RectTransform) line.transform, 0.06f, 0.44f);
+        var lineRect = (RectTransform) line.transform;
+        Stretch(lineRect, 0.06f, 0.44f);
+        // Sin pasar por debajo del logo: en alemán la línea es larga y empezaba encima de él
+        lineRect.offsetMin = new Vector2(textMargin, lineRect.offsetMin.y);
+        lineRect.offsetMax = new Vector2(-textMargin, lineRect.offsetMax.y);
         var text = line.GetComponent<Text>();
         text.font = BodyFont;
         text.fontSize = Mathf.RoundToInt((menu ? InfoSize : 26) * BodyScale);

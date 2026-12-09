@@ -745,7 +745,7 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         if (SilenceReported) {
             SilenceReported = false;
             // Sin cortar la conexión: lo fiable que quedó pendiente en los dos lados se reenvía ahora, en orden
-            _peer.LogWarning($"Vuelve a llegar la red de {_peer.Describe(this)} tras {now - _lastReceive:0.0} s sin nada; " +
+            _peer.LogWarning($"Vuelve a llegar la red {_peer.DescribeFrom(this)} tras {now - _lastReceive:0.0} s sin nada; " +
                              $"se ponen al día {ReliablePending} mensajes fiables pendientes");
         }
 

@@ -2,6 +2,18 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.55.0)
+
+- Cancelling the reconnection with the controller's or keyboard's "back" no longer also opens "Quit Game?", and the
+  title screen has a selected button again so the controller keeps working.
+- Fixed-width buttons really shrink long text now: in German, the label of a world saved with a newer mod version ran
+  over "Backups".
+- Partner subtitles sit lower and no longer cover the Hornets.
+- The "mod turned off" notice uses the game's body font.
+- In German, the second line of the Discord button no longer runs over the logo.
+- The guest's Steam presence no longer shows "0/4" before entering the world.
+- The log says "del host" instead of "de el host", and the startup patch check is up to date.
+
 ## Unreleased (0.54.0)
 
 - **The first time you pause in a co-op game, a notice says the game doesn't stop**: your Hornet stays in the world. The

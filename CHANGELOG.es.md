@@ -2,6 +2,18 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.55.0)
+
+- Cancelar la reconexión con «volver» del mando o del teclado ya no abre también «¿Salir del juego?», y el título vuelve
+  a tener un botón elegido para seguir con el mando.
+- Los botones de ancho fijo encogen de verdad el texto largo: en alemán, la etiqueta de un mundo guardado con una versión
+  más nueva del mod se montaba sobre «Copias».
+- Los subtítulos de los compañeros van más abajo y ya no tapan a las Hornets.
+- El aviso de mod apagado usa la letra de los textos del juego.
+- En alemán, la segunda línea del botón de Discord ya no pasa por encima del logo.
+- La presencia de Steam del invitado ya no muestra «0/4» antes de entrar al mundo.
+- El registro dice «del host» en lugar de «de el host» y la revisión de parches al arrancar está al día.
+
 ## Sin publicar (0.54.0)
 
 - **La primera vez que pausas en una partida coop, un aviso dice que el juego no se detiene**: tu Hornet sigue en el

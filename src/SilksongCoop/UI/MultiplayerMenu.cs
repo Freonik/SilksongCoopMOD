@@ -694,6 +694,7 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         var label = button.GetComponentInChildren<Text>(true);
         if (label != null) {
             label.fontSize = WorldRowFontSize;
+            ShrinkToFit(label, width);
         }
 
         var element = button.GetComponent<LayoutElement>();

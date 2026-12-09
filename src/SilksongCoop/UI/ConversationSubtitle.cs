@@ -22,7 +22,8 @@ internal sealed class ConversationSubtitle : MonoBehaviour {
     private Rect _viewport;
     private bool _visible;
 
-    private const float BaseY = 200f;
+    // Cerca del borde de abajo: a 200 tapaba a las Hornet, que suelen ir en la parte baja de la imagen
+    private const float BaseY = 40f;
     private const float PanelHeight = 230f;
 
     /// <summary>Borde de arriba del panel (en unidades de referencia) mientras se ve; 0 si no se ve. Los avisos se suben por encima.</summary>

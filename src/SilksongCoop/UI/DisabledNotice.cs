@@ -41,6 +41,14 @@ internal sealed class DisabledNotice : MonoBehaviour {
             if (_style == null) {
                 _style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.LowerCenter, wordWrap = true };
                 _style.normal.textColor = new Color(1f, 1f, 1f, 0.75f);
+                // La letra de texto del juego (Perpetua, la de los avisos del mod), para que no parezca de otro programa
+                foreach (var font in Resources.FindObjectsOfTypeAll<Font>()) {
+                    if (font != null && font.name.Contains("Perpetua")) {
+                        _style.font = font;
+                        break;
+                    }
+                }
+
                 _shadow = new GUIStyle(_style);
                 _shadow.normal.textColor = new Color(0f, 0f, 0f, 0.8f);
             }

@@ -77,7 +77,7 @@ public static partial class Program {
             }
 
             if (i == 1500) {
-                log.AppendLine("2026-12-01 10:25:00.000 [AVISO] No llega nada de host: 3 s sin paquetes");
+                log.AppendLine("2026-12-01 10:25:00.000 [AVISO] No llega nada del host: 3 s sin paquetes");
                 log.AppendLine("2026-12-01 10:25:00.000 [AVISO] El mod tardó 80 ms en un frame: red 80");
             }
         }
@@ -87,7 +87,7 @@ public static partial class Program {
             Assert(summary.Length <= max, $"el resumen de {max} ocupa {summary.Length}");
             Assert(summary.Contains("Iniciando SilksongCoop 9.9.9"), $"con {max}, sin la versión del mod");
             Assert(summary.Contains("Desconectado del host (TimedOut)"), $"con {max}, sin el corte y su motivo");
-            Assert(summary.Contains("No llega nada de host"), $"con {max}, sin el aviso de silencio");
+            Assert(summary.Contains("No llega nada del host"), $"con {max}, sin el aviso de silencio");
             Assert(!summary.Contains("tardó 80 ms"), $"con {max}, con un aviso de coste por frame");
         }
 

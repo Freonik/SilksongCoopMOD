@@ -356,6 +356,14 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Error("Las skins de Hornet (todos se verán con el dibujo normal)", e);
         }
 
+        // En el título, «volver» abre la pregunta de salir del juego: mientras se reconecta, ese botón solo cancela la reconexión
+        var quitPrompt = AccessTools.Method(typeof(UIManager), nameof(UIManager.UIShowQuitGamePrompt));
+        if (quitPrompt != null) {
+            harmony.Patch(quitPrompt, prefix: new HarmonyMethod(typeof(CoopRunner), nameof(QuitPromptPrefix)));
+        } else {
+            Log.Warn("No se encontró UIManager.UIShowQuitGamePrompt: cancelar la reconexión con «volver» abrirá también la pregunta de salir");
+        }
+
         // El host vuelve al menú: antes recoge el personaje de cada invitado
         var returnToMenu = AccessTools.Method(typeof(GameManager), "ReturnToMainMenu");
         if (returnToMenu != null) {
@@ -399,6 +407,48 @@ internal sealed class CoopRunner : MonoBehaviour {
             StartCoroutine(CollectGuestsAndQuit());
             return false;
         };
+    }
+
+    /// <summary>
+    /// Con una reconexión en marcha (o recién cancelada en este mismo pulsar), «volver» en el título la cancela y no abre la
+    /// pregunta de salir del juego: el orden entre el menú del juego y nuestro Update no está garantizado.
+    /// </summary>
+    private static bool QuitPromptPrefix() {
+        try {
+            var runner = Instance;
+            if (runner == null) {
+                return true;
+            }
+
+            if (runner._reconnect != null) {
+                runner.StopReconnecting();
+            } else if (Time.unscaledTime - runner._reconnectStoppedAt > 0.5f) {
+                return true;
+            }
+
+            // El juego quita la selección antes de abrir la pregunta: sin devolverla, el mando no podría moverse por el título
+            runner.StartCoroutine(HighlightTitleNextFrame());
+            return false;
+        } catch (Exception e) {
+            Log.Error("Cancelar la reconexión desde la pregunta de salir", e);
+            return true;
+        }
+    }
+
+    /// <summary>Vuelve a seleccionar el botón por defecto del título, un cuadro después (cuando el juego ya soltó el suyo).</summary>
+    private static IEnumerator HighlightTitleNextFrame() {
+        yield return null;
+        try {
+            // Como hace el juego al mostrar el título
+            var buttons = UIManager.instance != null ? UIManager.instance.mainMenuButtons : null;
+            if (buttons != null) {
+                buttons.HighlightDefault();
+            } else {
+                Log.Warn("Cancelar la reconexión: no se encontraron los botones del título para volver a seleccionar uno");
+            }
+        } catch (Exception e) {
+            Log.Error("Volver a seleccionar un botón del título tras cancelar la reconexión", e);
+        }
     }
 
     private static void ReturnToMainMenuPostfix(ref IEnumerator __result, bool isEndGame) {
@@ -976,6 +1026,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Si el invitado está volviendo a conectarse solo con el host (para el menú y las pruebas).</summary>
     public bool IsReconnecting => _reconnect != null;
 
+    /// <summary>Cuándo canceló el jugador la última reconexión (para no abrir además la pregunta de salir).</summary>
+    private float _reconnectStoppedAt = -10f;
+
     /// <summary>
     /// Un invitado que ya estaba dentro perdió la conexión por tiempo: se vuelve al título como siempre y, desde ahí, se
     /// intenta entrar otra vez con los datos de la última conexión (por dirección o por Steam). El personaje vuelve solo: el
@@ -1007,7 +1060,11 @@ internal sealed class CoopRunner : MonoBehaviour {
         var gm = GameManager.instance;
         var atTitle = gm != null && gm.GameState == GlobalEnums.GameState.MAIN_MENU && CoopSaves.ActiveWorld == null;
         var device = InControl.InputManager.ActiveDevice;
-        if (Input.GetKeyDown(KeyCode.Escape) || atTitle && device != null && device.Action2.WasPressed) {
+        // «Volver» del menú del propio juego (respeta las teclas y botones que el jugador cambió); solo en el título,
+        // donde la reconexión está activa, para no quitarle a nadie una acción en plena partida
+        var menuCancel = InputHandler.Instance != null ? InputHandler.Instance.inputActions?.MenuCancel : null;
+        if (Input.GetKeyDown(KeyCode.Escape) || atTitle && (menuCancel != null && menuCancel.WasPressed ||
+                                                            device != null && device.Action2.WasPressed)) {
             StopReconnecting();
             return;
         }
@@ -1095,6 +1152,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         CancelReconnect();
+        _reconnectStoppedAt = Time.unscaledTime;
         Notice.Show(Lang.T("Reconexión cancelada", "Reconnection cancelled"), 4f);
         Leave();
     }

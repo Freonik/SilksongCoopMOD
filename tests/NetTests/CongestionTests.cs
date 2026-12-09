@@ -24,11 +24,11 @@ public static partial class Program {
             System.Threading.Thread.Sleep(5);
         }
 
-        Assert(pair.ServerListener.Logs.Exists(l => l.StartsWith("No llega nada de el jugador") && l.Contains("latencia")),
+        Assert(pair.ServerListener.Logs.Exists(l => l.StartsWith("No llega nada del jugador") && l.Contains("latencia")),
             "no se avisó del silencio");
         Assert(pair.ServerListener.Disconnects.Count == 0, "se cortó antes de tiempo");
         pair.Pump(() => pair.ServerListener.Logs.Exists(l => l.StartsWith("Vuelve a llegar la red")), 2);
-        Assert(pair.ServerListener.Logs.Exists(l => l.StartsWith("Vuelve a llegar la red de el jugador")),
+        Assert(pair.ServerListener.Logs.Exists(l => l.StartsWith("Vuelve a llegar la red del jugador")),
             "no se avisó de que volvió a llegar");
         Assert(!pair.ClientListener.Logs.Exists(l => l.StartsWith("No llega nada")),
             "el cliente avisó de un silencio que fue suyo");
