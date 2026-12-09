@@ -413,6 +413,18 @@ public static partial class Program {
         Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.ActionExit &&
                read.ActionIndex == 5 && read.Text.Length == 0, "la salida de la acción no llegó igual");
 
+        // Estado de un director: con y sin marca de reentrada
+        foreach (var reentry in new[] { false, true }) {
+            sent = new EnemyFrame.RoomEvent {
+                SceneHash = 77, Kind = EnemyFrame.RoomEventKind.Director, FsmId = 0x99, FromState = "Slam", Event = "Control",
+                Reentry = reentry
+            };
+            writer = NewReviveWriter(buffer);
+            sent.Write(writer);
+            Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.Director &&
+                   read.FromState == "Slam" && read.Reentry == reentry, $"el estado del director (reentrada {reentry}) no llegó igual");
+        }
+
         // Al dueño de una marioneta y el final propio de un jefe: enemigo, FSM y estado/evento
         foreach (var kind in new[] { EnemyFrame.RoomEventKind.ToOwner, EnemyFrame.RoomEventKind.FinalSequence }) {
             sent = new EnemyFrame.RoomEvent { SceneHash = 77, Kind = kind, FsmId = 0x55, FromState = "Control", Event = "CHALLENGE" };

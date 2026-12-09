@@ -107,7 +107,7 @@ internal sealed class BossBar {
             }
 
             _tracked.Add(new Tracked {
-                Health = health, Renderer = target.Renderer, MaxHealth = health.hp, Name = BossName(health, out var unnamed),
+                Health = health, Renderer = target.Renderer, MaxHealth = Math.Max(target.InitialHp, health.hp), Name = BossName(health, out var unnamed),
                 Unnamed = unnamed, Npc = health.GetComponentInParent<NPCControlBase>() != null,
                 StartPosition = health.transform.position, Seen = true
             });

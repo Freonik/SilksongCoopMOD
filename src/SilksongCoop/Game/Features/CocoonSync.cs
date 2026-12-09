@@ -380,7 +380,18 @@ internal sealed class CocoonSync {
         }
 
         // Solo vale el primer aviso de cada capullo, y solo si su dueño sigue en la partida y lo tiene
-        if (owner == from.Id || !_session.TryGetPlayer(owner, out var target) || !_claimed.Add(owner)) {
+        if (owner == from.Id || !_session.TryGetPlayer(owner, out var target)) {
+            return;
+        }
+
+        // Quien avisa tiene que estar en la sala del capullo: si no, el aviso no puede venir de romperlo
+        var cocoonScene = target.IsLocal ? _own.Scene : _partners.TryGetValue(owner, out var seen) ? seen.Data.Scene : null;
+        if (string.IsNullOrEmpty(cocoonScene) || from.Scene != cocoonScene) {
+            Log.Warn($"{from.Name} avisó de romper el capullo de {target.Name} desde otra sala: se ignora");
+            return;
+        }
+
+        if (!_claimed.Add(owner)) {
             return;
         }
 

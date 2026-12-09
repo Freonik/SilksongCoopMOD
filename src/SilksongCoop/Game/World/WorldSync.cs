@@ -545,12 +545,19 @@ internal sealed class WorldSync {
             return;
         }
 
-        var backup = WorldStore.Backup(world.Id, BackupKind.Rescue);
-        Log.Warn($"El personaje del jugador {from.Id} llegó con menos progreso que el guardado ({string.Join(", ", losses)}). " +
-                 $"Antes: {before.ToLog()}. Ahora: {incoming.ToLog()}. El anterior queda en la copia {backup ?? "(no se pudo hacer)"}");
-        Notice.Show(Lang.F("{0} llegó con menos progreso del que tenía. Su personaje anterior queda guardado: en el menú, «Copias» del mundo.",
-            "{0} arrived with less progress than before. Their previous character is kept: in the menu, the world's \"Backups\".",
-            from.Name), 10f);
+        // La copia se hace en segundo plano (copiar el mundo entero en el hilo del juego era un tirón del anfitrión). El
+        // personaje anterior viaja en memoria: el guardado que sigue a esta llamada pisa su archivo antes de que se copie
+        var playerId = from.Id;
+        var playerName = from.Name;
+        var summaryText = $"Antes: {before.ToLog()}. Ahora: {incoming.ToLog()}.";
+        var lost = string.Join(", ", losses);
+        WorldStore.BackupRescueAsync(world.Id, key, saved, backup => {
+            Log.Warn($"El personaje del jugador {playerId} llegó con menos progreso que el guardado ({lost}). " +
+                     $"{summaryText} El anterior queda en la copia {backup ?? "(no se pudo hacer)"}");
+            Notice.Show(Lang.F("{0} llegó con menos progreso del que tenía. Su personaje anterior queda guardado: en el menú, «Copias» del mundo.",
+                "{0} arrived with less progress than before. Their previous character is kept: in the menu, the world's \"Backups\".",
+                playerName), 10f);
+        });
     }
 
     private void OnPlayerLeft(SessionPlayer player) {

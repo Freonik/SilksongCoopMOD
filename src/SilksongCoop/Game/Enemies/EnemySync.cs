@@ -45,6 +45,12 @@ internal sealed partial class EnemySync {
     /// <summary>Espera tras cargar la sala antes de buscar sus enemigos.</summary>
     private const float ScanDelay = 0.5f;
 
+    /// <summary>
+    /// Segundos tras la llegada de alguien en los que se repite el envío de vida y directores: lo que se manda al momento le
+    /// llega antes de escanear la sala (<see cref="ScanDelay"/> más la carga) y lo descarta.
+    /// </summary>
+    private const float JoinCatchUpDelay = 2f;
+
     private const float RescanInterval = 1f;
 
     /// <summary>Estados por segundo del dueño.</summary>
@@ -378,6 +384,10 @@ internal sealed partial class EnemySync {
     private string _scene = string.Empty;
     private ushort _sceneHash;
     private float _scanAt = -1f;
+    /// <summary>Desde cuándo espera el primer escaneo a que se reparta la sala (-1 si no espera).</summary>
+    private float _scanWaitSince = -1f;
+    /// <summary>Lo máximo que el primer escaneo espera al dueño de la sala si hay alguien más en ella.</summary>
+    private const float OwnerWaitLimit = 2f;
     private float _nextRescan;
     private float _nextStates;
     private float _nextAssign;
@@ -389,6 +399,8 @@ internal sealed partial class EnemySync {
     /// </summary>
     private readonly List<float> _alreadyDeadResends = new();
     private float _nextHealthResend;
+    /// <summary>Cuándo repetir vida y directores para quien acaba de entrar (-1 si no toca).</summary>
+    private float _joinCatchUpAt = -1f;
     private bool _forceSend;
     private bool _scanned;
 
@@ -489,6 +501,7 @@ internal sealed partial class EnemySync {
 
     private void Clear() {
         _alreadyDeadResends.Clear();
+        _joinCatchUpAt = -1f;
         _layoutResends.Clear();
         _savedHandovers.Clear();
         _enemies.Clear();
@@ -516,6 +529,7 @@ internal sealed partial class EnemySync {
         ClearLateIntros();
         _alertFlagsSent.Clear();
         _prefabs.Clear();
+        _prefabIndex = null;
         _context = null;
         ContextStack.Clear();
         _localEvents.Clear();
@@ -535,6 +549,7 @@ internal sealed partial class EnemySync {
             _sceneHash = PlayerSnapshot.HashScene(scene);
             Clear();
             _scanAt = scene.Length > 0 ? Time.unscaledTime + ScanDelay : -1f;
+            _scanWaitSince = -1f;
         }
 
         if (_scene.Length == 0) {
@@ -553,7 +568,9 @@ internal sealed partial class EnemySync {
         }
 
         UpdateOrphanGrab(now);
-        if (_scanAt >= 0f && now >= _scanAt) {
+        if (_scanAt >= 0f && now >= _scanAt && ShouldWaitForOwner(now)) {
+            // Sin dueño y con compañía: se espera al reparto para no registrar todo como propio
+        } else if (_scanAt >= 0f && now >= _scanAt) {
             _scanAt = -1f;
             Scan(true);
             _nextRescan = now + RescanInterval;
@@ -596,6 +613,13 @@ internal sealed partial class EnemySync {
             CheckNpcClaims(now);
             SendRoomChoices(now);
             SendStates(now);
+            if (_joinCatchUpAt >= 0f && now >= _joinCatchUpAt) {
+                // Quien entró ya escaneó: vida y directores otra vez, que lo del momento lo descartó
+                _joinCatchUpAt = -1f;
+                _nextHealthResend = 0f;
+                ResendDirectorStates();
+            }
+
             SendHealth(now);
             SendSpawns();
         } else {
@@ -819,6 +843,37 @@ internal sealed partial class EnemySync {
         }
 
         return transform.gameObject.scene.name + path;
+    }
+
+    /// <summary>
+    /// Si el primer escaneo debe esperar: la sala aún no tiene dueño y hay otro jugador en ella. Con el dueño sin repartir,
+    /// este PC registraría todo como suyo y el dueño real ignoraría lo que mandara. Espera como mucho
+    /// <see cref="OwnerWaitLimit"/> segundos.
+    /// </summary>
+    private bool ShouldWaitForOwner(float now) {
+        if (_session == null || _session.OwnerOf(_scene) != 0) {
+            return false;
+        }
+
+        var others = false;
+        foreach (var player in _session.Players) {
+            others |= !player.IsLocal && player.Scene == _scene;
+        }
+
+        if (!others) {
+            return false;
+        }
+
+        if (_scanWaitSince < 0f) {
+            _scanWaitSince = now;
+        }
+
+        if (now - _scanWaitSince >= OwnerWaitLimit) {
+            Log.Warn($"Enemigos de {_scene}: la sala sigue sin dueño tras {OwnerWaitLimit:0} s; se escanea igual");
+            return false;
+        }
+
+        return true;
     }
 
     private ushort OwnerOfScene() {
@@ -2230,6 +2285,7 @@ internal sealed partial class EnemySync {
         ScheduleLocalLayouts();
         ResendDirectorStates();
         _nextHealthResend = 0f;
+        _joinCatchUpAt = Time.unscaledTime + JoinCatchUpDelay;
         if (_session.IsLocalSceneOwner) {
             _nextControlResend = 0f;
             _nextAssign = 0f;

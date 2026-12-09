@@ -63,6 +63,9 @@ internal sealed class PartnerConversations {
     private string _panelScene;
     private float _panelAt;
 
+    /// <summary>De quién es la charla que muestra el panel (el fin de charla de otro no la oculta).</summary>
+    private ushort _panelOwner;
+
     public int Sent { get; private set; }
     public int Shown { get; private set; }
 
@@ -143,7 +146,7 @@ internal sealed class PartnerConversations {
     public void Update(string scene) {
         // Con una charla propia abierta (o recién cerrada, entre dos seguidas) se lee la propia: la del compañero no se ve
         if (_panelShown && (scene != _panelScene || Time.unscaledTime - _panelAt > IdleTimeout ||
-                            LocalDialogue.OpenRecently(LocalGrace))) {
+                            LocalDialogue.OpenRecently(LocalGrace) || !OwnerStillHere())) {
             HidePanel();
         }
     }
@@ -467,7 +470,10 @@ internal sealed class PartnerConversations {
         }
 
         if (line == EndLine) {
-            HidePanel();
+            if (!_panelShown || _panelOwner == from.Id) {
+                HidePanel();
+            }
+
             return;
         }
 
@@ -500,6 +506,7 @@ internal sealed class PartnerConversations {
         ConversationSubtitle.Show(header, text);
         _panelShown = true;
         _panelScene = scene;
+        _panelOwner = from.Id;
         _panelAt = Time.unscaledTime;
         Shown++;
     }
@@ -528,6 +535,10 @@ internal sealed class PartnerConversations {
     /// <summary>Sin las etiquetas de formato del texto (el panel es texto simple).</summary>
     private static string Clean(string text) =>
         string.IsNullOrEmpty(text) ? text : System.Text.RegularExpressions.Regex.Replace(text, "<[^>]*>", string.Empty).Trim();
+
+    /// <summary>Si el dueño del panel sigue en la partida y en la sala de la charla.</summary>
+    private bool OwnerStillHere() =>
+        _session != null && _session.TryGetPlayer(_panelOwner, out var owner) && owner.Scene == _panelScene;
 
     private void HidePanel() {
         if (_panelShown) {

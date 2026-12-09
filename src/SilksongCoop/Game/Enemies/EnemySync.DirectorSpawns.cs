@@ -222,6 +222,33 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>
+    /// Cambió quien corre el director. Al pasar a este PC, lo creado deja de ser marioneta del otro: sus FSM vuelven a
+    /// decidir, sin pareja y sin apagarse. Al dejarlo, lo creado se trata como nuevo: se le da un segundo de margen
+    /// para emparejarse antes de que <see cref="HideUnmatchedSpawns"/> apague lo que parezca de más.
+    /// </summary>
+    private static void ResetSpawnsOnHandover(Director director, bool nowLeading, float now) {
+        if (director.Spawns != null) {
+            foreach (var spawn in director.Spawns) {
+                spawn.CreatedAt = now;
+                if (!nowLeading) {
+                    continue;
+                }
+
+                if (spawn.Go != null) {
+                    foreach (var fsm in spawn.Go.GetComponents<PlayMakerFSM>()) {
+                        PuppetSpawnFsms.Remove(fsm.Fsm);
+                    }
+                }
+
+                spawn.Puppet = false;
+                spawn.Remote = -1;
+                spawn.Hidden = false;
+                spawn.AppliedState = 0;
+            }
+        }
+    }
+
     private void HideUnmatchedSpawns(float now) {
         foreach (var director in _directors) {
             if (director.Lead != null || director.Spawns == null || !director.Following || Leads(director)) {

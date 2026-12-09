@@ -64,6 +64,16 @@ public static partial class Program {
         Assert(scene == "Bone_01" && x == 12.5f && y == -3.25f, $"llegó {scene} {x} {y}");
 
         writer = NewReviveWriter(buffer);
+        ReviveFrame.WriteRequest(writer, 5, -7.5f, 20.25f);
+        reader = NewReviveReader(buffer, writer.Length);
+        Assert(ReviveFrame.TryReadRequest(reader, out var asked, out x, out y), "no leyó el pedido de levantar");
+        Assert(asked == 5 && x == -7.5f && y == 20.25f, $"llegó {asked} {x} {y}");
+
+        writer = NewReviveWriter(buffer);
+        ReviveFrame.WriteRequest(writer, 5, float.NaN, 0f);
+        Assert(!ReviveFrame.TryReadRequest(NewReviveReader(buffer, writer.Length), out _, out _, out _), "aceptó un pedido con NaN");
+
+        writer = NewReviveWriter(buffer);
         ReviveFrame.WriteRevived(writer, 3, true, 7);
         reader = NewReviveReader(buffer, writer.Length);
         ReviveFrame.ReadRevived(reader, out var target, out var full, out var by);

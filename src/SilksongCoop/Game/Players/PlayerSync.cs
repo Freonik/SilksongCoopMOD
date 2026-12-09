@@ -140,6 +140,7 @@ internal sealed partial class PlayerSync {
 
         foreach (var remote in _remotes.Values) {
             DestroyAvatar(remote);
+            remote.Sounds?.Destroy();
         }
 
         _remotes.Clear();

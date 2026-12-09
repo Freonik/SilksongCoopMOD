@@ -12,10 +12,13 @@ internal sealed partial class EnemySync {
     internal readonly struct BarTarget {
         public readonly HealthManager Health;
         public readonly Renderer Renderer;
+        /// <summary>Vida con la que se registró el enemigo: la máxima aunque quien llega tarde lo vea ya herido.</summary>
+        public readonly int InitialHp;
 
-        public BarTarget(HealthManager health, Renderer renderer) {
+        public BarTarget(HealthManager health, Renderer renderer, int initialHp) {
             Health = health;
             Renderer = renderer;
+            InitialHp = initialHp;
         }
     }
 
@@ -34,7 +37,7 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            into.Add(new BarTarget(enemy.Health, enemy.Renderer));
+            into.Add(new BarTarget(enemy.Health, enemy.Renderer, enemy.InitialHp));
         }
     }
 }

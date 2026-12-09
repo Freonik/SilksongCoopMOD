@@ -39,6 +39,15 @@ internal sealed class KeyDoors {
     private const float ReconcileSeconds = 2f;
     private const float DebtResendSeconds = 10f;
     private const int MaxCount = 99;
+
+    /// <summary>
+    /// Lo máximo que pide una cerradura de un objeto (las de las escenas piden 1 o unos pocos; con margen). Un aviso de
+    /// apertura con más es falso: el anfitrión lo ignora.
+    /// </summary>
+    private const int MaxOpenCount = 20;
+
+    /// <summary>Cerraduras abiertas que se apuntan en el libro como mucho (más de las que tiene el juego).</summary>
+    private const int MaxOpenedLocks = 2000;
     private const float WatchDelay = 0.5f;
 
     private static readonly FieldInfo IsActivatedField = AccessTools.Field(typeof(ItemReceptacle), "isActivated");
@@ -78,6 +87,9 @@ internal sealed class KeyDoors {
     private string _ledgerWorld;
     private readonly Dictionary<(ushort, string), float> _debtSentAt = new();
 
+    /// <summary>Jugadores de los que ya se registró un aviso de apertura inválido (una vez por jugador y sesión).</summary>
+    private readonly HashSet<ushort> _rejectedFrom = new();
+
     static KeyDoors() {
         MessageRoutes.Register(Opened, Route.Server, reliable: true);
         MessageRoutes.Register(Debt, Route.Server, reliable: true);
@@ -91,6 +103,7 @@ internal sealed class KeyDoors {
         _ledger = null;
         _ledgerWorld = null;
         _debtSentAt.Clear();
+        _rejectedFrom.Clear();
         session.On(Opened, OnOpened);
         session.On(Debt, OnDebt);
         session.On(Paid, OnPaid);
@@ -184,6 +197,10 @@ internal sealed class KeyDoors {
         Log.Info($"Cerradura abierta aquí: {_scene}/{path} con {(item != null ? $"{count} × {itemName}" : "nada")}");
 
         if (_session.IsHost) {
+            if (EnsureLedger()) {
+                MarkOpened(_scene, path);
+            }
+
             Record(_session.LocalId, itemName, count);
             Relay(_session.LocalId, _scene, path, itemName, count, null);
             return;
@@ -229,6 +246,12 @@ internal sealed class KeyDoors {
         }
 
         if (_session.IsHost) {
+            // Lo que llega de un jugador se valida antes de gastarlo a todos: sala suya, cerradura aún cerrada, cantidad y
+            // objeto posibles
+            if (!ValidOpened(from, scene, path, item, count)) {
+                return;
+            }
+
             // Quién la abrió lo pone el host
             origin = from.Id;
             Record(origin, item, count);
@@ -244,6 +267,45 @@ internal sealed class KeyDoors {
         if (scene == _scene) {
             Replay(path, who);
         }
+    }
+
+    /// <summary>Host: si el aviso de apertura de un jugador es creíble. Si no, se ignora (se registra una vez por jugador).</summary>
+    private bool ValidOpened(SessionPlayer from, string scene, string path, string item, int count) {
+        string reason = null;
+        if (from.Scene != scene) {
+            reason = "la cerradura es de otra sala que la suya";
+        } else if (count > MaxOpenCount) {
+            reason = $"pide {count} objetos, más de lo posible";
+        } else if (item.Length > 0 && CollectableItemManager.GetItemByName(item) == null) {
+            reason = "el objeto no existe";
+        } else if (!EnsureLedger()) {
+            return true;
+        } else if (!MarkOpened(scene, path)) {
+            reason = "esa cerradura ya estaba abierta";
+        }
+
+        if (reason == null) {
+            return true;
+        }
+
+        if (_rejectedFrom.Add(from.Id)) {
+            Log.Warn($"El jugador {from.Id} avisó de una cerradura abierta ({scene}/{path}) que se ignora: {reason}");
+        }
+
+        return false;
+    }
+
+    /// <summary>Apunta una cerradura como abierta en el libro del mundo; false si ya lo estaba (o el libro está lleno).</summary>
+    private bool MarkOpened(string scene, string path) {
+        var opened = (JObject) (_ledger["opened"] ??= new JObject());
+        var id = scene + "|" + path;
+        if (opened.ContainsKey(id) || opened.Count >= MaxOpenedLocks) {
+            return false;
+        }
+
+        opened[id] = true;
+        SaveLedger();
+        return true;
     }
 
     /// <summary>La misma cerradura en esta sala se abre como en el otro PC, sin diálogo ni gasto.</summary>

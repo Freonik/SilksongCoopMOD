@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using HarmonyLib;
 using HutongGames.PlayMaker;
+using SilksongCoop.Game.Players;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
 using SilksongCoop.Util;
@@ -453,7 +454,7 @@ internal sealed class LootSync {
                 _applying = true;
                 _remoteSeed = p.Seed;
                 try {
-                    BreakMethod.Invoke(breakable, new object[] { p.AngleMin, p.AngleMax, p.Multiplier });
+                    PartnerVibration.Mute(() => BreakMethod.Invoke(breakable, new object[] { p.AngleMin, p.AngleMax, p.Multiplier }));
                 } finally {
                     _remoteSeed = null;
                     _applying = false;
@@ -487,7 +488,7 @@ internal sealed class LootSync {
                 _applying = true;
                 Expected[fsm.Fsm] = Time.unscaledTime + ExpectSeconds;
                 try {
-                    fsm.SendEvent(rockEvent);
+                    PartnerVibration.Mute(() => fsm.SendEvent(rockEvent));
                 } finally {
                     _applying = false;
                 }
@@ -516,7 +517,7 @@ internal sealed class LootSync {
                     var previous = _applying;
                     _applying = true;
                     try {
-                        cache.Hit(FakeHit(AttackTypes.Explosion));
+                        PartnerVibration.Mute(() => cache.Hit(FakeHit(AttackTypes.Explosion)));
                     } catch (Exception e) {
                         Log.Warn($"Botín: la explosión de mentira al depósito falló ({e.GetType().Name}: {e.Message})");
                     } finally {
@@ -579,8 +580,10 @@ internal sealed class LootSync {
             _applying = true;
             FsmExecutionStack.PushFsm(inner);
             try {
-                inner.SetState(ChestOpenState);
-                inner.UpdateStateChanges();
+                PartnerVibration.Mute(() => {
+                    inner.SetState(ChestOpenState);
+                    inner.UpdateStateChanges();
+                });
             } finally {
                 FsmExecutionStack.PopFsm();
                 _applying = previous;
@@ -623,7 +626,7 @@ internal sealed class LootSync {
             for (var tries = 0; tries < 16 && GetState(cache) < target; tries++) {
                 var before = GetState(cache);
                 try {
-                    cache.Hit(FakeNailHit());
+                    PartnerVibration.Mute(() => cache.Hit(FakeNailHit()));
                 } catch (Exception e) {
                     Log.Warn($"Botín: el golpe de mentira al depósito falló ({e.GetType().Name}: {e.Message}); se sube el estado a mano");
                     break;

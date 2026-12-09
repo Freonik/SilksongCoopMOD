@@ -566,6 +566,7 @@ internal sealed partial class EnemySync {
             sync._writeRoomEvent.FromState = fsm.ActiveStateName;
             sync._writeRoomEvent.Event = fsm.Name;
             sync._writeRoomEvent.ActionIndex = (byte) (index + 1);
+            sync._writeRoomEvent.Reentry = false;
             sync._writeRoomEvent.Write(sync._session.Begin(RoomEventMessage));
             sync._session.End();
 
@@ -849,6 +850,10 @@ internal sealed partial class EnemySync {
             }
 
             var leading = Leads(director);
+            if (leading != director.WasLeading && director.Lead == null) {
+                ResetSpawnsOnHandover(director, leading, Time.unscaledTime);
+            }
+
             if (leading && !director.WasLeading && director.Following) {
                 // Ahora lo mueve este PC: sus FSM estaban paradas siguiendo al otro; vuelven a entrar donde están
                 foreach (var fsm in director.Fsms) {
@@ -856,6 +861,11 @@ internal sealed partial class EnemySync {
                 }
 
                 Log.Info($"{director.Go.name}: ahora lo corre este PC, desde donde iba");
+            }
+
+            if (leading != director.WasLeading && director.Lead == null) {
+                // Cambió quien lo corre: hasta el próximo estado del otro PC no se le sigue
+                director.Following = false;
             }
 
             director.WasLeading = leading;
@@ -891,9 +901,12 @@ internal sealed partial class EnemySync {
                 if (director.Entered != null && director.Entered[i].Count > 0) {
                     // Todos los estados del frame, en orden
                     var entered = director.Entered[i];
+                    // Si el primero es el estado que ya se había mandado, es una reentrada: quien lo sigue ya está ahí
+                    var previous = director.Sent[i];
                     foreach (var passed in entered) {
                         _directorStatesSent++;
-                        SendDirectorState(director, fsm, passed);
+                        SendDirectorState(director, fsm, passed, passed == previous);
+                        previous = passed;
                     }
 
                     director.Sent[i] = entered[entered.Count - 1];
@@ -908,7 +921,7 @@ internal sealed partial class EnemySync {
 
                 director.Sent[i] = state;
                 _directorStatesSent++;
-                SendDirectorState(director, fsm, state);
+                SendDirectorState(director, fsm, state, false);
             }
 
             if (poseSent && director.GuideName != null) {
@@ -938,7 +951,7 @@ internal sealed partial class EnemySync {
         return body.simulated && (body.linearVelocity.sqrMagnitude > 0.01f || Mathf.Abs(body.angularVelocity) > 1f);
     }
 
-    private void SendDirectorState(Director director, PlayMakerFSM fsm, string state) {
+    private void SendDirectorState(Director director, PlayMakerFSM fsm, string state, bool reentry) {
         if (!_session.CanSend) {
             return;
         }
@@ -950,6 +963,7 @@ internal sealed partial class EnemySync {
         _writeRoomEvent.FromState = state;
         _writeRoomEvent.Event = fsm.FsmName;
         _writeRoomEvent.ActionIndex = 0;
+        _writeRoomEvent.Reentry = reentry;
         _writeRoomEvent.Write(_session.Begin(RoomEventMessage));
         _session.End();
     }
@@ -1140,7 +1154,8 @@ internal sealed partial class EnemySync {
                     Log.Info($"{director.Go.name}: lo corre el PC de {from.Id}; aquí sigue sus estados");
                 }
 
-                if (fsm.ActiveStateName == received.FromState || fsm.Fsm.GetState(received.FromState) == null) {
+                // Con la marca de reentrada se entra aunque ya esté en ese estado
+                if (!received.Reentry && fsm.ActiveStateName == received.FromState || fsm.Fsm.GetState(received.FromState) == null) {
                     return;
                 }
 

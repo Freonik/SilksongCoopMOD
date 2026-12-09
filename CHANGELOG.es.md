@@ -2,6 +2,29 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.57.0)
+
+- **Quien vuelve a una pelea ve la vida real del jefe.** Al entrar en una sala donde ya se pelea, la vida de los
+  enemigos y el estado de los jefes con varias partes llegaban antes de que el juego terminara de cargar la sala y se
+  perdían: hasta 10 s con el jefe «curado» y la barra llena. Ahora se repiten al terminar de cargar.
+- Los jefes que repiten un mismo movimiento dos veces seguidas lo repiten también en la pantalla de los demás, y cuando
+  el que los mueve se va, lo que habían creado (campanas, hilos…) sigue funcionando en el PC que los toma.
+- Al entrar en una sala con alguien dentro, los enemigos esperan a saber quién los mueve antes de arrancar (como mucho
+  2 s): ya no se mueven por su cuenta un momento ni se pierde lo que mates ahí.
+- La copia de seguridad que se hace cuando un amigo llega con menos progreso ya no congela al anfitrión: se hace en
+  segundo plano.
+- Si la partida se corta antes de recibir la recompensa de una misión de grupo, ya no se pierde: el anfitrión te la da
+  al volver.
+- Si dos jugadores hacen bind a la vez sobre el mismo caído, el que llega segundo recupera también la seda gastada. Y
+  el bind ya no apunta a un caído al que otro está levantando.
+- Los subtítulos de dos compañeros que hablan a la vez ya no se borran uno al otro.
+- Romper escenario, cofres o depósitos de rosarios de otro jugador ya no hace vibrar tu mando.
+- Más controles contra trampas: el anfitrión rechaza levantar a alguien desde lejos, romper capullos de otra sala,
+  abrir cerraduras de otra sala o ya abiertas, y recompensas de misiones que no están terminadas.
+- Arreglos internos: los sonidos de los compañeros se borran al salir de la partida, las copias del dibujo del
+  compañero ya no se confunden con la Hornet de verdad, y buscar lo que crean los enemigos ya no da tirones en plena
+  pelea.
+
 ## Sin publicar (0.56.0)
 
 - **Se acabó el tirón cada 2 segundos.** Cuatro funciones del coop buscaban objetos en toda la sala a la vez cada 2 s

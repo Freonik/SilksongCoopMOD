@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using HarmonyLib;
 using HutongGames.PlayMaker;
+using SilksongCoop.Game.Players;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
 using SilksongCoop.Util;
@@ -974,12 +975,13 @@ internal sealed class SceneryBreaks {
         }
 
         p.Tried = true;
-        bool done;
+        var done = false;
         _applying = true;
         var scope = p.Seed != 0 ? LootSeeds.Exact(p.Seed) : default;
         var watch = System.Diagnostics.Stopwatch.StartNew();
         try {
-            done = p.Kind.Apply(component, p);
+            // Lo que viene de otro PC no hace vibrar el mando de aquí
+            PartnerVibration.Mute(() => done = p.Kind.Apply(component, p));
         } finally {
             scope.Dispose();
             _applying = false;
@@ -1724,12 +1726,12 @@ internal sealed class SceneryBreaks {
         }
 
         p.Tried = true;
-        bool done;
+        var done = false;
         _applying = true;
         var watch = System.Diagnostics.Stopwatch.StartNew();
         try {
             Probe(p.Source, fsm.GameObject != null ? fsm.GameObject.transform.position.z : 0f, null);
-            done = p.FsmKind.Apply(fsm, p.Target);
+            PartnerVibration.Mute(() => done = p.FsmKind.Apply(fsm, p.Target));
         } finally {
             _applying = false;
         }

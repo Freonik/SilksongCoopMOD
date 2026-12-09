@@ -96,8 +96,28 @@ internal sealed class QuestRewardSync {
     private static MethodInfo _getOne;
     private static PropertyInfo _canGetMore;
 
+    /// <summary>Una recompensa en espera: <c>Checked</c> es cuándo se miró por primera vez si la misión ya figura terminada.</summary>
+    private sealed class PendingReward {
+        public string Name;
+        public float Checked = -1f;
+    }
+
+    /// <summary>Segundos que se espera a que la misión figure terminada aquí (el JSON de misiones llega cada ~1 s) antes de descartar el aviso.</summary>
+    private const float CompletionWait = 10f;
+
+    /// <summary>Recompensas que quedaron en espera al salir de la sesión: siguen sin darse, así que su misión no debe anotarse como terminada.</summary>
+    private static readonly List<string> _orphaned = new();
+
     private GameSession _session;
-    private readonly List<string> _pending = new();
+    private readonly List<PendingReward> _pending = new();
+    /// <summary>
+    /// Cuándo se dio por última vez el premio de cada misión. El mismo aviso repetido dentro de <see cref="RepeatWindow"/>
+    /// se ignora; pasado ese tiempo vale otra vez, porque hay misiones repetibles (los encargos de las tiendas).
+    /// </summary>
+    private readonly Dictionary<string, float> _givenAt = new(StringComparer.Ordinal);
+
+    /// <summary>Segundos en los que el mismo premio no se da dos veces (repetir una misión lleva mucho más).</summary>
+    private const float RepeatWindow = 60f;
     private readonly Dictionary<string, FullQuestBase> _quests = new();
     private int _given;
     private float _nextAbilityCheck;
@@ -162,6 +182,8 @@ internal sealed class QuestRewardSync {
         _session = session;
         _active = this;
         _pending.Clear();
+        _givenAt.Clear();
+        _orphaned.Clear();
         _nextAbilityCheck = 0f;
         session.On(Message, OnMessage);
     }
@@ -173,7 +195,34 @@ internal sealed class QuestRewardSync {
         }
 
         _session = null;
+        // Las que no se llegaron a dar se recuerdan: el guardado del personaje no debe anotar su misión como terminada
+        // (si no, al volver el anfitrión no se la contaría como perdida y nunca recibiría el premio)
+        foreach (var pending in _pending) {
+            if (!pending.Name.StartsWith(TradePrefix, StringComparison.Ordinal)) {
+                _orphaned.Add(pending.Name);
+            }
+        }
+
         _pending.Clear();
+        _givenAt.Clear();
+    }
+
+    /// <summary>
+    /// Misiones cuya recompensa sigue sin darse (en espera aquí o de una sesión ya cerrada). El personaje no las anota
+    /// como terminadas al guardarse, para que <see cref="CharacterData.MissedQuests"/> las cuente al volver. Sin trueques.
+    /// </summary>
+    public static List<string> PendingQuestNames() {
+        var names = new List<string>(_orphaned);
+        var sync = _active;
+        if (sync != null) {
+            foreach (var pending in sync._pending) {
+                if (!pending.Name.StartsWith(TradePrefix, StringComparison.Ordinal)) {
+                    names.Add(pending.Name);
+                }
+            }
+        }
+
+        return names;
     }
 
     private static bool IsCompleted(FullQuestBase quest) {
@@ -250,7 +299,7 @@ internal sealed class QuestRewardSync {
             return;
         }
 
-        _pending.Add(name);
+        _pending.Add(new PendingReward { Name = name });
     }
 
     /// <summary>Cada frame: las recompensas pendientes, cuando Hornet está en una sala y con el mando.</summary>
@@ -278,9 +327,38 @@ internal sealed class QuestRewardSync {
             return;
         }
 
-        var name = _pending[0];
-        _pending.RemoveAt(0);
-        Give(name);
+        // La primera lista para darse; las de misiones que aún no figuran terminadas esperan un poco (el JSON llega aparte)
+        for (var i = 0; i < _pending.Count; i++) {
+            var pending = _pending[i];
+            var name = pending.Name;
+            if (!name.StartsWith(TradePrefix, StringComparison.Ordinal)) {
+                var quest = Quest(name);
+                if (quest != null && !IndividualQuests.Is(name) && !IsCompleted(quest)) {
+                    if (pending.Checked < 0f) {
+                        pending.Checked = Time.unscaledTime;
+                    }
+
+                    if (Time.unscaledTime - pending.Checked < CompletionWait) {
+                        continue;
+                    }
+
+                    _pending.RemoveAt(i);
+                    Log.Warn($"Recompensa de la misión «{name}» descartada: tras {CompletionWait:0} s aquí no figura terminada");
+                    return;
+                }
+            }
+
+            _pending.RemoveAt(i);
+            if (_givenAt.TryGetValue(name, out var givenAt) && Time.unscaledTime - givenAt < RepeatWindow) {
+                Log.Info($"Recompensa de la misión «{name}» ya dada hace menos de {RepeatWindow:0} s: se ignora");
+                return;
+            }
+
+            _givenAt[name] = Time.unscaledTime;
+
+            Give(name);
+            return;
+        }
     }
 
     /// <summary>Las misiones de cada jugador terminadas aquí sin su habilidad se borran (ver <see cref="IndividualQuests"/>).</summary>

@@ -952,6 +952,12 @@ internal static class EnemyFrame {
         /// </summary>
         public string Text = string.Empty;
 
+        /// <summary>
+        /// Solo en <see cref="RoomEventKind.Director"/>: el director volvió a entrar en el mismo estado en que ya estaba. Sin
+        /// la marca, quien lo sigue ya está ahí y se saltaría la reentrada.
+        /// </summary>
+        public bool Reentry;
+
         public void Write(PacketWriter writer) {
             writer.WriteUShort(SceneHash);
             writer.WriteByte((byte) Kind);
@@ -964,6 +970,10 @@ internal static class EnemyFrame {
 
             if (Kind is RoomEventKind.Action or RoomEventKind.DirectorValue) {
                 writer.WriteString(Handover.ClipEventName(Text));
+            }
+
+            if (Kind == RoomEventKind.Director) {
+                writer.WriteByte((byte) (Reentry ? 1 : 0));
             }
         }
 
@@ -983,6 +993,16 @@ internal static class EnemyFrame {
             ActionIndex = action ? reader.ReadByte() : (byte) 0;
             // (ToOwner y FinalSequence llevan el byte de acción, sin uso, por tener el mismo formato que las acciones)
             Text = Kind is RoomEventKind.Action or RoomEventKind.DirectorValue ? reader.ReadName(MaxNameBytes) : string.Empty;
+            Reentry = false;
+            if (Kind == RoomEventKind.Director) {
+                var reentry = reader.ReadByte();
+                if (reentry > 1) {
+                    return false;
+                }
+
+                Reentry = reentry == 1;
+            }
+
             if (action && (FromState.Length == 0 || ActionIndex >= MaxStateActions) ||
                 Kind == RoomEventKind.SharedFinal && ActionIndex > 2) {
                 return false;

@@ -518,28 +518,33 @@ internal sealed partial class EnemySync {
         return copy;
     }
 
+    /// <summary>Lo que se tarda, como mínimo, en volver a recorrer todos los recursos buscando un nombre ausente.</summary>
+    private const float PrefabRebuildInterval = 5f;
+
+    /// <summary>Todos los objetos cargados por nombre, de una sola pasada (null si aún no se hizo en esta sala).</summary>
+    private Dictionary<string, GameObject> _prefabIndex;
+    private float _prefabIndexAt;
+
     /// <summary>El prefab con ese nombre cargado en este PC (la marioneta tiene en memoria lo mismo que el original).</summary>
     private GameObject PrefabNamed(string name) {
         if (_prefabs.TryGetValue(name, out var prefab) && prefab != null) {
             return prefab;
         }
 
-        GameObject inScene = null;
-        foreach (var candidate in Resources.FindObjectsOfTypeAll<GameObject>()) {
-            if (candidate == null || candidate.name != name) {
-                continue;
-            }
-
-            // Mejor el prefab que una copia ya creada en la sala
-            if (!candidate.scene.IsValid()) {
-                prefab = candidate;
-                break;
-            }
-
-            inScene ??= candidate;
+        var now = Time.unscaledTime;
+        if (_prefabIndex == null) {
+            RebuildPrefabIndex(now);
         }
 
-        prefab ??= inScene;
+        if (!_prefabIndex.TryGetValue(name, out prefab) || prefab == null) {
+            // Ausente: se reconstruye como mucho cada PrefabRebuildInterval, porque cargar una escena puede traerlo
+            if (now - _prefabIndexAt >= PrefabRebuildInterval) {
+                RebuildPrefabIndex(now);
+            }
+
+            _prefabIndex.TryGetValue(name, out prefab);
+        }
+
         if (prefab != null) {
             _prefabs[name] = prefab;
         } else if (_missingPrefabs.Add(name)) {
@@ -547,5 +552,26 @@ internal sealed partial class EnemySync {
         }
 
         return prefab;
+    }
+
+    /// <summary>
+    /// Recorre una vez todos los objetos cargados y los indexa por nombre. Entre varios con el mismo nombre gana el primer
+    /// prefab (mejor que una copia ya creada en la sala) y, si no hay ninguno, la primera copia.
+    /// </summary>
+    private void RebuildPrefabIndex(float now) {
+        var index = new Dictionary<string, GameObject>();
+        foreach (var candidate in Resources.FindObjectsOfTypeAll<GameObject>()) {
+            if (candidate == null) {
+                continue;
+            }
+
+            var name = candidate.name;
+            if (!index.TryGetValue(name, out var known) || (known.scene.IsValid() && !candidate.scene.IsValid())) {
+                index[name] = candidate;
+            }
+        }
+
+        _prefabIndex = index;
+        _prefabIndexAt = now;
     }
 }

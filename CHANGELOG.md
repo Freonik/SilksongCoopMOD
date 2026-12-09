@@ -2,6 +2,27 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.57.0)
+
+- **Coming back into a fight shows the boss's real health.** When you entered a room with a fight already going on, the
+  enemies' health and the state of multi-part bosses arrived before the game had finished loading the room and were
+  lost: up to 10 s with a "healed" boss and a full bar. They are now sent again once loading is done.
+- Bosses that repeat the same move twice in a row now repeat it on everyone's screen too, and when the player moving
+  them leaves, what they had created (bells, threads…) keeps working on the PC that takes over.
+- When you enter a room with someone already in it, enemies wait to know who moves them before starting (2 s at most):
+  they no longer move on their own for a moment, and what you kill there is no longer lost.
+- The backup made when a friend arrives with less progress no longer freezes the host: it runs in the background.
+- If the session drops before you receive a group quest reward, it is no longer lost: the host gives it to you when you
+  come back.
+- If two players bind on the same downed player at once, the second one also gets back the silk spent. And bind no
+  longer targets a downed player someone else is already reviving.
+- Subtitles of two partners talking at the same time no longer erase each other.
+- Another player breaking scenery, chests or rosary deposits no longer makes your controller vibrate.
+- More anti-cheat checks: the host rejects reviving someone from far away, breaking cocoons from another room, opening
+  locks from another room or that are already open, and rewards for quests that are not finished.
+- Internal fixes: partners' sounds are cleaned up when leaving the session, the copies that draw a partner are no
+  longer mistaken for the real Hornet, and looking up what enemies create no longer stutters mid-fight.
+
 ## Unreleased (0.56.0)
 
 - **No more stutter every 2 seconds.** Four co-op features looked for objects across the whole room at the same moment

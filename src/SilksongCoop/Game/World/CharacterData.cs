@@ -236,7 +236,19 @@ internal static class CharacterData {
             : null;
         var questsJson = quests != null ? JToken.FromObject(quests, Serializer) : null;
         data[QuestsProperty] = questsJson != null ? IndividualQuests.Extract(questsJson) : new JArray();
-        data[QuestsDoneProperty] = CompletedGroupQuests(questsJson);
+        // Las que aún esperan su recompensa no se anotan: al volver, el anfitrión las cuenta como perdidas y la recibe
+        var done = CompletedGroupQuests(questsJson);
+        var waiting = QuestRewardSync.PendingQuestNames();
+        if (waiting.Count > 0) {
+            var keep = new JArray(done.Where(t => !waiting.Contains((string) t, StringComparer.Ordinal)));
+            if (keep.Count != done.Count) {
+                Log.Info($"Personaje: {done.Count - keep.Count} misión(es) con la recompensa sin dar no se anotan como terminadas");
+            }
+
+            done = keep;
+        }
+
+        data[QuestsDoneProperty] = done;
         return data;
     }
 

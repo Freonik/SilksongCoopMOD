@@ -54,6 +54,12 @@ internal sealed partial class Revive {
     /// <summary>Hasta dónde llega el bind para levantar (unidades del mundo, medidas entre las dos Hornet).</summary>
     private const float HelpReach = 2.5f;
 
+    /// <summary>
+    /// Margen extra con el que el anfitrión acepta un pedido de levantar (sobre <see cref="HelpReach"/>): evita rechazos
+    /// falsos por la latencia o por lo que se mueve el caído.
+    /// </summary>
+    private const float HostReachSlack = 4f;
+
     /// <summary>Desde dónde se ve el texto «haz bind para levantar».</summary>
     private const float PromptReach = 4f;
 
@@ -136,7 +142,18 @@ internal sealed partial class Revive {
     private PlayerSync _players;
 
     /// <summary>Anfitrión: quién está caído.</summary>
-    private readonly HashSet<ushort> _downed = new();
+    private readonly Dictionary<ushort, DownedPoint> _downed = new();
+
+    /// <summary>Dónde cayó un jugador (sala y punto), para comprobar la distancia de quien lo levanta.</summary>
+    private readonly struct DownedPoint {
+        public readonly string Scene;
+        public readonly Vector2 Position;
+
+        public DownedPoint(string scene, Vector2 position) {
+            Scene = scene;
+            Position = position;
+        }
+    }
 
     private bool _reviveWasOn = true;
     private bool _wasAtBench;
@@ -144,6 +161,9 @@ internal sealed partial class Revive {
     // Una petición de levantar en curso: la curación del bind espera la respuesta del anfitrión
     private int _pendingAmount;
     private ushort _pendingTarget;
+
+    /// <summary>Seda que costó el bind pendiente (0 si no se sabe), por si el anfitrión no deja levantar.</summary>
+    private int _pendingSilk;
     private float _pendingAt;
 
     private float _nextReviving;
@@ -156,7 +176,7 @@ internal sealed partial class Revive {
     public bool Waking => _wakeUntil > 0f;
 
     /// <summary>Si un compañero está caído o sin vida (lo que se sepa en este PC: la lista del anfitrión o su vida).</summary>
-    public bool IsDowned(ushort id) => _downed.Contains(id) || _vitals?.Get(id) is { Dead: true };
+    public bool IsDowned(ushort id) => _downed.ContainsKey(id) || _vitals?.Get(id) is { Dead: true };
 
     static Revive() {
         MessageRoutes.Register(Downed, Route.Server, reliable: true);
@@ -646,9 +666,9 @@ internal sealed partial class Revive {
 
     /// <summary>
     /// El caído más cercano a Hornet local que esté en su misma sala, a menos de <paramref name="reach"/>: su id, o 0 si no
-    /// hay. Se sabe que está caído por su estado (muerto = caído o muerto de verdad: el anfitrión lo comprueba al pedir).
+    /// hay (con <paramref name="skipBusy"/>, sin contar a los que otro jugador está levantando ahora). Se sabe que está caído por su estado (muerto = caído o muerto de verdad: el anfitrión lo comprueba al pedir).
     /// </summary>
-    private ushort FindNearestDowned(HeroController hero, float reach, out float distance) {
+    private ushort FindNearestDowned(HeroController hero, float reach, out float distance, bool skipBusy = false) {
         distance = float.MaxValue;
         ushort best = 0;
         var scene = CoopRunner.CurrentScene();
@@ -660,6 +680,12 @@ internal sealed partial class Revive {
         foreach (var player in _session.Players) {
             if (player.IsLocal || player.Scene != scene || _vitals?.Get(player.Id) is not { Dead: true } ||
                 !_players.TryGetAvatarPosition(player.Id, out var position)) {
+                continue;
+            }
+
+            // Otro ya lo está levantando: el anfitrión rechazaría un segundo bind
+            if (skipBusy && _revivers.TryGetValue(player.Id, out var busy) && busy.By != _session.LocalId &&
+                Time.unscaledTime - busy.At < RevivingFresh) {
                 continue;
             }
 
@@ -696,11 +722,12 @@ internal sealed partial class Revive {
         }
 
         _pendingAmount = amount;
+        _pendingSilk = _reviveBind ? ReviveSilkCost() : 0;
         _pendingTarget = target;
         _pendingAt = Time.unscaledTime;
         Log.Info($"Bind junto al caído {target}: se pide levantarlo (la curación de {amount} no es para Hornet)");
         var writer = _session.Begin(ReviveRequest);
-        writer.WriteUShort(target);
+        ReviveFrame.WriteRequest(writer, target, hero.transform.position.x, hero.transform.position.y);
         _session.End();
         return false;
     }
@@ -709,6 +736,7 @@ internal sealed partial class Revive {
     private void GiveBackHeal() {
         var amount = _pendingAmount;
         _pendingAmount = 0;
+        _pendingSilk = 0;
         _pendingTarget = 0;
         var hero = HeroController.instance;
         if (amount <= 0 || hero == null) {
@@ -738,8 +766,17 @@ internal sealed partial class Revive {
             return;
         }
 
-        Log.Info($"El anfitrión no deja levantar a {target}: la curación vuelve a quien hizo bind");
+        Log.Info($"El anfitrión no deja levantar a {target}: la curación y la seda vuelven a quien hizo bind");
+        var silk = _pendingSilk;
         GiveBackHeal();
+        var hero = HeroController.instance;
+        if (silk > 0 && hero != null) {
+            try {
+                hero.AddSilk(silk, false);
+            } catch (Exception e) {
+                Log.Warn($"Al devolver la seda del bind: {e.Message}");
+            }
+        }
     }
 
     // =====================================================================================================
@@ -786,7 +823,7 @@ internal sealed partial class Revive {
             return;
         }
 
-        _downed.Add(from.Id);
+        _downed[from.Id] = new DownedPoint(scene, new Vector2(px, py));
         Log.Info($"Cayó {from.Id} en {scene} ({px:0.0}, {py:0.0}); caídos: {_downed.Count}");
         foreach (var player in _session.Players) {
             if (player.IsLocal || player.Id == from.Id) {
@@ -812,7 +849,7 @@ internal sealed partial class Revive {
     private int CountStanding(ushort except) {
         var count = 0;
         foreach (var player in _session.Players) {
-            if (player.Id == except || _downed.Contains(player.Id) || _vitals?.Get(player.Id) is { Dead: true }) {
+            if (player.Id == except || _downed.ContainsKey(player.Id) || _vitals?.Get(player.Id) is { Dead: true }) {
                 continue;
             }
 
@@ -827,7 +864,11 @@ internal sealed partial class Revive {
             return;
         }
 
-        var target = reader.ReadUShort();
+        if (!ReviveFrame.TryReadRequest(reader, out var target, out var rx, out var ry)) {
+            Log.Warn($"{from.Id} pidió levantar con un punto imposible: se ignora");
+            return;
+        }
+
         string reason = null;
         SessionPlayer fallen = null;
         if (!HostSettings.ReviveEnabled) {
@@ -836,12 +877,21 @@ internal sealed partial class Revive {
             reason = "pidió levantarse a sí mismo";
         } else if (!_session.TryGetPlayer(target, out fallen)) {
             reason = "ese jugador no existe";
-        } else if (!_downed.Contains(target)) {
+        } else if (!_downed.ContainsKey(target)) {
             reason = "no está caído";
-        } else if (_downed.Contains(from.Id)) {
+        } else if (_downed.ContainsKey(from.Id)) {
             reason = "quien pide está caído";
         } else if (from.Scene.Length == 0 || from.Scene != fallen.Scene) {
             reason = "no están en la misma sala";
+        } else {
+            // El propio anfitrión usa su posición local; los demás, la que mandan en el pedido
+            var hero = HeroController.instance;
+            var requester = from.IsLocal && hero != null ? (Vector2) hero.transform.position : new Vector2(rx, ry);
+            // Solo vale el punto de caída si el caído sigue en esa sala (puede cruzar puertas tendido)
+            if (_downed.TryGetValue(target, out var point) && point.Scene == fallen.Scene &&
+                Vector2.Distance(requester, point.Position) > HelpReach + HostReachSlack) {
+                reason = $"está demasiado lejos ({Vector2.Distance(requester, point.Position):0.0} u)";
+            }
         }
 
         if (reason != null) {
@@ -871,12 +921,12 @@ internal sealed partial class Revive {
             return;
         }
 
-        if (!HostSettings.ReviveEnabled || !HostSettings.ReviveAtBench || _downed.Contains(from.Id) || from.Scene != scene) {
+        if (!HostSettings.ReviveEnabled || !HostSettings.ReviveAtBench || _downed.ContainsKey(from.Id) || from.Scene != scene) {
             return;
         }
 
         List<ushort> rise = null;
-        foreach (var id in _downed) {
+        foreach (var id in _downed.Keys) {
             if (_session.TryGetPlayer(id, out var fallen) && fallen.Scene == scene) {
                 (rise ??= new List<ushort>()).Add(id);
             }
@@ -903,7 +953,7 @@ internal sealed partial class Revive {
         }
 
         List<ushort> rise = null;
-        foreach (var id in _downed) {
+        foreach (var id in _downed.Keys) {
             if (id != by && _session.TryGetPlayer(id, out var fallen) && fallen.Scene == scene) {
                 (rise ??= new List<ushort>()).Add(id);
             }

@@ -97,7 +97,7 @@ internal sealed partial class Revive {
                     RestoreSilkCosts(__instance);
                     _reviveBind = false;
                     _reviveCandidate = _instance._session != null && !LocalDowned && HostSettings.ReviveEnabled &&
-                                       _instance.FindNearestDowned(hero, HelpReach, out _) != 0;
+                                       _instance.FindNearestDowned(hero, HelpReach, out _, true) != 0;
                     if (_reviveCandidate) {
                         SetSilkCosts(__instance);
                     }

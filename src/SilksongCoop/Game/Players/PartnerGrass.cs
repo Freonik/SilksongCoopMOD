@@ -249,7 +249,8 @@ internal sealed class PartnerGrass {
         _enterArgs[0] = _probe;
         SoundCapture.MuteLocal = true;
         try {
-            entry.Invoke(plant.Component, _enterArgs);
+            // El empuje de escombros vibra en el juego: el paso del compañero no hace vibrar el mando de aquí
+            PartnerVibration.Mute(() => entry.Invoke(plant.Component, _enterArgs));
             Pushes++;
         } catch (System.Exception e) {
             // Un pasto que falla se quita de la lista (no se vuelve a intentar en cada paso)

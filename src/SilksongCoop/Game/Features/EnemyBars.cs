@@ -77,7 +77,7 @@ internal sealed class EnemyBars {
                 continue;
             }
 
-            _tracked.Add(new Tracked { Health = health, Renderer = target.Renderer, MaxHealth = health.hp, Seen = true });
+            _tracked.Add(new Tracked { Health = health, Renderer = target.Renderer, MaxHealth = Math.Max(target.InitialHp, health.hp), Seen = true });
         }
 
         _tracked.RemoveAll(t => !t.Seen || t.Health == null);

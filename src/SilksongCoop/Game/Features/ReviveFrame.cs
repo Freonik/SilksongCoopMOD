@@ -35,6 +35,22 @@ internal static class ReviveFrame {
         return !string.IsNullOrEmpty(scene) && IsValidCoordinate(x) && IsValidCoordinate(y);
     }
 
+    // ---- ReviveRequest: objetivo, x, y de quien levanta (jugador → anfitrión) ----
+
+    public static void WriteRequest(PacketWriter writer, ushort target, float x, float y) {
+        writer.WriteUShort(target);
+        writer.WriteFloat(x);
+        writer.WriteFloat(y);
+    }
+
+    /// <summary>Lee un pedido de levantar. False si el punto de quien levanta es imposible.</summary>
+    public static bool TryReadRequest(PacketReader reader, out ushort target, out float x, out float y) {
+        target = reader.ReadUShort();
+        x = reader.ReadFloat();
+        y = reader.ReadFloat();
+        return IsValidCoordinate(x) && IsValidCoordinate(y);
+    }
+
     // ---- Revived: objetivo, completo, por (anfitrión → todos) ----
 
     public static void WriteRevived(PacketWriter writer, ushort target, bool full, ushort by) {

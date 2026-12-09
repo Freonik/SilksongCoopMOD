@@ -32,6 +32,7 @@ internal static class VisualCopy {
         var copy = Object.Instantiate(source.gameObject, Holder, false);
         copy.name = source.name;
         Strip(copy);
+        Untag(copy.transform);
         copy.transform.SetParent(parent, false);
         copy.SetActive(true);
         return copy;
@@ -114,6 +115,14 @@ internal static class VisualCopy {
             if (!removed) {
                 break;
             }
+        }
+    }
+
+    /// <summary>Quita la etiqueta (p. ej. «Player») a la copia y a sus hijos: el juego busca por etiqueta en sus FSM.</summary>
+    private static void Untag(Transform t) {
+        t.gameObject.tag = "Untagged";
+        for (var i = 0; i < t.childCount; i++) {
+            Untag(t.GetChild(i));
         }
     }
 

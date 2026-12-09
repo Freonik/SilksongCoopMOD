@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using GlobalEnums;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -462,49 +463,133 @@ internal static class WorldStore {
     /// Devuelve el nombre de la copia, o null si no se hizo. La poda de las viejas nunca borra <paramref name="protect"/>
     /// (la copia que se va a restaurar).
     /// </summary>
-    public static string Backup(string id, BackupKind kind = BackupKind.Session, string protect = null) {
+    public static string Backup(string id, BackupKind kind = BackupKind.Session, string protect = null) =>
+        MakeBackup(id, kind, protect, true, null, null, (warn, message) => {
+            if (warn) {
+                Log.Warn(message);
+            } else {
+                Log.Info(message);
+            }
+        });
+
+    /// <summary>Una sola copia (o poda) a la vez: la de rescate corre en segundo plano y no debe pisar a otra.</summary>
+    private static readonly object BackupGate = new();
+
+    /// <summary>
+    /// Copia de rescate sin tocar el hilo del juego: no espera a lo que aún se escribe (copia lo que ya está en disco) y
+    /// el personaje anterior, que ya está en memoria, se escribe en la copia desde allí (el guardado que sigue pisa su
+    /// archivo antes de que la copia llegue a él). <paramref name="done"/> corre en el hilo del juego con el nombre de la
+    /// copia (null si no se hizo); el registro de lo que pasó dentro se vuelca allí también.
+    /// </summary>
+    public static void BackupRescueAsync(string id, string playerKey, JObject previous, Action<string> done) {
+        string previousText = null;
+        if (previous != null && CharacterKey.IsValid(playerKey)) {
+            // El objeto es del que llama y no se vuelve a usar; el texto sale en segundo plano
+            previous[FormatProperty] = CurrentFormat;
+        } else {
+            previous = null;
+        }
+
+        var messages = new List<(bool Warn, string Message)>();
+        var snapshot = previous;
+        Task.Run(() => {
+            string name = null;
+            try {
+                if (snapshot != null) {
+                    previousText = snapshot.ToString(Formatting.None);
+                }
+
+                name = MakeBackup(id, BackupKind.Rescue, null, false, playerKey, previousText,
+                    (warn, message) => { lock (messages) { messages.Add((warn, message)); } });
+            } catch (Exception e) {
+                lock (messages) {
+                    messages.Add((true, $"Copia de rescate en segundo plano: {e.GetType().Name}: {e.Message}"));
+                }
+            }
+
+            MainThread.Post(() => {
+                lock (messages) {
+                    foreach (var (warn, message) in messages) {
+                        if (warn) {
+                            Log.Warn(message);
+                        } else {
+                            Log.Info(message);
+                        }
+                    }
+                }
+
+                done?.Invoke(name);
+            });
+        });
+    }
+
+    private static string MakeBackup(string id, BackupKind kind, string protect, bool flush, string previousKey, string previousText,
+        Action<bool, string> report) {
         try {
             var dir = WorldDir(id);
             if (dir == null || !HasSave(dir)) {
                 return null;
             }
 
-            // Lo que aún se está escribiendo en segundo plano entra en la copia
-            SafeFile.Flush(SafeFile.WaitMilliseconds);
-            var backups = Path.Combine(dir, BackupFolder);
-            var name = DateTime.Now.ToString(DateFormat) + Suffix(kind);
-            var target = Path.Combine(backups, name);
-            // Dos en el mismo segundo (un rescate justo al abrir): la segunda lleva número
-            for (var i = 2; Directory.Exists(target); i++) {
-                target = Path.Combine(backups, $"{name}-{i}");
-            }
-
-            Directory.CreateDirectory(target);
-            foreach (var file in Directory.GetFiles(dir, "*.json")) {
-                File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
-            }
-
-            var players = Path.Combine(dir, PlayersFolder);
-            if (Directory.Exists(players)) {
-                var playersTarget = Path.Combine(target, PlayersFolder);
-                Directory.CreateDirectory(playersTarget);
-                foreach (var file in Directory.GetFiles(players, "*.json")) {
-                    File.Copy(file, Path.Combine(playersTarget, Path.GetFileName(file)), true);
+            lock (BackupGate) {
+                // Lo que aún se está escribiendo en segundo plano entra en la copia
+                if (flush) {
+                    SafeFile.Flush(SafeFile.WaitMilliseconds);
                 }
-            }
 
-            try {
-                PruneBackups(backups, protect);
-            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-                // La copia ya está hecha: que no se pueda podar no la invalida
-                Log.Warn($"No se pudieron podar las copias viejas del mundo: {e.Message}");
-            }
+                var backups = Path.Combine(dir, BackupFolder);
+                var name = DateTime.Now.ToString(DateFormat) + Suffix(kind);
+                var target = Path.Combine(backups, name);
+                // Dos en el mismo segundo (un rescate justo al abrir): la segunda lleva número
+                for (var i = 2; Directory.Exists(target); i++) {
+                    target = Path.Combine(backups, $"{name}-{i}");
+                }
 
-            Log.Info($"Copia de seguridad del mundo en {BackupFolder}/{Path.GetFileName(target)}");
-            return Path.GetFileName(target);
+                Directory.CreateDirectory(target);
+                foreach (var file in Directory.GetFiles(dir, "*.json")) {
+                    CopyFile(file, Path.Combine(target, Path.GetFileName(file)), flush);
+                }
+
+                var players = Path.Combine(dir, PlayersFolder);
+                var playersTarget = Path.Combine(target, PlayersFolder);
+                if (Directory.Exists(players)) {
+                    Directory.CreateDirectory(playersTarget);
+                    foreach (var file in Directory.GetFiles(players, "*.json")) {
+                        CopyFile(file, Path.Combine(playersTarget, Path.GetFileName(file)), flush);
+                    }
+                }
+
+                if (previousKey != null && previousText != null) {
+                    // El personaje anterior, desde memoria: el archivo del disco puede estar ya pisado
+                    Directory.CreateDirectory(playersTarget);
+                    File.WriteAllText(Path.Combine(playersTarget, previousKey + ".json"), previousText);
+                }
+
+                try {
+                    PruneBackups(backups, protect);
+                } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                    // La copia ya está hecha: que no se pueda podar no la invalida
+                    report(true, $"No se pudieron podar las copias viejas del mundo: {e.Message}");
+                }
+
+                report(false, $"Copia de seguridad del mundo en {BackupFolder}/{Path.GetFileName(target)}");
+                return Path.GetFileName(target);
+            }
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-            Log.Warn($"No se pudo hacer la copia de seguridad del mundo: {e.Message}");
+            report(true, $"No se pudo hacer la copia de seguridad del mundo: {e.Message}");
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Copia un archivo del mundo. Sin esperar a las escrituras (<paramref name="strict"/> falso), un archivo puede estar
+    /// justo entre «se apartó el anterior» y «entra el nuevo»: entonces se toma su <c>.bak</c>.
+    /// </summary>
+    private static void CopyFile(string source, string target, bool strict) {
+        try {
+            File.Copy(source, target, true);
+        } catch (FileNotFoundException) when (!strict && File.Exists(source + ".bak")) {
+            File.Copy(source + ".bak", target, true);
         }
     }
 

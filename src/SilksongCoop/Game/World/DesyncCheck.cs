@@ -13,7 +13,7 @@ namespace SilksongCoop.Game.World;
 /// corregirlo. Cada <see cref="Interval"/> segundos, con la sala estable, cada invitado manda al anfitrión un resumen por cubos
 /// (<see cref="StateDigest"/>) de lo que debe ser igual en todos los PC en esa sala: los enemigos vivos por su número
 /// estable y quién mueve cada uno. Nunca lo de cada jugador (vida, herramientas, posición). El mundo (objetos guardados y
-/// progreso) entra con la fase 6, cuando se comparta.
+/// progreso) entra también, con las claves que reúne <c>Progress.CollectDigest</c>.
 /// <para>El anfitrión compara con el suyo de la misma sala. Un cubo distinto solo cuenta si sigue distinto en dos
 /// comparaciones seguidas; entonces pide al invitado el detalle de ese cubo (hasta 64 claves) y registra las claves que
 /// difieren. El resumen va por canal no fiable; el detalle, fiable y solo cuando hace falta. El mismo diseño que HK y
