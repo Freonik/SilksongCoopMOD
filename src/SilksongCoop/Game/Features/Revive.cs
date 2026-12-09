@@ -1297,7 +1297,7 @@ internal sealed partial class Revive {
             return;
         }
 
-        var text = Lang.F("{0} cayó. Ve a su lado y haz bind para levantarla",
+        var text = Lang.F("{0} cayó. Ve a su lado y usa Enlazar para levantarla",
             "{0} went down. Go to her side and bind to revive her", fallen.Name);
         // Si está en otra sala, se dice en qué zona
         var vitals = _vitals?.Get(fallen.Id);

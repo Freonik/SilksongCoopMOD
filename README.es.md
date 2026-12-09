@@ -72,7 +72,7 @@ los mismos enemigos y jefes. Hasta 4 jugadores, sobre [BepInEx](https://github.c
   ajusta).
 - **Misiones del grupo**: un deseo aceptado lo tienen todos, lo que caza cualquiera cuenta, y cada uno recibe la
   recompensa. El diario del cazador cuenta para todos.
-- **Caer no es el final**: quien cae queda tendido y un compañero lo levanta haciendo **bind** a su lado. Si caen
+- **Caer no es el final**: quien cae queda tendido y un compañero lo levanta usando **Enlazar** a su lado. Si caen
   todos, se reaparece en el banco.
 - **Minijuegos y retos juntos**: dados, juegos de las pulgas con marcador, carreras, galería, laberinto, desafíos y
   duelos que ofrecen las NPC (Garmond, Shakra, Pinstress). Needolin a dúo: lo que reacciona a tu Needolin también
@@ -237,7 +237,7 @@ al momento sin poder cambiarlos.
 | Más vida solo con compañero en la sala (si la de arriba está en No) | Sí · No | Sí |
 | Daño recibido | 0,5× · 1× · 1,5× · 2× | 1× |
 | Revivir a los caídos | Sí · No | Sí |
-| Tiempo para revivir | Como el bind · 2 s · 3 s · 5 s | Como el bind |
+| Tiempo para revivir | Como Enlazar · 2 s · 3 s · 5 s | Como Enlazar |
 | Seda para revivir | 3 · 6 · 9 | 6 |
 | Vida al levantarse | 1 · 2 · 3 · Todas | 1 |
 | Invulnerable al levantarse | 1 · 2 · 3 · 5 s | 2 s |

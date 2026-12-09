@@ -15,9 +15,11 @@
   segundo plano.
 - Si la partida se corta antes de recibir la recompensa de una misión de grupo, ya no se pierde: el anfitrión te la da
   al volver.
-- Si dos jugadores hacen bind a la vez sobre el mismo caído, el que llega segundo recupera también la seda gastada. Y
-  el bind ya no apunta a un caído al que otro está levantando.
+- Si dos jugadores usan Enlazar a la vez sobre el mismo caído, el que llega segundo recupera también la seda gastada. Y
+  Enlazar ya no apunta a un caído al que otro está levantando.
 - Los subtítulos de dos compañeros que hablan a la vez ya no se borran uno al otro.
+- Los textos para levantar a un caído usan el nombre que da el juego al bind en cada idioma («Enlazar», «Binden»,
+  «Tisser»…) en vez de «bind».
 - Romper escenario, cofres o depósitos de rosarios de otro jugador ya no hace vibrar tu mando.
 - Más controles contra trampas: el anfitrión rechaza levantar a alguien desde lejos, romper capullos de otra sala,
   abrir cerraduras de otra sala o ya abiertas, y recompensas de misiones que no están terminadas.

@@ -196,11 +196,11 @@ internal sealed partial class Revive {
         var nameA = NameOf(a);
         var nameB = NameOf(b);
         label.Text.text = kind switch {
-            KindPrompt => Lang.F("Haz bind para levantar a {0}", "Bind to revive {0}", nameA),
+            KindPrompt => Lang.F("Usa Enlazar para levantar a {0}", "Bind to revive {0}", nameA),
             KindNeedSilk => Lang.F("Necesitas {0} de seda", "You need {0} silk", ReviveSilkCost()),
             // Los de arriba: a = el que levanta; los del cuerpo: a = el caído, b = el que levanta
             KindReviving => Lang.F("{1} está levantando a {0}", "{1} is reviving {0}", nameA, nameB),
-            KindDown => Lang.T("Caída. Un compañero puede levantarte haciendo bind a tu lado",
+            KindDown => Lang.T("Caída. Un compañero puede levantarte usando Enlazar a tu lado",
                 "You're down. A partner can revive you by binding next to you"),
             KindRevivedBy => Lang.F("{0} te está levantando", "{0} is reviving you", nameA),
             _ => string.Empty

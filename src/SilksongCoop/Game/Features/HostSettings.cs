@@ -175,7 +175,7 @@ internal static class HostSettings {
     /// cuenta cuando ese bind levanta a alguien; el bind normal no cambia.
     /// </summary>
     public static readonly HostOption ReviveTimeOption = new("reviveTime", "Tiempo para revivir", "Time to revive",
-        new[] { "Como el bind", "2 s", "3 s", "5 s" }, new[] { "Like the bind", "2 s", "3 s", "5 s" }, 0);
+        new[] { "Como Enlazar", "2 s", "3 s", "5 s" }, new[] { "Like the bind", "2 s", "3 s", "5 s" }, 0);
 
     /// <summary>
     /// Si quien viaja en la campana o por un tubo lleva consigo a los compañeros (ver <see cref="TravelInvite"/>). Con No,

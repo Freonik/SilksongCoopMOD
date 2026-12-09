@@ -17,6 +17,8 @@
 - If two players bind on the same downed player at once, the second one also gets back the silk spent. And bind no
   longer targets a downed player someone else is already reviving.
 - Subtitles of two partners talking at the same time no longer erase each other.
+- In the other languages, the texts for reviving a downed player use the game's own name for bind ("Enlazar",
+  "Binden", "Tisser"…).
 - Another player breaking scenery, chests or rosary deposits no longer makes your controller vibrate.
 - More anti-cheat checks: the host rejects reviving someone from far away, breaking cocoons from another room, opening
   locks from another room or that are already open, and rewards for quests that are not finished.
