@@ -6,8 +6,8 @@
     <PropertyGroup>
         <AssemblyName>SilksongCoop</AssemblyName>
         <RootNamespace>SilksongCoop</RootNamespace>
-        <AssemblyVersion>0.52.0.0</AssemblyVersion>
-        <Version>0.52.0</Version>
+        <AssemblyVersion>0.53.0.0</AssemblyVersion>
+        <Version>0.53.0</Version>
         <TargetFramework>net472</TargetFramework>
         <LangVersion>latest</LangVersion>
         <Nullable>disable</Nullable>

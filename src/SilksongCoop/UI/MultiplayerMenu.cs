@@ -530,6 +530,9 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
             return;
         }
 
+        // Quien abre el menú decide a dónde ir: se deja la reconexión automática
+        Coop.CancelReconnect();
+
         ShowPage(page, instant: true);
         UIManager.instance.StartCoroutine(OpenRoutine());
     }

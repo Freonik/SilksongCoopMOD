@@ -165,6 +165,15 @@ internal sealed class CoopRunner : MonoBehaviour {
     /// <summary>Si la sesión que se cierra era la del anfitrión (el invitado, en cambio, vuelve al título).</summary>
     private bool _closingWasHost;
 
+    /// <summary>Por qué se cerró la sesión de <see cref="_closing"/>.</summary>
+    private DisconnectReason _closingReason;
+
+    /// <summary>Si el invitado de <see cref="_closing"/> llegó a entrar en la partida (llegó a conectarse).</summary>
+    private bool _closingWasInside;
+
+    /// <summary>La última sesión que llegó a conectarse (para saber si un corte fue de alguien que ya estaba dentro).</summary>
+    private GameSession _connectedSession;
+
     public static void Create(Harmony harmony) {
         if (Instance != null) {
             return;
@@ -532,7 +541,14 @@ internal sealed class CoopRunner : MonoBehaviour {
 
     /// <summary>Se une a la partida de <paramref name="address"/>.</summary>
     public bool Join(string address, int port, string roomCode, string name) {
+        // Unirse a otra partida (o a la misma a mano) deja la reconexión automática
+        CancelReconnect();
         Leave();
+        return StartJoin(address, port, roomCode, name);
+    }
+
+    /// <summary>Abre la conexión con la partida de <paramref name="address"/> (sin salir antes de la anterior).</summary>
+    private bool StartJoin(string address, int port, string roomCode, string name) {
         var code = RoomCode.Normalize(roomCode ?? string.Empty);
         if (!RoomCode.IsValid(code)) {
             SetStatus("El código no es válido: son 8 letras o números, como ABCD-EFGH",
@@ -563,7 +579,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         transport.Error += message => Log.Warn($"Red: {message}");
-        _lastJoin = new JoinTarget { Address = address.Trim(), Port = port, RoomCode = code };
+        _lastJoin = new JoinTarget { Address = address.Trim(), Port = port, RoomCode = code, Name = name };
         Session = GameSession.Join(transport, new IPEndPoint(ip, port), code, GameSession.CleanName(name),
             CoopPlugin.SessionVersion, Log.Info, threaded: true);
         Wire(Session);
@@ -580,6 +596,9 @@ internal sealed class CoopRunner : MonoBehaviour {
 
         /// <summary>Por Steam: la cuenta del host (0: por dirección).</summary>
         public ulong SteamHost;
+
+        /// <summary>El nombre con el que se unió (para volver a entrar con el mismo si se reconecta).</summary>
+        public string Name;
     }
 
     private JoinTarget _lastJoin;
@@ -628,6 +647,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             return;
         }
 
+        CancelReconnect();
         Leave();
         SetStatus("Entrando en la partida de Steam...", "Joining the Steam game...");
         steam.JoinLobby(lobby, result => {
@@ -686,7 +706,7 @@ internal sealed class CoopRunner : MonoBehaviour {
 
         steam.Expect(host);
         var transport = new PeerTransport(steam);
-        _lastJoin = new JoinTarget { RoomCode = code, SteamHost = host };
+        _lastJoin = new JoinTarget { RoomCode = code, SteamHost = host, Name = name };
         Session = GameSession.Join(transport, transport.EndPointOf(host), code, GameSession.CleanName(name),
             CoopPlugin.SessionVersion, Log.Info, threaded: true);
         Wire(Session);
@@ -768,6 +788,7 @@ internal sealed class CoopRunner : MonoBehaviour {
 
     /// <summary>Sale de la partida (si hay una).</summary>
     public void Leave() {
+        CancelReconnect();
         var session = Session;
         if (session == null) {
             return;
@@ -910,6 +931,8 @@ internal sealed class CoopRunner : MonoBehaviour {
         session.Connected += () => {
             SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
             RememberRecentGame(session);
+            _connectedSession = session;
+            OnReconnected(session);
         };
         session.Disconnected += reason => {
             if (Session != session) {
@@ -919,6 +942,8 @@ internal sealed class CoopRunner : MonoBehaviour {
             // Llega desde dentro de session.Update(): se cierra al terminar el frame de red
             _closing = session;
             _closingWasHost = session.IsHost;
+            _closingReason = reason;
+            _closingWasInside = _connectedSession == session;
             SetStatus(DescribeDisconnect(reason, true), DescribeDisconnect(reason, false));
         };
         session.PlayerJoined += player => {
@@ -932,6 +957,146 @@ internal sealed class CoopRunner : MonoBehaviour {
                 Log.Info($"Jugador {player.Id} en {(player.Scene.Length > 0 ? player.Scene : "(cargando)")}");
             }
         };
+    }
+
+    // =====================================================================================================
+    // Reconexión automática del invitado
+    // =====================================================================================================
+
+    /// <summary>La reconexión en marcha: a qué partida, cuántos intentos van y cuándo toca el siguiente.</summary>
+    private sealed class ReconnectState {
+        public JoinTarget Target;
+        public int Attempts;
+        public float StartedAt;
+        public float NextAt;
+    }
+
+    private ReconnectState _reconnect;
+
+    /// <summary>Si el invitado está volviendo a conectarse solo con el host (para el menú y las pruebas).</summary>
+    public bool IsReconnecting => _reconnect != null;
+
+    /// <summary>
+    /// Un invitado que ya estaba dentro perdió la conexión por tiempo: se vuelve al título como siempre y, desde ahí, se
+    /// intenta entrar otra vez con los datos de la última conexión (por dirección o por Steam). El personaje vuelve solo: el
+    /// host lo reconoce por su clave y, si el invitado tenía algo sin confirmar, <see cref="GuestPending"/> lo recupera.
+    /// </summary>
+    private void BeginReconnect() {
+        var target = _lastJoin;
+        if (target == null || target.SteamHost == 0 && string.IsNullOrEmpty(target.Address) ||
+            target.SteamHost != 0 && SteamLink.Platform == null) {
+            Log.Info("Reconexión: no hay datos de la última conexión, no se reintenta");
+            return;
+        }
+
+        _reconnect = new ReconnectState { Target = target, StartedAt = Time.unscaledTime, NextAt = Time.unscaledTime };
+        Log.Info($"Reconexión: se perdió la conexión con el host, se intentará volver a entrar ({ReconnectPolicy.MaxAttempts} intentos)");
+    }
+
+    private static string ReconnectText(int attempt) => Lang.F(
+        "Reconectando con el host (intento {0} de {1})... Esc para cancelar",
+        "Reconnecting to the host (attempt {0} of {1})... Esc to cancel", attempt, ReconnectPolicy.MaxAttempts);
+
+    /// <summary>Una vez por frame: espera a estar en el título, lanza cada intento y atiende «cancelar».</summary>
+    private void UpdateReconnect() {
+        var state = _reconnect;
+        if (state == null) {
+            return;
+        }
+
+        var gm = GameManager.instance;
+        var atTitle = gm != null && gm.GameState == GlobalEnums.GameState.MAIN_MENU && CoopSaves.ActiveWorld == null;
+        var device = InControl.InputManager.ActiveDevice;
+        if (Input.GetKeyDown(KeyCode.Escape) || atTitle && device != null && device.Action2.WasPressed) {
+            StopReconnecting();
+            return;
+        }
+
+        var now = Time.unscaledTime;
+        if (Session != null) {
+            // Un intento en curso: o conecta, o falla y el cierre de la sesión decide si hay otro
+            Notice.Keep(ReconnectText(Math.Max(1, state.Attempts)));
+            return;
+        }
+
+        if (!atTitle) {
+            // El invitado aún vuelve al título (el mundo del host solo se recibe desde ahí)
+            if (now - state.StartedAt > ReconnectPolicy.MenuWaitSeconds) {
+                GiveUpReconnect(state, "no se llegó al título");
+            }
+
+            return;
+        }
+
+        Notice.Keep(ReconnectText(Math.Max(1, state.Attempts)));
+        if (now < state.NextAt) {
+            return;
+        }
+
+        state.Attempts++;
+        state.NextAt = now + ReconnectPolicy.IntervalSeconds;
+        Log.Info($"Reconexión: intento {state.Attempts} de {ReconnectPolicy.MaxAttempts}");
+        Notice.Keep(ReconnectText(state.Attempts));
+        var target = state.Target;
+        var started = target.SteamHost != 0
+            ? StartJoinSteam(target.SteamHost, target.RoomCode, target.Name)
+            : StartJoin(target.Address, target.Port, target.RoomCode, target.Name);
+        if (!started) {
+            AfterFailedAttempt(state, DisconnectReason.Timeout);
+        }
+    }
+
+    /// <summary>Un intento terminó sin conectar: otro más si el motivo lo permite, y si no se abandona.</summary>
+    private void AfterFailedAttempt(ReconnectState state, DisconnectReason reason) {
+        if (ReconnectPolicy.ShouldContinue(reason, state.Attempts)) {
+            Log.Info($"Reconexión: el intento {state.Attempts} falló ({reason}); se reintenta");
+            _reconnect = state;
+            return;
+        }
+
+        GiveUpReconnect(state, state.Attempts >= ReconnectPolicy.MaxAttempts ? "se agotaron los intentos" : $"motivo sin arreglo ({reason})");
+    }
+
+    private void GiveUpReconnect(ReconnectState state, string why) {
+        _reconnect = null;
+        Log.Warn($"Reconexión abandonada tras {state.Attempts} intentos: {why}");
+        Notice.Show(Lang.T("No se pudo volver a conectar con el host", "Couldn't reconnect to the host"), 8f);
+    }
+
+    /// <summary>Esta sesión es la de un intento de reconexión que acaba de conectar: se terminó.</summary>
+    private void OnReconnected(GameSession session) {
+        var state = _reconnect;
+        if (state == null || Session != session) {
+            return;
+        }
+
+        _reconnect = null;
+        Log.Info($"Reconexión lograda en el intento {state.Attempts} de {ReconnectPolicy.MaxAttempts}");
+        Notice.Show(Lang.T("Reconectado con el host", "Reconnected to the host"), 4f);
+    }
+
+    /// <summary>Deja de reintentar sin tocar nada más (otra conexión, salir de la partida).</summary>
+    private void CancelReconnect() {
+        if (_reconnect == null) {
+            return;
+        }
+
+        _reconnect = null;
+        Log.Info("Reconexión cancelada");
+    }
+
+    /// <summary>
+    /// El jugador cancela la reconexión (Esc, el botón del mando o abrir el menú Multijugador): se avisa y se cierra el
+    /// intento que estuviera abierto.
+    /// </summary>
+    internal void StopReconnecting() {
+        if (_reconnect == null) {
+            return;
+        }
+
+        CancelReconnect();
+        Notice.Show(Lang.T("Reconexión cancelada", "Reconnection cancelled"), 4f);
+        Leave();
     }
 
     private static string DescribeDisconnect(DisconnectReason reason, bool spanish) => reason switch {
@@ -1018,6 +1183,12 @@ internal sealed class CoopRunner : MonoBehaviour {
         // Lo que terminó en segundo plano (mundo para quien entra, personaje del invitado) vuelve aquí
         MainThread.Drain();
         NoticeVersionRejections();
+        try {
+            UpdateReconnect();
+        } catch (Exception e) {
+            Log.Error("La reconexión", e);
+        }
+
         // Una sola consulta de versiones por sesión (si el jugador no la apagó); sin red o con el repositorio privado, solo el registro
         try {
             UpdateCheck.Begin(this);
@@ -1455,8 +1626,19 @@ internal sealed class CoopRunner : MonoBehaviour {
             // Se conserva el motivo (desconexión, mundo rechazado) para que el menú lo muestre
             var reason = Status;
             var guestInHostWorld = !_closingWasHost && CoopSaves.ActiveWorld != null && !CoopSaves.IsHostWorld;
+            // Un intento de reconexión que falló: Leave() lo cancelaría, se retoma después con su estado
+            var attempt = _reconnect;
+            _reconnect = null;
             Leave();
             SetStatus(reason);
+            if (!_closingWasHost) {
+                if (attempt != null) {
+                    AfterFailedAttempt(attempt, _closingReason);
+                } else if (ReconnectPolicy.ShouldStart(_closingReason, _closingWasInside)) {
+                    BeginReconnect();
+                }
+            }
+
             if (guestInHostWorld) {
                 StartCoroutine(GuestBackToMenu(reason));
             }

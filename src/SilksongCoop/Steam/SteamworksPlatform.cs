@@ -203,7 +203,14 @@ internal sealed class SteamworksPlatform : ISteamPlatform {
             expected = _expected.Contains(peer.m_SteamID);
         }
 
-        if (expected || InLobby(peer) ||
+        if (!expected && InLobby(peer)) {
+            // Quien entró desde la sala se recuerda: al cortarse sale de ella, y su reconexión automática debe poder
+            // volver a entrar (el saludo sigue pidiendo el código y los expulsados siguen fuera)
+            Expect(peer.m_SteamID);
+            expected = true;
+        }
+
+        if (expected ||
             SteamFriends.GetFriendRelationship(peer) == EFriendRelationship.k_EFriendRelationshipFriend) {
             SteamNetworkingMessages.AcceptSessionWithUser(ref identity);
         } else {

@@ -515,5 +515,9 @@
  "The change could not be made (see the mod's log).": "変更を行えませんでした（Modのログを確認してください）。",
  "Your character could not be sent to the host; it will be sent the next time you enter their world": "キャラクターをホストに送信できませんでした。次にホストのワールドに入ったときに送信されます",
  "Your progress that had not reached the host was recovered": "ホストに届いていなかったあなたの進行状況を復元しました",
- "Your previous character  ·  saved {0}": "以前のキャラクター  ·  {0} に保存"
+ "Your previous character  ·  saved {0}": "以前のキャラクター  ·  {0} に保存",
+ "Reconnecting to the host (attempt {0} of {1})... Esc to cancel": "ホストに再接続しています(試行 {0}/{1})... Escでキャンセル",
+ "Couldn't reconnect to the host": "ホストに再接続できませんでした",
+ "Reconnected to the host": "ホストに再接続しました",
+ "Reconnection cancelled": "再接続をキャンセルしました"
 }

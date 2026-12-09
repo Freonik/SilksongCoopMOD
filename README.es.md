@@ -4,7 +4,7 @@
 
 **Mod cooperativo para Hollow Knight: Silksong: juega el mundo entero con tus amigos, en red local o por internet.**
 
-![Versión](https://img.shields.io/badge/versión-0.52.0-7fb2ff)
+![Versión](https://img.shields.io/badge/versión-0.53.0-7fb2ff)
 ![Estado](https://img.shields.io/badge/estado-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows-2f5fb3)
@@ -57,7 +57,8 @@ los mismos enemigos y jefes. Hasta 4 jugadores, sobre [BepInEx](https://github.c
   cero o a partir de una de tus partidas, también en modo Acero.
 - **Conexión**: por **Steam** (invitar amigos, sin abrir puertos; el host elige si pueden entrar sus amigos o solo los
   invitados) o por **IP** (red local o internet) con un código de partida. Todo va cifrado y directo entre los PCs, sin
-  servidores propios. *Partidas recientes* guarda las últimas para volver con un clic.
+  servidores propios. *Partidas recientes* guarda las últimas para volver con un clic. Si a un invitado se le corta la
+  conexión, el juego vuelve a conectar solo.
 - **Cada uno con su Hornet**: sus herramientas, blasones, habilidades de seda, rosarios, máscaras y carretes. Ves y
   oyes a tu compañero tal como en su pantalla: cada animación, efecto y sonido.
 - **El mundo del anfitrión es el de todos**: palancas, puertas, atajos, ascensores, bancos, cerraduras (cada uno paga

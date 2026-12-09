@@ -26,6 +26,9 @@ public static class Coop {
 
     public static void Leave() => CoopRunner.Instance?.Leave();
 
+    /// <summary>Cancela la reconexión automática del invitado, si está en marcha (al abrir el menú Multijugador).</summary>
+    public static void CancelReconnect() => CoopRunner.Instance?.StopReconnecting();
+
     /// <summary>
     /// Quién entra por Steam en las partidas que este PC hostea: 0 amigos, 1 solo invitados, 2 nadie. Es el ajuste del menú
     /// Multijugador; vale para la próxima partida que se abra.

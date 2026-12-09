@@ -515,5 +515,9 @@
   "The change could not be made (see the mod's log).": "無法進行更改（請查看模組日誌）。",
   "Your character could not be sent to the host; it will be sent the next time you enter their world": "無法將你的角色傳送給主機；下次進入其世界時會傳送",
   "Your progress that had not reached the host was recovered": "已還原未能送達主機的進度",
-  "Your previous character  ·  saved {0}": "你之前的角色  ·  儲存於 {0}"
+  "Your previous character  ·  saved {0}": "你之前的角色  ·  儲存於 {0}",
+  "Reconnecting to the host (attempt {0} of {1})... Esc to cancel": "正在重新連線主機(第 {0} 次,共 {1} 次)... 按 Esc 取消",
+  "Couldn't reconnect to the host": "無法重新連線主機",
+  "Reconnected to the host": "已重新連線主機",
+  "Reconnection cancelled": "已取消重新連線"
 }

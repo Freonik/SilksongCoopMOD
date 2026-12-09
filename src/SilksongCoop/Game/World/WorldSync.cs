@@ -391,6 +391,9 @@ internal sealed class WorldSync {
             _keys.Remove(stale);
             _awaitingSave.Remove(stale);
             _waitingForWorld.Remove(stale);
+            _deferredCharacter.Remove(stale);
+            // La conexión vieja se suelta ya: si no, se le veía dos veces hasta que se cortara por tiempo
+            _session.DropReplaced(stale);
         }
 
         _keys[from.Id] = key;

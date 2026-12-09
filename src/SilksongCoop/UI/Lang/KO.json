@@ -515,5 +515,9 @@
   "The change could not be made (see the mod's log).": "변경하지 못했습니다 (모드 로그를 확인하세요).",
   "Your character could not be sent to the host; it will be sent the next time you enter their world": "캐릭터를 호스트에게 보낼 수 없습니다. 다음에 호스트의 월드에 들어갈 때 보내집니다",
   "Your progress that had not reached the host was recovered": "호스트에게 전달되지 않았던 진행 상황을 복구했습니다",
-  "Your previous character  ·  saved {0}": "이전 캐릭터  ·  {0} 저장"
+  "Your previous character  ·  saved {0}": "이전 캐릭터  ·  {0} 저장",
+  "Reconnecting to the host (attempt {0} of {1})... Esc to cancel": "호스트에 다시 연결하는 중 (시도 {0}/{1})... 취소하려면 Esc",
+  "Couldn't reconnect to the host": "호스트에 다시 연결하지 못했습니다",
+  "Reconnected to the host": "호스트에 다시 연결되었습니다",
+  "Reconnection cancelled": "재연결이 취소되었습니다"
 }

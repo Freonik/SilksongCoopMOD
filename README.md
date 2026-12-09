@@ -5,7 +5,7 @@
 **Co-op mod for Hollow Knight: Silksong: play the whole world with your friends, on your local network or over the
 internet.**
 
-![Version](https://img.shields.io/badge/version-0.52.0-7fb2ff)
+![Version](https://img.shields.io/badge/version-0.53.0-7fb2ff)
 ![Status](https://img.shields.io/badge/status-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Platform](https://img.shields.io/badge/platform-Windows-2f5fb3)
@@ -57,7 +57,8 @@ enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.
   them from scratch or from one of your saves, also in Steel Soul mode.
 - **Connection**: through **Steam** (invite friends, no port forwarding; the host chooses whether friends can join or
   only invited players) or by **IP** (local network or internet) with a game code. Everything is encrypted and goes
-  directly between the PCs, with no servers of our own. *Recent games* keeps the last ones to rejoin in one click.
+  directly between the PCs, with no servers of our own. *Recent games* keeps the last ones to rejoin in one click. If a guest's connection drops, the game
+  reconnects on its own.
 - **Everyone has their own Hornet**: their tools, crests, silk skills, rosaries, masks and spools. You see and hear
   your partner exactly as on their screen: every animation, effect and sound.
 - **The host's world is everyone's**: levers, doors, shortcuts, lifts, benches, locks (everyone pays their own key),

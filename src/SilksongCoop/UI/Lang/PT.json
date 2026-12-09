@@ -515,5 +515,9 @@
  "The change could not be made (see the mod's log).": "Não foi possível fazer a alteração (veja o registo do mod).",
  "Your character could not be sent to the host; it will be sent the next time you enter their world": "Não foi possível enviar o seu personagem ao anfitrião; ele será enviado na próxima vez que você entrar no mundo dele",
  "Your progress that had not reached the host was recovered": "Seu progresso que não tinha chegado ao anfitrião foi recuperado",
- "Your previous character  ·  saved {0}": "Seu personagem anterior  ·  salvo em {0}"
+ "Your previous character  ·  saved {0}": "Seu personagem anterior  ·  salvo em {0}",
+ "Reconnecting to the host (attempt {0} of {1})... Esc to cancel": "Reconectando com o host (tentativa {0} de {1})... Esc para cancelar",
+ "Couldn't reconnect to the host": "Não foi possível reconectar com o host",
+ "Reconnected to the host": "Reconectado com o host",
+ "Reconnection cancelled": "Reconexão cancelada"
 }

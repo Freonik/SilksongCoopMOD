@@ -312,6 +312,21 @@ public sealed class GameSession : INetListener, IDisposable {
         return true;
     }
 
+    /// <summary>
+    /// Suelta ya la conexión vieja de un jugador que volvió a entrar por otra (se reconectó antes de que la vieja se cortara
+    /// por tiempo): sin esto, durante unos 30 s se le veía dos veces. No es una expulsión: puede seguir entrando.
+    /// </summary>
+    public bool DropReplaced(ushort playerId) {
+        if (_server == null || playerId == LocalId || !_players.TryGetValue(playerId, out var player) ||
+            player.Connection == null) {
+            return false;
+        }
+
+        _log($"{player}: se suelta su conexión vieja (volvió a entrar)");
+        player.Connection.Disconnect(DisconnectReason.Closed);
+        return true;
+    }
+
     /// <summary>Procesa la red. Llamar una vez por frame.</summary>
     public void Update() {
         if (_server != null) {

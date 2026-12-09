@@ -2,6 +2,17 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.53.0)
+
+- **Automatic reconnection:** if a guest loses the connection to the host because of a network cut, the game goes back
+  to the title and tries to join again on its own, up to 12 times, with a notice ("Reconnecting to the host (attempt N
+  of 12)... Esc to cancel"). You come back with your character, in the host's world. Esc, or opening the Multiplayer
+  menu, cancels it. It never retries when the game was closed on purpose, after a kick or with a wrong code or version.
+- When someone comes back before their old connection timed out, the host lets go of the old one right away: they're no
+  longer seen twice for half a minute.
+- Through Steam, a guest who joined from the host's lobby can also reconnect even if they aren't friends with the host.
+- Network protocol 29 (everyone needs the same version).
+
 ## Unreleased (0.52.0)
 
 - **The Steam friends list no longer gives away anything about the game code:** players in the same game are grouped

@@ -515,5 +515,9 @@
  "The change could not be made (see the mod's log).": "Не удалось внести изменение (см. журнал мода).",
  "Your character could not be sent to the host; it will be sent the next time you enter their world": "Не удалось отправить твоего персонажа хозяину; он будет отправлен, когда ты в следующий раз войдёшь в его мир",
  "Your progress that had not reached the host was recovered": "Твой прогресс, который не дошёл до хозяина, восстановлен",
- "Your previous character  ·  saved {0}": "Твой прежний персонаж  ·  сохранён {0}"
+ "Your previous character  ·  saved {0}": "Твой прежний персонаж  ·  сохранён {0}",
+ "Reconnecting to the host (attempt {0} of {1})... Esc to cancel": "Повторное подключение к хосту (попытка {0} из {1})... Esc — отмена",
+ "Couldn't reconnect to the host": "Не удалось снова подключиться к хосту",
+ "Reconnected to the host": "Подключение к хосту восстановлено",
+ "Reconnection cancelled": "Повторное подключение отменено"
 }

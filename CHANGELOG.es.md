@@ -2,6 +2,17 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.53.0)
+
+- **Reconexión automática:** si un invitado pierde la conexión con el anfitrión por un corte de red, el juego vuelve al
+  título e intenta entrar otra vez solo, hasta 12 veces, con un aviso («Reconectando con el host (intento N de 12)...
+  Esc para cancelar»). Vuelves con tu personaje, al mundo del anfitrión. Esc, o abrir el menú Multijugador, lo cancela.
+  Nunca reintenta si la partida se cerró a propósito, tras una expulsión ni con un código o una versión distintos.
+- Cuando alguien vuelve antes de que su conexión vieja se cortara por tiempo, el anfitrión la suelta al momento: ya no se
+  le ve dos veces durante medio minuto.
+- Por Steam, un invitado que entró desde la sala del anfitrión también puede volver aunque no sea su amigo.
+- Protocolo de red 29 (todos necesitan la misma versión).
+
 ## Sin publicar (0.52.0)
 
 - **La lista de amigos de Steam ya no deja sacar nada del código de partida:** los que juegan juntos se agrupan con un
