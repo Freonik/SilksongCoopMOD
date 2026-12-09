@@ -32,6 +32,10 @@
   the world arrives damaged you get a message instead of waiting forever.
 - **Clashing your needle with the attack of an enemy run by another PC** now triggers the same clash reactions there as
   in the game, not just the parry.
+- **Joining while the host is in a memory.** Whoever joined saw "The game is under way: joining..." with no idea why
+  nothing happened. Now they see they are waiting for the host's world and that it will arrive when the host leaves the
+  memory, and the host gets a notice saying who is waiting (right away and every minute). "I'm ready", which did
+  nothing there, is no longer offered.
 - In the other languages, the texts for reviving a downed player use the game's own name for bind ("Enlazar",
   "Binden", "Tisser"…).
 - Another player breaking scenery, chests or rosary deposits no longer makes your controller vibrate.

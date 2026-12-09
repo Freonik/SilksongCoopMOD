@@ -33,6 +33,10 @@
   llega dañado, se avisa en vez de quedarse esperando.
 - **Chocar la aguja con el ataque de un enemigo que lleva otro PC** dispara allí las mismas reacciones del choque que en
   el juego, y no solo la parada.
+- **Entrar mientras el anfitrión está en una memoria.** Quien entraba veía «La partida está en marcha: entrando...» sin
+  saber por qué no pasaba nada. Ahora ve que espera el mundo del anfitrión y que llegará cuando salga de la memoria, y el
+  anfitrión recibe un aviso de quién espera (al momento y cada minuto). Tampoco se ofrece «Estoy listo», que ahí no
+  hacía nada.
 - Los textos para levantar a un caído usan el nombre que da el juego al bind en cada idioma («Enlazar», «Binden»,
   «Tisser»…) en vez de «bind».
 - Romper escenario, cofres o depósitos de rosarios de otro jugador ya no hace vibrar tu mando.

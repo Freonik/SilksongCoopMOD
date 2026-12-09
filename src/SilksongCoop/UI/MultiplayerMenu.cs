@@ -431,8 +431,11 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         SetText(_lobbyTitle, string.IsNullOrEmpty(view.World) || view.World == "?"
             ? Lang.T("Sala de espera", "Waiting room")
             : Lang.F("Sala de espera: {0}", "Waiting room: {0}", view.World));
+        // Ya empezada, el invitado ve cómo va su entrada (recibiendo el mundo, o esperando a que el host salga de una
+        // memoria): con el texto fijo parecía colgado
+        var joining = host ? string.Empty : runner.World?.JoinStatus;
         SetText(_lobbyInfo, view.Started
-            ? Lang.T("La partida está en marcha: entrando...", "The game is under way: joining...")
+            ? string.IsNullOrEmpty(joining) ? Lang.T("La partida está en marcha: entrando...", "The game is under way: joining...") : joining
             : host
                 ? Lang.T("Tus amigos entran con tu código. Cuando estén todos, pulsa «Empezar». «Volver» cierra la sala.",
                     "Your friends join with your code. When everyone is in, press Start. Back closes the room.")
@@ -473,7 +476,8 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         SetText(_lobbyPlayers, text.ToString());
         _lobbyStartButton.gameObject.SetActive(host);
         _lobbyOptionsButton.gameObject.SetActive(host);
-        _lobbyReadyButton.gameObject.SetActive(!host);
+        // Con la partida ya empezada, «listo» no cambia nada (se entra al llegar el mundo): no se ofrece
+        _lobbyReadyButton.gameObject.SetActive(!host && !view.Started);
         if (host) {
             SetEnabled(_lobbyStartButton, room.CanStart);
         } else {

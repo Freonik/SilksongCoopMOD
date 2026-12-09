@@ -522,5 +522,7 @@
  "Reconnection cancelled": "Повторное подключение отменено",
  "In co-op, pausing does not stop the game: your Hornet stays in the world": "В кооперативе пауза не останавливает игру: твоя Хорнет остаётся в мире",
  "Silksong Co-op is off: this game version has not been checked yet. Look for a newer version of the mod.": "Кооператив Silksong выключен: эта версия игры ещё не проверена. Поищи новую версию мода.",
- "Pausing does not stop the game": "Пауза не останавливает игру"
+ "Pausing does not stop the game": "Пауза не останавливает игру",
+ "{0} is waiting to join: they will get in when you leave the memory": "{0} ждёт входа: войдёт, когда ты выйдешь из воспоминания",
+ "{0} is waiting to join: they will get in when you wake up": "{0} ждёт входа: войдёт, когда ты проснёшься"
 }

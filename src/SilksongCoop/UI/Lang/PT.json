@@ -522,5 +522,7 @@
  "Reconnection cancelled": "Reconexão cancelada",
  "In co-op, pausing does not stop the game: your Hornet stays in the world": "No coop, a pausa não para o jogo: sua Hornet continua no mundo",
  "Silksong Co-op is off: this game version has not been checked yet. Look for a newer version of the mod.": "O coop de Silksong está desligado: esta versão do jogo ainda não foi verificada. Procure uma versão nova do mod.",
- "Pausing does not stop the game": "A pausa não para o jogo"
+ "Pausing does not stop the game": "A pausa não para o jogo",
+ "{0} is waiting to join: they will get in when you leave the memory": "{0} está esperando para entrar: vai entrar quando você sair da memória",
+ "{0} is waiting to join: they will get in when you wake up": "{0} está esperando para entrar: vai entrar quando você acordar"
 }

@@ -403,6 +403,7 @@ internal sealed class WorldSync {
             // El mundo del host aún se está abriendo (o cambia de sala, o está en una memoria): se le envía en cuanto se pueda
             Log.Info($"El jugador {from.Id} se unió, pero el mundo aún no se puede enviar: se le enviará en cuanto se pueda");
             _waitingForWorld.Add(from.Id);
+            _nextWaitingNotice = 0f;
             return;
         }
 
@@ -643,6 +644,8 @@ internal sealed class WorldSync {
         // El mundo se envía aunque el host no tenga el control (el principio de una partida nueva espera a que enlace)
         if (_waitingForWorld.Count > 0 && _session.IsHost && CoopSaves.IsHostWorld && CanSendWorld()) {
             SendToWaiting();
+        } else if (_waitingForWorld.Count > 0 && _session.IsHost) {
+            NoticeWaiting();
         }
 
         if (!IsQuietMoment()) {
@@ -675,6 +678,46 @@ internal sealed class WorldSync {
         }
     }
 
+    /// <summary>Cada cuánto se le recuerda al host que alguien espera para entrar.</summary>
+    private const float WaitingNoticeEvery = 60f;
+
+    private float _nextWaitingNotice;
+
+    /// <summary>
+    /// Alguien espera el mundo y el host está donde no se puede copiar por un buen rato (una memoria, el despertar del
+    /// acto 3): se le dice, al momento y cada minuto, para que sepa por qué su amigo no aparece. Un cambio de sala dura
+    /// poco y no se avisa.
+    /// </summary>
+    private void NoticeWaiting() {
+        var gm = GameManager.instance;
+        if (gm == null || Time.unscaledTime < _nextWaitingNotice) {
+            return;
+        }
+
+        var inMemory = gm.IsMemoryScene();
+        var act3Intro = gm.playerData is { IsAct3IntroQueued: true } && gm.sceneName != Act3IntroScene;
+        if (!inMemory && !act3Intro) {
+            return;
+        }
+
+        var names = new List<string>();
+        foreach (var id in _waitingForWorld) {
+            if (_session.TryGetPlayer(id, out var player)) {
+                names.Add(player.Name);
+            }
+        }
+
+        if (names.Count == 0) {
+            return;
+        }
+
+        _nextWaitingNotice = Time.unscaledTime + WaitingNoticeEvery;
+        var who = string.Join(", ", names);
+        Notice.Show(inMemory
+            ? Lang.F("{0} espera para entrar: entrará cuando salgas de la memoria", "{0} is waiting to join: they will get in when you leave the memory", who)
+            : Lang.F("{0} espera para entrar: entrará cuando despiertes", "{0} is waiting to join: they will get in when you wake up", who), 8f);
+    }
+
     private void SendToWaiting() {
         var world = CoopSaves.ActiveWorld;
         foreach (var id in _waitingForWorld.ToArray()) {
@@ -691,14 +734,14 @@ internal sealed class WorldSync {
         _saveSoon = true;
     }
 
+    /// <summary>La sala del despertar del acto 3 (el juego la carga tras la cinemática del acto 3).</summary>
+    private const string Act3IntroScene = "Song_Tower_Destroyed";
+
     /// <summary>
     /// Si el mundo del host se puede copiar ahora: jugando en una sala ya cargada y fuera de una memoria (dentro, la
     /// partida lleva el estado de la memoria y no el del personaje). También con la pausa abierta, desde la que el juego
     /// también guarda: así quien entra no espera a que el host la cierre (por ejemplo, tras copiar el código desde ella).
     /// </summary>
-    /// <summary>La sala del despertar del acto 3 (el juego la carga tras la cinemática del acto 3).</summary>
-    private const string Act3IntroScene = "Song_Tower_Destroyed";
-
     private static bool CanSendWorld() {
         var gm = GameManager.instance;
         return gm != null && HeroController.instance != null &&

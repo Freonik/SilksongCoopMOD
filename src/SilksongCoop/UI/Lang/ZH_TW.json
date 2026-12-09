@@ -522,5 +522,7 @@
   "Reconnection cancelled": "已取消重新連線",
  "In co-op, pausing does not stop the game: your Hornet stays in the world": "合作模式下暫停不會停止遊戲：你的大黃蜂仍留在世界中",
  "Silksong Co-op is off: this game version has not been checked yet. Look for a newer version of the mod.": "絲之歌合作已關閉：此遊戲版本尚未經過驗證。請尋找新版本的模組。",
- "Pausing does not stop the game": "暫停不會停止遊戲"
+ "Pausing does not stop the game": "暫停不會停止遊戲",
+ "{0} is waiting to join: they will get in when you leave the memory": "{0} 正在等待加入：你離開回憶後即可進入",
+ "{0} is waiting to join: they will get in when you wake up": "{0} 正在等待加入：你醒來後即可進入"
 }
