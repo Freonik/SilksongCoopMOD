@@ -11,6 +11,8 @@
   are now prepared while the room loads.
 - Fewer hitches in fights with waves: what the enemies of another PC create is looked up in the game's pools, and a few
   lookups that took 20 to 100 ms the first time in a room are now immediate.
+- On screens wider than 16:9 (21:9, 32:9), the partners' health, notices and the rest of the mod's HUD stay inside the
+  same 16:9 area as the game's HUD, instead of at the far edges. Also checked at 4:3, 16:10, 720p and 1080p.
 - Tested with three players: revive, travel invitations, guest characters saved apart, and a boss fight with the
   enemies passing between the three PCs.
 

@@ -11,6 +11,9 @@
   se preparan mientras carga la sala.
 - Menos tirones en las peleas con oleadas: lo que crean los enemigos de otro PC se busca en las piscinas del juego, y
   unas búsquedas que tardaban de 20 a 100 ms la primera vez en una sala ahora son inmediatas.
+- En pantallas más anchas que 16:9 (21:9, 32:9), la vida de los compañeros, los avisos y el resto del HUD del mod
+  quedan dentro de la misma zona 16:9 que el HUD del juego, y no en los bordes. Revisado también en 4:3, 16:10, 720p y
+  1080p.
 - Probado con tres jugadores: levantar, invitaciones de viaje, personajes de los invitados guardados aparte y una pelea
   de jefe con los enemigos pasando entre los tres PC.
 

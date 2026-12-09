@@ -112,8 +112,7 @@ internal static class CoopHudCanvas {
             return;
         }
 
-        var camera = GameCameras.instance != null ? GameCameras.instance.mainCamera : null;
-        var rect = camera != null ? camera.pixelRect : new Rect(0f, 0f, Screen.width, Screen.height);
+        var rect = HudArea();
         if (rect == _viewport || rect.height < 1f) {
             return;
         }
@@ -131,8 +130,7 @@ internal static class CoopHudCanvas {
     /// algo si cambió la zona. Devuelve false si todavía no hay una zona válida.
     /// </summary>
     public static bool FitToCamera(CanvasScaler scaler, RectTransform area, ref Rect last) {
-        var camera = GameCameras.instance != null ? GameCameras.instance.mainCamera : null;
-        var rect = camera != null ? camera.pixelRect : new Rect(0f, 0f, Screen.width, Screen.height);
+        var rect = HudArea();
         if (rect.height < 1f) {
             return false;
         }
@@ -149,6 +147,21 @@ internal static class CoopHudCanvas {
         area.anchoredPosition = rect.position / scale;
         area.sizeDelta = rect.size / scale;
         return true;
+    }
+
+    /// <summary>
+    /// La zona del HUD en píxeles de pantalla: la imagen del juego y, en una ventana más ancha que 16:9 (21:9, 32:9), su
+    /// parte central de 16:9, que es donde el juego pone su propio HUD (la imagen sí llena todo el ancho).
+    /// </summary>
+    private static Rect HudArea() {
+        var camera = GameCameras.instance != null ? GameCameras.instance.mainCamera : null;
+        var rect = camera != null ? camera.pixelRect : new Rect(0f, 0f, Screen.width, Screen.height);
+        var wide = rect.height * 16f / 9f;
+        if (rect.width > wide + 1f) {
+            rect = new Rect(rect.x + (rect.width - wide) / 2f, rect.y, wide, rect.height);
+        }
+
+        return rect;
     }
 
     /// <summary>Contenedor vacío anclado abajo a la izquierda (para moverlo por posición).</summary>
