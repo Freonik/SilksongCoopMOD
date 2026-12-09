@@ -144,6 +144,10 @@ public sealed class NetConnection : ReliableReceiver.ISink {
     private int _reliablePending;
     private long _reliableResends;
     private int _largePendingBytes;
+    // Paquetes aceptados y números de secuencia que avanzó el otro extremo: la diferencia son los que se perdieron por el
+    // camino (los que llegan tarde pero dentro de la ventana cuentan como recibidos)
+    private long _packetsAccepted;
+    private long _packetsExpected;
 
     /// <summary>Dirección del otro extremo.</summary>
     public IPEndPoint EndPoint { get; }
@@ -205,6 +209,12 @@ public sealed class NetConnection : ReliableReceiver.ISink {
 
     /// <summary>Mensajes fiables reenviados en total entre todos los canales (registro y pruebas).</summary>
     public long ReliableResends => Volatile.Read(ref _reliableResends);
+
+    /// <summary>Paquetes auténticos recibidos y aceptados (para la pérdida del registro).</summary>
+    public long PacketsAccepted => Interlocked.Read(ref _packetsAccepted);
+
+    /// <summary>Paquetes que el otro extremo numeró desde el primero que llegó: los no aceptados se perdieron.</summary>
+    public long PacketsExpected => Interlocked.Read(ref _packetsExpected);
 
     /// <summary>Si ya se avisó en el registro de que no llega nada (para avisar también cuando vuelva a llegar).</summary>
     internal bool SilenceReported;
@@ -795,6 +805,8 @@ public sealed class NetConnection : ReliableReceiver.ISink {
             _receivedAny = true;
             _remoteSequence = sequence;
             _remoteAckBits = 0;
+            Interlocked.Increment(ref _packetsAccepted);
+            Interlocked.Increment(ref _packetsExpected);
             return true;
         }
 
@@ -802,6 +814,8 @@ public sealed class NetConnection : ReliableReceiver.ISink {
             var shift = sequence - _remoteSequence;
             _remoteAckBits = shift >= 64 ? 0 : (_remoteAckBits << (int) shift) | (1UL << (int) (shift - 1));
             _remoteSequence = sequence;
+            Interlocked.Increment(ref _packetsAccepted);
+            Interlocked.Add(ref _packetsExpected, shift);
             return true;
         }
 
@@ -820,6 +834,7 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         }
 
         _remoteAckBits |= bit;
+        Interlocked.Increment(ref _packetsAccepted);
         return true;
     }
 

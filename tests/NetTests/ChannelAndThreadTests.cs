@@ -170,6 +170,16 @@ public static partial class Program {
                 Assert(serverListener.ByChannel[c][i] == (uint) i, $"fuera de orden en canal {c}, índice {i}");
             }
         }
+
+        // La pérdida al recibir que apunta el registro cada minuto: con un 20 % simulado, el servidor debe contar algo
+        // parecido (los números de paquete que el cliente usó y no llegaron), y el cliente, reenvíos
+        var link = serverListener.Connected[0];
+        var expected = link.PacketsExpected;
+        var lost = expected - link.PacketsAccepted;
+        var loss = expected > 0 ? (double) lost / expected : 0;
+        Console.Write($"[pérdida contada {loss * 100:0.0} %, reenvíos {client.Connection.ReliableResends}] ");
+        Assert(loss > 0.1 && loss < 0.3, $"pérdida contada {loss * 100:0.0} % con un 20 % simulado");
+        Assert(client.Connection.ReliableResends > 0, "sin reenvíos con pérdidas");
     }
 
     private static void ThreadedSurvivesMainFreeze() {

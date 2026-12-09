@@ -2,6 +2,16 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.56.0)
+
+- **No more stutter every 2 seconds.** Four co-op features looked for objects across the whole room at the same moment
+  every 2 s (20–30 ms in a single frame, a dropped frame at 60 fps). The game itself now tells the mod when those
+  objects appear, so nothing is searched.
+- The host no longer freezes for 60–90 ms each time someone joins: the world for the newcomer is prepared in the
+  background, like the game's own saves. If that fails, it's prepared the old way so the newcomer still gets in.
+- The log's once-a-minute network line also says how many packets were lost on the way in and how many messages had to
+  be resent, so a report of lag shows whether the connection was dropping packets.
+
 ## Unreleased (0.55.0)
 
 - Cancelling the reconnection with the controller's or keyboard's "back" no longer also opens "Quit Game?", and the

@@ -410,6 +410,7 @@ internal sealed class WorldSync {
 
     private void SendWorld(SessionPlayer target, CoopWorldInfo world, string key) {
         var gm = GameManager.instance;
+        var total = System.Diagnostics.Stopwatch.StartNew();
         // Lo que hay en la sala actual pasa a los datos de las salas antes de copiarlos
         gm.SaveLevelState();
         SendWorldTag(target, world);
@@ -423,28 +424,47 @@ internal sealed class WorldSync {
             }
         }
 
-        // En el hilo del juego solo lo que lee la partida; el resto (unos cientos de ms con un mundo grande: el tirón del
-        // anfitrión al entrar alguien) va en segundo plano y el envío vuelve aquí
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        var save = SaveDataUtility.SerializeSaveData(new SaveGameData(gm.playerData, gm.sceneData));
+        // En el hilo del juego solo lo que necesita el juego (preparar el personaje nuevo) y lo pequeño. La partida pasa a
+        // texto en segundo plano, como hacen el juego y el guardado del mundo: en el hilo del juego eran 60–90 ms de tirón
+        // del anfitrión cada vez que entraba alguien. Si allí falla (la partida cambió mientras se leía), se rehace aquí
+        var before = total.ElapsedMilliseconds;
+        var saveData = new SaveGameData(gm.playerData, gm.sceneData);
         var fresh = CharacterData.CreateNew(gm.playerData);
+        var created = total.ElapsedMilliseconds;
         var missed = CharacterData.MissedQuests(character, gm.playerData);
         var summary = CharacterSummary.From(character ?? fresh).ToLog();
-        var inGame = watch.ElapsedMilliseconds;
+        var inGame = total.ElapsedMilliseconds;
+        // Desglose del tiempo en el hilo del juego: con él, un tirón del anfitrión al entrar alguien dice qué parte fue
+        var parts = $"sala y personaje {before}, personaje nuevo {created - before}, misiones y resumen {inGame - created}";
         var session = _session;
-        MainThread.Run("Mundo para el jugador " + target.Id, () => {
-            var json = JObject.Parse(save);
+        byte[] Build() {
+            var json = JObject.Parse(SaveDataUtility.SerializeSaveData(saveData));
             CharacterData.ApplyToWorld(json, character ?? fresh, fresh, sharedMap);
             return GzipText.Compress(json.ToString(Formatting.None));
-        }, data => {
+        }
+
+        MainThread.Run("Mundo para el jugador " + target.Id, () => {
+            try {
+                return (Data: Build(), Error: (string) null);
+            } catch (Exception e) {
+                return (Data: (byte[]) null, Error: $"{e.GetType().Name}: {e.Message}");
+            }
+        }, built => {
             // Si se fue o volvió a entrar con otra conexión mientras tanto, este mundo ya no es para nadie
             if (_session != session || session == null || !_keys.TryGetValue(target.Id, out var current) || current != key) {
                 Log.Info($"Mundo del jugador {target.Id} listo, pero ya no está: no se envía");
                 return;
             }
 
+            var data = built.Data;
+            if (data == null) {
+                Log.Warn($"Mundo para el jugador {target.Id}: falló en segundo plano ({built.Error}); se arma en el hilo del juego");
+                saveData = new SaveGameData(GameManager.instance.playerData, GameManager.instance.sceneData);
+                data = Build();
+            }
+
             session.SendLargeTo(target, LargeWorld, data);
-            Log.Info($"Mundo enviado al jugador {target.Id} ({data.Length / 1024} KB, {inGame} ms en el juego, personaje " +
+            Log.Info($"Mundo enviado al jugador {target.Id} ({data.Length / 1024} KB, {inGame} ms en el juego: {parts}; personaje " +
                      $"{(character != null ? "guardado" : "nuevo desde cero")}: {summary})");
             // Las misiones que el grupo terminó sin él: recibe sus recompensas al entrar
             QuestRewardSync.SendMissed(target, missed);

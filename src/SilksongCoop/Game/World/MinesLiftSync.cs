@@ -219,7 +219,7 @@ internal sealed class MinesLiftSync {
     }
 
     private void Scan() {
-        foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var fsm in LiveObjects.ActiveFsms()) {
             if (fsm == null || fsm.FsmName != FsmName || fsm.Fsm.GetState("Bob") == null || fsm.Fsm.GetState("Move Up") == null) {
                 continue;
             }

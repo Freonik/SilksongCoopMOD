@@ -101,7 +101,8 @@ internal sealed class RunnerMirror {
             }
 
             _nextSearch = Time.unscaledTime + SearchSeconds;
-            _runner = Object.FindAnyObjectByType<SplineRunner>();
+            var live = LiveObjects.Live(LiveKind.Runner);
+            _runner = live.Count > 0 ? live[0] as SplineRunner : null;
             if (_runner == null) {
                 return;
             }

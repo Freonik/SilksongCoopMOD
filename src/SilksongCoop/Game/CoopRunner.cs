@@ -203,6 +203,13 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Error("La pausa en coop o los viajes entre salas", e);
         }
 
+        // Los objetos que se buscan en cada sala, apuntados por el juego al activarse (sin recorrer la escena)
+        try {
+            LiveObjects.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Los objetos vivos (las piezas en bucle, los péndulos y el corredor se buscarán en la sala)", e);
+        }
+
         try {
             TravelInvite.Install(harmony);
         } catch (Exception e) {
@@ -1762,6 +1769,9 @@ internal sealed class CoopRunner : MonoBehaviour {
     private string _trafficWorstFrameScene;
     private int _trafficWorstPing;
     private double _trafficWorstSilence;
+    private long _trafficResends;
+    private long _trafficPacketsAccepted;
+    private long _trafficPacketsExpected;
     private int _trafficLoadFrames;
     private string _trafficLastScene;
 
@@ -1853,6 +1863,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             _trafficSince = now;
             _trafficSent = session.BytesSent;
             _trafficReceived = session.BytesReceived;
+            session.GetLinkTotals(out _trafficResends, out _trafficPacketsAccepted, out _trafficPacketsExpected);
             return;
         }
 
@@ -1863,11 +1874,18 @@ internal sealed class CoopRunner : MonoBehaviour {
         var sent = session.BytesSent;
         var received = session.BytesReceived;
         var seconds = now - _trafficSince;
+        session.GetLinkTotals(out var resends, out var accepted, out var expected);
+        // Un compañero que se fue o volvió cambia los totales: si bajan, el minuto empieza de cero sin cifra negativa
+        var minuteResends = Math.Max(0, resends - _trafficResends);
+        var minuteExpected = expected - _trafficPacketsExpected;
+        var minuteLost = Math.Max(0, minuteExpected - (accepted - _trafficPacketsAccepted));
+        var lossPercent = minuteExpected > 0 ? 100.0 * minuteLost / minuteExpected : 0;
         if (session.Players.Count > 1) {
             Log.Info($"Red, último minuto: enviados {(sent - _trafficSent) / 1024f / seconds:0.0} KB/s, recibidos " +
                      $"{(received - _trafficReceived) / 1024f / seconds:0.0} KB/s ({session.Players.Count} jugadores); ping " +
                      string.Join(", ", session.Players.Where(p => !p.IsLocal).Select(p => $"J{p.Id} {PingOf(session, p)} ms")) +
-                     $" (peor {_trafficWorstPing} ms), silencio más largo {_trafficWorstSilence * 1000:0} ms; " +
+                     $" (peor {_trafficWorstPing} ms), silencio más largo {_trafficWorstSilence * 1000:0} ms, " +
+                     $"pérdida al recibir {lossPercent:0.0} %, {minuteResends} {(minuteResends == 1 ? "reenvío" : "reenvíos")}; " +
                      $"{_trafficFrames / seconds:0} fps, {_trafficSmallHitches} tirones de más de {SmallHitchSeconds * 1000:0} ms y " +
                      $"{_trafficHitches} de más de {HitchSeconds * 1000:0} ms " +
                      $"(peor {_trafficWorstFrame * 1000:0} ms en {_trafficWorstFrameScene ?? "-"}), {_trafficLoadFrames} " +
@@ -1888,6 +1906,9 @@ internal sealed class CoopRunner : MonoBehaviour {
         _trafficSince = now;
         _trafficSent = sent;
         _trafficReceived = received;
+        _trafficResends = resends;
+        _trafficPacketsAccepted = accepted;
+        _trafficPacketsExpected = expected;
     }
 
     /// <summary>

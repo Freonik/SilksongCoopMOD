@@ -173,6 +173,37 @@ public sealed class GameSession : INetListener, IDisposable {
         return player != null;
     }
 
+    /// <summary>
+    /// Totales de todos los enlaces de esta copia (en el invitado, el del host): mensajes fiables reenviados y paquetes
+    /// recibidos y esperados. El registro de cada minuto saca de ellos los reenvíos y la pérdida al recibir.
+    /// </summary>
+    public void GetLinkTotals(out long resends, out long packetsAccepted, out long packetsExpected) {
+        resends = 0;
+        packetsAccepted = 0;
+        packetsExpected = 0;
+        if (_client != null) {
+            var connection = _client.Connection;
+            if (connection != null) {
+                resends = connection.ReliableResends;
+                packetsAccepted = connection.PacketsAccepted;
+                packetsExpected = connection.PacketsExpected;
+            }
+
+            return;
+        }
+
+        foreach (var player in _players.Values) {
+            var connection = player.Connection;
+            if (connection == null) {
+                continue;
+            }
+
+            resends += connection.ReliableResends;
+            packetsAccepted += connection.PacketsAccepted;
+            packetsExpected += connection.PacketsExpected;
+        }
+    }
+
     public event Action Connected;
     public event Action<DisconnectReason> Disconnected;
     public event Action<SessionPlayer> PlayerJoined;

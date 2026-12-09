@@ -158,7 +158,7 @@ internal sealed class LoopPhaseSync {
             FindTicker();
         }
 
-        foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var fsm in LiveObjects.ActiveFsms()) {
             if (fsm == null || fsm.Fsm == null || fsm.gameObject.scene.name != _scene) {
                 continue;
             }
@@ -193,8 +193,8 @@ internal sealed class LoopPhaseSync {
             return;
         }
 
-        foreach (var found in Object.FindObjectsByType(_tickerType, FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
-            if (found is Component component && component.gameObject.scene.name == _scene &&
+        foreach (var component in LiveObjects.Live(LiveKind.Ticker)) {
+            if (_tickerType.IsInstanceOfType(component) && component.gameObject.scene.name == _scene &&
                 component.gameObject.name.IndexOf("Pendulum Controller", StringComparison.Ordinal) >= 0) {
                 _ticker = component;
                 Log.Info($"Trampas en bucle: controlador de péndulos con tiempo propio en {_scene} (fase del dueño de la sala)");

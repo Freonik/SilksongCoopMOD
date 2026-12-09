@@ -171,8 +171,8 @@ internal sealed class CurveLoopSync {
             return;
         }
 
-        foreach (var animator in Object.FindObjectsByType<VectorCurveAnimator>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
-            if (animator == null || Tracked.Contains(animator) || _loop.GetValue(animator) is not true ||
+        foreach (var component in LiveObjects.Live(LiveKind.CurveAnimator)) {
+            if (component is not VectorCurveAnimator animator || Tracked.Contains(animator) || _loop.GetValue(animator) is not true ||
                 Coop.IsMirrorCopy(animator.transform) || animator.gameObject.scene.name == "DontDestroyOnLoad" ||
                 animator.GetComponentInChildren<Collider2D>(true) == null) {
                 continue;

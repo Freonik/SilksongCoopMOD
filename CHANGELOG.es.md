@@ -2,6 +2,16 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.56.0)
+
+- **Se acabó el tirón cada 2 segundos.** Cuatro funciones del coop buscaban objetos en toda la sala a la vez cada 2 s
+  (20–30 ms en un solo cuadro, un cuadro perdido a 60 fps). Ahora el propio juego le avisa al mod cuando aparecen esos
+  objetos y no se busca nada.
+- El anfitrión ya no se congela 60–90 ms cada vez que entra alguien: el mundo para el que llega se prepara en segundo
+  plano, como los guardados del juego. Si eso falla, se prepara como antes para que entre igual.
+- La línea de red que el registro escribe cada minuto dice también cuántos paquetes se perdieron al recibir y cuántos
+  mensajes hubo que reenviar: así un reporte de lag muestra si la conexión perdía paquetes.
+
 ## Sin publicar (0.55.0)
 
 - Cancelar la reconexión con «volver» del mando o del teclado ya no abre también «¿Salir del juego?», y el título vuelve
