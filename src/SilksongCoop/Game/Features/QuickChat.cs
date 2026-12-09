@@ -13,7 +13,7 @@ namespace SilksongCoop.Game.Features;
 /// al rozarlo.
 /// <list type="bullet">
 /// <item>1 o stick arriba, «¡Aquí!»: marca el sitio donde está quien lo envía.</item>
-/// <item>2 o stick a la derecha, «¡A por él!»: marca el enemigo más cercano (la marca lo sigue mientras vive).</item>
+/// <item>2 o stick a la derecha, «¡Vamos por él!»: marca el enemigo más cercano (la marca lo sigue mientras vive).</item>
 /// <item>3 o stick abajo, «¡Ayuda!», y 4 o stick a la izquierda, «¡Espera!»: solo el aviso.</item>
 /// </list>
 /// Tras L3 o R3 hay <see cref="ChooseSeconds"/> para elegir; si no, se cancela (también pulsándolo otra vez). Una tecla o un
@@ -94,7 +94,7 @@ internal sealed class QuickChat {
         Here => Lang.T("¡Aquí!", "Over here!"),
         Help => Lang.T("¡Ayuda!", "Help!"),
         Wait => Lang.T("¡Espera!", "Wait!"),
-        _ => Lang.T("¡A por él!", "Get it!")
+        _ => Lang.T("¡Vamos por él!", "Get it!")
     };
 
     /// <summary>Cada frame: lee las teclas y el stick derecho y mueve o quita las marcas.</summary>

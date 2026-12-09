@@ -48,7 +48,7 @@ internal sealed class SteamPresence {
         var gm = GameManager.instance;
         var zone = gm != null ? Zones.Name((ushort) gm.GetCurrentMapZoneEnum()) : string.Empty;
         var count = _session.Players.Count;
-        var text = Lang.F("Coop ({0}/4)", "Co-op ({0}/4)", count) + (string.IsNullOrEmpty(zone) || zone == "-" ? string.Empty : $" · {zone}");
+        var text = Lang.F("Coop ({0}/{1})", "Co-op ({0}/{1})", count, _session.MaxPlayers) + (string.IsNullOrEmpty(zone) || zone == "-" ? string.Empty : $" · {zone}");
         if (text == _sent) {
             return;
         }

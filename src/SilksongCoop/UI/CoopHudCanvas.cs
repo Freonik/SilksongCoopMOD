@@ -125,6 +125,32 @@ internal static class CoopHudCanvas {
         _root.sizeDelta = rect.size / scale;
     }
 
+    /// <summary>
+    /// Ajusta un lienzo propio (de píxeles constantes) a la zona de la cámara del juego, igual que <see cref="Sync"/>: el
+    /// área queda dentro de la imagen del juego y no en las franjas negras de una ventana que no es 16:9. Barato: solo cambia
+    /// algo si cambió la zona. Devuelve false si todavía no hay una zona válida.
+    /// </summary>
+    public static bool FitToCamera(CanvasScaler scaler, RectTransform area, ref Rect last) {
+        var camera = GameCameras.instance != null ? GameCameras.instance.mainCamera : null;
+        var rect = camera != null ? camera.pixelRect : new Rect(0f, 0f, Screen.width, Screen.height);
+        if (rect.height < 1f) {
+            return false;
+        }
+
+        if (rect == last) {
+            return true;
+        }
+
+        last = rect;
+        var scale = rect.height / 1080f;
+        scaler.scaleFactor = scale;
+        area.anchorMin = area.anchorMax = Vector2.zero;
+        area.pivot = Vector2.zero;
+        area.anchoredPosition = rect.position / scale;
+        area.sizeDelta = rect.size / scale;
+        return true;
+    }
+
     /// <summary>Contenedor vacío anclado abajo a la izquierda (para moverlo por posición).</summary>
     public static RectTransform NewGroup(string name, Transform parent = null) {
         var group = new GameObject(name, typeof(RectTransform));

@@ -153,7 +153,7 @@
  "{0} is waiting for you for a fight": "{0}が戦闘のためあなたを待っています",
  "{0} is waiting for you for a scene": "{0}がシーンのためあなたを待っています",
  "None": "なし",
- "Co-op ({0}/4)": "協力（{0}/4）",
+ "Co-op ({0}/{1})": "協力（{0}/{1}）",
  "{0} travelled to {1}": "{0}が{1}へ移動しました",
  "{0} is travelling to {1}. To go too: pause → Partners → \"Travel too\"": "{0}が{1}へ移動中。一緒に行くには：ポーズ → パートナー →「一緒に移動」",
  "That trip is no longer available": "その移動はもう利用できません",
@@ -519,5 +519,8 @@
  "Reconnecting to the host (attempt {0} of {1})... Esc to cancel": "ホストに再接続しています(試行 {0}/{1})... Escでキャンセル",
  "Couldn't reconnect to the host": "ホストに再接続できませんでした",
  "Reconnected to the host": "ホストに再接続しました",
- "Reconnection cancelled": "再接続をキャンセルしました"
+ "Reconnection cancelled": "再接続をキャンセルしました",
+ "In co-op, pausing does not stop the game: your Hornet stays in the world": "協力プレイではポーズしてもゲームは止まりません：あなたのホーネットは世界に残ります",
+ "Silksong Co-op is off: this game version has not been checked yet. Look for a newer version of the mod.": "Silksong協力プレイはオフです：このゲームのバージョンはまだ確認されていません。MODの新しいバージョンを探してください。",
+ "Pausing does not stop the game": "ポーズしてもゲームは止まりません"
 }

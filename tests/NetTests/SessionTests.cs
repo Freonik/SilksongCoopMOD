@@ -36,6 +36,7 @@ public static partial class Program {
         Run("Sesión: grupo de presencia al azar repartido en la bienvenida", SessionPresenceGroup);
         Run("Sesión: tipo de mensaje sin manejador se avisa una sola vez", SessionUnhandledTypeLoggedOnce);
         Run("Sesión: el expulsado no vuelve con el mismo nombre", SessionKickedByName);
+        Run("Sesión: nombres repetidos llevan número y caben en el largo máximo", SessionDuplicateNames);
     }
 
     /// <summary>Un host y varios clientes sobre la red simulada, con lo que recibe cada uno.</summary>
@@ -421,5 +422,41 @@ public static partial class Program {
         var again = world.Join("Ana", "Town");
         Assert(world.Pump(() => world.Inbox[again].Disconnects.Contains(DisconnectReason.Kicked), 5),
             "el expulsado volvió a entrar");
+    }
+
+    private static void SessionDuplicateNames() {
+        var world = new World();
+        var a = world.JoinOrFail("Ana", "Town");
+        var b = world.JoinOrFail("Ana", "Town");
+        var d = world.JoinOrFail("ana", "Town");
+        world.Settle();
+
+        // El host reparte el nombre ya numerado y cada invitado se entera del suyo
+        foreach (var session in new[] { world.Host, a, b, d }) {
+            Assert(session.Players.Single(p => p.Id == a.LocalId).Name == "Ana", "el primero cambió de nombre");
+            Assert(session.Players.Single(p => p.Id == b.LocalId).Name == "Ana 2", "el segundo «Ana» no quedó como «Ana 2»");
+            Assert(session.Players.Single(p => p.Id == d.LocalId).Name == "ana 3", "«ana» (otra caja) no quedó como «ana 3»");
+        }
+
+        // El nombre del host también cuenta
+        var other = new World();
+        var sameAsHost = other.JoinOrFail("Anfitrión", "Town");
+        other.Settle();
+        Assert(sameAsHost.LocalPlayer.Name == "Anfitrión 2", $"el nombre del host no se distinguió: «{sameAsHost.LocalPlayer.Name}»");
+
+        // Con el nombre en el largo máximo, el número no lo pasa
+        var longName = new string('x', GameSession.MaxNameLength);
+        var longWorld = new World();
+        longWorld.JoinOrFail(longName, "Town");
+        var second = longWorld.JoinOrFail(longName, "Town");
+        longWorld.Settle();
+        var shown = longWorld.Host.Players.Single(p => p.Id == second.LocalId).Name;
+        Assert(shown.Length == GameSession.MaxNameLength && shown.EndsWith(" 2"), $"nombre largo mal numerado: «{shown}»");
+
+        // Expulsar al «Ana 2» bloquea el nombre que pedirá al volver, «Ana»
+        Assert(world.Host.Kick(b.LocalId), "no se pudo expulsar");
+        var again = world.Join("Ana", "Town");
+        Assert(world.Pump(() => world.Inbox[again].Disconnects.Contains(DisconnectReason.Kicked), 5),
+            "el expulsado volvió a entrar con el nombre que pidió");
     }
 }

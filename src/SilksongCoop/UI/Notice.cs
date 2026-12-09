@@ -15,11 +15,21 @@ internal sealed class Notice : MonoBehaviour {
     private static Notice _instance;
     private Text _text;
     private CanvasGroup _group;
+    private CanvasScaler _scaler;
+    private RectTransform _area;
+    private Rect _viewport;
+
+    /// <summary>Si el aviso actual es informativo: se esconde mientras el HUD del juego está oculto.</summary>
+    private bool _info;
+
     private float _shownAt;
     private float _until;
 
     /// <summary>Cuánto se sube el aviso sobre su sitio (para no pisar la barra del jefe).</summary>
     private static float _lift;
+
+    /// <summary>Lo que se sube el aviso por las barras de jefe (el subtítulo de una charla se sube igual).</summary>
+    public static float Lift => _lift;
 
     private const float BaseY = 50f;
 
@@ -32,11 +42,17 @@ internal sealed class Notice : MonoBehaviour {
     /// </summary>
     public static void Info(string text, float seconds = 4f) {
         if (HostSettings.ShowNotices) {
-            Show(text, seconds);
+            Show(text, seconds, info: true);
         }
     }
 
-    public static void Show(string text, float seconds = 4f) {
+    /// <summary>
+    /// Un aviso importante: sale siempre, también con el HUD del juego oculto. Los informativos (<see cref="Info"/>) en cambio
+    /// se esconden mientras hay un mapa, el inventario o una cinemática, y salen al volver si aún no caducaron.
+    /// </summary>
+    public static void Show(string text, float seconds = 4f) => Show(text, seconds, info: false);
+
+    private static void Show(string text, float seconds, bool info) {
         if (string.IsNullOrEmpty(text)) {
             return;
         }
@@ -49,8 +65,35 @@ internal sealed class Notice : MonoBehaviour {
         _instance._text.text = text;
         _instance._shownAt = Time.unscaledTime;
         _instance._until = Time.unscaledTime + seconds;
+        _instance._info = info;
+        _instance.gameObject.SetActive(true);
+        _instance.Layout();
+    }
+
+    /// <summary>
+    /// Un aviso importante que espera su turno: sale cuando acaba el que se ve (y no antes de <paramref name="delay"/>
+    /// segundos), en vez de taparlo o quedar tapado. Es para lo que se avisa a la vez que otra cosa y no debe perderse, como el
+    /// resumen de la partida junto al aviso de que se cerró. Solo guarda uno: el siguiente sustituye al que aún espera.
+    /// </summary>
+    public static void Later(string text, float seconds = 4f, float delay = 0.5f) {
+        if (string.IsNullOrEmpty(text)) {
+            return;
+        }
+
+        if (_instance == null) {
+            Create();
+            _instance._until = 0f;
+        }
+
+        _queued = text;
+        _queuedSeconds = seconds;
+        _queuedAt = Time.unscaledTime + delay;
         _instance.gameObject.SetActive(true);
     }
+
+    private static string _queued;
+    private static float _queuedSeconds;
+    private static float _queuedAt;
 
     /// <summary>
     /// Un aviso que dura mientras se siga llamando (una espera): si ya se ve ese mismo texto solo se alarga, sin volver a
@@ -63,7 +106,7 @@ internal sealed class Notice : MonoBehaviour {
             return;
         }
 
-        Show(text, seconds);
+        Show(text, seconds, info: false);
     }
 
     /// <summary>
@@ -76,9 +119,6 @@ internal sealed class Notice : MonoBehaviour {
         }
 
         _lift = lift;
-        if (_instance != null) {
-            ((RectTransform) _instance._text.transform).anchoredPosition = new Vector2(-60f, BaseY + lift);
-        }
     }
 
     /// <summary>Quita el aviso si es ese texto (acabó la espera); si ya lo tapó otro, no lo toca.</summary>
@@ -95,15 +135,16 @@ internal sealed class Notice : MonoBehaviour {
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = 500;
         var scaler = root.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+        // El área sigue la zona de la cámara del juego (16:9), no la pantalla entera
+        var areaObject = new GameObject("Zona de juego", typeof(RectTransform));
+        areaObject.transform.SetParent(root.transform, false);
         var group = root.GetComponent<CanvasGroup>();
         group.interactable = false;
         group.blocksRaycasts = false;
 
         var textObject = new GameObject("Text", typeof(RectTransform), typeof(Text), typeof(Outline));
-        textObject.transform.SetParent(root.transform, false);
+        textObject.transform.SetParent(areaObject.transform, false);
         var rect = (RectTransform) textObject.transform;
         // Abajo a la derecha, donde el HUD del juego y el del compañero (arriba) no tienen nada
         rect.anchorMin = new Vector2(0.45f, 0f);
@@ -126,12 +167,46 @@ internal sealed class Notice : MonoBehaviour {
         _instance = root.AddComponent<Notice>();
         _instance._text = text;
         _instance._group = group;
+        _instance._scaler = scaler;
+        _instance._area = (RectTransform) areaObject.transform;
+    }
+
+    /// <summary>
+    /// Pone el aviso en su sitio: dentro de la zona de la cámara, por encima de las barras de jefe y, si hay una charla de un
+    /// compañero a la vista, por encima de su subtítulo para no pisarlo.
+    /// </summary>
+    private void Layout() {
+        CoopHudCanvas.FitToCamera(_scaler, _area, ref _viewport);
+        var lift = Mathf.Max(_lift, ConversationSubtitle.TopY > 0f ? ConversationSubtitle.TopY + 10f - BaseY : 0f);
+        var rect = (RectTransform) _text.transform;
+        var position = new Vector2(-60f, BaseY + lift);
+        if (rect.anchoredPosition != position) {
+            rect.anchoredPosition = position;
+        }
     }
 
     private void Update() {
         var now = Time.unscaledTime;
         if (now >= _until) {
-            gameObject.SetActive(false);
+            if (_queued == null) {
+                gameObject.SetActive(false);
+                return;
+            }
+
+            _group.alpha = 0f;
+            if (now >= _queuedAt) {
+                var text = _queued;
+                _queued = null;
+                Show(text, _queuedSeconds, info: false);
+            }
+
+            return;
+        }
+
+        Layout();
+        // Un aviso informativo espera (su tiempo sigue corriendo) mientras el HUD del juego está oculto
+        if (_info && CoopHudCanvas.GameHudHidden()) {
+            _group.alpha = 0f;
             return;
         }
 

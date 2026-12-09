@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace SilksongCoop.UI;
 
 /// <summary>
-/// Panel tipo subtítulo abajo en el centro de la pantalla, con el nombre de un compañero y la línea que está leyendo de su
+/// Panel tipo subtítulo abajo en el centro de la zona de juego, con el nombre de un compañero y la línea que está leyendo de su
 /// charla con un personaje. No bloquea nada: no recibe clics ni toca el movimiento. Aparece y desaparece con un fundido
 /// corto. Se crea una vez y se reutiliza (como en el coop de Hollow Knight).
 /// </summary>
@@ -16,7 +16,17 @@ internal sealed class ConversationSubtitle : MonoBehaviour {
     private Text _name;
     private Text _body;
     private CanvasGroup _group;
+    private CanvasScaler _scaler;
+    private RectTransform _area;
+    private RectTransform _panel;
+    private Rect _viewport;
     private bool _visible;
+
+    private const float BaseY = 200f;
+    private const float PanelHeight = 230f;
+
+    /// <summary>Borde de arriba del panel (en unidades de referencia) mientras se ve; 0 si no se ve. Los avisos se suben por encima.</summary>
+    public static float TopY => _instance != null && _instance._group.alpha > 0.01f ? _instance._panel.anchoredPosition.y + PanelHeight : 0f;
 
     /// <summary>Si el panel se ve (o está apareciendo).</summary>
     public static bool Visible => _instance != null && _instance._visible;
@@ -46,19 +56,20 @@ internal sealed class ConversationSubtitle : MonoBehaviour {
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = 505;
         var scaler = root.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920, 1080);
-        scaler.matchWidthOrHeight = 0.5f;
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+        // El área sigue la zona de la cámara del juego (16:9), no la pantalla entera
+        var areaObject = new GameObject("Zona de juego", typeof(RectTransform));
+        areaObject.transform.SetParent(root.transform, false);
 
         var background = new GameObject("Fondo", typeof(RectTransform), typeof(Image));
-        background.transform.SetParent(root.transform, false);
+        background.transform.SetParent(areaObject.transform, false);
         var backgroundRect = (RectTransform) background.transform;
         backgroundRect.anchorMin = new Vector2(0.5f, 0f);
         backgroundRect.anchorMax = new Vector2(0.5f, 0f);
         backgroundRect.pivot = new Vector2(0.5f, 0f);
-        // Por encima de los avisos de abajo a la derecha, para no taparse con ellos
-        backgroundRect.anchoredPosition = new Vector2(0f, 200f);
-        backgroundRect.sizeDelta = new Vector2(1100f, 230f);
+        // Por encima de las barras de jefe (el aviso, abajo a la derecha, se sube por encima de este panel)
+        backgroundRect.anchoredPosition = new Vector2(0f, BaseY);
+        backgroundRect.sizeDelta = new Vector2(1100f, PanelHeight);
         var image = background.GetComponent<Image>();
         image.color = new Color(0f, 0f, 0f, 0.55f);
         image.raycastTarget = false;
@@ -75,6 +86,9 @@ internal sealed class ConversationSubtitle : MonoBehaviour {
         _instance._name = name;
         _instance._body = body;
         _instance._group = root.GetComponent<CanvasGroup>();
+        _instance._scaler = scaler;
+        _instance._area = (RectTransform) areaObject.transform;
+        _instance._panel = backgroundRect;
         _instance._group.alpha = 0f;
         _instance._group.blocksRaycasts = false;
         _instance._group.interactable = false;
@@ -102,7 +116,15 @@ internal sealed class ConversationSubtitle : MonoBehaviour {
     }
 
     private void Update() {
-        var target = _visible ? 1f : 0f;
+        CoopHudCanvas.FitToCamera(_scaler, _area, ref _viewport);
+        // Sobre las barras de jefe: su borde de arriba es el aviso levantado menos el hueco que se les deja
+        var y = Mathf.Max(BaseY, Notice.Lift > 0f ? Notice.Lift + 25f : 0f);
+        if (!Mathf.Approximately(_panel.anchoredPosition.y, y)) {
+            _panel.anchoredPosition = new Vector2(0f, y);
+        }
+
+        // Como el resto del HUD del mod, se esconde con el del juego (mapa, inventario, cinemáticas)
+        var target = _visible && !CoopHudCanvas.GameHudHidden() ? 1f : 0f;
         _group.alpha = Mathf.MoveTowards(_group.alpha, target, Time.unscaledDeltaTime * FadeSpeed);
     }
 }

@@ -341,6 +341,8 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         element.preferredHeight = menu ? LeftButtonHeight : 84;
         if (width > 0) {
             element.preferredWidth = width;
+            // De ancho fijo: en alemán, ruso o francés el texto es más largo y se salía; así se encoge hasta caber
+            ShrinkToFit(buttonObject.GetComponentInChildren<Text>(true));
         }
 
         if (alignLeft) {
@@ -352,6 +354,19 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         }
 
         return button;
+    }
+
+    /// <summary>Que el texto se encoja (hasta el 60 % de su tamaño) en vez de salirse de su caja, que es de ancho fijo.</summary>
+    private static void ShrinkToFit(Text label) {
+        if (label == null) {
+            return;
+        }
+
+        label.horizontalOverflow = HorizontalWrapMode.Wrap;
+        label.verticalOverflow = VerticalWrapMode.Truncate;
+        label.resizeTextForBestFit = true;
+        label.resizeTextMaxSize = label.fontSize;
+        label.resizeTextMinSize = Mathf.Max(10, Mathf.RoundToInt(label.fontSize * 0.6f));
     }
 
     /// <summary>
@@ -479,7 +494,7 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         text.color = new Color(1f, 1f, 1f, 0.92f);
         text.text = subtitle;
         text.raycastTarget = false;
-        text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        ShrinkToFit(text);
         return button;
     }
 

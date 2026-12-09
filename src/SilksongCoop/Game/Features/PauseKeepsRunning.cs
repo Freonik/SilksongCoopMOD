@@ -47,10 +47,19 @@ internal static class PauseKeepsRunning {
     /// <summary>Si ahora la pausa no para el juego (hay partida coop y el anfitrión no lo cambió).</summary>
     public static bool Active => CoopRunner.Instance?.Session != null && !HostSettings.PauseStops;
 
+    /// <summary>La partida en la que ya se avisó de que la pausa no para el juego (el aviso sale una vez por partida).</summary>
+    private static object _warnedSession;
+
     private static void SetPausedPostfix(bool value) {
         try {
             if (value && Active) {
                 TimeManager.TimeScale = 1f;
+                var session = CoopRunner.Instance?.Session;
+                if (!ReferenceEquals(_warnedSession, session)) {
+                    _warnedSession = session;
+                    UI.Notice.Show(UI.Lang.T("En coop la pausa no detiene el juego: tu Hornet sigue en el mundo",
+                        "In co-op, pausing does not stop the game: your Hornet stays in the world"), 7f);
+                }
             } else if (!value) {
                 UI.SessionMenu.OnUnpaused();
             }

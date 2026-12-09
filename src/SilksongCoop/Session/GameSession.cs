@@ -11,6 +11,12 @@ public sealed class SessionPlayer {
     public ushort Id { get; internal set; }
     public string Name { get; internal set; } = string.Empty;
 
+    /// <summary>
+    /// El nombre que el jugador pidió al entrar (el host le pone un número si ya había otro igual: «Hornet 2»). Es el que se
+    /// guarda al expulsarlo, porque al volver a entrar pedirá ese mismo nombre y no el numerado.
+    /// </summary>
+    internal string RequestedName = string.Empty;
+
     /// <summary>Sala en la que está (vacía si aún no se sabe).</summary>
     public string Scene { get; internal set; } = string.Empty;
 
@@ -189,6 +195,7 @@ public sealed class GameSession : INetListener, IDisposable {
         _localName = localName;
         _version = version;
         _log = log;
+        MaxPlayers = maxPlayers;
         _server = new NetServer(transport, this, roomCode, maxPlayers - 1, firstId: HostPlayerId + 1) {
             Approve = ApproveConnection
         };
@@ -300,7 +307,7 @@ public sealed class GameSession : INetListener, IDisposable {
         }
 
         lock (_kickedLock) {
-            _kicked.Add(player.Name);
+            _kicked.Add(string.IsNullOrEmpty(player.RequestedName) ? player.Name : player.RequestedName);
             var address = RemoteAddressKey(player.Connection);
             if (address != null) {
                 _kickedAddresses.Add(address);
@@ -763,6 +770,12 @@ public sealed class GameSession : INetListener, IDisposable {
     // Eventos de la red
     // =====================================================================================================
 
+    /// <summary>
+    /// Cuántos jugadores caben en la partida (el host la abrió con ese tope). El invitado lo sabe por la bienvenida; hasta que
+    /// llega, 4 (el tope de siempre).
+    /// </summary>
+    public int MaxPlayers { get; private set; } = 4;
+
     /// <summary>Largo máximo de un nombre de jugador.</summary>
     public const int MaxNameLength = 24;
 
@@ -787,9 +800,55 @@ public sealed class GameSession : INetListener, IDisposable {
         return result.Length > 0 ? result : "?";
     }
 
+    /// <summary>
+    /// Nombre que se le da a quien entra: el que pidió, o con un número («Hornet 2», «Hornet 3») si otro jugador ya lo lleva,
+    /// para distinguirlos en la lista y en los avisos (por defecto todos se llaman igual). Cabe en <see cref="MaxNameLength"/>.
+    /// <para>Una reconexión no cuenta como otro jugador: si la conexión vieja es de la misma dirección (no de bucle local) y
+    /// pidió el mismo nombre, se ignora, y quien vuelve recupera su nombre en vez de salir como «Hornet 2» mientras la vieja
+    /// se corta. Sale el mismo nombre un rato, como antes; sin esto se quedaba con el número toda la partida.</para>
+    /// </summary>
+    internal string UniqueName(string requested, NetConnection joining) {
+        var address = RemoteAddressKey(joining);
+        bool Taken(string name) {
+            foreach (var other in _players.Values) {
+                if (!string.Equals(other.Name, name, StringComparison.OrdinalIgnoreCase)) {
+                    continue;
+                }
+
+                var sameReturning = address != null && other.Connection != null && RemoteAddressKey(other.Connection) == address &&
+                                    string.Equals(other.RequestedName, requested, StringComparison.OrdinalIgnoreCase);
+                if (!sameReturning) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if (!Taken(requested)) {
+            return requested;
+        }
+
+        for (var n = 2; n < 100; n++) {
+            var suffix = " " + n;
+            var stem = requested.Length + suffix.Length > MaxNameLength
+                ? requested.Substring(0, MaxNameLength - suffix.Length).TrimEnd()
+                : requested;
+            var candidate = stem + suffix;
+            if (!Taken(candidate)) {
+                return candidate;
+            }
+        }
+
+        return requested;
+    }
+
     void INetListener.OnConnected(NetConnection connection) {
         if (_server != null) {
-            var player = new SessionPlayer { Id = connection.Id, Name = CleanName(connection.Name), Connection = connection };
+            var requested = CleanName(connection.Name);
+            var player = new SessionPlayer {
+                Id = connection.Id, Name = UniqueName(requested, connection), RequestedName = requested, Connection = connection
+            };
             connection.UserData = player;
 
             // Bienvenida: su id y quién está ya, con sus salas y dueños
@@ -808,6 +867,9 @@ public sealed class GameSession : INetListener, IDisposable {
                 welcome.WriteByte(Convert.ToByte(PresenceGroup.Substring(i * 2, 2), 16));
             }
 
+            // Y su nombre ya con el número, que no es el que pidió (el invitado de formato anterior no lo lee)
+            welcome.WriteString(player.Name);
+            welcome.WriteByte((byte) Math.Min(MaxPlayers, 255));
             connection.EndMessage();
             foreach (var pair in _sceneOwners) {
                 var owner = connection.BeginReliable();
@@ -1020,7 +1082,7 @@ public sealed class GameSession : INetListener, IDisposable {
                 };
                 for (var i = 0; i < count; i++) {
                     var player = new SessionPlayer {
-                        Id = reader.ReadUShort(), Name = CleanName(reader.ReadString(64)), Scene = reader.ReadString(128)
+                        Id = reader.ReadUShort(), Name = CleanName(reader.ReadString(128)), Scene = reader.ReadString(128)
                     };
                     _players[player.Id] = player;
                 }
@@ -1029,6 +1091,17 @@ public sealed class GameSession : INetListener, IDisposable {
                     var groupBytes = new byte[PresenceGroupBytes];
                     reader.ReadBytes(groupBytes, 0, PresenceGroupBytes);
                     PresenceGroup = ToHex(groupBytes);
+                    // Mi nombre tal como lo puso el host (con número si había otro igual)
+                    if (reader.Remaining > 0) {
+                        _players[LocalId].Name = CleanName(reader.ReadString(128));
+                    }
+
+                    if (reader.Remaining > 0) {
+                        var max = reader.ReadByte();
+                        if (max >= 2) {
+                            MaxPlayers = max;
+                        }
+                    }
                 }
 
                 IsActive = true;
@@ -1047,7 +1120,7 @@ public sealed class GameSession : INetListener, IDisposable {
                 break;
             }
             case MessageType.PlayerJoined: {
-                var player = new SessionPlayer { Id = reader.ReadUShort(), Name = CleanName(reader.ReadString(64)) };
+                var player = new SessionPlayer { Id = reader.ReadUShort(), Name = CleanName(reader.ReadString(128)) };
                 _players[player.Id] = player;
                 PlayerJoined?.Invoke(player);
                 break;

@@ -153,7 +153,7 @@
   "{0} is waiting for you for a fight": "{0}님이 전투를 위해 당신을 기다리고 있습니다",
   "{0} is waiting for you for a scene": "{0}님이 장면을 위해 당신을 기다리고 있습니다",
   "None": "없음",
-  "Co-op ({0}/4)": "협동 ({0}/4)",
+  "Co-op ({0}/{1})": "협동 ({0}/{1})",
   "{0} travelled to {1}": "{0}님이 {1}(으)로 이동했습니다",
   "{0} is travelling to {1}. To go too: pause → Partners → \"Travel too\"": "{0}님이 {1}(으)로 이동 중입니다. 함께 가려면: 일시정지 → 파트너 → “함께 이동”",
   "That trip is no longer available": "그 이동은 더 이상 불가능합니다",
@@ -519,5 +519,8 @@
   "Reconnecting to the host (attempt {0} of {1})... Esc to cancel": "호스트에 다시 연결하는 중 (시도 {0}/{1})... 취소하려면 Esc",
   "Couldn't reconnect to the host": "호스트에 다시 연결하지 못했습니다",
   "Reconnected to the host": "호스트에 다시 연결되었습니다",
-  "Reconnection cancelled": "재연결이 취소되었습니다"
+  "Reconnection cancelled": "재연결이 취소되었습니다",
+  "In co-op, pausing does not stop the game: your Hornet stays in the world": "협동 모드에서는 일시정지해도 게임이 멈추지 않습니다: 당신의 호넷은 월드에 남아 있습니다",
+  "Silksong Co-op is off: this game version has not been checked yet. Look for a newer version of the mod.": "실크송 협동이 꺼졌습니다: 이 게임 버전은 아직 확인되지 않았습니다. 새 버전의 모드를 찾아 보세요.",
+  "Pausing does not stop the game": "일시정지해도 게임이 멈추지 않습니다"
 }

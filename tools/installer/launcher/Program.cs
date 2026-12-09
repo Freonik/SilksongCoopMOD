@@ -248,9 +248,9 @@ internal sealed class ConsoleRun {
                 installer.Install(game);
                 _console.Plain(string.Empty);
                 _console.Write(LogKind.Ok, L("Instalación completa.", "Installation complete."));
-                _console.Plain(L("Abre Hollow Knight: Silksong desde Steam: en el menú principal aparece \"Multijugador\".",
-                    "Open Hollow Knight: Silksong from Steam: \"Multiplayer\" appears in the main menu."));
-                _console.Plain(L("Cómo hostear, unirse y abrir el puerto: LEEME.txt.", "How to host, join and open the port: README.txt."));
+                _console.Plain(L("Abre Hollow Knight: Silksong como siempre: en el menú principal aparece \"Multijugador\".",
+                    "Start Hollow Knight: Silksong as usual: \"Multiplayer\" appears in the main menu."));
+                _console.Plain(L("Cómo hostear y unirse (por Steam, en casa o por internet): LEEME.txt.", "How to host and join (through Steam, at home or over the internet): README.txt."));
                 return 0;
             }
 

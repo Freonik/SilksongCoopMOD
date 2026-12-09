@@ -12,7 +12,7 @@ body:
     attributes:
       label: Versión del mod / Mod version
       description: Sale en la primera línea de SilksongCoop.log y en el nombre del zip. / Shown in the first line of SilksongCoop.log and in the zip name.
-      placeholder: "0.1.0"
+      placeholder: "ej. 0.54.0 / e.g. 0.54.0"
     validations:
       required: true
   - type: dropdown
@@ -54,7 +54,13 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: SilksongCoop.log y capturas / SilksongCoop.log and screenshots
+      label: Registro limpio y capturas / Clean log and screenshots
       description: |
-        Arrastra aquí tu SilksongCoop.log (<carpeta del juego>\BepInEx\SilksongCoop.log) y capturas de los dos PCs si
-        puedes. / Drag your SilksongCoop.log (<game folder>\BepInEx\SilksongCoop.log) and screenshots from both PCs here.
+        Usa la copia limpia, no el SilksongCoop.log original: en el juego, Multijugador > Reportar un problema prepara una
+        copia sin tu carpeta de usuario, tu nombre de usuario ni el del PC, IP, ID de Steam ni códigos de partida, y abre la
+        carpeta donde queda (<carpeta de datos del juego>\SilksongCoop\BugReport\SilksongCoop.log). Arrástrala aquí, con
+        capturas de los dos PCs si puedes. Si el juego no abre, el original está en <carpeta del juego>\BepInEx\SilksongCoop.log.
+        / Use the clean copy, not the original SilksongCoop.log: in the game, Multiplayer > Report a problem prepares a copy
+        without your user folder, your user or PC name, IPs, Steam IDs or room codes, and opens the folder where it is
+        (<game data folder>\SilksongCoop\BugReport\SilksongCoop.log). Drag it here, with screenshots from both PCs if you
+        can. If the game doesn't start, the original is at <game folder>\BepInEx\SilksongCoop.log.

@@ -153,7 +153,7 @@
  "{0} is waiting for you for a fight": "{0} t'attend pour un combat",
  "{0} is waiting for you for a scene": "{0} t'attend pour une scène",
  "None": "Aucun",
- "Co-op ({0}/4)": "Coop ({0}/4)",
+ "Co-op ({0}/{1})": "Coop ({0}/{1})",
  "{0} travelled to {1}": "{0} a voyagé vers {1}",
  "{0} is travelling to {1}. To go too: pause → Partners → \"Travel too\"": "{0} voyage vers {1}. Pour y aller aussi : pause → Partenaires → «Voyager aussi»",
  "That trip is no longer available": "Ce voyage n'est plus disponible",
@@ -519,5 +519,8 @@
  "Reconnecting to the host (attempt {0} of {1})... Esc to cancel": "Reconnexion à l'hôte (essai {0} sur {1})... Échap pour annuler",
  "Couldn't reconnect to the host": "Impossible de se reconnecter à l'hôte",
  "Reconnected to the host": "Reconnecté à l'hôte",
- "Reconnection cancelled": "Reconnexion annulée"
+ "Reconnection cancelled": "Reconnexion annulée",
+ "In co-op, pausing does not stop the game: your Hornet stays in the world": "En coop, la pause n'arrête pas le jeu : ta Hornet reste dans le monde",
+ "Silksong Co-op is off: this game version has not been checked yet. Look for a newer version of the mod.": "Le coop de Silksong est désactivé : cette version du jeu n'a pas encore été vérifiée. Cherche une nouvelle version du mod.",
+ "Pausing does not stop the game": "La pause n'arrête pas le jeu"
 }

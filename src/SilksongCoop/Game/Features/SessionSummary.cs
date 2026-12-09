@@ -70,7 +70,9 @@ internal sealed class SessionSummary {
                  $"rosarios={_rosaries}, caídas={_downs}, muertes={_deaths}");
         // Solo si se jugó algo: al fallar la conexión no hay nada que resumir
         if (minutes > 0 || bosses > 0 || _rosaries > 0) {
-            Notice.Info(Last, 12f);
+            // Siempre se ve (no depende del ajuste de avisos) y espera al aviso de que se cerró la partida, que se muestra a la
+            // vez: antes lo tapaba y no se leía
+            Notice.Later(Last, 12f);
         }
 
         _session = null;

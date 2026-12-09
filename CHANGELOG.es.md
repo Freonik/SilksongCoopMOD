@@ -2,6 +2,26 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.54.0)
+
+- **La primera vez que pausas en una partida coop, un aviso dice que el juego no se detiene**: tu Hornet sigue en el
+  mundo. El panel Multijugador del invitado también lo dice al pie. Si el anfitrión activó «La pausa para el juego», no
+  sale ninguno.
+- **Si el mod se apagó solo** porque la versión del juego aún no está comprobada, ahora lo dice el título.
+- **Los nombres repetidos llevan un número:** si dos jugadores se llaman «Hornet», el que entra después es «Hornet 2».
+- Los avisos y subtítulos del mod quedan dentro de la imagen del juego en ventanas que no son 16:9, y los informativos
+  esperan mientras el mapa, el inventario o una cinemática esconden el HUD. Un aviso y el subtítulo de un compañero ya no
+  se pisan.
+- El resumen de la partida sale siempre al salir, después del aviso de desconexión, aunque los avisos estén apagados.
+- La sala de espera dice que la partida empezó solo cuando el mundo cargó de verdad.
+- Los botones de ancho fijo encogen el texto en vez de salirse (alemán, ruso, francés).
+- La presencia de Steam muestra el tope real de jugadores de la partida.
+- Los nombres en chino, japonés o coreano cerca del largo máximo ya no impiden unirse.
+- El instalador ya no dice que abras el juego desde Steam y avisa si hay otro mod cooperativo (SSMP, SilklessCoop). El
+  README y las guías del instalador ya no proponen abrir puertos: por internet, Steam o un programa de red local virtual.
+  El README explica la búsqueda de versiones y cómo apagarla, añade «lag» y «otros mods coop» a la tabla de problemas y
+  escribe la fecha del DLC sin ambigüedad. La plantilla de issues pide la copia limpia del registro.
+
 ## Sin publicar (0.53.0)
 
 - **Reconexión automática:** si un invitado pierde la conexión con el anfitrión por un corte de red, el juego vuelve al

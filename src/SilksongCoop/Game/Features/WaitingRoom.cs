@@ -37,6 +37,9 @@ internal sealed class WaitingRoom {
     private readonly RoomFrame.State _scratch = new();
     private bool _started;
 
+    /// <summary>Si ya se avisó a todos de que el mundo cargó y empezó (ver <see cref="Update"/>).</summary>
+    private bool _announcedStarted;
+
     static WaitingRoom() {
         MessageRoutes.Register(ReadyMessage, Route.Server, reliable: true);
         MessageRoutes.Register(StateMessage, Route.Everyone, reliable: true);
@@ -117,10 +120,9 @@ internal sealed class WaitingRoom {
         }
 
         _started = true;
-        Broadcast();
+        _announcedStarted = false;
         if (!CoopSaves.Start(world)) {
             _started = false;
-            Broadcast();
             return Lang.T("No se pudo cargar el mundo", "Couldn't load the world");
         }
 
@@ -128,6 +130,18 @@ internal sealed class WaitingRoom {
         // Desde aquí el mundo activo lleva los ajustes
         PendingWorld = null;
         return null;
+    }
+
+    /// <summary>
+    /// Cada frame: cuando el mundo que el anfitrión mandó cargar ya cargó, se avisa a todos de que empezó. Antes se avisaba al
+    /// pulsar «Empezar», y si el mundo no llegaba a cargar los invitados habían leído «empezó» sin que pasara.
+    /// </summary>
+    public void Update() {
+        if (_started && !_announcedStarted && _session != null && _session.IsHost && Coop.InWorld && CoopSaves.WorldEntered) {
+            _announcedStarted = true;
+            Log.Info("Sala de espera: el mundo cargó, se avisa de que empezó");
+            Broadcast();
+        }
     }
 
     /// <summary>Cuántos invitados dijeron que están listos.</summary>
@@ -199,7 +213,8 @@ internal sealed class WaitingRoom {
 
     /// <summary>Arma la sala con los jugadores de ahora, sus «listo» y si ya empezó.</summary>
     private void Build(RoomFrame.State state) {
-        state.Started = _started || Coop.InWorld;
+        // «Empezó» solo cuando el mundo cargó de verdad: pedir abrirlo no basta, puede fallar al cargar
+        state.Started = Coop.InWorld && CoopSaves.WorldEntered;
         state.World = (PendingWorld ?? CoopSaves.ActiveWorld)?.Name ?? string.Empty;
         state.Entries.Clear();
         var ordered = new List<SessionPlayer>(_session.Players);

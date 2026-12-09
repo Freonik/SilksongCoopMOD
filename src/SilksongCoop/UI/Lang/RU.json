@@ -153,7 +153,7 @@
  "{0} is waiting for you for a fight": "{0} ждёт тебя для боя",
  "{0} is waiting for you for a scene": "{0} ждёт тебя для сцены",
  "None": "Нет",
- "Co-op ({0}/4)": "Коопер. ({0}/4)",
+ "Co-op ({0}/{1})": "Коопер. ({0}/{1})",
  "{0} travelled to {1}": "{0} отправился в {1}",
  "{0} is travelling to {1}. To go too: pause → Partners → \"Travel too\"": "{0} отправляется в {1}. Чтобы пойти тоже: пауза → Напарники → «Идти вместе»",
  "That trip is no longer available": "Это путешествие больше недоступно",
@@ -519,5 +519,8 @@
  "Reconnecting to the host (attempt {0} of {1})... Esc to cancel": "Повторное подключение к хосту (попытка {0} из {1})... Esc — отмена",
  "Couldn't reconnect to the host": "Не удалось снова подключиться к хосту",
  "Reconnected to the host": "Подключение к хосту восстановлено",
- "Reconnection cancelled": "Повторное подключение отменено"
+ "Reconnection cancelled": "Повторное подключение отменено",
+ "In co-op, pausing does not stop the game: your Hornet stays in the world": "В кооперативе пауза не останавливает игру: твоя Хорнет остаётся в мире",
+ "Silksong Co-op is off: this game version has not been checked yet. Look for a newer version of the mod.": "Кооператив Silksong выключен: эта версия игры ещё не проверена. Поищи новую версию мода.",
+ "Pausing does not stop the game": "Пауза не останавливает игру"
 }

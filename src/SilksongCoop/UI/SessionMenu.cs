@@ -109,6 +109,7 @@ internal sealed class SessionMenu : GameStyledMenu {
     private GameObject _codeButtons;
     private MenuButton _showCode;
     private Text _playersTitle;
+    private Text _pauseNote;
     private Text _players;
     private GameObject _pagesRow;
     private MenuButton _leave;
@@ -527,6 +528,11 @@ internal sealed class SessionMenu : GameStyledMenu {
         AddButton(pages, Lang.T("Ajustes de la partida", "Game settings"), () => ShowPage(SettingsPage));
         AddButton(main, Lang.T("Reportar un problema", "Report a problem"), () => ShowReportPage(ReportPage));
         _leave = AddButton(main, Lang.T("Cerrar partida", "Close game"), OnLeaveButton);
+        // Una nota corta al pie: la pausa no para el juego (solo si el anfitrión no lo cambió; ver Refresh)
+        _pauseNote = AddText(main, Lang.T("La pausa no detiene el juego", "Pausing does not stop the game"), InfoSize);
+        _pauseNote.fontSize = 24;
+        _pauseNote.color = new Color(1f, 1f, 1f, 0.6f);
+        _pauseNote.GetComponent<LayoutElement>().preferredHeight = 30f;
 
         var leave = NewPage(LeavePage, menu: true);
         _leaveQuestion = AddText(leave, string.Empty, HeadingSize, title: true);
@@ -837,6 +843,9 @@ internal sealed class SessionMenu : GameStyledMenu {
 
         _playersTitle.gameObject.SetActive(true);
         _pagesRow.SetActive(true);
+        // Solo en el invitado: en el anfitrión, con el código y su fila, una línea más no cabe y Unity deja sin alto los textos
+        // de arriba (y él es quien elige ese ajuste en «Ajustes de la partida»; el aviso de la primera pausa le llega igual)
+        _pauseNote.gameObject.SetActive(PauseKeepsRunning.Active && !session.IsHost);
         var world = CoopSaves.ActiveWorld;
         _header.text = session.IsHost
             ? world != null ? Lang.F("Mundo «{0}»", "World \"{0}\"", world.Name) : Lang.T("Partida abierta", "Game open")

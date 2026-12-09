@@ -2,6 +2,24 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.54.0)
+
+- **The first time you pause in a co-op game, a notice says the game doesn't stop**: your Hornet stays in the world. The
+  guest's Multiplayer panel also says it at the bottom. If the host turned on "Pause stops the game", neither appears.
+- **If the mod turned itself off** because the game version isn't checked yet, the title screen now says so.
+- **Repeated names get a number:** if two players are called "Hornet", the one who joins later is "Hornet 2".
+- The mod's notices and subtitles stay inside the game image in windows that aren't 16:9, and the informative ones wait
+  while the map, the inventory or a cutscene hides the HUD. A notice and a partner's subtitle no longer overlap.
+- The session summary always shows when you leave, after the disconnection notice, even with notices turned off.
+- The waiting room says the game started only once the world has really loaded.
+- Fixed-width buttons shrink their text instead of spilling out (German, Russian, French).
+- Steam's rich presence shows the game's real player limit.
+- Names in Chinese, Japanese or Korean close to the maximum length no longer break joining.
+- The installer no longer says to open the game from Steam, and warns if another co-op mod (SSMP, SilklessCoop) is
+  installed. The README and the installer guides no longer suggest forwarding ports: over the internet, use Steam or a
+  virtual LAN program. The README explains the update check and how to turn it off, adds "lag" and "other co-op mods" to
+  the troubleshooting table, and writes the DLC date unambiguously. The issue template asks for the clean log copy.
+
 ## Unreleased (0.53.0)
 
 - **Automatic reconnection:** if a guest loses the connection to the host because of a network cut, the game goes back

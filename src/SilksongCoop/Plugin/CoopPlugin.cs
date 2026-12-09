@@ -18,7 +18,7 @@ public sealed class CoopPlugin : BaseUnityPlugin {
     public const string ModName = "SilksongCoop";
 
     /// <summary>Versión del mod; va a la par con <c>Version</c> del .csproj.</summary>
-    public const string ModVersion = "0.53.0";
+    public const string ModVersion = "0.54.0";
 
     /// <summary>Si el mod está activo (versión del juego comprobada y sin errores al arrancar).</summary>
     public static bool Active { get; private set; }
@@ -57,6 +57,8 @@ public sealed class CoopPlugin : BaseUnityPlugin {
         if (build == null) {
             Log.Warn("Esta versión del juego no está comprobada: el mod se apaga y el juego sigue normal. " +
                      "Busca una versión del mod para ella.");
+            // Con el mod apagado «Multijugador» no aparece: un texto en el menú principal dice por qué
+            UI.DisabledNotice.Create(gameObject);
             return;
         }
 

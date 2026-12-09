@@ -98,8 +98,8 @@ files from the game folder.
 
 Which address to give:
   - Same home (same network or wifi): the IP shown in Pause > Multiplayer (usually 192.168.x.x).
-  - Over the internet: your public IP. Search "what is my IP" in a browser. You also have to open
-    the port (section 5).
+  - Over the internet: Steam is the easiest. By IP, use a virtual LAN program (section 5) and give
+    the IP that program assigns you.
 
 
 4. JOIN A WORLD (the guest)
@@ -119,27 +119,20 @@ Your character is saved in the host's world, on their PC. If you join that world
 back.
 
 
-5. PLAYING OVER THE INTERNET BY IP: OPEN THE UDP PORT (host only)
------------------------------------------------------------------
+5. PLAYING OVER THE INTERNET BY IP (without Steam)
+--------------------------------------------------
 
-Not needed through Steam: this section is only for those who join by IP.
+Nothing is needed through Steam: this section is only for those who join by IP.
 
-The game uses port 26960 over UDP.
+Don't forward ports on your router: it exposes your PC to the internet. Instead, both install the
+same virtual LAN program, such as Radmin VPN, ZeroTier or Tailscale, and join the same network in
+it. The guest joins with the IP that program gives the host.
 
-  a) Windows firewall: the first time you host, Windows may ask whether the game can use the
-     network. Tick "Private networks" and "Public networks" and click "Allow".
-  b) Router: open the router's settings (the address, user and password are usually on a label
-     on the router) and look for "Port forwarding", "NAT" or
-     "Virtual server". Create a rule:
-       - Protocol: UDP
-       - External and internal port: 26960
-       - Device IP: your PC's local IP (the one in Pause > Multiplayer, 192.168.x.x)
-     Save the changes.
+The first time you host, Windows may ask whether the game can use the network: tick
+"Private networks" and "Public networks" (virtual LAN programs usually show up as public) and
+click "Allow".
 
-If you can't change the router (or your provider doesn't allow it), use a virtual LAN program such
-as Radmin VPN, ZeroTier or Tailscale: the guest joins with the IP the program gives the host.
-
-On the same network (same home) nothing needs to be opened.
+On the same network (same home) none of this is needed.
 
 
 6. WHERE WORLDS AND SETTINGS ARE SAVED
@@ -189,7 +182,8 @@ Installed Files > Verify integrity of game files.
   - "Multiplayer" doesn't appear in the menu: check the game is version 1.0.30000 and install
     again. The mod's log says whether it turned itself off because of the game version.
   - The guest can't connect: check the address, port and code; that both have the same mod
-    version; and, over the internet, that the host opened the UDP port (section 5).
+    version; and, over the internet, that both are on the same virtual LAN (section 5) or join
+    through Steam.
   - If Steam updates the game to another version, the mod turns itself off until a mod version
     for the new one is out (the game keeps running normally).
 

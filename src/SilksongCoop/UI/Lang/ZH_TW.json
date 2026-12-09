@@ -153,7 +153,7 @@
   "{0} is waiting for you for a fight": "{0} 正在等你一起戰鬥",
   "{0} is waiting for you for a scene": "{0} 正在等你一起觀看場景",
   "None": "無",
-  "Co-op ({0}/4)": "合作（{0}/4）",
+  "Co-op ({0}/{1})": "合作（{0}/{1}）",
   "{0} travelled to {1}": "{0} 前往了 {1}",
   "{0} is travelling to {1}. To go too: pause → Partners → \"Travel too\"": "{0} 正前往 {1}。想一起去：暫停 → 同伴 → 「一起前往」",
   "That trip is no longer available": "該行程已不可用",
@@ -519,5 +519,8 @@
   "Reconnecting to the host (attempt {0} of {1})... Esc to cancel": "正在重新連線主機(第 {0} 次,共 {1} 次)... 按 Esc 取消",
   "Couldn't reconnect to the host": "無法重新連線主機",
   "Reconnected to the host": "已重新連線主機",
-  "Reconnection cancelled": "已取消重新連線"
+  "Reconnection cancelled": "已取消重新連線",
+ "In co-op, pausing does not stop the game: your Hornet stays in the world": "合作模式下暫停不會停止遊戲：你的大黃蜂仍留在世界中",
+ "Silksong Co-op is off: this game version has not been checked yet. Look for a newer version of the mod.": "絲之歌合作已關閉：此遊戲版本尚未經過驗證。請尋找新版本的模組。",
+ "Pausing does not stop the game": "暫停不會停止遊戲"
 }

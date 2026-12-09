@@ -5,7 +5,7 @@
 **Co-op mod for Hollow Knight: Silksong: play the whole world with your friends, on your local network or over the
 internet.**
 
-![Version](https://img.shields.io/badge/version-0.53.0-7fb2ff)
+![Version](https://img.shields.io/badge/version-0.54.0-7fb2ff)
 ![Status](https://img.shields.io/badge/status-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
 ![Platform](https://img.shields.io/badge/platform-Windows-2f5fb3)
@@ -59,6 +59,10 @@ enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.
   only invited players) or by **IP** (local network or internet) with a game code. Everything is encrypted and goes
   directly between the PCs, with no servers of our own. *Recent games* keeps the last ones to rejoin in one click. If a guest's connection drops, the game
   reconnects on its own.
+- **Update check**: when the game opens, the mod asks GitHub for the list of public releases to tell you if there is a
+  newer version (it only notifies, it never downloads anything, and it sends nothing about you). To turn it off:
+  *Multiplayer › Check for updates: No*, or `CheckForUpdates` set to `false` in
+  `<game folder>\BepInEx\SilksongCoop.settings.json`.
 - **Everyone has their own Hornet**: their tools, crests, silk skills, rosaries, masks and spools. You see and hear
   your partner exactly as on their screen: every animation, effect and sound.
 - **The host's world is everyone's**: levers, doors, shortcuts, lifts, benches, locks (everyone pays their own key),
@@ -107,7 +111,7 @@ enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.
 - A boss attacks the player whose PC moves it. It switches player by turns, only between two attacks.
 - Your partner and the enemies another PC moves are drawn a few hundredths of a second in the past so they move
   smoothly.
-- The free DLC *Sea of Sorrow* (12/11/2026) will change the game: until there's a mod version for it, the mod will turn
+- The free DLC *Sea of Sorrow* (December 11, 2026) will change the game: until there's a mod version for it, the mod will turn
   itself off and the game will run normally.
 
 ---
@@ -160,8 +164,8 @@ package's `README.txt` explains it step by step.
 3. **Guest by IP**: main menu › *Multiplayer* › *Join a game*, with the address, port and code (*Paste address and
    code* pastes them in one go). Next time, from *Recent games*. You enter the waiting room: press *I'm ready* and
    wait for the host to start.
-4. **Over the internet by IP**: the host forwards **UDP port 26960** on their router (or you use a gaming VPN such as
-   Radmin VPN, ZeroTier or Tailscale). Through Steam or at home nothing needs to be opened.
+4. **Over the internet by IP**: both use the same virtual LAN program (Radmin VPN, ZeroTier or Tailscale) and the guest
+   joins with the IP it gives the host. Don't forward ports on your router. Through Steam or at home nothing is needed.
 
 ## Cloak color and skins
 
@@ -202,9 +206,11 @@ If you already have Patchwork installed (`BepInEx\plugins\Patchwork`), its sheet
 | What happens | What to do |
 |---|---|
 | **Multiplayer** doesn't show up in the menu | Check that the game is version 1.0.30000 and reinstall. If it still doesn't show up, report it on Discord with your `SilksongCoop.log`. |
-| The guest can't join | Both need **the same version** of the mod. By IP: address, port and code typed correctly and, over the internet, UDP port 26960 forwarded on the host's router (or Steam, which needs nothing). |
+| The guest can't join | Both need **the same version** of the mod. By IP: address, port and code typed correctly and, over the internet, both on the same virtual LAN program (or Steam, which needs nothing). |
 | The connection drops | VPNs and weak Wi-Fi often drop; try a cable or Steam. Both logs say when the connection stopped arriving and why. |
 | Something differs between PCs (an enemy, a door, an item) | The mod compares the games every few seconds and corrects them with the host's. If it keeps happening, send both logs. |
+| Lag or stutter | Wi-Fi and VPNs are the usual cause: try a cable, or Steam. Close whatever uses a lot of CPU or graphics card (other games, recording, a browser playing video). `SilksongCoop.log` notes the ping and the stutters ("The game was stopped…", "The mod took … ms"): send it if it keeps happening. |
+| Another co-op mod (SSMP, SilklessCoop) is in the same folder | They can clash with this one. Remove it from `BepInEx\plugins` (the installer warns you if it finds one), or keep only one co-op mod installed. |
 | You're stuck | *Pause › Multiplayer › Unstuck* (or *Go to them* to go to a partner). |
 | Steam updated the game | With another game version the mod turns itself off and the game runs normally. Wait for the mod version for the new one. |
 | The antivirus deletes the installer | It's a false positive: the installer is open source and each release comes with the SHA-256 to check the zip. |

@@ -1343,6 +1343,12 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         try {
+            Room.Update();
+        } catch (Exception e) {
+            Log.Error("La sala de espera", e);
+        }
+
+        try {
             var probe13 = FrameCost.Now;
             Talk.Update();
             FrameCost.Probe("Talk.Update", probe13);

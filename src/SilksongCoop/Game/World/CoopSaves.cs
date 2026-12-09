@@ -314,6 +314,9 @@ internal static class CoopSaves {
     /// <summary>Si ya se llegó a jugar en el mundo activo (antes de eso el juego aún está en estado de menú).</summary>
     private static bool _enteredGame;
 
+    /// <summary>Si el mundo activo ya cargó de verdad y se está jugando (no basta con haber pedido abrirlo).</summary>
+    public static bool WorldEntered => _enteredGame;
+
     /// <summary>Cuándo se pidió abrir el mundo activo: si el juego sigue en el menú mucho después, no llegó a cargar.</summary>
     private static float _worldStartedAt;
 

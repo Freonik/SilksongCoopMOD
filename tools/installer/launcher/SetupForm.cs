@@ -333,13 +333,13 @@ internal sealed class SetupForm : Form, IOutput {
         try {
             await Task.Run(() => installer.Install(game));
             Write(LogKind.Ok, L("Instalación completa.", "Installation complete."));
-            Write(LogKind.Note, L("Abre Hollow Knight: Silksong desde Steam: en el menú principal aparece \"Multijugador\".",
-                "Open Hollow Knight: Silksong from Steam: \"Multiplayer\" appears in the main menu."));
+            Write(LogKind.Note, L("Abre Hollow Knight: Silksong como siempre: en el menú principal aparece \"Multijugador\".",
+                "Start Hollow Knight: Silksong as usual: \"Multiplayer\" appears in the main menu."));
             SetBusy(false);
             UpdateStatus();
             ShowMessage(L(
-                $"¡Listo! SilksongCoop {_version} está instalado.\n\nAbre Hollow Knight: Silksong desde Steam: en el menú principal aparece \"Multijugador\". Cómo hostear y unirse: botón \"Instrucciones\".",
-                $"Done! SilksongCoop {_version} is installed.\n\nOpen Hollow Knight: Silksong from Steam: \"Multiplayer\" appears in the main menu. How to host and join: \"Instructions\" button."),
+                $"¡Listo! SilksongCoop {_version} está instalado.\n\nAbre Hollow Knight: Silksong como siempre: en el menú principal aparece \"Multijugador\". Cómo hostear y unirse: botón \"Instrucciones\".",
+                $"Done! SilksongCoop {_version} is installed.\n\nStart Hollow Knight: Silksong as usual: \"Multiplayer\" appears in the main menu. How to host and join: \"Instructions\" button."),
                 MessageBoxIcon.Information);
         } catch (Exception e) {
             var text = GameFiles.ErrorText(e);

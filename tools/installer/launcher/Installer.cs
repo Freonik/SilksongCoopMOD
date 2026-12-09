@@ -190,6 +190,39 @@ internal sealed class Installer {
     }
 
     /// <summary>Instala en la carpeta del juego (ya comprobada). Lanza una excepción si algo falla.</summary>
+    /// <summary>Otros mods cooperativos conocidos de Silksong: nombre que se muestra y fragmento del nombre de su carpeta o dll.</summary>
+    private static readonly (string Label, string Marker)[] OtherCoopMods = {
+        ("SSMP", "SSMP"), ("SilklessCoop", "Silkless")
+    };
+
+    /// <summary>
+    /// Otros mods cooperativos en <c>BepInEx\plugins</c>, por el nombre de su carpeta o de su dll. Solo mira nombres: no
+    /// abre ni carga nada. Lo nuestro (SilksongCoop) no coincide con ninguno.
+    /// </summary>
+    private static List<string> DetectOtherCoop(string game) {
+        var found = new List<string>();
+        try {
+            var plugins = Path.Combine(game, "BepInEx", "plugins");
+            if (!Directory.Exists(plugins)) {
+                return found;
+            }
+
+            var names = Directory.GetFileSystemEntries(plugins, "*", SearchOption.AllDirectories)
+                .Where(path => Directory.Exists(path) || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                .Select(Path.GetFileName)
+                .ToList();
+            foreach (var (label, marker) in OtherCoopMods) {
+                if (names.Any(name => name.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0)) {
+                    found.Add(label);
+                }
+            }
+        } catch (Exception) {
+            // Solo es un aviso: si no se puede mirar la carpeta, no se avisa
+        }
+
+        return found;
+    }
+
     internal void Install(string game) {
         var source = Source;
         Changing = false;
@@ -237,6 +270,13 @@ internal sealed class Installer {
                 Warn(L($"Es más viejo que el del paquete ({packaged}). Si el mod no carga, actualiza BepInEx 5 o quítalo y vuelve a instalar.",
                     $"It is older than the one in the package ({packaged}). If the mod doesn't load, update BepInEx 5 or remove it and install again."));
             }
+        }
+
+        // Otro mod cooperativo en la misma carpeta: solo se avisa (se miran nombres, no se abre ni se ejecuta nada)
+        var otherCoop = DetectOtherCoop(game);
+        if (otherCoop.Count > 0) {
+            Warn(L($"Hay otro mod cooperativo instalado ({string.Join(", ", otherCoop)}): pueden chocar; quítalo si algo falla.",
+                $"Another co-op mod is installed ({string.Join(", ", otherCoop)}): they can clash; remove it if something fails."));
         }
 
         // 3. La lista de lo que se pone. Si ya se instaló antes (actualización) se sigue la misma lista
