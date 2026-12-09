@@ -20,6 +20,9 @@
 - Si dos jugadores usan Enlazar a la vez sobre el mismo caído, el que llega segundo recupera también la seda gastada. Y
   Enlazar ya no apunta a un caído al que otro está levantando.
 - Los subtítulos de dos compañeros que hablan a la vez ya no se borran uno al otro.
+- **La caravana de las pulgas se va en todas las pantallas.** Al despedirla, solo desaparecía en el PC de quien hablaba
+  con su jefe; los demás la seguían viendo, con su banco. Ahora se va también para los que están en la sala, con el
+  mismo fundido, y si quien habló viajó con ella, los demás pueden ir también desde la pausa («Viajar también»).
 - Los textos para levantar a un caído usan el nombre que da el juego al bind en cada idioma («Enlazar», «Binden»,
   «Tisser»…) en vez de «bind».
 - Romper escenario, cofres o depósitos de rosarios de otro jugador ya no hace vibrar tu mando.

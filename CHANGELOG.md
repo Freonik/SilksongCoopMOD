@@ -19,6 +19,9 @@
 - If two players bind on the same downed player at once, the second one also gets back the silk spent. And bind no
   longer targets a downed player someone else is already reviving.
 - Subtitles of two partners talking at the same time no longer erase each other.
+- **The flea caravan leaves on every screen.** When it was sent off, it only disappeared on the PC of whoever talked to
+  its leader; everyone else kept seeing it, bench included. It now leaves for everyone in the room too, with the same
+  fade, and if whoever talked travelled with it, the others can go too from the pause menu ("Travel too").
 - In the other languages, the texts for reviving a downed player use the game's own name for bind ("Enlazar",
   "Binden", "Tisser"…).
 - Another player breaking scenery, chests or rosary deposits no longer makes your controller vibrate.

@@ -17,6 +17,11 @@ namespace SilksongCoop.Game.Features;
 /// otra sala solo reciben un aviso. Nunca se viaja sin aceptarlo.
 /// <para>El destino se sabe al confirmarlo en el mapa (<c>FastTravelMapBase.ConfirmLocation</c>); cancelar o elegir la
 /// estación en la que se está no es un viaje. Lo que llega se comprueba: solo se viaja a una sala de destino del juego.</para>
+/// <para>La caravana de las pulgas (Bone_10, Greymoor_08, Coral_Judge_Arena): al despedirla, su jefe pregunta si Hornet
+/// viaja con ella. Con sí o con no, la caravana se va de la sala; antes solo se iba en el PC de quien hablaba y los demás
+/// la seguían viendo, con su banco. Ahora se va también en los PC de la sala (con el mismo fundido del juego), y si quien
+/// habló viajó con ella, a los demás les queda la invitación para ir también (por el viaje de la caravana, que lleva a donde
+/// ella para). Que se vaya no depende de «Viajar juntos»; la invitación, sí.</para>
 /// </summary>
 internal sealed class TravelInvite {
     /// <summary>Un jugador sale de viaje (jugador → anfitrión → los demás).</summary>
@@ -27,8 +32,28 @@ internal sealed class TravelInvite {
 
     private const byte Bell = 0;
     private const byte Tube = 1;
+
+    /// <summary>Quien habló se va con la caravana: en la sala, la caravana se va y queda la invitación.</summary>
+    private const byte CaravanTravel = 2;
+
+    /// <summary>Quien habló se queda: en la sala, la caravana se va sin nadie.</summary>
+    private const byte CaravanLeave = 3;
+
     private const string BellGate = "door_fastTravelExit";
     private const string TubeGate = "door_tubeEnter";
+
+    /// <summary>La sala del viaje en caravana; al acabar, el juego lleva a donde para (lo dice el dato del mundo).</summary>
+    private const string CaravanTravelScene = "Room_Caravan_Interior_Travel";
+
+    /// <summary>Las salas donde para la caravana con su despedida («Quest End Sequence» del objeto «Caravan»).</summary>
+    private static readonly string[] CaravanStops = { "Bone_10", "Greymoor_08", "Coral_Judge_Arena" };
+
+    private const string CaravanObject = "Caravan";
+    private const string CaravanFsm = "Quest End Sequence";
+    private const string CaravanWaitState = "Wait";
+
+    /// <summary>Cuándo se busca la caravana después de entrar en la sala (la de Greymoor se carga aparte, un poco después).</summary>
+    private static readonly float[] CaravanSearchDelays = { 1f, 3f, 6f };
 
     private static TravelInvite _instance;
 
@@ -39,6 +64,16 @@ internal sealed class TravelInvite {
     private string _label;
     private float _until;
     private bool _accepted;
+
+    /// <summary>La sala en la que se buscó la caravana, la caravana encontrada y el último estado visto de su despedida.</summary>
+    private string _caravanRoom;
+    private PlayMakerFSM _caravan;
+    private string _caravanState;
+    private float _caravanEnteredAt;
+    private int _caravanSearches;
+
+    /// <summary>La despedida que se ve ahora la mandó otro PC: no se vuelve a avisar.</summary>
+    private bool _caravanFromRemote;
 
     static TravelInvite() {
         MessageRoutes.Register(Departed, Route.Server, reliable: true);
@@ -70,6 +105,8 @@ internal sealed class TravelInvite {
 
         _session = null;
         Clear();
+        _caravanRoom = null;
+        _caravan = null;
     }
 
     private void Clear() {
@@ -132,13 +169,14 @@ internal sealed class TravelInvite {
             return;
         }
 
-        if (!HostSettings.TravelTogether) {
+        // La caravana se va del mundo igual: eso se avisa aunque no se viaje juntos
+        if (!HostSettings.TravelTogether && !IsCaravan(kind)) {
             Log.Info($"Viajar juntos: desactivado por el host; este jugador viaja solo a {scene}");
             return;
         }
 
         var from = CoopRunner.CurrentScene();
-        Log.Info($"Viajar juntos: este jugador viaja en {(kind == Bell ? "campana" : "tubo")} de {from} a {scene}");
+        Log.Info($"Viajar juntos: este jugador {KindText(kind)} de {from} ({label})");
         if (_session.IsHost) {
             Relay(_session.LocalId, kind, scene, label, from, null);
             return;
@@ -198,8 +236,8 @@ internal sealed class TravelInvite {
     }
 
     private void Receive(ushort origin, byte kind, string scene, string label, string fromScene) {
-        // Con «Viajar juntos» en No no hay invitaciones ni avisos de viaje
-        if (!HostSettings.TravelTogether) {
+        // Con «Viajar juntos» en No no hay invitaciones ni avisos de viaje (pero la caravana se va igual)
+        if (!HostSettings.TravelTogether && !IsCaravan(kind)) {
             return;
         }
 
@@ -210,6 +248,17 @@ internal sealed class TravelInvite {
 
         // Un nombre del mapa ya va bien escrito; el del destino («CoralTower») se separa
         var place = label.IndexOf(' ') >= 0 ? label : Pretty(label);
+        if (IsCaravan(kind)) {
+            if (fromScene == CoopRunner.CurrentScene()) {
+                CaravanLeavesHere(traveler.Name);
+            }
+
+            // Si nadie viaja, o no se viaja juntos, no hay nada más que ofrecer
+            if (kind == CaravanLeave || !HostSettings.TravelTogether) {
+                return;
+            }
+        }
+
         if (fromScene != CoopRunner.CurrentScene()) {
             Log.Info($"Viajar juntos: {traveler.Name} viaja a {scene} desde otra sala");
             Notice.Info(Lang.F("{0} viajó a {1}", "{0} travelled to {1}", traveler.Name, place));
@@ -227,10 +276,14 @@ internal sealed class TravelInvite {
             "{0} is travelling to {1}. To go too: pause → Partners → \"Travel too\"", traveler.Name, place), 8f);
     }
 
-    /// <summary>Solo las salas a las que lleva de verdad la campana o el tubo.</summary>
+    /// <summary>Solo las salas a las que lleva de verdad la campana o el tubo (o el viaje de la caravana).</summary>
     private static bool IsDestination(byte kind, string scene) {
         if (string.IsNullOrEmpty(scene)) {
             return false;
+        }
+
+        if (IsCaravan(kind)) {
+            return scene == CaravanTravelScene;
         }
 
         try {
@@ -288,6 +341,14 @@ internal sealed class TravelInvite {
 
     /// <summary>Llamar cada frame.</summary>
     public void Update() {
+        try {
+            WatchCaravan();
+        } catch (Exception e) {
+            Log.Warn($"Caravana: no se pudo vigilar su despedida ({e.GetType().Name}: {e.Message})");
+            _caravan = null;
+            _caravanSearches = CaravanSearchDelays.Length;
+        }
+
         if (_scene != null && Time.unscaledTime >= _until && !_accepted) {
             Clear();
             return;
@@ -317,12 +378,18 @@ internal sealed class TravelInvite {
             var pd = PlayerData.instance;
             if (pd != null) {
                 pd.nextScene = scene;
+                if (IsCaravan(kind)) {
+                    // Si acepta a mitad de la despedida de la caravana, su «Return Control» ya no llega: lo que quita
+                    // al empezar se devuelve aquí, como hace el juego al subir a ella
+                    pd.disableSaveQuit = false;
+                    pd.disableInventory = false;
+                }
             }
 
             gm.SaveLevelState();
             gm.BeginSceneTransition(new GameManager.SceneLoadInfo {
                 SceneName = scene,
-                EntryGateName = kind == Bell ? BellGate : TubeGate,
+                EntryGateName = kind == Bell ? BellGate : kind == Tube ? TubeGate : string.Empty,
                 EntryDelay = 0f,
                 Visualization = GameManager.SceneLoadVisualizations.Default,
                 PreventCameraFadeOut = true,
@@ -334,6 +401,100 @@ internal sealed class TravelInvite {
             Log.Warn($"Viajar juntos: no se pudo viajar a {scene} ({e.GetType().Name}: {e.Message})");
             Notice.Show(Lang.T("No se pudo viajar", "Couldn't travel"));
         }
+    }
+
+    // =====================================================================================================
+    // La caravana
+    // =====================================================================================================
+
+    private static bool IsCaravan(byte kind) => kind is CaravanTravel or CaravanLeave;
+
+    private static string KindText(byte kind) => kind switch {
+        Bell => "viaja en campana",
+        Tube => "viaja en tubo",
+        CaravanTravel => "se va con la caravana",
+        _ => "despide a la caravana"
+    };
+
+    /// <summary>
+    /// Mira la despedida de la caravana de esta sala. Cuando deja de esperar por algo de este PC (su jefe acaba de
+    /// preguntar si Hornet viaja), se avisa a los demás con lo que se eligió.
+    /// </summary>
+    private void WatchCaravan() {
+        var room = CoopRunner.CurrentScene();
+        if (room != _caravanRoom) {
+            _caravanRoom = room;
+            _caravan = null;
+            _caravanState = null;
+            _caravanFromRemote = false;
+            _caravanEnteredAt = Time.unscaledTime;
+            _caravanSearches = Array.IndexOf(CaravanStops, room) >= 0 ? 0 : CaravanSearchDelays.Length;
+        }
+
+        if (_caravan == null) {
+            if (_caravanSearches >= CaravanSearchDelays.Length ||
+                Time.unscaledTime - _caravanEnteredAt < CaravanSearchDelays[_caravanSearches]) {
+                return;
+            }
+
+            _caravanSearches++;
+            _caravan = FindCaravan();
+            _caravanState = _caravan != null ? _caravan.ActiveStateName : null;
+            if (_caravan != null) {
+                Log.Info($"Caravana en {room}: su despedida está en «{_caravanState}»");
+            }
+
+            return;
+        }
+
+        var state = _caravan.ActiveStateName;
+        if (state == _caravanState) {
+            return;
+        }
+
+        var previous = _caravanState;
+        _caravanState = state;
+        if (previous != CaravanWaitState) {
+            return;
+        }
+
+        if (_caravanFromRemote) {
+            _caravanFromRemote = false;
+            return;
+        }
+
+        var travels = _caravan.FsmVariables.GetFsmBool("Do Travel")?.Value == true;
+        var next = _caravan.FsmVariables.GetFsmEnum("Next Location")?.Value;
+        var label = next != null ? Pretty(next.ToString()) : "?";
+        LocalDeparted(travels ? CaravanTravel : CaravanLeave, CaravanTravelScene, label);
+    }
+
+    /// <summary>La despedida de la caravana encendida en la sala (si la caravana no está aquí, no hay ninguna).</summary>
+    private static PlayMakerFSM FindCaravan() {
+        foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+            if (fsm != null && fsm.FsmName == CaravanFsm && fsm.gameObject.name == CaravanObject && fsm.Fsm?.GetState(CaravanWaitState) != null) {
+                return fsm;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Otro de la sala despidió a la caravana: aquí se va también, con la despedida del juego sin viajar.</summary>
+    private void CaravanLeavesHere(string who) {
+        if (_caravan == null) {
+            _caravan = FindCaravan();
+            _caravanState = _caravan != null ? _caravan.ActiveStateName : null;
+        }
+
+        if (_caravan == null || _caravan.ActiveStateName != CaravanWaitState) {
+            Log.Info($"Caravana: {who} la despidió, pero aquí no está esperando ({_caravan?.ActiveStateName ?? "no está"})");
+            return;
+        }
+
+        _caravanFromRemote = true;
+        _caravan.SendEvent("QUEST END NOTRAVEL");
+        Log.Info($"Caravana: {who} la despidió en esta sala; aquí se va también");
     }
 
     public string Describe() =>
