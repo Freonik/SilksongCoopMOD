@@ -9,7 +9,9 @@ You need:
   - Hollow Knight: Silksong 1.0.30000 on Windows (the verified version). With any other game
     version the mod turns itself off and the game runs normally, without errors.
     You don't have to launch the game from Steam.
-    On Linux with Proton (Steam Play) it should work like on Windows, but nobody has tested it.
+    macOS and Linux have their own packages (the zips ending in -macOS.zip and -Linux.zip). On
+    Linux with Proton (Steam Play) use this one, installed by hand (section 2), with the Steam launch
+    option WINEDLLOVERRIDES="winhttp=n,b" %command%. Nobody has tested it yet.
   - Every player must have the SAME version of SilksongCoop installed.
 
 The mod uses the game's language (the same 11 languages as the game).

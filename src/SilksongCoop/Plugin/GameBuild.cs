@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using System.Security.Cryptography;
 
 namespace SilksongCoop.Plugin;
@@ -21,6 +22,32 @@ internal static class GameBuild {
         using var stream = File.OpenRead(path);
         using var sha = SHA256.Create();
         return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", string.Empty);
+    }
+
+    /// <summary>
+    /// En macOS y Linux: la versión comprobada que dice el propio <c>Assembly-CSharp.dll</c> del juego
+    /// (<c>Constants.GAME_VERSION</c>, leída del archivo cargado y no la de la compilación del mod), o null. Su
+    /// <c>Assembly-CSharp.dll</c> no es el de Windows y su huella no está en la lista hasta que alguien la mida; el código
+    /// del juego es el mismo para cada versión, así que basta con que la versión coincida con una comprobada.
+    /// </summary>
+    public static string MatchByVersion(Assembly game, bool windows) {
+        if (windows || game == null) {
+            return null;
+        }
+
+        var field = game.GetType("Constants")?.GetField("GAME_VERSION", BindingFlags.Public | BindingFlags.Static);
+        var version = field?.IsLiteral == true ? field.GetRawConstantValue() as string : field?.GetValue(null) as string;
+        if (string.IsNullOrEmpty(version)) {
+            return null;
+        }
+
+        foreach (var (_, label) in Supported) {
+            if (label == version) {
+                return label;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>La versión comprobada que corresponde a la huella, o null si no es ninguna.</summary>

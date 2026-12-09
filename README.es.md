@@ -7,7 +7,7 @@
 ![Versión](https://img.shields.io/badge/versión-0.58.0-7fb2ff)
 ![Estado](https://img.shields.io/badge/estado-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
-![Plataforma](https://img.shields.io/badge/plataforma-Windows-2f5fb3)
+![Plataforma](https://img.shields.io/badge/plataforma-Windows%20%7C%20macOS%20%7C%20Linux-2f5fb3)
 ![Cargador](https://img.shields.io/badge/BepInEx-5.4.23.6-8c8c8c)
 ![Idiomas](https://img.shields.io/badge/idiomas-11-7ddc8f)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-apoya%20el%20proyecto-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/yesidrobayo)
@@ -95,16 +95,18 @@ los mismos enemigos y jefes. Hasta 4 jugadores, sobre [BepInEx](https://github.c
 - 37 jefes de todo el juego, entre ellos Madre Musgosa, Bestia Campana, Lace, el Fantasma, Trobbio y el Último Juez.
 - Revivir, memorias, despertar del acto 3, escenas y finales juntos, misiones, minijuegos, duelos de las NPC,
   ascensores, cerraduras, mapa, skins, ajustes del host y el mod en los 11 idiomas.
+- 3 jugadores en la misma partida (HUD, revivir, la invitación a viajar y un jefe) y resoluciones de pantalla de 4:3
+  a 21:9.
 - Las pruebas de red sin el juego (`tests/NetTests`).
 
 **Aún sin confirmar:**
 
 - Jugar entre PCs distintos por internet.
 - Jugar por Steam entre dos cuentas distintas.
-- Una partida con 3 o 4 jugadores.
-- Los menús con mando y otras resoluciones de pantalla.
+- Una partida con 4 jugadores.
+- Los menús con mando.
 - Una partida entera de principio a fin.
-- Linux con Proton (debería funcionar como en Windows; nadie lo ha probado).
+- macOS, Linux nativo, Steam Deck y Linux con Proton: los paquetes están listos, pero nadie los ha probado todavía.
 
 **Limitaciones conocidas:**
 
@@ -118,7 +120,7 @@ los mismos enemigos y jefes. Hasta 4 jugadores, sobre [BepInEx](https://github.c
 ## Instalar
 
 > [!NOTE]
-> Necesitas **Hollow Knight: Silksong 1.0.30000 en Windows**. Con cualquier otra versión del juego el mod se apaga
+> Necesitas **Hollow Knight: Silksong 1.0.30000** (Windows, macOS o Linux). Con cualquier otra versión del juego el mod se apaga
 > solo y el juego funciona normal. Todos los jugadores tienen que tener **la misma versión** de SilksongCoop.
 
 ### Windows
@@ -150,6 +152,32 @@ todas formas*). El instalador es de código abierto: su código está en
 `Hollow Knight Silksong.exe`). Para quitarlo, borra `BepInEx\plugins\SilksongCoop`; si no usas otros mods de BepInEx,
 borra también `BepInEx`, `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version` y `changelog.txt`. El `LEEME.txt`
 del paquete lo explica paso a paso.
+
+### macOS
+
+1. Descarga `SilksongCoop-<versión>-macOS.zip` de [*Releases*](../../releases).
+2. Cierra el juego, descomprime el zip y haz doble clic en **`Install SilksongCoop.command`**. Si macOS no lo deja
+   abrir: *Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente*. Una ventana de Terminal instala el mod
+   junto al `.app` del juego.
+3. Una sola vez, en Steam: *Hollow Knight: Silksong › Propiedades › General › Opciones de lanzamiento*, escribe
+   `./run_bepinex.sh %command%` (el instalador ya te lo deja copiado).
+4. Abre el juego desde Steam: en el menú principal aparece **Multijugador**.
+
+### Linux y Steam Deck
+
+1. Descarga `SilksongCoop-<versión>-Linux.zip` de [*Releases*](../../releases) (en Steam Deck, en el modo escritorio).
+2. Cierra el juego, descomprime el zip, abre una terminal en esa carpeta y ejecuta `bash install.sh`.
+3. Una sola vez, en Steam: pon en las opciones de lanzamiento del juego `./run_bepinex.sh %command%`.
+4. Abre el juego desde Steam (también desde el modo juego de Steam Deck).
+
+**Con Proton** (*Propiedades › Compatibilidad*) el juego que corre es el de Windows: copia el contenido de la carpeta
+`files` del zip de Windows en la carpeta del juego y pon en las opciones de lanzamiento
+`WINEDLLOVERRIDES="winhttp=n,b" %command%`.
+
+Los paquetes de macOS y Linux llevan la release oficial de BepInEx de cada sistema. El instalador es un script corto
+que puedes leer ([`tools/installer/unix/install.sh`](tools/installer/unix/install.sh)); `--uninstall` quita el mod, y
+el `LEEME.txt` del paquete explica la instalación a mano. Nadie los ha probado todavía en un Mac o un PC con Linux de
+verdad: si algo falla, avísalo en Discord con tu registro.
 
 ## Cómo jugar
 
@@ -205,7 +233,7 @@ Si ya tienes Patchwork instalado (`BepInEx\plugins\Patchwork`), sus hojas salen 
 
 | Qué pasa | Qué hacer |
 |---|---|
-| No sale **Multijugador** en el menú | Comprueba que el juego es la versión 1.0.30000 y vuelve a instalar. Si sigue sin salir, avísalo en Discord con tu `SilksongCoop.log`. |
+| No sale **Multijugador** en el menú | Comprueba que el juego es la versión 1.0.30000 y vuelve a instalar. En macOS y Linux, revisa las opciones de lanzamiento de Steam (`./run_bepinex.sh %command%`). Si sigue sin salir, avísalo en Discord con tu `SilksongCoop.log`. |
 | El invitado no puede unirse | Los dos con **la misma versión** del mod. Por IP: dirección, puerto y código bien escritos y, por internet, los dos en el mismo programa de red local virtual (o Steam, que no necesita nada). |
 | Se corta la conexión | Las VPN y el Wi-Fi débil cortan a menudo; prueben por cable o por Steam. El registro de los dos dice cuándo dejó de llegar la conexión y por qué. |
 | Algo distinto en cada PC (un enemigo, una puerta, un objeto) | El mod compara las partidas cada pocos segundos y corrige con lo del host. Si se repite, manda el registro de los dos. |
@@ -273,7 +301,8 @@ Hace falta el SDK de .NET y el juego instalado.
 3. Compila: `dotnet build src/SilksongCoop/SilksongCoop.csproj -c Release`. El plugin queda en `out/SilksongCoop`.
 4. Pruebas de red (sin el juego): `dotnet run --project tests/NetTests -c Release`.
 5. Paquete para jugadores: `bash tools/package.sh <zip de BepInEx>` deja `out/package/SilksongCoop-<versión>.zip` y
-   su SHA-256.
+   su SHA-256. Con las releases de BepInEx de Linux y macOS (`bash tools/package.sh <zip de Windows> <zip de Linux>
+   <zip de macOS>`, también fijadas en `tools/bepinex.json`) deja además `-Linux.zip` y `-macOS.zip`.
 
 ## Créditos
 

@@ -1,0 +1,212 @@
+SilksongCoop @VERSION@ - mod cooperativo para Hollow Knight: Silksong (macOS y Linux)
+=====================================================================================
+
+Un jugador hostea un mundo coop y sus compañeros se unen por Steam (con una invitación, sin abrir
+puertos) o con la dirección del host y el código de la partida: comparten el mundo, se ven en tiempo
+real y pelean juntos contra los mismos enemigos y jefes. Hasta 4 jugadores. Es un plugin de BepInEx 5.
+Se puede jugar entre Windows, macOS y Linux mezclados.
+
+Necesitas:
+  - Hollow Knight: Silksong 1.0.30000 (la versión comprobada), la versión nativa de macOS o de
+    Linux. Con otra versión del juego el mod se apaga solo y el juego va normal, sin errores.
+    El mod está hecho y comprobado en Windows; en macOS y Linux nadie lo ha probado todavía: si
+    algo falla, avisa (punto 9).
+  - Que todos los jugadores tengan instalada la MISMA versión de SilksongCoop.
+  - Si juegas en Linux con Proton (Steam Play), este paquete no es el tuyo: usa el de Windows
+    (punto 2).
+
+El mod sale en el idioma del juego (los mismos 11 idiomas que el juego).
+
+(English instructions: README.txt)
+
+
+1. INSTALAR EN macOS
+--------------------
+
+  1. Cierra Hollow Knight: Silksong.
+  2. Descomprime el .zip (doble clic) y abre la carpeta.
+  3. Haz doble clic en "Install SilksongCoop.command". Se abre una ventana de Terminal que instala
+     el mod.
+  4. Al terminar, la ventana te dice el ÚLTIMO PASO, que se hace una sola vez: en Steam, clic
+     derecho en Hollow Knight: Silksong > Propiedades > General > Opciones de lanzamiento, y
+     escribe:
+         ./run_bepinex.sh %command%
+     (el instalador ya lo deja copiado: pégalo con Cmd+V).
+  5. Abre el juego desde Steam: en el menú principal aparece "Multijugador".
+
+La primera vez, macOS puede no dejar abrir el instalador ("Apple no ha podido verificar..."). Pulsa
+"OK" y abre Ajustes del Sistema > Privacidad y seguridad, baja hasta el final y pulsa "Abrir
+igualmente" junto a "Install SilksongCoop.command". El instalador es un script corto: puedes abrirlo
+con TextEdit para leer lo que hace.
+O ejecútalo desde Terminal: escribe "bash " (con un espacio), arrastra "Install SilksongCoop.command"
+a la ventana de Terminal y pulsa Intro.
+
+Si el juego no está en la carpeta normal de Steam, el instalador te pide que arrastres la carpeta del
+juego a la ventana de Terminal (en Steam: clic derecho en Hollow Knight: Silksong > Administrar >
+Ver archivos locales).
+
+
+2. INSTALAR EN LINUX (y Steam Deck)
+-----------------------------------
+
+  1. Cierra Hollow Knight: Silksong. En Steam Deck, pasa al modo escritorio.
+  2. Descomprime el .zip y abre una terminal en la carpeta que sale (en muchos gestores de archivos:
+     clic derecho > Abrir en una terminal).
+  3. Escribe:
+         bash install.sh
+     y pulsa Intro.
+  4. Al terminar, haz el ÚLTIMO PASO, una sola vez: en Steam, clic derecho en Hollow Knight:
+     Silksong > Propiedades > General > Opciones de lanzamiento, y escribe:
+         ./run_bepinex.sh %command%
+  5. Abre el juego desde Steam (en Steam Deck, también desde el modo juego): en el menú principal
+     aparece "Multijugador".
+
+El instalador busca el juego en las carpetas de Steam (también la de Flatpak) y en sus bibliotecas.
+Si no lo encuentra, te pide la carpeta: arrástrala a la terminal o escribe su ruta. También puedes
+dársela desde el principio: bash install.sh "<carpeta del juego>".
+
+CON PROTON (si en Propiedades > Compatibilidad tienes marcado forzar una herramienta de Steam Play):
+el juego que corre es el de Windows, así que usa el paquete de Windows (SilksongCoop-@VERSION@.zip):
+copia el contenido de su carpeta "files" en la carpeta del juego, junto a "Hollow Knight
+Silksong.exe", y pon en las Opciones de lanzamiento:
+    WINEDLLOVERRIDES="winhttp=n,b" %command%
+Sin esa línea, Proton no carga BepInEx y no aparece "Multijugador".
+
+
+INSTALAR A MANO (macOS y Linux)
+-------------------------------
+
+  1. Copia el contenido de la carpeta "files" del paquete (la carpeta BepInEx, run_bepinex.sh, la
+     librería libdoorstop, .doorstop_version y changelog.txt; los que empiezan por punto están
+     ocultos) dentro de la carpeta del juego: en macOS, junto a "Hollow Knight Silksong.app"; en
+     Linux, junto al ejecutable que termina en .x86_64.
+  2. Abre run_bepinex.sh con un editor de texto y, en la línea executable_name="", pon entre las
+     comillas el nombre del .app (macOS) o del ejecutable .x86_64 (Linux).
+  3. Pon en Steam las Opciones de lanzamiento del punto 1 o 2.
+  4. En macOS, si el juego no arranca con el mod, quita la marca de descarga desde Terminal:
+         xattr -dr com.apple.quarantine "<carpeta del juego>"
+
+
+3. HOSTEAR UN MUNDO (el que invita)
+-----------------------------------
+
+  1. Menú principal > Multijugador. Escribe tu nombre.
+  2. "Hostear una partida" > "Nuevo mundo" (o elige uno que ya tengas) > "Crear".
+  3. Con Steam, tus amigos de Steam ya pueden unirse. Para invitar a alguien: Pausa >
+     Multijugador > "Invitar por Steam".
+  4. Por IP, pasa a tus compañeros:
+       - tu dirección (IP),
+       - el puerto (26960),
+       - el código de la partida que sale en pantalla.
+     El código y la IP también salen en Pausa > Multijugador.
+
+Qué dirección dar:
+  - Misma casa (misma red o wifi): la IP que sale en Pausa > Multijugador (suele ser 192.168.x.x).
+  - Por internet: lo más fácil es Steam. Por IP, usen un programa de red local virtual (punto 5)
+    y da la IP que ese programa te asigna.
+
+En macOS, la primera vez que hosteas puede salir "¿Quieres que la aplicación acepte conexiones
+entrantes?": pulsa "Permitir".
+
+
+4. UNIRSE A UN MUNDO (el invitado)
+----------------------------------
+
+Por Steam (sin abrir puertos):
+  - Acepta la invitación del host o pulsa "Unirse a la partida" en tu lista de amigos de Steam.
+    También en Multijugador > "Unirse a una partida" > "Amigos de Steam".
+
+Por IP:
+  - Menú principal > Multijugador > "Unirse a una partida": escribe la dirección del host, el
+    puerto y el código de la partida. Las siguientes veces, desde "Partidas recientes".
+
+En una misma partida unos pueden entrar por Steam y otros por IP.
+
+Tu personaje se guarda en el mundo del host, en su equipo. Si vuelves a unirte a ese mundo, lo
+recuperas.
+
+
+5. JUGAR POR INTERNET POR IP (sin Steam)
+----------------------------------------
+
+Por Steam no hace falta nada: este punto es solo para los que entran por IP.
+
+No abras puertos en el router: deja tu equipo expuesto a internet. En su lugar, los dos instalan el
+mismo programa de red local virtual, como ZeroTier o Tailscale (los dos tienen versión para Windows,
+macOS y Linux), y entran en la misma red de ese programa. El invitado se une con la IP que el
+programa le da al host.
+
+En la misma red (misma casa) no hace falta nada de esto.
+
+
+6. DÓNDE SE GUARDAN LOS MUNDOS Y LOS AJUSTES
+--------------------------------------------
+
+Los mundos coop (hasta 4) se guardan solo en el equipo del host, aparte de tus partidas normales, en
+la carpeta SilksongCoop/Worlds dentro de la carpeta de datos del juego:
+  - Linux: en tu carpeta personal, .config/unity3d/Team Cherry/Hollow Knight Silksong
+  - macOS: en tu carpeta personal, Library/Application Support (la carpeta del juego de Team Cherry)
+
+Para hacer una copia de seguridad o pasar un mundo a otro equipo, copia su carpeta. Tus ajustes del
+mod están en <carpeta del juego>/BepInEx/SilksongCoop.settings.json.
+
+
+7. COLOR DE LA CAPA Y SKINS
+---------------------------
+
+En Pausa > Multijugador > "Tu Hornet": "Color de la capa" para elegir un color y "Tono" para hacerlo
+más claro o más oscuro. Lo ven todos.
+
+Skins: pon cada skin (una carpeta con sus hojas) en
+  <carpeta del juego>/BepInEx/plugins/SilksongCoop/Skins
+(el botón "Abrir la carpeta de skins" del mismo menú la abre) y elígela con "Skin". Los demás la
+ven aunque no la tengan: la reciben solos al entrar a la partida.
+
+
+8. DESINSTALAR
+--------------
+
+Si tienes skins tuyas, guárdalas antes: están dentro de la carpeta del mod. Después cierra el juego
+y ejecuta el instalador con --uninstall:
+  - macOS: en Terminal, escribe "bash " (con un espacio), arrastra "Install SilksongCoop.command",
+    escribe " --uninstall" y pulsa Intro.
+  - Linux: bash install.sh --uninstall
+Quita el mod; BepInEx se quita solo si no quedan otros plugins. Después borra las Opciones de
+lanzamiento en Steam (Propiedades > General). Tus ajustes, tus mundos coop y tus partidas no se
+borran.
+
+Si algo se queda mal, Steam lo arregla: clic derecho en Hollow Knight: Silksong > Propiedades >
+Archivos instalados > Verificar integridad de los archivos del juego.
+
+
+9. SI ALGO FALLA
+----------------
+
+  - No aparece "Multijugador" en el menú: comprueba las Opciones de lanzamiento de Steam
+    (./run_bepinex.sh %command%), que el juego es la versión 1.0.30000 y vuelve a instalar. Si
+    existe <carpeta del juego>/BepInEx/LogOutput.log, BepInEx arrancó; si no existe, no arrancó.
+  - El invitado no conecta: comprueben la dirección, el puerto y el código; que los dos tienen la
+    misma versión del mod; y, por internet, que los dos están en la misma red virtual (punto 5)
+    o que entran por Steam.
+  - Si Steam actualiza el juego a otra versión, el mod se apaga solo hasta que salga una versión
+    del mod para la nueva (el juego sigue normal).
+
+El registro del mod está en:
+  <carpeta del juego>/BepInEx/SilksongCoop.log
+(y el de la vez anterior, SilksongCoop.prev.log, en la misma carpeta). No lleva tu nombre de
+usuario, el del equipo, direcciones IP ni códigos de partida.
+
+Para avisar de un problema: en el juego, Multijugador > "Reportar un problema" (en el menú principal
+o en la pausa) abre el servidor de Discord y una carpeta con una copia limpia del registro, lista
+para adjuntarla. No se envía nada hasta que lo publiques tú. El servidor está en inglés:
+  https://discord.gg/xAa9xr9P8h
+Di que juegas en macOS o en Linux: son los sistemas que menos se han probado.
+
+
+10. LICENCIA Y GARANTÍA
+-----------------------
+
+SilksongCoop tiene licencia MIT (LICENSE.txt). Se entrega tal cual, SIN NINGUNA GARANTÍA: úsalo bajo
+tu propia responsabilidad y haz copia de tus partidas antes de jugar. Es un proyecto no oficial de
+aficionados, sin relación con Team Cherry. Los componentes de terceros (BepInEx, HarmonyX,
+BouncyCastle) y sus licencias están en THIRD_PARTY_NOTICES.txt.

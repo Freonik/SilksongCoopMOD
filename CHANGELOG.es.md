@@ -16,6 +16,13 @@
   1080p.
 - Probado con tres jugadores: levantar, invitaciones de viaje, personajes de los invitados guardados aparte y una pelea
   de jefe con los enemigos pasando entre los tres PC.
+- **Paquetes para macOS y Linux.** `SilksongCoop-<versión>-macOS.zip` y `-Linux.zip` llevan la release oficial de
+  BepInEx de cada sistema y un instalador (`Install SilksongCoop.command` en macOS, `install.sh` en Linux y Steam Deck)
+  que busca el juego, comprueba el paquete, instala el mod junto al juego y te dice la opción de lanzamiento de Steam
+  (`./run_bepinex.sh %command%`); `--uninstall` lo quita. En macOS y Linux el mod se activa cuando el juego dice ser la
+  versión 1.0.30000, porque sus archivos no son los de Windows. Nadie los ha probado todavía en un Mac o un PC con Linux
+  de verdad. Con Proton, el paquete de Windows y la opción de lanzamiento `WINEDLLOVERRIDES="winhttp=n,b" %command%`.
+- El registro también quita la carpeta personal de las rutas de macOS y Linux.
 
 - **Quien vuelve a una pelea ve la vida real del jefe.** Al entrar en una sala donde ya se pelea, la vida de los
   enemigos y el estado de los jefes con varias partes llegaban antes de que el juego terminara de cargar la sala y se

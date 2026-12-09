@@ -55,6 +55,15 @@ public sealed class CoopPlugin : BaseUnityPlugin {
         Log.Info($"Assembly-CSharp.dll SHA-256 {hash ?? "(no se pudo leer)"}");
         var build = GameBuild.Match(hash);
         if (build == null) {
+            var windows = Application.platform is RuntimePlatform.WindowsPlayer or RuntimePlatform.WindowsEditor;
+            build = GameBuild.MatchByVersion(typeof(GameManager).Assembly, windows);
+            if (build != null) {
+                Log.Info($"{Application.platform}: la huella no está en la lista, pero el juego dice ser la {build}, " +
+                         "comprobada: el mod se activa (si algo falla, avisa con este registro, que lleva la huella)");
+            }
+        }
+
+        if (build == null) {
             Log.Warn("Esta versión del juego no está comprobada: el mod se apaga y el juego sigue normal. " +
                      "Busca una versión del mod para ella.");
             // Con el mod apagado «Multijugador» no aparece: un texto en el menú principal dice por qué

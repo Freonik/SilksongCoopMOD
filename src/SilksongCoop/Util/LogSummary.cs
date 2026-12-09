@@ -51,9 +51,13 @@ internal static class LogSummary {
     private static readonly Regex UserRegex = BuildNameRegex(Names[0]);
     private static readonly Regex MachineRegex = BuildNameRegex(Names[1]);
 
-    /// <summary>Una carpeta de usuario de Windows de cualquiera, para la limpieza mínima si falla la normal.</summary>
+    /// <summary>
+    /// La carpeta de usuario de cualquiera, de Windows («C:», «Users» y el nombre), de macOS («Users» y el nombre desde la
+    /// raíz) o de Linux («home» y el nombre). También para la limpieza mínima si falla la normal.
+    /// </summary>
     private static readonly Regex AnyUserFolder = new(
-        @"[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s""']+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        @"(?:[A-Za-z]:[\\/]+Users|(?<![\w.~])/(?:Users|home))[\\/]+[^\\/\s""']+",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static string[] BuildHomeForms() {
         try {
@@ -120,7 +124,8 @@ internal static class LogSummary {
         }
 
         // Cualquier otra carpeta de usuario (la de otro disco o cuenta): con el nombre dentro no sirve de nada al diagnóstico
-        if (text.IndexOf("Users", StringComparison.OrdinalIgnoreCase) >= 0) {
+        if (text.IndexOf("Users", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            text.IndexOf("home", StringComparison.OrdinalIgnoreCase) >= 0) {
             text = AnyUserFolder.Replace(text, "~");
         }
 

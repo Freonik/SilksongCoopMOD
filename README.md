@@ -8,7 +8,7 @@ internet.**
 ![Version](https://img.shields.io/badge/version-0.58.0-7fb2ff)
 ![Status](https://img.shields.io/badge/status-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.0.30000-e8ecf3)
-![Platform](https://img.shields.io/badge/platform-Windows-2f5fb3)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-2f5fb3)
 ![Loader](https://img.shields.io/badge/BepInEx-5.4.23.6-8c8c8c)
 ![Languages](https://img.shields.io/badge/languages-11-7ddc8f)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support%20the%20project-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/yesidrobayo)
@@ -95,16 +95,17 @@ enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.
 - 37 bosses from the whole game, including Moss Mother, Bell Beast, Lace, Phantom, Trobbio and the Last Judge.
 - Revive, memories, the act 3 awakening, cutscenes and endings together, quests, minigames, NPC duels, lifts, locks,
   the map, skins, host settings and the mod in all 11 languages.
+- 3 players in the same game (HUD, revive, the travel invite and a boss) and screen resolutions from 4:3 to 21:9.
 - The network tests without the game (`tests/NetTests`).
 
 **Not confirmed yet:**
 
 - Playing between different PCs over the internet.
 - Playing through Steam between two different accounts.
-- A game with 3 or 4 players.
-- The menus with a controller and other screen resolutions.
+- A game with 4 players.
+- The menus with a controller.
 - A whole playthrough from start to finish.
-- Linux with Proton (it should work as on Windows; nobody has tried it).
+- macOS, native Linux, Steam Deck and Linux with Proton: the packages are ready, but nobody has tried them yet.
 
 **Known limitations:**
 
@@ -119,7 +120,7 @@ enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.
 ## Install
 
 > [!NOTE]
-> You need **Hollow Knight: Silksong 1.0.30000 on Windows**. With any other game version the mod turns itself off and
+> You need **Hollow Knight: Silksong 1.0.30000** (Windows, macOS or Linux). With any other game version the mod turns itself off and
 > the game runs normally. Every player needs **the same version** of SilksongCoop.
 
 ### Windows
@@ -151,6 +152,31 @@ use it, install by hand (below).
 `Hollow Knight Silksong.exe`). To remove it, delete `BepInEx\plugins\SilksongCoop`; if you don't use other BepInEx
 mods, also delete `BepInEx`, `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version` and `changelog.txt`. The
 package's `README.txt` explains it step by step.
+
+### macOS
+
+1. Download `SilksongCoop-<version>-macOS.zip` from the [*Releases*](../../releases) page.
+2. Close the game, unzip it and double-click **`Install SilksongCoop.command`**. If macOS blocks it: *System
+   Settings › Privacy & Security › Open Anyway*. A Terminal window installs the mod next to the game's `.app`.
+3. Only once, in Steam: *Hollow Knight: Silksong › Properties › General › Launch options*, type
+   `./run_bepinex.sh %command%` (the installer already copied it for you).
+4. Start the game from Steam: **Multiplayer** shows up in the main menu.
+
+### Linux and Steam Deck
+
+1. Download `SilksongCoop-<version>-Linux.zip` from the [*Releases*](../../releases) page (on Steam Deck, in desktop
+   mode).
+2. Close the game, unzip it, open a terminal in that folder and run `bash install.sh`.
+3. Only once, in Steam: set the game's launch options to `./run_bepinex.sh %command%`.
+4. Start the game from Steam (Steam Deck's game mode works too).
+
+**With Proton** (*Properties › Compatibility*) the game that runs is the Windows one: copy the contents of the Windows
+zip's `files` folder into the game folder and set the launch options to `WINEDLLOVERRIDES="winhttp=n,b" %command%`.
+
+The macOS and Linux packages carry the official BepInEx release for each system. The installer is a short script you
+can read ([`tools/installer/unix/install.sh`](tools/installer/unix/install.sh)); `--uninstall` removes the mod, and the
+package's `README.txt` explains the manual install. Nobody has tried them on a real Mac or Linux PC yet: if something
+goes wrong, report it on Discord with your log.
 
 ## How to play
 
@@ -205,7 +231,7 @@ If you already have Patchwork installed (`BepInEx\plugins\Patchwork`), its sheet
 
 | What happens | What to do |
 |---|---|
-| **Multiplayer** doesn't show up in the menu | Check that the game is version 1.0.30000 and reinstall. If it still doesn't show up, report it on Discord with your `SilksongCoop.log`. |
+| **Multiplayer** doesn't show up in the menu | Check that the game is version 1.0.30000 and reinstall. On macOS and Linux, check the Steam launch options (`./run_bepinex.sh %command%`). If it still doesn't show up, report it on Discord with your `SilksongCoop.log`. |
 | The guest can't join | Both need **the same version** of the mod. By IP: address, port and code typed correctly and, over the internet, both on the same virtual LAN program (or Steam, which needs nothing). |
 | The connection drops | VPNs and weak Wi-Fi often drop; try a cable or Steam. Both logs say when the connection stopped arriving and why. |
 | Something differs between PCs (an enemy, a door, an item) | The mod compares the games every few seconds and corrects them with the host's. If it keeps happening, send both logs. |
@@ -272,7 +298,8 @@ You need the .NET SDK and the game installed.
 3. Build: `dotnet build src/SilksongCoop/SilksongCoop.csproj -c Release`. The plugin ends up in `out/SilksongCoop`.
 4. Network tests (without the game): `dotnet run --project tests/NetTests -c Release`.
 5. Player package: `bash tools/package.sh <BepInEx zip>` leaves `out/package/SilksongCoop-<version>.zip` and its
-   SHA-256.
+   SHA-256. With the Linux and macOS BepInEx releases as well (`bash tools/package.sh <Windows zip> <Linux zip>
+   <macOS zip>`, also pinned in `tools/bepinex.json`) it also leaves `-Linux.zip` and `-macOS.zip`.
 
 ## Credits
 

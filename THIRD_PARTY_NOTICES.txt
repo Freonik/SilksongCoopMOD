@@ -27,21 +27,25 @@ BepInEx                     5.4.23.6     MIT        https://github.com/BepInEx/B
 HarmonyX (with BepInEx)     2.9.0        MIT        https://github.com/BepInEx/HarmonyX/tree/v2.9.0
 MonoMod (with BepInEx)      22.01.29.01  MIT        https://github.com/MonoMod/MonoMod/tree/v22.01.29.01
 Mono.Cecil (with BepInEx)   0.10.4       MIT        https://github.com/jbevain/cecil/tree/0.10.4
-UnityDoorstop (winhttp.dll) 4.6.0        LGPL-2.1   https://github.com/NeighTools/UnityDoorstop/tree/v4.6.0
+UnityDoorstop               4.6.0        LGPL-2.1   https://github.com/NeighTools/UnityDoorstop/tree/v4.6.0
 
 BepInEx and the components that come with it (HarmonyX, MonoMod, Mono.Cecil
 and UnityDoorstop) are the mod loader. They are not in this repository: the
 player packages include the official, unmodified BepInEx release named in
-tools/bepinex.json (BepInEx_win_x64_5.4.23.6.zip). Their license texts are in
-the licenses folder. UnityDoorstop is distributed unmodified under the GNU
+tools/bepinex.json (BepInEx_win_x64_5.4.23.6.zip on Windows,
+BepInEx_macos_universal_5.4.23.6.zip and BepInEx_linux_x64_5.4.23.6.zip on
+macOS and Linux). UnityDoorstop is winhttp.dll on Windows and libdoorstop on
+macOS and Linux. Their license texts are in the licenses folder. UnityDoorstop is distributed unmodified under the GNU
 Lesser General Public License 2.1 (licenses/UnityDoorstop-LGPL-2.1.txt); its
 source code is available at the address above.
 
 BepInEx y lo que trae consigo (HarmonyX, MonoMod, Mono.Cecil y UnityDoorstop)
 son el cargador del mod. No están en este repositorio: los paquetes para
 jugadores llevan la release oficial de BepInEx, sin cambios, que indica
-tools/bepinex.json (BepInEx_win_x64_5.4.23.6.zip). Sus licencias están en la
-carpeta licenses. UnityDoorstop se distribuye sin cambios con la licencia GNU
+tools/bepinex.json (BepInEx_win_x64_5.4.23.6.zip en Windows,
+BepInEx_macos_universal_5.4.23.6.zip y BepInEx_linux_x64_5.4.23.6.zip en
+macOS y Linux). UnityDoorstop es winhttp.dll en Windows y libdoorstop en macOS
+y Linux. Sus licencias están en la carpeta licenses. UnityDoorstop se distribuye sin cambios con la licencia GNU
 LGPL 2.1 (licenses/UnityDoorstop-LGPL-2.1.txt); su código fuente está en la
 dirección de arriba.
 

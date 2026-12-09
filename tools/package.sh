@@ -13,7 +13,10 @@
 #   SHA256SUMS.txt                           hashes de files/: el instalador comprueba el paquete y lo copiado
 # Nada del juego de Team Cherry. La release de BepInEx se pasa por argumento o con BEPINEX_ZIP y se comprueba contra el
 # SHA-256 fijado en tools/bepinex.json (el mismo zip que usa tools/setup-dev.ps1).
-# Uso: bash tools/package.sh <BepInEx_win_x64_5.4.23.6.zip>   (compila el mod en Release antes de empaquetar)
+# Con las releases de BepInEx para Linux y macOS (también fijadas en tools/bepinex.json) arma además
+# SilksongCoop-<versión>-Linux.zip y -macOS.zip (tools/package-unix.py, con tools/installer/unix).
+# Uso: bash tools/package.sh <BepInEx_win_x64_5.4.23.6.zip> [<BepInEx_linux_x64_5.4.23.6.zip> <BepInEx_macos_universal_5.4.23.6.zip>]
+#      (compila el mod en Release antes de empaquetar)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,14 +24,20 @@ MOD_NAME="SilksongCoop"
 BUILD_DIR="$ROOT/out/$MOD_NAME"
 MOD_FILES=("$MOD_NAME.dll" "BouncyCastle.Cryptography.dll")
 BEPINEX_ZIP="${1:-${BEPINEX_ZIP:-}}"
+BEPINEX_LINUX_ZIP="${2:-${BEPINEX_LINUX_ZIP:-}}"
+BEPINEX_MAC_ZIP="${3:-${BEPINEX_MAC_ZIP:-}}"
 
 fail() { echo "package.sh: $*" >&2; exit 1; }
 
 [ -n "$BEPINEX_ZIP" ] || fail "falta el zip oficial de BepInEx: bash tools/package.sh <zip> (o la variable BEPINEX_ZIP)"
 [ -f "$BEPINEX_ZIP" ] || fail "no existe el zip de BepInEx: $BEPINEX_ZIP"
+if [ -n "$BEPINEX_LINUX_ZIP$BEPINEX_MAC_ZIP" ]; then
+  [ -f "$BEPINEX_LINUX_ZIP" ] && [ -f "$BEPINEX_MAC_ZIP" ] ||
+    fail "para macOS y Linux hacen falta los dos zips de BepInEx (Linux y macOS)"
+fi
 
 # El zip de BepInEx es el fijado (versión y SHA-256 de tools/bepinex.json)
-PIN_SHA="$(grep -oE '"sha256"[[:space:]]*:[[:space:]]*"[0-9A-Fa-f]{64}"' "$ROOT/tools/bepinex.json" | grep -oE '[0-9A-Fa-f]{64}' | tr 'A-F' 'a-f')"
+PIN_SHA="$(grep -oE '"sha256"[[:space:]]*:[[:space:]]*"[0-9A-Fa-f]{64}"' "$ROOT/tools/bepinex.json" | head -1 | grep -oE '[0-9A-Fa-f]{64}' | tr 'A-F' 'a-f')"
 [ -n "$PIN_SHA" ] || fail "no se encontró el SHA-256 en tools/bepinex.json"
 ZIP_SHA="$(sha256sum "$BEPINEX_ZIP" | cut -d' ' -f1 | tr 'A-F' 'a-f')"
 [ "$ZIP_SHA" = "$PIN_SHA" ] || fail "el zip de BepInEx no es el fijado: SHA-256 $ZIP_SHA, se esperaba $PIN_SHA"
@@ -104,6 +113,13 @@ done
 # Sin rutas de este PC dentro de las DLL del mod (el compilador guarda la del .pdb, con el usuario de Windows). BepInEx
 # no se toca: es la release oficial tal cual
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$ROOT/tools/strip-pdb-paths.ps1")" "$(cygpath -w "$PLUGIN")"
+
+# macOS y Linux: los mismos archivos del mod, ya limpios, con la release de BepInEx de cada sistema
+if [ -n "$BEPINEX_LINUX_ZIP" ]; then
+  python -I "$(cygpath -w "$ROOT/tools/package-unix.py")" "$VERSION" "$(cygpath -w "$PLUGIN")" \
+    "$(cygpath -w "$BEPINEX_LINUX_ZIP")" "$(cygpath -w "$BEPINEX_MAC_ZIP")" ||
+    fail "no se armaron los paquetes de macOS y Linux"
+fi
 
 # Inventario con hashes
 (cd "$STAGE" && find ./files -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)

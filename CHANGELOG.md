@@ -15,6 +15,13 @@
   same 16:9 area as the game's HUD, instead of at the far edges. Also checked at 4:3, 16:10, 720p and 1080p.
 - Tested with three players: revive, travel invitations, guest characters saved apart, and a boss fight with the
   enemies passing between the three PCs.
+- **macOS and Linux packages.** `SilksongCoop-<version>-macOS.zip` and `-Linux.zip` carry the official BepInEx release
+  for each system and an installer (`Install SilksongCoop.command` on macOS, `install.sh` on Linux and Steam Deck) that
+  finds the game, checks the package, installs the mod next to the game and tells you the Steam launch option
+  (`./run_bepinex.sh %command%`); `--uninstall` removes it. On macOS and Linux the mod turns on when the game says it
+  is version 1.0.30000, because their game files are not the Windows ones. Nobody has tried them on a real Mac or
+  Linux PC yet. With Proton, the Windows package and the launch option `WINEDLLOVERRIDES="winhttp=n,b" %command%`.
+- The log also removes the home folder from macOS and Linux paths.
 
 - **Coming back into a fight shows the boss's real health.** When you entered a room with a fight already going on, the
   enemies' health and the state of multi-part bosses arrived before the game had finished loading the room and were
