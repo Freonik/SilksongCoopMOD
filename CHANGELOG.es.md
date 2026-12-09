@@ -12,6 +12,9 @@
 - Los orbes de memoria recogidos en Clover_18 y Clover_19 ya se comparten: antes, lo que recogía un invitado ahí no
   llegaba al mundo y se perdía al volver a entrar. Si dos jugadores recogen orbes distintos a la vez, cuentan los dos.
   (Protocolo 30: todos necesitan esta versión.)
+- Las puertas de canción de los tejedores ya no se abren y se cierran sin parar en la pantalla de quien está lejos
+  mientras un compañero toca el Needolin junto a ellas: siguen abiertas mientras quede alguien cerca y se cierran cuando
+  se van todos.
 - El registro ya no dice que un jugador «murió» cuando solo se sentó en un banco (descansar también hace volver lo que
   vuelve al morir, como en el juego).
 - La línea de red que el registro escribe cada minuto dice también cuántos paquetes se perdieron al recibir y cuántos

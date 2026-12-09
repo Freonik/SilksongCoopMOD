@@ -36,6 +36,7 @@ internal static class PatchAudit {
         "BreakablePoleSimple.Hit",
         "ChainAttackForce.Hit",
         "ChainInteraction.Hit",
+        "CheckAlertRangeByName.Apply",
         "CollectableItemPickup.FlingSelf",
         "DamageEffectTicker.Update",
         "DamageHero.TryClashTinkCollider",

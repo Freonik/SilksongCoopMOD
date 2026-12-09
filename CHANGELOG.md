@@ -12,6 +12,8 @@
 - Memory orbs collected in Clover_18 and Clover_19 are now shared: before, what a guest collected there never reached
   the world and was lost on rejoining. If two players collect different orbs at once, both count. (Protocol 30: everyone
   needs this version.)
+- The weavers' song gates no longer open and close over and over on the screen of whoever is far away while a partner
+  plays the Needolin next to them: they stay open while anyone is still near and close once everyone has left.
 - The log no longer says a player "died" when they just sat on a bench (resting also brings back what returns on death,
   as in the game).
 - The log's once-a-minute network line also says how many packets were lost on the way in and how many messages had to

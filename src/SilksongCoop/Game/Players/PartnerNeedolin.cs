@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
+using HutongGames.PlayMaker;
 using SilksongCoop.Util;
 using UnityEngine;
 
@@ -18,6 +19,9 @@ namespace SilksongCoop.Game.Players;
 /// <para>No se toca <c>IsPerforming</c> ni sus eventos: mueven el sonido, la cámara y las memorias de la Hornet local, y el
 /// compañero no debe cambiarlos. Lo que el Needolin cambia en el mundo lo hace el PC de quien toca y llega como cualquier
 /// otro cambio del mundo.</para>
+/// <para>Las puertas de canción (<c>Song_Gate_set</c>) se cierran cuando la Hornet local sale de su «Leave Range». Si la
+/// abrió el compañero estando uno lejos, en el PC de este se abría y se volvía a cerrar sin parar mientras el otro tocaba.
+/// Ahora siguen abiertas mientras haya un compañero dentro de ese rango, y se cierran cuando no queda nadie.</para>
 /// </summary>
 internal static class PartnerNeedolin {
     private static readonly FieldInfo InstanceField = AccessTools.Field(typeof(HeroPerformanceRegion), "_instance");
@@ -25,6 +29,14 @@ internal static class PartnerNeedolin {
 
     /// <summary>Dónde está cada compañero de la sala que toca ahora (posición de su Hornet). Lo rellena <see cref="PlayerSync"/>.</summary>
     private static readonly List<Vector2> Sources = new();
+
+    /// <summary>Dónde está cada compañero visible de la sala, toque o no. Lo rellena <see cref="PlayerSync"/>.</summary>
+    private static readonly List<Vector2> Present = new();
+
+    private static FieldInfo _gateSource;
+    private static FieldInfo _gateOutEvent;
+    private static FieldInfo _gateSendEvent;
+    private static bool _gateFailed;
 
     /// <summary>Repitiendo la pregunta con la región movida: las llamadas de dentro no se vuelven a ampliar.</summary>
     private static bool _inside;
@@ -42,6 +54,21 @@ internal static class PartnerNeedolin {
         Patch(harmony, AccessTools.Method(type, "GetAffectedStateWithRadius", new[] { typeof(Transform), typeof(float) }),
             nameof(AffectedRadiusPostfix));
         Patch(harmony, AccessTools.Method(type, "IsPlayingInRange", new[] { typeof(Vector2), typeof(float) }), nameof(InRangePostfix));
+        PatchGateClose(harmony);
+    }
+
+    private static void PatchGateClose(Harmony harmony) {
+        var action = AccessTools.TypeByName("CheckAlertRangeByName");
+        var apply = action != null ? AccessTools.Method(action, "Apply") : null;
+        _gateSource = action != null ? AccessTools.Field(action, "source") : null;
+        _gateOutEvent = action != null ? AccessTools.Field(action, "outOfRangeEvent") : null;
+        _gateSendEvent = action != null ? AccessTools.Field(action, "sendEvent") : null;
+        if (apply == null || _gateSource == null || _gateOutEvent == null || _gateSendEvent == null) {
+            Log.Warn("Puertas de canción: no se encontró CheckAlertRangeByName.Apply; pueden cerrarse con un compañero dentro");
+            return;
+        }
+
+        harmony.Patch(apply, prefix: new HarmonyMethod(typeof(PartnerNeedolin), nameof(GateClosePrefix)));
     }
 
     private static void Patch(Harmony harmony, MethodInfo method, string postfix) {
@@ -54,9 +81,14 @@ internal static class PartnerNeedolin {
     }
 
     /// <summary>Cada frame, desde <see cref="PlayerSync.UpdateAvatars"/>: vacía la lista antes de añadir a los que tocan.</summary>
-    public static void BeginFrame() => Sources.Clear();
+    public static void BeginFrame() {
+        Sources.Clear();
+        Present.Clear();
+    }
 
     public static void AddSource(Vector2 heroPosition) => Sources.Add(heroPosition);
+
+    public static void AddPresent(Vector2 heroPosition) => Present.Add(heroPosition);
 
     public static int Count => Sources.Count;
 
@@ -98,6 +130,44 @@ internal static class PartnerNeedolin {
             }
         }
     }
+
+    /// <summary>
+    /// El «¿sigue Hornet cerca?» de una puerta de canción abierta: si la local ya salió pero un compañero sigue dentro del
+    /// rango, no se manda el cierre. Solo en las puertas y en la comprobación de salir (sin evento de entrar), para no
+    /// cambiar los rangos de ataque de los enemigos, que usan la misma acción.
+    /// </summary>
+    private static bool GateClosePrefix(FsmStateAction __instance) {
+        if (_gateFailed || Present.Count == 0 || __instance.Owner is not { } owner ||
+            !owner.name.StartsWith("Song_Gate_set", StringComparison.Ordinal)) {
+            return true;
+        }
+
+        try {
+            if (_gateOutEvent.GetValue(__instance) is not FsmString { IsNone: false, Value.Length: > 0 } ||
+                _gateSendEvent.GetValue(__instance) is FsmString { IsNone: false, Value.Length: > 0 } ||
+                _gateSource.GetValue(__instance) is not AlertRange { } range || !range.gameObject.activeSelf ||
+                range.IsHeroInRange()) {
+                return true;
+            }
+
+            range.GetComponents(GateColliders);
+            foreach (var partner in Present) {
+                foreach (var collider in GateColliders) {
+                    if (collider != null && collider.enabled && collider.OverlapPoint(partner)) {
+                        return false;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.Warn($"Puerta de canción de {owner.name}: no se pudo mirar al compañero ({e.GetType().Name}: {e.Message})");
+            _gateFailed = true;
+            return true;
+        }
+
+        return true;
+    }
+
+    private static readonly List<Collider2D> GateColliders = new();
 
     /// <summary>Dentro (<c>ActiveInner</c>) pesa más que cerca (<c>ActiveOuter</c>), y cerca más que nada.</summary>
     private static HeroPerformanceRegion.AffectedState Strongest(HeroPerformanceRegion.AffectedState a,

@@ -480,6 +480,7 @@ internal sealed partial class PlayerSync {
             }
 
             if (state.Visible) {
+                PartnerNeedolin.AddPresent(remote.Avatar.Position);
                 SilksongCoop.Game.World.MinesLiftSync.AddPartner(remote.Avatar.Position, remote.Player.Id);
                 _grass.Touch(remote.Player.Id, remote.Avatar.Position);
                 _platforms.Touch(remote.Player.Id, remote.Avatar.Root != null ? remote.Avatar.Root.transform : null);
