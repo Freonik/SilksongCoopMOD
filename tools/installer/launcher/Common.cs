@@ -52,12 +52,10 @@ internal static class GameFiles {
     internal const string ModRelative = PluginsRelative + "/" + ModName;
 
     /// <summary>
-    /// Versiones del juego comprobadas: huella SHA-256 de su Assembly-CSharp.dll (el mod identifica el juego igual, en
-    /// GameBuild.cs: si cambia una, cambia la otra).
+    /// Versiones del juego comprobadas: huella SHA-256 de su Assembly-CSharp.dll. Es la misma lista que usa el mod
+    /// (src/SilksongCoop/Plugin/SupportedGameBuilds.cs, que este proyecto compila enlazado).
     /// </summary>
-    private static readonly (string Sha256, string Label)[] SupportedBuilds = {
-        ("70713BB2B1F1B0C4C6B7007FA6A8446CF79818CB5E308C48C094C4D1DE7114BB", "1.0.30000")
-    };
+    private static (string Sha256, string Label)[] SupportedBuilds => SilksongCoop.Plugin.SupportedGameBuilds.All;
 
     /// <summary>Versiones comprobadas para los textos ("1.0.30000").</summary>
     internal static string SupportedLabels => string.Join(", ", SupportedBuilds.Select(build => build.Label));

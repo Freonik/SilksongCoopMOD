@@ -37,6 +37,10 @@
         <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
         <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
     </PropertyGroup>
+    <ItemGroup>
+        <!-- Las versiones del juego comprobadas: el mismo archivo que el mod, para que no haya dos listas -->
+        <Compile Include="$(MSBuildThisFileDirectory)../../../src/SilksongCoop/Plugin/SupportedGameBuilds.cs" Link="SupportedGameBuilds.cs" />
+    </ItemGroup>
 
     <ItemGroup>
         <Reference Include="System.Windows.Forms" />

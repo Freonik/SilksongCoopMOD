@@ -9,10 +9,8 @@ namespace SilksongCoop.Plugin;
 /// lanzador. El mod solo se activa en versiones comprobadas: con cualquier otra se apaga y el juego sigue normal.
 /// </summary>
 internal static class GameBuild {
-    /// <summary>Huellas de <c>Assembly-CSharp.dll</c> comprobadas, con la versión que muestra el juego.</summary>
-    private static readonly (string Sha256, string Label)[] Supported = {
-        ("70713BB2B1F1B0C4C6B7007FA6A8446CF79818CB5E308C48C094C4D1DE7114BB", "1.0.30000"),
-    };
+    /// <summary>Huellas de <c>Assembly-CSharp.dll</c> comprobadas (la lista vive en <see cref="SupportedGameBuilds"/>).</summary>
+    private static (string Sha256, string Label)[] Supported => SupportedGameBuilds.All;
 
     /// <summary>Huella en mayúsculas del archivo, o null si no se pudo leer (se registra quien llama).</summary>
     public static string HashFile(string path) {
