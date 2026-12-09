@@ -22,10 +22,14 @@ namespace SilksongCoop.Game.Enemies;
 /// otro PC (así hace sus animaciones, partículas, explosión y sonidos, que pone la FSM al entrar en cada estado) y cada
 /// frame se pone donde va la otra. Apagar sus FSM la dejaba congelada en su primera animación. Su daño sigue: lo que se
 /// ve también quema a la Hornet de ese PC.</item>
+/// <item>Cada objeto lo mueve hasta que termina el PC que lo creó corriendo el director (<see cref="DirectorSpawn.Own"/>),
+/// aunque el director pase a otro PC a mitad (los turnos de un jefe lo pasan cada pocos segundos). Soltar en el PC nuevo
+/// las copias en vuelo dejaba su FSM atascada (sus esperas ya habían pasado con los eventos bloqueados): una campana subía
+/// sin fin y las copias nuevas del otro PC se emparejaban con ella.</item>
 /// </list>
 /// </summary>
 internal sealed partial class EnemySync {
-    /// <summary>Dónde está lo que creó un director de la sala (del PC que lo corre).</summary>
+    /// <summary>Dónde está lo que creó un director de la sala (del PC que lo creó).</summary>
     public const MessageType DirectorSpawnsMessage = (MessageType) 76;
 
     /// <summary>Lo creado que se sigue como mucho por director (lo más nuevo).</summary>
@@ -54,11 +58,32 @@ internal sealed partial class EnemySync {
     /// <summary>Lo creado que solo suena: no se ve ni hace daño, y apagarlo en quien sigue cortaría el sonido.</summary>
     private const string AudioSpawnPrefix = "Audio Player";
 
+    /// <summary>Una copia que mueve otro PC y de la que no llega nada en este tiempo se apaga (ese PC se fue de la sala).</summary>
+    private const float StalePuppetSpawnSeconds = 1f;
+
+    /// <summary>
+    /// Lo creado que lleva este tiempo apagado terminó: sale de la lista. El pool lo reutiliza después para otra cosa, y
+    /// seguir mandándolo movía lo nuevo como si fuera lo viejo.
+    /// </summary>
+    private const float FinishedSpawnSeconds = 1.5f;
+
     private sealed class DirectorSpawn {
         public ushort Seq;
 
+        /// <summary>
+        /// Lo creó este PC corriendo el director: lo mueve su FSM y se manda a los demás hasta que termina, aunque el
+        /// director pase a otro PC.
+        /// </summary>
+        public bool Own;
+
         /// <summary>En quien sigue: el número del otro PC con el que se emparejó (-1: ninguno todavía).</summary>
         public int Remote = -1;
+
+        /// <summary>El PC de <see cref="Remote"/>.</summary>
+        public ushort RemoteFrom;
+
+        /// <summary>Desde cuándo está apagado (-1: encendido).</summary>
+        public float InactiveSince = -1f;
 
         public uint NameHash;
 
@@ -116,11 +141,15 @@ internal sealed partial class EnemySync {
         try {
             director.Spawns ??= new List<DirectorSpawn>();
             var spawns = director.Spawns;
-            // El pool reutiliza objetos: si ya estaba, era de un lanzamiento terminado
-            for (var i = spawns.Count - 1; i >= 0; i--) {
-                if (spawns[i].Go == created || spawns[i].Go == null) {
-                    spawns.RemoveAt(i);
+            // El pool reutiliza objetos, también entre directores (las dos campanas de la Viuda): si ya estaba en alguna
+            // lista, era de un lanzamiento terminado
+            var all = _current?._directors;
+            if (all != null) {
+                foreach (var other in all) {
+                    other.Spawns?.RemoveAll(s => s.Go == created || s.Go == null);
                 }
+            } else {
+                spawns.RemoveAll(s => s.Go == created || s.Go == null);
             }
 
             if (spawns.Count >= MaxDirectorSpawns) {
@@ -152,6 +181,7 @@ internal sealed partial class EnemySync {
             spawns.RemoveAll(s => s.Go == created);
             spawns.Add(new DirectorSpawn {
                 Seq = director.SpawnSeq++,
+                Own = director.WasLeading,
                 NameHash = EnemyFrame.Hash(created.name),
                 Go = created,
                 Body = created.GetComponent<Rigidbody2D>(),
@@ -189,21 +219,29 @@ internal sealed partial class EnemySync {
 
         _nextDirectorSpawns = now + DirectorSpawnInterval;
         foreach (var director in _directors) {
-            if (director.Lead != null || director.Spawns == null || director.Spawns.Count == 0 || !Leads(director)) {
+            if (director.Lead != null || director.Spawns == null || director.Spawns.Count == 0) {
                 continue;
             }
 
-            var spawns = director.Spawns;
-            spawns.RemoveAll(s => s.Go == null);
-            if (spawns.Count == 0) {
+            director.Spawns.RemoveAll(s => s.Go == null);
+            var own = 0;
+            foreach (var spawn in director.Spawns) {
+                own += spawn.Own ? 1 : 0;
+            }
+
+            if (own == 0) {
                 continue;
             }
 
             var writer = _session.Begin(DirectorSpawnsMessage);
             writer.WriteUShort(_sceneHash);
             writer.WriteUInt(director.Id);
-            writer.WriteByte((byte) spawns.Count);
-            foreach (var spawn in spawns) {
+            writer.WriteByte((byte) own);
+            foreach (var spawn in director.Spawns) {
+                if (!spawn.Own) {
+                    continue;
+                }
+
                 var t = spawn.Go.transform;
                 var velocity = spawn.Body != null ? spawn.Body.linearVelocity : Vector2.zero;
                 writer.WriteUShort(spawn.Seq);
@@ -223,40 +261,28 @@ internal sealed partial class EnemySync {
     }
 
     /// <summary>
-    /// Cambió quien corre el director. Al pasar a este PC, lo creado deja de ser marioneta del otro: sus FSM vuelven a
-    /// decidir, sin pareja y sin apagarse. Al dejarlo, lo creado se trata como nuevo: se le da un segundo de margen
-    /// para emparejarse antes de que <see cref="HideUnmatchedSpawns"/> apague lo que parezca de más.
+    /// Copias de aquí que sobran: las hechas siguiendo al director que no se emparejaron a tiempo, y las marionetas de un
+    /// PC del que ya no llega nada. Lo propio (<see cref="DirectorSpawn.Own"/>) sigue con su FSM.
     /// </summary>
-    private static void ResetSpawnsOnHandover(Director director, bool nowLeading, float now) {
-        if (director.Spawns != null) {
-            foreach (var spawn in director.Spawns) {
-                spawn.CreatedAt = now;
-                if (!nowLeading) {
-                    continue;
-                }
-
-                if (spawn.Go != null) {
-                    foreach (var fsm in spawn.Go.GetComponents<PlayMakerFSM>()) {
-                        PuppetSpawnFsms.Remove(fsm.Fsm);
-                    }
-                }
-
-                spawn.Puppet = false;
-                spawn.Remote = -1;
-                spawn.Hidden = false;
-                spawn.AppliedState = 0;
-            }
-        }
-    }
-
     private void HideUnmatchedSpawns(float now) {
         foreach (var director in _directors) {
-            if (director.Lead != null || director.Spawns == null || !director.Following || Leads(director)) {
+            if (director.Lead != null || director.Spawns == null) {
                 continue;
             }
 
+            director.Spawns.RemoveAll(s => Finished(s, now));
             foreach (var spawn in director.Spawns) {
-                if (!spawn.Puppet && !spawn.Hidden && spawn.Go != null && now - spawn.CreatedAt > UnmatchedSpawnSeconds) {
+                if (spawn.Puppet && spawn.Go != null && spawn.Go.activeSelf && now - spawn.SampledAt > StalePuppetSpawnSeconds) {
+                    spawn.Go.SetActive(false);
+                    _directorSpawnsHidden++;
+                    if (spawn.Seq < SpawnLogLimit) {
+                        Log.Info($"#{spawn.Seq} {spawn.Go.name}: ya no llega del PC de {spawn.RemoteFrom}, se apaga");
+                    }
+
+                    continue;
+                }
+
+                if (!spawn.Own && !spawn.Puppet && !spawn.Hidden && spawn.Go != null && now - spawn.CreatedAt > UnmatchedSpawnSeconds) {
                     spawn.Hidden = true;
                     if (!spawn.Go.activeSelf) {
                         continue;
@@ -271,6 +297,24 @@ internal sealed partial class EnemySync {
                 }
             }
         }
+    }
+
+    /// <summary>Ya no existe, o lleva <see cref="FinishedSpawnSeconds"/> apagado (lo de quien lo creó también se mandó apagado).</summary>
+    private static bool Finished(DirectorSpawn spawn, float now) {
+        if (spawn.Go == null) {
+            return true;
+        }
+
+        if (spawn.Go.activeSelf) {
+            spawn.InactiveSince = -1f;
+            return false;
+        }
+
+        if (spawn.InactiveSince < 0f) {
+            spawn.InactiveSince = now;
+        }
+
+        return now - spawn.InactiveSince > FinishedSpawnSeconds;
     }
 
     private void OnDirectorSpawns(SessionPlayer from, PacketReader reader) {
@@ -304,15 +348,18 @@ internal sealed partial class EnemySync {
             var vx = reader.ReadFloat();
             var vy = reader.ReadFloat();
             var bits = reader.ReadULong();
-            if (director == null || Leads(director) || !director.Following || director.Spawns == null ||
-                !Finite(x) || !Finite(y) || !Finite(rotation) || !Finite(vx) || !Finite(vy) ||
+            if (director?.Spawns == null || !Finite(x) || !Finite(y) || !Finite(rotation) || !Finite(vx) || !Finite(vy) ||
                 Mathf.Abs(x) > 100000f || Mathf.Abs(y) > 100000f) {
                 continue;
             }
 
-            // Lo apagado allí (vuelto al pool) no se empareja: una copia nueva de aquí se iría con lo viejo
-            var spawn = director.Spawns.Find(s => s.Remote == seq && s.Go != null) ??
-                        (active ? PairSpawn(director, seq, nameHash) : null);
+            // Lo ya emparejado sigue a su PC aunque el director haya cambiado de manos. Lo nuevo se empareja solo
+            // siguiendo al director, y lo apagado allí (vuelto al pool) no: una copia nueva de aquí se iría con lo viejo
+            var spawn = director.Spawns.Find(s => s.Remote == seq && s.RemoteFrom == from.Id && s.Go != null);
+            if (spawn == null && active && director.Following && !Leads(director)) {
+                spawn = PairSpawn(director, seq, nameHash, from.Id);
+            }
+
             if (spawn == null) {
                 continue;
             }
@@ -325,11 +372,12 @@ internal sealed partial class EnemySync {
         }
     }
 
-    /// <summary>La copia más vieja de aquí con ese nombre que no tiene pareja ni se apagó por sobrar.</summary>
-    private static DirectorSpawn PairSpawn(Director director, ushort seq, uint nameHash) {
+    /// <summary>La copia más vieja de aquí con ese nombre que no es propia, no tiene pareja ni se apagó por sobrar.</summary>
+    private static DirectorSpawn PairSpawn(Director director, ushort seq, uint nameHash, ushort from) {
         foreach (var spawn in director.Spawns) {
-            if (spawn.Remote < 0 && !spawn.Hidden && spawn.NameHash == nameHash && spawn.Go != null) {
+            if (!spawn.Own && spawn.Remote < 0 && !spawn.Hidden && spawn.NameHash == nameHash && spawn.Go != null) {
                 spawn.Remote = seq;
+                spawn.RemoteFrom = from;
                 return spawn;
             }
         }
@@ -410,7 +458,7 @@ internal sealed partial class EnemySync {
     /// <summary>Cada frame, lo creado que mueve otro PC va donde va allí (su FSM sigue empujándolo hacia la Hornet de aquí).</summary>
     private void DrivePuppetSpawns(float now) {
         foreach (var director in _directors) {
-            if (director.Spawns == null || !director.Following) {
+            if (director.Spawns == null) {
                 continue;
             }
 

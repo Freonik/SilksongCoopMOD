@@ -386,6 +386,12 @@ internal sealed partial class EnemySync {
     private float _scanAt = -1f;
     /// <summary>Desde cuándo espera el primer escaneo a que se reparta la sala (-1 si no espera).</summary>
     private float _scanWaitSince = -1f;
+
+    /// <summary>
+    /// El primer escaneo se hizo sin dueño de la sala (pasó <see cref="OwnerWaitLimit"/>): todo quedó como propio. Cuando
+    /// llegue el dueño, lo que este PC tomó así pasa a él (ver <see cref="HandToLateOwner"/>).
+    /// </summary>
+    private bool _scannedWithoutOwner;
     /// <summary>Lo máximo que el primer escaneo espera al dueño de la sala si hay alguien más en ella.</summary>
     private const float OwnerWaitLimit = 2f;
     private float _nextRescan;
@@ -550,6 +556,7 @@ internal sealed partial class EnemySync {
             Clear();
             _scanAt = scene.Length > 0 ? Time.unscaledTime + ScanDelay : -1f;
             _scanWaitSince = -1f;
+            _scannedWithoutOwner = false;
         }
 
         if (_scene.Length == 0) {
@@ -581,6 +588,11 @@ internal sealed partial class EnemySync {
 
         if (!_scanned) {
             return;
+        }
+
+        if (_scannedWithoutOwner && _session.OwnerOf(_scene) != 0) {
+            _scannedWithoutOwner = false;
+            HandToLateOwner(_session.OwnerOf(_scene));
         }
 
         if (_session.IsLocalSceneOwner && now >= _nextAssign) {
@@ -870,10 +882,32 @@ internal sealed partial class EnemySync {
 
         if (now - _scanWaitSince >= OwnerWaitLimit) {
             Log.Warn($"Enemigos de {_scene}: la sala sigue sin dueño tras {OwnerWaitLimit:0} s; se escanea igual");
+            _scannedWithoutOwner = true;
             return false;
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Llegó el dueño de una sala escaneada sin él. Si es otro PC, los enemigos que este tomó por defecto (de la sala, sin
+    /// reparto conocido) pasan a él: si no, los dos PC movían los mismos enemigos y nadie lo corregía.
+    /// </summary>
+    private void HandToLateOwner(ushort owner) {
+        var me = _session.LocalId;
+        if (owner == me) {
+            return;
+        }
+
+        var moved = 0;
+        foreach (var enemy in new List<Enemy>(_enemies.Values)) {
+            if (enemy.Controller == me && !enemy.CameLater && !enemy.Ownership.Known) {
+                SetController(enemy, owner);
+                moved++;
+            }
+        }
+
+        Log.Info($"Enemigos de {_scene}: llegó el dueño (jugador {owner}); {moved} tomados por defecto pasan a él");
     }
 
     private ushort OwnerOfScene() {

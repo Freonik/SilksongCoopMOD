@@ -7,10 +7,12 @@
 - **Coming back into a fight shows the boss's real health.** When you entered a room with a fight already going on, the
   enemies' health and the state of multi-part bosses arrived before the game had finished loading the room and were
   lost: up to 10 s with a "healed" boss and a full bar. They are now sent again once loading is done.
-- Bosses that repeat the same move twice in a row now repeat it on everyone's screen too, and when the player moving
-  them leaves, what they had created (bells, threads…) keeps working on the PC that takes over.
+- Bosses that repeat the same move twice in a row now repeat it on everyone's screen too.
+- What a boss creates (bells, threads…) keeps being moved by the PC that created it until it ends, even when the boss
+  changes turns or the player moving it leaves: no more bells rising forever or bells only one player can see.
 - When you enter a room with someone already in it, enemies wait to know who moves them before starting (2 s at most):
-  they no longer move on their own for a moment, and what you kill there is no longer lost.
+  they no longer move on their own for a moment, and what you kill there is no longer lost. If the answer arrives
+  later, the enemies are handed to whoever moves them then.
 - The backup made when a friend arrives with less progress no longer freezes the host: it runs in the background.
 - If the session drops before you receive a group quest reward, it is no longer lost: the host gives it to you when you
   come back.

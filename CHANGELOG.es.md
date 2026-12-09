@@ -7,10 +7,12 @@
 - **Quien vuelve a una pelea ve la vida real del jefe.** Al entrar en una sala donde ya se pelea, la vida de los
   enemigos y el estado de los jefes con varias partes llegaban antes de que el juego terminara de cargar la sala y se
   perdían: hasta 10 s con el jefe «curado» y la barra llena. Ahora se repiten al terminar de cargar.
-- Los jefes que repiten un mismo movimiento dos veces seguidas lo repiten también en la pantalla de los demás, y cuando
-  el que los mueve se va, lo que habían creado (campanas, hilos…) sigue funcionando en el PC que los toma.
+- Los jefes que repiten un mismo movimiento dos veces seguidas lo repiten también en la pantalla de los demás.
+- Lo que crea un jefe (campanas, hilos…) lo sigue moviendo el PC que lo creó hasta que termina, aunque el jefe cambie
+  de turno o el que lo movía se vaya: ya no quedan campanas subiendo sin fin ni campanas que solo ve un jugador.
 - Al entrar en una sala con alguien dentro, los enemigos esperan a saber quién los mueve antes de arrancar (como mucho
-  2 s): ya no se mueven por su cuenta un momento ni se pierde lo que mates ahí.
+  2 s): ya no se mueven por su cuenta un momento ni se pierde lo que mates ahí. Si la respuesta llega más tarde, los
+  enemigos pasan entonces a quien los mueve.
 - La copia de seguridad que se hace cuando un amigo llega con menos progreso ya no congela al anfitrión: se hace en
   segundo plano.
 - Si la partida se corta antes de recibir la recompensa de una misión de grupo, ya no se pierde: el anfitrión te la da

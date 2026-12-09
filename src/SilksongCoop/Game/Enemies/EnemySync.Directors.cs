@@ -849,11 +849,8 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
+            // Lo que ya creó cada PC sigue con quien lo creó hasta que termina (ver DirectorSpawn.Own)
             var leading = Leads(director);
-            if (leading != director.WasLeading && director.Lead == null) {
-                ResetSpawnsOnHandover(director, leading, Time.unscaledTime);
-            }
-
             if (leading && !director.WasLeading && director.Following) {
                 // Ahora lo mueve este PC: sus FSM estaban paradas siguiendo al otro; vuelven a entrar donde están
                 foreach (var fsm in director.Fsms) {
