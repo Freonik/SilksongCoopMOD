@@ -30,6 +30,8 @@
 - **Joining right during a save.** Whoever joined the world at the same moment as the autosave could get stuck on the
   title screen, neither joining nor leaving, and the world file could be saved damaged. That no longer happens, and if
   the world arrives damaged you get a message instead of waiting forever.
+- **Clashing your needle with the attack of an enemy run by another PC** now triggers the same clash reactions there as
+  in the game, not just the parry.
 - In the other languages, the texts for reviving a downed player use the game's own name for bind ("Enlazar",
   "Binden", "Tisser"…).
 - Another player breaking scenery, chests or rosary deposits no longer makes your controller vibrate.

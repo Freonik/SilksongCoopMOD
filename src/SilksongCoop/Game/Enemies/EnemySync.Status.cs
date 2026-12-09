@@ -196,7 +196,7 @@ internal sealed partial class EnemySync {
     private static void ClashPrefix(DamageHero __instance, out bool __state) =>
         __state = _current != null && NailClashRoutine(__instance) == null;
 
-    private static void ClashPostfix(DamageHero __instance, bool __state) {
+    private static void ClashPostfix(DamageHero __instance, Collider2D collision, bool __state) {
         var sync = _current;
         if (!__state || sync == null || NailClashRoutine(__instance) == null) {
             return;
@@ -209,13 +209,28 @@ internal sealed partial class EnemySync {
             }
 
             var part = enemy.Parts.IndexOf(__instance.transform);
-            sync.SendParried(enemy, part is >= 0 and < byte.MaxValue ? (byte) part : (byte) 0);
+            sync.SendParried(enemy, part is >= 0 and < byte.MaxValue ? (byte) part : (byte) 0, NailClashDirection(collision));
         } catch (Exception e) {
             Log.Warn($"Parada contra {__instance.name}: {e.Message}");
         }
     }
 
-    private void SendParried(Enemy enemy, byte part) {
+    /// <summary>
+    /// Hacia dónde iba la aguja que chocó, como la lee el juego en <c>TryClashTinkCollider</c>, o null si no fue un tajo
+    /// de aguja (solo entonces el juego dispara los <c>ClashEvents</c> del ataque).
+    /// </summary>
+    private static float? NailClashDirection(Collider2D collision) {
+        if (collision == null || !collision.CompareTag(NailAttackTag) || collision.transform.parent == null) {
+            return null;
+        }
+
+        var nail = collision.transform.parent.GetComponentInChildren<DamageEnemies>();
+        return nail != null ? nail.direction : null;
+    }
+
+    private const string NailAttackTag = "Nail Attack";
+
+    private void SendParried(Enemy enemy, byte part, float? direction) {
         if (_session == null || !_session.CanSend) {
             return;
         }
@@ -225,7 +240,10 @@ internal sealed partial class EnemySync {
             Id = enemy.Id,
             Controller = enemy.Controller,
             Kind = EnemyFrame.HitKind.Parried,
-            Part = part
+            Part = part,
+            // Magnitude 1 = lleva la dirección del tajo, para que el dueño dispare el mismo ClashEvents
+            Direction = direction ?? 0f,
+            Magnitude = direction.HasValue ? 1f : 0f
         };
         frame.Write(_session.Begin(HitMessage));
         _session.End();
@@ -238,6 +256,18 @@ internal sealed partial class EnemySync {
         var part = _readHit.Part < enemy.Parts.Count ? enemy.Parts[_readHit.Part] : null;
         if (part == null) {
             part = enemy.Transform;
+        }
+
+        // Como el juego en NailClash: primero el evento de lado del ataque (el insecto palo rebota con «CLASH LEFT»...),
+        // que en la marioneta cayó en una FSM apagada, y luego «PARRIED»
+        if (_readHit.Magnitude > 0f && part.GetComponent<DamageHero>() is { ClashEvents: { } clash }) {
+            var direction = _readHit.Direction;
+            var side = direction < 45f ? clash.OnClashRight
+                : direction < 135f ? clash.OnClashUp
+                : direction < 225f ? clash.OnClashLeft
+                : direction < 360f ? clash.OnClashDown
+                : null;
+            side?.Invoke();
         }
 
         FSMUtility.SendEventToGameObject(part.gameObject, "PARRIED");

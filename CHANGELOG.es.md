@@ -31,6 +31,8 @@
 - **Entrar justo durante un guardado.** Quien entraba en el mundo en el mismo momento del guardado automático podía
   quedarse en el título sin entrar ni salir, y el archivo del mundo podía guardarse dañado. Ya no pasa, y si el mundo
   llega dañado, se avisa en vez de quedarse esperando.
+- **Chocar la aguja con el ataque de un enemigo que lleva otro PC** dispara allí las mismas reacciones del choque que en
+  el juego, y no solo la parada.
 - Los textos para levantar a un caído usan el nombre que da el juego al bind en cada idioma («Enlazar», «Binden»,
   «Tisser»…) en vez de «bind».
 - Romper escenario, cofres o depósitos de rosarios de otro jugador ya no hace vibrar tu mando.
