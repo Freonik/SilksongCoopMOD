@@ -10,8 +10,9 @@ namespace SilksongCoop.Game.Features;
 /// Grotto»), en la ficha del juego que ven sus amigos, y los que juegan juntos agrupados en su lista de amigos. Se quita al
 /// salir de la partida. Sin Steam no hace nada.
 /// <para>
-/// El grupo es una huella del código de la partida (igual para todos los de ella), nunca el código: con él cualquiera
-/// podría unirse. No lleva nada del PC ni del jugador.
+/// El grupo es un identificador al azar que crea el anfitrión al abrir y reparte en la bienvenida (igual para todos los
+/// de la partida), no una huella del código: una huella del código se podría recuperar por fuerza bruta y con él
+/// cualquiera podría unirse. Mientras el identificador no llega, no se pone grupo. No lleva nada del PC ni del jugador.
 /// </para>
 /// </summary>
 internal sealed class SteamPresence {
@@ -53,16 +54,7 @@ internal sealed class SteamPresence {
         }
 
         _sent = text;
-        steam.SetPresence(text, Group(_session.RoomCode), count);
-    }
-
-    /// <summary>Huella corta del código de la partida (FNV-1a), igual en todos los PCs de la partida.</summary>
-    private static string Group(string code) {
-        var hash = 2166136261u;
-        foreach (var c in code ?? string.Empty) {
-            hash = (hash ^ c) * 16777619u;
-        }
-
-        return $"sscp{hash:x8}";
+        var group = _session.PresenceGroup;
+        steam.SetPresence(text, string.IsNullOrEmpty(group) ? null : "sscp" + group, count);
     }
 }

@@ -85,6 +85,15 @@ public abstract class NetPeer : IDisposable {
     private bool _stopping;
     private bool _disposed;
 
+    /// <summary>
+    /// El hilo de red que no terminó en el tiempo de espera al cerrar. Con <c>_thread</c> ya en null, lo que entregue desde
+    /// ahí (mensajes, conexiones, registro) se ejecutaría en ese hilo y tocaría Unity fuera del principal: se descarta.
+    /// </summary>
+    private Thread _straggler;
+
+    /// <summary>Si el hilo actual es el rezagado de un cierre que ya se dio por hecho.</summary>
+    private bool IsStraggler => Volatile.Read(ref _straggler) is { } thread && Thread.CurrentThread == thread;
+
     private double _nextTick;
     private int _handlerErrors;
 
@@ -351,6 +360,10 @@ public abstract class NetPeer : IDisposable {
     }
 
     private void EnqueueEvent(NetEvent ev) {
+        if (IsStraggler) {
+            return;
+        }
+
         lock (_inboundLock) {
             _inbound.Enqueue(ev);
         }
@@ -358,6 +371,10 @@ public abstract class NetPeer : IDisposable {
 
     /// <summary>Avisa a quien escucha de una conexión nueva; un fallo suyo no sale del transporte.</summary>
     protected void NotifyConnected(NetConnection connection) {
+        if (IsStraggler) {
+            return;
+        }
+
         if (IsThreaded) {
             EnqueueEvent(new NetEvent { Kind = NetEventKind.Connected, Connection = connection });
             return;
@@ -376,6 +393,10 @@ public abstract class NetPeer : IDisposable {
 
     /// <summary>Avisa a quien escucha de una desconexión; un fallo suyo no sale del transporte.</summary>
     protected void NotifyDisconnected(NetConnection connection, DisconnectReason reason) {
+        if (IsStraggler) {
+            return;
+        }
+
         if (IsThreaded) {
             EnqueueEvent(new NetEvent { Kind = NetEventKind.Disconnected, Connection = connection, Reason = reason });
             return;
@@ -463,7 +484,7 @@ public abstract class NetPeer : IDisposable {
 
     /// <summary>Entrega un mensaje de usuario en modo síncrono.</summary>
     internal void DeliverUserMessage(NetConnection connection, byte[] buffer, int offset, int length) {
-        if (connection.State != ConnectionState.Connected) {
+        if (connection.State != ConnectionState.Connected || IsStraggler) {
             return;
         }
 
@@ -486,7 +507,7 @@ public abstract class NetPeer : IDisposable {
     }
 
     internal void DeliverLarge(NetConnection connection, byte kind, byte[] data) {
-        if (connection.State != ConnectionState.Connected) {
+        if (connection.State != ConnectionState.Connected || IsStraggler) {
             return;
         }
 
@@ -562,6 +583,10 @@ public abstract class NetPeer : IDisposable {
     }
 
     internal void LogWarning(string message) {
+        if (IsStraggler) {
+            return;
+        }
+
         var thread = Volatile.Read(ref _thread);
         if (thread != null && Thread.CurrentThread == thread) {
             EnqueueEvent(new NetEvent { Kind = NetEventKind.Log, Text = message });
@@ -602,6 +627,7 @@ public abstract class NetPeer : IDisposable {
                 Volatile.Write(ref _cleanupOnThreadExit, true);
                 LogWarning("El hilo de red no se detuvo en 2 s; cerrará el transporte él mismo al terminar.");
                 if (thread.IsAlive) {
+                    Volatile.Write(ref _straggler, thread);
                     Volatile.Write(ref _thread, null);
                     DrainEvents();
                     return;

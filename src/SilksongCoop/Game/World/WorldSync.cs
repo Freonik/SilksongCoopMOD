@@ -54,6 +54,16 @@ internal sealed class WorldSync {
     /// <summary>Lo que puede ir el mundo por detrás de un personaje recibido.</summary>
     private const float CharacterWorldGap = 30f;
 
+    /// <summary>
+    /// Segundos mínimos entre dos personajes del mismo invitado que se descomprimen y guardan: cada uno cuesta en el hilo
+    /// del juego. Uno que llega antes no se pierde: queda apartado (solo el último) y se guarda al cumplirse el plazo.
+    /// </summary>
+    private const float MinCharacterGap = 3f;
+
+    private readonly Dictionary<ushort, float> _lastCharacterAt = new();
+    private readonly Dictionary<ushort, byte[]> _deferredCharacter = new();
+    private readonly List<ushort> _deferredDue = new();
+
     private GameSession _session;
     private readonly Dictionary<ushort, string> _keys = new();
 
@@ -129,6 +139,8 @@ internal sealed class WorldSync {
         _keys.Clear();
         _waitingForWorld.Clear();
         _awaitingSave.Clear();
+        _lastCharacterAt.Clear();
+        _deferredCharacter.Clear();
         session.On(Identify, OnIdentify);
         session.On(SaveNow, OnSaveNow);
         session.On(WorldTagMessage, OnWorldTag);
@@ -163,6 +175,8 @@ internal sealed class WorldSync {
         _keys.Clear();
         _waitingForWorld.Clear();
         _awaitingSave.Clear();
+        _lastCharacterAt.Clear();
+        _deferredCharacter.Clear();
     }
 
     /// <summary>Si hay invitados jugando el mundo de este host cuyo personaje habría que recoger antes de cerrar.</summary>
@@ -517,6 +531,13 @@ internal sealed class WorldSync {
     }
 
     private void OnPlayerLeft(SessionPlayer player) {
+        // Lo último que mandó antes de irse se guarda ya, mientras aún se sabe de quién es
+        if (_deferredCharacter.TryGetValue(player.Id, out var deferred)) {
+            _deferredCharacter.Remove(player.Id);
+            ReceiveCharacter(player, deferred);
+        }
+
+        _lastCharacterAt.Remove(player.Id);
         _keys.Remove(player.Id);
         _awaitingSave.Remove(player.Id);
         _waitingForWorld.Remove(player.Id);
@@ -536,8 +557,44 @@ internal sealed class WorldSync {
 
         if (!_session.IsHost && kind == LargeWorld) {
             ReceiveWorld(data);
-        } else if (_session.IsHost && kind == LargeCharacter) {
+        } else if (_session.IsHost && kind == LargeCharacter && from != null) {
+            var now = Time.unscaledTime;
+            if (_lastCharacterAt.TryGetValue(from.Id, out var last) && now - last < MinCharacterGap) {
+                // Demasiado seguido: se aparta el último y se guarda al cumplirse el plazo
+                if (!_deferredCharacter.ContainsKey(from.Id)) {
+                    Log.Info($"Personaje del jugador {from.Id} recibido muy seguido: se guarda en unos segundos");
+                }
+
+                _deferredCharacter[from.Id] = data;
+                return;
+            }
+
+            _lastCharacterAt[from.Id] = now;
             ReceiveCharacter(from, data);
+        }
+    }
+
+    /// <summary>Guarda los personajes apartados por llegar muy seguidos cuyo plazo ya se cumplió.</summary>
+    private void SaveDeferredCharacters() {
+        if (_deferredCharacter.Count == 0) {
+            return;
+        }
+
+        var now = Time.unscaledTime;
+        _deferredDue.Clear();
+        foreach (var id in _deferredCharacter.Keys) {
+            if (!_lastCharacterAt.TryGetValue(id, out var last) || now - last >= MinCharacterGap) {
+                _deferredDue.Add(id);
+            }
+        }
+
+        foreach (var id in _deferredDue) {
+            var data = _deferredCharacter[id];
+            _deferredCharacter.Remove(id);
+            _lastCharacterAt[id] = now;
+            if (_session.TryGetPlayer(id, out var player)) {
+                ReceiveCharacter(player, data);
+            }
         }
     }
 
@@ -545,6 +602,10 @@ internal sealed class WorldSync {
     public void Update() {
         if (_session == null || CoopSaves.ActiveWorld == null) {
             return;
+        }
+
+        if (_session.IsHost) {
+            SaveDeferredCharacters();
         }
 
         // El mundo se envía aunque el host no tenga el control (el principio de una partida nueva espera a que enlace)

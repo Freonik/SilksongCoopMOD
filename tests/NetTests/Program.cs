@@ -45,6 +45,8 @@ public static partial class Program {
         Run("ReadName: los mismos bytes dan la misma cadena", ReadNameReusesStrings);
         Run("Datos grandes falsos: como mucho 2 a medio recibir (no agotan la memoria)", LargeFloodBounded);
         Run("Datos grandes: un trozo con otro tamaño abandona la transferencia sin cortar", LargeInconsistentChunk);
+        Run("Datos grandes: trozos repetidos no completan la cuenta", LargeDuplicateChunks);
+        Run("Datos grandes: forma de los trozos y tope por tipo", LargeChunkShapeAndCap);
         Run("Saludo falso desde la dirección de un jugador conectado: no lo echa", SpoofedHelloIgnored);
         Run("Avalancha de saludos: pocos se atienden y el jugador sigue conectado", HelloFloodBounded);
         RunSessionTests();
@@ -290,7 +292,7 @@ public static partial class Program {
         var data = new byte[13 * 1024 * 1024];
         new Random(7).NextBytes(data);
         var watch = Stopwatch.StartNew();
-        pair.Client.Connection.SendLarge(9, data, data.Length);
+        pair.Client.Connection.SendLarge(4, data, data.Length);
         Assert(pair.Pump(() => pair.ServerListener.Large.Count == 1, 60), "no llegó entero");
         using var sha = SHA256.Create();
         Assert(sha.ComputeHash(pair.ServerListener.Large[0]).SequenceEqual(sha.ComputeHash(data)), "datos distintos");
@@ -304,7 +306,7 @@ public static partial class Program {
         var data = new byte[4 * 1024 * 1024];
         new Random(11).NextBytes(data);
         var watch = Stopwatch.StartNew();
-        pair.Client.Connection.SendLarge(9, data, data.Length, true);
+        pair.Client.Connection.SendLarge(4, data, data.Length, true);
         // Mientras va la skin, un evento cada 50 ms: ninguno debe tardar mucho más que la latencia de la red
         var sentAt = new Dictionary<uint, double>();
         var worst = 0.0;
@@ -364,11 +366,64 @@ public static partial class Program {
         var writer = connection.BeginReliable();
         writer.WriteByte(ControlMessage.LargeChunk);
         writer.WriteUShort(id);
-        writer.WriteByte(9);
+        writer.WriteByte(4);
         writer.WriteUInt(total);
         writer.WriteUInt(position);
         writer.WriteBytes(new byte[length], 0, length);
         connection.EndMessage();
+    }
+
+    /// <summary>Datos de un trozo completo de una transferencia grande (todos menos el último).</summary>
+    private const int FullChunk = NetConstants.MaxMessageSize - 16;
+
+    private static void SendFakeChunkOfKind(NetConnection connection, ushort id, byte kind, uint total, uint position, int length) {
+        var writer = connection.BeginReliable();
+        writer.WriteByte(ControlMessage.LargeChunk);
+        writer.WriteUShort(id);
+        writer.WriteByte(kind);
+        writer.WriteUInt(total);
+        writer.WriteUInt(position);
+        writer.WriteBytes(new byte[length], 0, length);
+        connection.EndMessage();
+    }
+
+    private static void LargeDuplicateChunks() {
+        var pair = new Pair();
+        pair.ConnectOrFail();
+        // 3 trozos (2 completos y uno corto): el trozo 0 repetido muchas veces no completa la cuenta
+        var total = (uint) (2 * FullChunk + 100);
+        for (var i = 0; i < 10; i++) {
+            SendFakeChunk(pair.Client.Connection, 11, total, 0, FullChunk);
+        }
+
+        pair.Pump(() => false, 0.3);
+        Assert(pair.ServerListener.Large.Count == 0, "se entregó con trozos repetidos y huecos");
+        // Llegan los que faltan, en desorden: ahora sí se completa, una sola vez
+        SendFakeChunk(pair.Client.Connection, 11, total, 2 * (uint) FullChunk, 100);
+        SendFakeChunk(pair.Client.Connection, 11, total, (uint) FullChunk, FullChunk);
+        Assert(pair.Pump(() => pair.ServerListener.Large.Count == 1, 3), "no se completó con todos los trozos");
+        Assert(pair.ServerListener.Large[0].Length == total, "tamaño distinto");
+    }
+
+    private static void LargeChunkShapeAndCap() {
+        var pair = new Pair();
+        pair.ConnectOrFail();
+        // Trozo corto que no es el último, trozo desalineado y trozo pasado del final: no son trozos de este emisor
+        SendFakeChunk(pair.Client.Connection, 21, 5000, 0, 500);
+        SendFakeChunk(pair.Client.Connection, 22, 5000, 100, FullChunk);
+        SendFakeChunk(pair.Client.Connection, 23, 1000, 2000, 10);
+        pair.Pump(() => false, 0.3);
+        Assert(pair.ServerListener.Logs.Count(l => l.Contains("forma no válida") || l.Contains("no válida")) >= 3, "no se avisó de los trozos falsos");
+
+        // Un personaje (tipo 2) de 20 MB pasa su tope de 8 MB: se descarta con una sola línea
+        for (var i = 0; i < 5; i++) {
+            SendFakeChunkOfKind(pair.Client.Connection, 31, 2, 20 * 1024 * 1024, (uint) (i * FullChunk), FullChunk);
+        }
+
+        pair.Pump(() => false, 0.3);
+        Assert(pair.ServerListener.Logs.Count(l => l.Contains("pasa su tope")) == 1, "no se avisó una sola vez del tope");
+        Assert(pair.ServerListener.Large.Count == 0, "se entregó algo");
+        Assert(pair.Client.IsConnected, "se cayó la conexión");
     }
 
     private static void LargeFloodBounded() {
@@ -378,7 +433,7 @@ public static partial class Program {
         var before = GC.GetTotalMemory(true);
         // 20 transferencias del máximo (128 MB) que nunca acaban: sin límite reservarían 2,5 GB con 20 KB enviados
         for (ushort id = 100; id < 120; id++) {
-            SendFakeChunk(pair.Client.Connection, id, NetConnection.MaxLargeTransfer, 0, 900);
+            SendFakeChunk(pair.Client.Connection, id, NetConnection.MaxLargeTransfer, 0, FullChunk);
         }
 
         pair.Pump(() => false, 0.5);
@@ -394,8 +449,8 @@ public static partial class Program {
         pair.ConnectOrFail();
         // Primer trozo: 100 bytes en total. Segundo, el mismo id diciendo 4000 y escribiendo en 3000: antes se copiaba
         // fuera del array (el fallo cortaba el procesado del paquete)
-        SendFakeChunk(pair.Client.Connection, 7, 100, 0, 50);
-        SendFakeChunk(pair.Client.Connection, 7, 4000, 3000, 500);
+        SendFakeChunk(pair.Client.Connection, 7, 2000, 0, FullChunk);
+        SendFakeChunk(pair.Client.Connection, 7, 4000, 3 * FullChunk, FullChunk);
         pair.Pump(() => false, 0.3);
         Assert(pair.ServerListener.Logs.Any(l => l.Contains("incoherente")), "no se abandonó");
         Assert(pair.ServerListener.Large.Count == 0, "se entregó una transferencia rota");
@@ -403,7 +458,7 @@ public static partial class Program {
         // Lo que va detrás sigue llegando
         var data = new byte[5000];
         new Random(3).NextBytes(data);
-        pair.Client.Connection.SendLarge(9, data, data.Length);
+        pair.Client.Connection.SendLarge(4, data, data.Length);
         var writer = pair.Client.Connection.BeginReliable();
         writer.WriteByte(20);
         writer.WriteUInt(77);

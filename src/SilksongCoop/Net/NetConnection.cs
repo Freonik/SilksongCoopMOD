@@ -38,6 +38,23 @@ public sealed class NetConnection : ReliableReceiver.ISink {
     /// </summary>
     public const int MaxLargeTransfer = 128 * 1024 * 1024;
 
+    /// <summary>
+    /// Tope de lo que se acepta recibir según el tipo de transferencia (el byte <c>kind</c> que usa el juego): solo las
+    /// skins (4) necesitan el grande. Los demás van comprimidos en gzip y su texto ya tiene un tope propio al
+    /// descomprimir (mundo 64 M de caracteres, personaje y campo 1 M, datos de nivel 256 K), así que estos topes dejan
+    /// mucho margen sobre lo que pesan las partidas largas y solo frenan lo absurdo. Un tipo desconocido se corta a 1 MB.
+    /// </summary>
+    public static int MaxLargeFor(byte kind) {
+        switch (kind) {
+            case 1: return 32 * 1024 * 1024; // mundo
+            case 2: return 8 * 1024 * 1024; // personaje
+            case 3: return 8 * 1024 * 1024; // campo de progreso compartido
+            case 4: return MaxLargeTransfer; // skin
+            case 5: return 4 * 1024 * 1024; // datos de nivel del anfitrión
+            default: return 1024 * 1024;
+        }
+    }
+
     /// <summary>Bytes de datos por trozo de una transferencia grande.</summary>
     private const int LargeChunkData = NetConstants.MaxMessageSize - 16;
 
@@ -963,6 +980,23 @@ public sealed class NetConnection : ReliableReceiver.ISink {
             return;
         }
 
+        if (total > (uint) MaxLargeFor(kind)) {
+            // Una sola línea por transferencia: los trozos siguientes del mismo id se ignoran sin repetirla
+            if (_largeRejected.Add(id)) {
+                _peer.LogWarning($"Transferencia grande de tipo {kind} de {PeerLabel.Of(EndPoint)} pasa su tope " +
+                                 $"({total / 1024} KB > {MaxLargeFor(kind) / 1024} KB): se descarta");
+            }
+
+            return;
+        }
+
+        // Los trozos salen todos del mismo tamaño y alineados, salvo el último: cualquier otra forma es falsa
+        if (position % LargeChunkData != 0 || chunk != System.Math.Min((uint) LargeChunkData, total - position) ||
+            (position == total && total != 0)) {
+            _peer.LogWarning($"Trozo de transferencia grande con forma no válida de {PeerLabel.Of(EndPoint)}");
+            return;
+        }
+
         var now = NetPeer.Now;
         if (!_largeIn.TryGetValue(id, out var transfer)) {
             // Cada transferencia reserva su tamaño entero con el primer trozo: sin límite, unos pocos paquetes de 1 KB con
@@ -973,7 +1007,13 @@ public sealed class NetConnection : ReliableReceiver.ISink {
                 return;
             }
 
-            transfer = new LargeIncoming { Kind = kind, Data = new byte[total] };
+            var chunkCount = total == 0 ? 1 : (int) ((total + LargeChunkData - 1) / LargeChunkData);
+            transfer = new LargeIncoming {
+                Kind = kind,
+                Data = new byte[total],
+                Seen = new bool[chunkCount],
+                Missing = chunkCount
+            };
             _largeIn[id] = transfer;
         } else if (transfer.Data.Length != total || transfer.Kind != kind) {
             // El mismo id con otro tamaño: el trozo no cabría donde dice
@@ -983,13 +1023,22 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         }
 
         transfer.LastChunk = now;
+        var index = (int) (position / LargeChunkData);
+        if (transfer.Seen[index]) {
+            // Trozo repetido (reenvío o suplantación): no cuenta dos veces
+            return;
+        }
+
         reader.ReadBytes(transfer.Data, (int) position, chunk);
-        transfer.Received += chunk;
-        if (transfer.Received >= transfer.Data.Length) {
+        transfer.Seen[index] = true;
+        if (--transfer.Missing == 0) {
             _largeIn.Remove(id);
             _peer.DeliverLarge(this, transfer.Kind, transfer.Data);
         }
     }
+
+    /// <summary>Ids de transferencias grandes ya descartadas por tope (para avisar una sola vez cada una).</summary>
+    private readonly HashSet<ushort> _largeRejected = new();
 
     /// <summary>Si hay algo pendiente de enviar fuera del tick normal.</summary>
     internal bool HasPendingReliable(double now) {
@@ -1019,6 +1068,7 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         _largeOut.Clear();
         _largeLow.Clear();
         _largeIn.Clear();
+        _largeRejected.Clear();
         Volatile.Write(ref _reliablePending, 0);
         Interlocked.Exchange(ref _largePendingBytes, 0);
     }
@@ -1050,7 +1100,9 @@ public sealed class NetConnection : ReliableReceiver.ISink {
     private sealed class LargeIncoming {
         public byte Kind;
         public byte[] Data;
-        public int Received;
+        /// <summary>Qué trozos (por índice) ya llegaron.</summary>
+        public bool[] Seen;
+        public int Missing;
         public double LastChunk;
     }
 

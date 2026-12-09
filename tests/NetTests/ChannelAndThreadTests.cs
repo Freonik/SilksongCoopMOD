@@ -56,7 +56,7 @@ public static partial class Program {
 
         var bulkData = new byte[3 * 1024 * 1024];
         new Random(29).NextBytes(bulkData);
-        pair.Client.Connection.SendLarge(9, bulkData, bulkData.Length);
+        pair.Client.Connection.SendLarge(4, bulkData, bulkData.Length);
 
         var sentAt = new Dictionary<uint, double>();
         var latencies = new List<double>();
@@ -199,7 +199,7 @@ public static partial class Program {
         // Mientras tanto el servidor envía una transferencia de 2 MB y 100 mensajes fiables.
         var payload = new byte[2 * 1024 * 1024];
         new Random(41).NextBytes(payload);
-        serverConn.SendLarge(7, payload, payload.Length);
+        serverConn.SendLarge(4, payload, payload.Length);
 
         var freezeEnd = NetPeer.Now + 5.0;
         var worstSilent = 0.0;
@@ -321,7 +321,7 @@ public static partial class Program {
 
         Assert(client.IsConnected, "no se conectó");
         var data = new byte[4 * 1024 * 1024];
-        client.Connection.SendLarge(1, data, data.Length);
+        client.Connection.SendLarge(4, data, data.Length);
         for (uint i = 0; i < 300; i++) {
             var w = client.Connection.BeginReliable(ReliableChannel.Combat);
             w.WriteByte(20);

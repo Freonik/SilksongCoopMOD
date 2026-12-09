@@ -2,6 +2,27 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.52.0)
+
+- **La lista de amigos de Steam ya no deja sacar nada del código de partida:** los que juegan juntos se agrupan con un
+  identificador al azar que inventa el anfitrión, sin relación con el código.
+- **Expulsar a alguien vale aunque se cambie el nombre:** el anfitrión también recuerda desde dónde se conectó, durante
+  esa partida.
+- **Transferencias grandes más seguras** (mundos, personajes, skins): cada tipo tiene su propio tope de tamaño, los
+  trozos repetidos se ignoran y una transferencia solo termina cuando llegaron todos sus trozos.
+- **Las skins de los demás** solo pasan por el lector de imágenes propio del mod, que lo comprueba todo; hay un tope de
+  memoria para todas las skins de la partida y un paquete roto no puede hacer que tu PC reserve mucha memoria. Si una
+  imagen de tu skin está en un formato que tus amigos no pueden ver (16 bits, entrelazada o en escala de grises), el
+  registro lo dice: guárdala como PNG de 8 bits.
+- Una posición del compañero que llega rota se ignora, en vez de sacar a su Hornet de la sala.
+- El anfitrión guarda el personaje de un invitado como mucho cada 3 segundos; uno que llega antes se guarda justo
+  después, nunca se pierde.
+- Los cambios de sala de cada jugador se comprueban y se limitan, y las salas vacías ya no se acumulan en el anfitrión.
+- Un error en un mensaje que el anfitrión se manda a sí mismo ya no rompe el método del juego que lo envió.
+- El registro lleva el protocolo de red en la cabecera, apunta una vez los mensajes desconocidos, tapa el código de
+  partida también escrito sin guion y ya no tapa las versiones de BepInEx y HarmonyX como si fueran direcciones IP.
+- Protocolo de red 29 (todos necesitan la misma versión).
+
 ## Sin publicar (0.51.0)
 
 - **«Deshacer la última restauración»** en las copias de un mundo: deja el mundo como estaba justo antes de la última

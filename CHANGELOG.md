@@ -2,6 +2,26 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.52.0)
+
+- **The Steam friends list no longer gives away anything about the game code:** players in the same game are grouped
+  with a random id the host makes up, unrelated to the code.
+- **Kicking someone now holds even if they change their name:** the host also remembers where they connected from,
+  for that session.
+- **Safer large transfers** (worlds, characters, skins): each kind has its own size limit, repeated pieces are ignored
+  and a transfer only finishes when every piece has arrived.
+- **Skins from other players** only go through the mod's own image reader, which checks everything; there's a memory
+  limit for all the skins in a game, and a broken package can't make your PC reserve a lot of memory. If one of your
+  skin's images is in a format your friends can't see (16 bits, interlaced or grayscale), the log says so: save it as an
+  8-bit PNG.
+- A partner position that arrives broken is ignored instead of sending their Hornet out of the room.
+- The host saves a guest's character at most every 3 seconds; one that arrives sooner is saved right after, never lost.
+- Room changes from each player are checked and limited, and empty rooms no longer pile up on the host.
+- Errors in a message the host sends to itself no longer break the game method that sent it.
+- The log now shows the network protocol in its header, notes unknown messages once, hides the game code also when it's
+  written without a dash, and no longer hides BepInEx's and HarmonyX's versions as if they were IP addresses.
+- Network protocol 29 (everyone needs the same version).
+
 ## Unreleased (0.51.0)
 
 - **"Undo the last restore"** in a world's backups: puts the world back as it was right before the last restore.

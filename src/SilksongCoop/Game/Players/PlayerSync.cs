@@ -324,7 +324,11 @@ internal sealed partial class PlayerSync {
     // =====================================================================================================
 
     private void OnState(SessionPlayer from, PacketReader reader) {
-        _incoming.Read(reader);
+        // Un estado con la posición rota (NaN, infinito) sacaría a la marioneta de la sala: se descarta
+        if (!_incoming.Read(reader)) {
+            return;
+        }
+
         Received++;
         if (!_remotes.TryGetValue(from.Id, out var remote)) {
             return;

@@ -70,6 +70,12 @@ internal sealed class Skins {
     /// </summary>
     private const long MaxTotalPixels = 160L * 1024 * 1024;
 
+    /// <summary>
+    /// Píxeles máximos entre todas las skins recibidas de los demás que hay a la vez en este PC: tres compañeros con skins
+    /// completas (unos 100 millones cada una) caben con margen; una más se queda con el aspecto normal.
+    /// </summary>
+    private const long MaxSessionPixels = 400L * 1024 * 1024;
+
     /// <summary>Hojas máximas por skin.</summary>
     private const int MaxSheets = 256;
 
@@ -160,6 +166,15 @@ internal sealed class Skins {
 
         /// <summary>Si se olvidó (sus texturas ya no existen).</summary>
         public bool Dead;
+
+        /// <summary>Píxeles de todas sus hojas (para el tope de la sesión).</summary>
+        public long Pixels;
+
+        /// <summary>
+        /// Si llegó de otro PC (por la red o de la caché). Sus hojas solo pasan por el decodificador propio, que valida
+        /// todo; nunca por el de Unity en el hilo del juego.
+        /// </summary>
+        public bool Remote;
     }
 
     /// <summary>Un sprite registrado: de quién es y su renderer.</summary>
@@ -703,6 +718,12 @@ internal sealed class Skins {
                     $"pesa más de {MaxSkinBytes / 1048576} MB o de {MaxTotalPixels / 1000000} millones de píxeles");
             }
 
+            if (!IsPortablePng(bytes)) {
+                // Aquí se ve (por el camino de Unity), pero en los demás PCs se queda la hoja del juego
+                warnings.Add($"{label} no es un PNG de 8 bits sin entrelazado (RGB, RGBA o paleta): tus compañeros verán " +
+                             "la hoja del juego. Guárdala en ese formato");
+            }
+
             totalBytes += bytes.Length;
             totalPixels += pixels;
             sheets[new SheetKey(collection, atlas)] = new Sheet { Collection = collection, Atlas = atlas, Png = bytes };
@@ -808,6 +829,21 @@ internal sealed class Skins {
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// Si la cabecera del PNG es de las que admite el decodificador propio (8 bits por canal, RGB, RGBA o paleta, sin
+    /// entrelazado): solo esas se ven en los demás PCs.
+    /// </summary>
+    private static bool IsPortablePng(byte[] png) {
+        if (png == null || png.Length < 29) {
+            return false;
+        }
+
+        // Firma (8) + longitud (4) + «IHDR» (4) + ancho (4) + alto (4): profundidad en 24, tipo de color en 25, entrelazado en 28
+        var depth = png[24];
+        var color = png[25];
+        return depth == 8 && (color == 2 || color == 3 || color == 6) && png[28] == 0;
+    }
+
     /// <summary>Lee un paquete recibido; null si no es válido.</summary>
     private static Skin Unpack(byte[] package) {
         if (package.Length > MaxSkinBytes + 64 * 1024) {
@@ -835,7 +871,9 @@ internal sealed class Skins {
                 var atlas = reader.ReadByte();
                 var length = reader.ReadInt32();
                 if (!IsValidName(collection) || collection.StartsWith("HUD", StringComparison.OrdinalIgnoreCase) ||
-                    atlas > MaxAtlas || length <= 0 || length > MaxSkinBytes - totalBytes) {
+                    atlas > MaxAtlas || length <= 0 || length > MaxSkinBytes - totalBytes ||
+                    length > reader.BaseStream.Length - reader.BaseStream.Position) {
+                    // Se mira lo que queda antes de leer: un paquete pequeño que declara un trozo enorme no reserva nada
                     return null;
                 }
 
@@ -857,7 +895,8 @@ internal sealed class Skins {
             return new Skin {
                 Name = name.Length > MaxNameLength ? name.Substring(0, MaxNameLength) : name,
                 Hash = HashOf(sheets),
-                Sheets = sheets
+                Sheets = sheets,
+                Pixels = totalPixels
             };
         } catch (Exception e) when (e is IOException or ArgumentException or DecoderFallbackException) {
             return null;
@@ -1322,6 +1361,20 @@ internal sealed class Skins {
         }
 
         if (!_skins.ContainsKey(skin.Hash)) {
+            long inMemory = 0;
+            foreach (var other in _skins.Values) {
+                if (other.Remote && !other.Dead) {
+                    inMemory += other.Pixels;
+                }
+            }
+
+            if (inMemory + skin.Pixels > MaxSessionPixels) {
+                Log.Warn($"La skin {skin.Name} ({skin.Hash}) no cabe con las demás de la partida " +
+                         $"({(inMemory + skin.Pixels) / 1000000} millones de píxeles): ese jugador se ve normal");
+                return;
+            }
+
+            skin.Remote = true;
             skin.Package = _session.IsHost ? data : null;
             _skins[skin.Hash] = skin;
             _reapply = true;
@@ -1617,8 +1670,12 @@ internal sealed class Skins {
                     // Sin copia legible: libera la RAM
                     texture.Apply(false, true);
                     loaded = true;
+                } else if (sheet.Png != null && skin.Remote) {
+                    // De otro PC: lo que el decodificador propio no admite no se le da al de Unity
+                    Log.Warn($"La hoja {sheet.Collection}/atlas{sheet.Atlas}.png de la skin {skin.Name} no es un PNG de 8 bits " +
+                             "sin entrelazado: se queda la del juego");
                 } else if (sheet.Png != null) {
-                    // Camino viejo: un PNG que el decodificador propio no soporta
+                    // Camino viejo: un PNG propio que el decodificador propio no soporta
                     texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
                     loaded = ImageConversion.LoadImage(texture, sheet.Png, true);
                 }

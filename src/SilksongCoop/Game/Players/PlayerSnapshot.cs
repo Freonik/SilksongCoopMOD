@@ -1,3 +1,4 @@
+using System;
 using SilksongCoop.Net;
 
 namespace SilksongCoop.Game.Players;
@@ -67,7 +68,8 @@ internal struct PlayerSnapshot {
         writer.WriteUShort(SpriteId);
     }
 
-    public void Read(PacketReader reader) {
+    /// <summary>Lee un estado; falso si la posición no es un número válido (NaN, infinito o fuera del mundo).</summary>
+    public bool Read(PacketReader reader) {
         Tick = reader.ReadUInt();
         SceneHash = reader.ReadUShort();
         X = reader.ReadFloat();
@@ -80,7 +82,11 @@ internal struct PlayerSnapshot {
         Performing = (flags & PerformingFlag) != 0;
         Collection = reader.ReadUInt();
         SpriteId = reader.ReadUShort();
+        return Finite(X) && Finite(Y);
     }
+
+    private static bool Finite(float value) =>
+        !float.IsNaN(value) && !float.IsInfinity(value) && Math.Abs(value) <= Enemies.EnemyFrame.MaxCoordinate;
 
     /// <summary>Si dibujarían lo mismo (para no repetir estados de un jugador quieto).</summary>
     public bool SameLook(in PlayerSnapshot other) =>

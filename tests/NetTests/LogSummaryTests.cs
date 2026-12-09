@@ -102,6 +102,12 @@ public static partial class Program {
         Assert(!clean.Contains("76561198000000001"), "quedó el ID de Steam");
         Assert(!clean.Contains("ABCD-1234"), "quedó el código de partida");
         Assert(clean.Contains("127.0.0.1"), "quitó la IP local, que no identifica a nadie");
+
+        // El código sin guion (copiado de otra forma) también se tapa; lo que no es un código, no
+        var plain = LogSummary.Sanitize("Código K7M2QX9R de la partida; no es código: mundo1, version 0.52.0, Ab3Defgh, K7M2QX9RA");
+        Assert(!plain.Contains("K7M2QX9R "), "quedó el código sin guion: " + plain);
+        Assert(plain.Contains("mundo1") && plain.Contains("0.52.0") && plain.Contains("Ab3Defgh") && plain.Contains("K7M2QX9RA"),
+            "tapó de más: " + plain);
     }
 
     private static void SanitizeLineKeepsLogSafe() {

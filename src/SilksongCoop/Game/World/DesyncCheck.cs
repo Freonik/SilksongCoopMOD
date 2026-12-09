@@ -8,8 +8,9 @@ using UnityEngine;
 namespace SilksongCoop.Game.World;
 
 /// <summary>
-/// Detección de desincronía: solo diagnóstico, escribe en el registro y no cambia nada del juego. Cada
-/// <see cref="Interval"/> segundos, con la sala estable, cada invitado manda al anfitrión un resumen por cubos
+/// Detección de desincronía: escribe en el registro lo que difiere y no cambia nada del juego salvo en los datos del
+/// mundo (claves <c>w</c>), donde el anfitrión es quien manda y reenvía al invitado su valor (<c>ResendTo</c>) para
+/// corregirlo. Cada <see cref="Interval"/> segundos, con la sala estable, cada invitado manda al anfitrión un resumen por cubos
 /// (<see cref="StateDigest"/>) de lo que debe ser igual en todos los PC en esa sala: los enemigos vivos por su número
 /// estable y quién mueve cada uno. Nunca lo de cada jugador (vida, herramientas, posición). El mundo (objetos guardados y
 /// progreso) entra con la fase 6, cuando se comparta.

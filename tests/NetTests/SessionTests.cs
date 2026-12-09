@@ -32,6 +32,10 @@ public static partial class Program {
         Run("Sesión: nombre de 24 caracteres chinos", SessionLongUnicodeName);
         Run("Sesión: hora común del host en el invitado", SessionSharedClock);
         Run("Sesión: el host tira lo que pasa del límite de mensajes por segundo", SessionFloodLimit);
+        Run("Sesión: cambios de sala en ráfaga limitados y salas vacías borradas", SessionSceneChangeLimit);
+        Run("Sesión: grupo de presencia al azar repartido en la bienvenida", SessionPresenceGroup);
+        Run("Sesión: tipo de mensaje sin manejador se avisa una sola vez", SessionUnhandledTypeLoggedOnce);
+        Run("Sesión: el expulsado no vuelve con el mismo nombre", SessionKickedByName);
     }
 
     /// <summary>Un host y varios clientes sobre la red simulada, con lo que recibe cada uno.</summary>
@@ -39,12 +43,13 @@ public static partial class Program {
         public readonly SimulatedNetwork Network = new();
         public readonly GameSession Host;
         public readonly List<GameSession> Clients = new();
+        public readonly List<string> HostLog = new();
         public readonly Dictionary<GameSession, Received> Inbox = new();
         private readonly SimulatedTransport _hostTransport;
 
         public World(string hostScene = "Town") {
             _hostTransport = Network.Create(1000);
-            Host = GameSession.Host(_hostTransport, "ABCD-EFGH", "Anfitrión", hostScene, Version, _ => { });
+            Host = GameSession.Host(_hostTransport, "ABCD-EFGH", "Anfitrión", hostScene, Version, HostLog.Add);
             Watch(Host);
         }
 
@@ -350,5 +355,71 @@ public static partial class Program {
         Assert(ana.FloodDropped > 0, "no se tiró nada");
         Assert(received <= GameSession.MaxMessagesPerSecond * 2, $"pasaron demasiados: {received}");
         Assert(a.IsActive, "el invitado quedó fuera");
+    }
+
+    private static void SessionSceneChangeLimit() {
+        var world = new World();
+        var a = world.JoinOrFail("Ana", "Town");
+        // Cambios de sala reales: dos seguidos (memoria y banco) pasan sin problema
+        a.SetLocalScene("Bench_01");
+        a.SetLocalScene("Town");
+        world.Settle();
+        Assert(world.Host.Players.First(p => p.Name == "Ana").Scene == "Town", "dos cambios seguidos no pasaron");
+        Assert(!world.HostLog.Any(l => l.Contains("demasiado seguido")), "limitó un uso normal");
+
+        // Una ráfaga de 40 de golpe: pasa la ráfaga permitida y se avisa una sola vez
+        for (var i = 0; i < 40; i++) {
+            a.SetLocalScene("S" + i);
+        }
+
+        world.Settle();
+        Assert(world.HostLog.Count(l => l.Contains("demasiado seguido")) == 1, "no se avisó una sola vez");
+        Assert(world.Host.Players.First(p => p.Name == "Ana").Scene != "S39", "no se ignoró ningún cambio");
+        Assert(a.IsActive, "el invitado quedó fuera");
+
+        // Una sala con caracteres de control o demasiado larga se ignora
+        a.SetLocalScene("Mala\nSala");
+        a.SetLocalScene(new string('x', 100));
+        world.Settle();
+        var scene = world.Host.Players.First(p => p.Name == "Ana").Scene;
+        Assert(scene != "Mala\nSala", "aceptó una sala con caracteres de control");
+        Assert(GameSession.IsValidSceneName(string.Empty) && !GameSession.IsValidSceneName("a\u0007b") &&
+               !GameSession.IsValidSceneName(new string('y', 129)), "validación de nombre de sala");
+    }
+
+    private static void SessionPresenceGroup() {
+        var world = new World();
+        var a = world.JoinOrFail("Ana", "Town");
+        world.Settle();
+        Assert(world.Host.PresenceGroup.Length == 16, "el host no tiene grupo de presencia");
+        Assert(a.PresenceGroup == world.Host.PresenceGroup, "el invitado no recibió el mismo grupo");
+        Assert(!world.Host.PresenceGroup.Contains("ABCD") && System.Text.RegularExpressions.Regex.IsMatch(world.Host.PresenceGroup, "^[0-9a-f]{16}$"),
+            "el grupo no es hex al azar");
+        var other = new World();
+        Assert(other.Host.PresenceGroup != world.Host.PresenceGroup, "dos partidas con el mismo grupo");
+    }
+
+    private static void SessionUnhandledTypeLoggedOnce() {
+        var world = new World();
+        var a = world.JoinOrFail("Ana", "Town");
+        var unhandled = (MessageType) 200;
+        MessageRoutes.Register(unhandled, Route.Server, reliable: true);
+        for (uint i = 0; i < 5; i++) {
+            Send(a, unhandled, i);
+        }
+
+        world.Settle();
+        Assert(world.HostLog.Count(l => l.Contains("tipo 200 sin manejador")) == 1, "no se avisó una sola vez");
+        Assert(a.IsActive, "el invitado quedó fuera");
+    }
+
+    private static void SessionKickedByName() {
+        var world = new World();
+        var a = world.JoinOrFail("Ana", "Town");
+        Assert(world.Host.Kick(a.LocalId), "no se pudo expulsar");
+        Assert(world.Pump(() => world.Inbox[a].Disconnects.Contains(DisconnectReason.Kicked), 5), "no se expulsó");
+        var again = world.Join("Ana", "Town");
+        Assert(world.Pump(() => world.Inbox[again].Disconnects.Contains(DisconnectReason.Kicked), 5),
+            "el expulsado volvió a entrar");
     }
 }

@@ -18,7 +18,7 @@ public sealed class CoopPlugin : BaseUnityPlugin {
     public const string ModName = "SilksongCoop";
 
     /// <summary>Versión del mod; va a la par con <c>Version</c> del .csproj.</summary>
-    public const string ModVersion = "0.51.0";
+    public const string ModVersion = "0.52.0";
 
     /// <summary>Si el mod está activo (versión del juego comprobada y sin errores al arrancar).</summary>
     public static bool Active { get; private set; }
@@ -45,9 +45,10 @@ public sealed class CoopPlugin : BaseUnityPlugin {
     }
 
     private void Boot() {
-        Log.Info($"{ModName} {ModVersion}");
+        Log.Info($"{ModName} {ModVersion}, protocolo {Net.NetConstants.ProtocolVersion}");
         Log.Info($"Juego {Constants.GAME_VERSION}, Unity {Application.unityVersion}, {Application.platform}");
-        Log.Info($"BepInEx {typeof(Chainloader).Assembly.GetName().Version}, HarmonyX {typeof(Harmony).Assembly.GetName().Version}");
+        // Con «v» delante: cuatro números con puntos la limpieza del registro los toma por una IP
+        Log.Info($"BepInEx v{typeof(Chainloader).Assembly.GetName().Version}, HarmonyX v{typeof(Harmony).Assembly.GetName().Version}");
 
         // Nunca se registra la ruta: lleva la carpeta del usuario
         var hash = GameBuild.HashFile(typeof(GameManager).Assembly.Location);

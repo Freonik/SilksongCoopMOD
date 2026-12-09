@@ -27,6 +27,12 @@ public sealed class SessionPlayer {
     internal double FloodWindowStart;
 
     internal int FloodWindowCount;
+
+    /// <summary>Fichas del límite de cambios de sala del host (ver GameSession) y cuándo se calcularon por última vez.</summary>
+    internal double SceneTokens;
+
+    internal double SceneTokensAt;
+    internal bool SceneLimitLogged;
     internal double FloodLoggedAt = double.MinValue;
 
     /// <summary>Mensajes de este jugador que el host tiró por pasarse del límite.</summary>
@@ -94,6 +100,13 @@ public sealed class GameSession : INetListener, IDisposable {
 
     /// <summary>Código de la partida (solo el host).</summary>
     public string RoomCode { get; }
+
+    /// <summary>
+    /// Identificador al azar que agrupa a los jugadores de la partida en la presencia de Steam (hex, 16 caracteres). Lo crea
+    /// el host al abrir y lo reparte en la bienvenida; no se deriva del código de la partida, que así no se puede
+    /// recuperar a partir de él. Vacío en el invitado hasta recibir la bienvenida (o si el host es de una versión anterior).
+    /// </summary>
+    public string PresenceGroup { get; private set; } = string.Empty;
 
     /// <summary>Puerto en el que escucha el host.</summary>
     public int Port => _server?.LocalPort ?? 0;
@@ -183,11 +196,26 @@ public sealed class GameSession : INetListener, IDisposable {
             _server.StartNetworkThread();
         }
 
+        var groupBytes = new byte[PresenceGroupBytes];
+        new Org.BouncyCastle.Security.SecureRandom().NextBytes(groupBytes);
+        PresenceGroup = ToHex(groupBytes);
         IsActive = true;
         LocalId = HostPlayerId;
         var local = new SessionPlayer { Id = HostPlayerId, Name = localName, IsLocal = true };
         _players[HostPlayerId] = local;
         MoveToScene(local, scene ?? string.Empty);
+    }
+
+    /// <summary>Bytes del identificador de presencia que va al final de la bienvenida.</summary>
+    private const int PresenceGroupBytes = 8;
+
+    private static string ToHex(byte[] bytes) {
+        var builder = new System.Text.StringBuilder(bytes.Length * 2);
+        foreach (var b in bytes) {
+            builder.Append(b.ToString("x2"));
+        }
+
+        return builder.ToString();
     }
 
     // Cliente: crea el cliente con la sesión como receptora y empieza a conectarse
@@ -222,6 +250,27 @@ public sealed class GameSession : INetListener, IDisposable {
 
     private readonly HashSet<string> _kicked = new();
 
+    /// <summary>
+    /// Direcciones de los expulsados (para que no vuelvan con otro nombre). Nunca van al registro. Por Steam es la dirección
+    /// inventada del transporte (una por SteamID mientras dure la sesión). Las de bucle local no se guardan: varias copias
+    /// del juego en un mismo PC comparten 127.0.0.1 y expulsar a una bloquearía a todas.
+    /// </summary>
+    private readonly HashSet<string> _kickedAddresses = new();
+
+    /// <summary>Dirección remota de la conexión como texto, o null si es de bucle local o no se conoce.</summary>
+    private static string RemoteAddressKey(NetConnection connection) {
+        var address = connection?.EndPoint?.Address;
+        if (address == null) {
+            return null;
+        }
+
+        if (address.IsIPv4MappedToIPv6) {
+            address = address.MapToIPv4();
+        }
+
+        return IPAddress.IsLoopback(address) ? null : address.ToString();
+    }
+
     private DisconnectReason? ApproveConnection(NetConnection connection) {
         if (connection.RemoteVersion != _version) {
             // Lo que manda el otro va al registro sin saltos de línea ni caracteres de control
@@ -232,8 +281,11 @@ public sealed class GameSession : INetListener, IDisposable {
         }
 
         var clean = CleanName(connection.Name);
+        var address = RemoteAddressKey(connection);
         lock (_kickedLock) {
-            return _kicked.Contains(clean) ? DisconnectReason.Kicked : null;
+            return _kicked.Contains(clean) || address != null && _kickedAddresses.Contains(address)
+                ? DisconnectReason.Kicked
+                : null;
         }
     }
 
@@ -249,6 +301,10 @@ public sealed class GameSession : INetListener, IDisposable {
 
         lock (_kickedLock) {
             _kicked.Add(player.Name);
+            var address = RemoteAddressKey(player.Connection);
+            if (address != null) {
+                _kickedAddresses.Add(address);
+            }
         }
 
         _log($"{player} expulsado por el host");
@@ -458,7 +514,12 @@ public sealed class GameSession : INetListener, IDisposable {
                 Buffer.BlockCopy(_localScratch, 0, copy, 0, length);
                 var reader = ReaderAt(depth);
                 reader.Reset(copy, 0, length);
-                _handlers[_localType]?.Invoke(local, reader);
+                Dispatch(_localType, local, reader);
+            } catch (Exception e) when (e is not PacketException) {
+                // Un fallo del manejador no debe cortar el envío del host
+                if (++_relayErrors <= 20 || _relayErrors % 500 == 0) {
+                    _log($"Error al procesar el mensaje {_localType} de {local.Name} (van {_relayErrors}): {e}");
+                }
             } finally {
                 _depth--;
             }
@@ -581,7 +642,7 @@ public sealed class GameSession : INetListener, IDisposable {
                     var reader = ReaderAt(depth);
                     reader.Reset(buffer, offset, offset + length);
                     try {
-                        _handlers[type]?.Invoke(from, reader);
+                        Dispatch(type, from, reader);
                     } catch (Exception e) when (e is not PacketException) {
                         // Un fallo del host al procesarlo no impide reenviarlo a los demás
                         if (++_relayErrors <= 20 || _relayErrors % 500 == 0) {
@@ -621,6 +682,10 @@ public sealed class GameSession : INetListener, IDisposable {
         if (oldScene.Length > 0 && _sceneMembers.TryGetValue(oldScene, out var oldMembers)) {
             oldMembers.Remove(player.Id);
             UpdateOwner(oldScene, oldMembers);
+            if (oldMembers.Count == 0) {
+                // Sala vacía: sin la entrada la lista no crece con cada sala que se visita
+                _sceneMembers.Remove(oldScene);
+            }
         }
 
         // Sala vacía = fuera de una partida (menú, cargando): también se avisa
@@ -723,6 +788,11 @@ public sealed class GameSession : INetListener, IDisposable {
                 welcome.WriteString(other.Scene);
             }
 
+            // Al final, para que un invitado de formato anterior no lo necesite: el grupo de presencia de Steam
+            for (var i = 0; i < PresenceGroupBytes; i++) {
+                welcome.WriteByte(Convert.ToByte(PresenceGroup.Substring(i * 2, 2), 16));
+            }
+
             connection.EndMessage();
             foreach (var pair in _sceneOwners) {
                 var owner = connection.BeginReliable();
@@ -755,6 +825,9 @@ public sealed class GameSession : INetListener, IDisposable {
             if (player.Scene.Length > 0 && _sceneMembers.TryGetValue(player.Scene, out var members)) {
                 members.Remove(player.Id);
                 UpdateOwner(player.Scene, members);
+                if (members.Count == 0) {
+                    _sceneMembers.Remove(player.Scene);
+                }
             }
 
             BroadcastSession(MessageType.PlayerLeft, w => w.WriteUShort(player.Id));
@@ -805,6 +878,59 @@ public sealed class GameSession : INetListener, IDisposable {
         return false;
     }
 
+    /// <summary>Largo máximo del nombre de una sala.</summary>
+    private const int MaxSceneNameLength = 128;
+
+    /// <summary>Cambios de sala seguidos que se admiten de un jugador (ráfaga) y los que recupera por segundo.</summary>
+    private const double SceneChangeBurst = 10;
+
+    private const double SceneChangesPerSecond = 2;
+
+    /// <summary>
+    /// Sala válida: vacía (fuera de una partida: menú, cargando), de hasta <see cref="MaxSceneNameLength"/> caracteres y sin
+    /// caracteres de control. Lo que manda un invitado se valida antes de guardarlo y repartirlo a los demás.
+    /// </summary>
+    internal static bool IsValidSceneName(string scene) {
+        if (scene == null || scene.Length > MaxSceneNameLength) {
+            return false;
+        }
+
+        foreach (var c in scene) {
+            if (char.IsControl(c)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Cubo de fichas por jugador: ráfaga de <see cref="SceneChangeBurst"/> y <see cref="SceneChangesPerSecond"/> por
+    /// segundo. Un cambio de sala real ocurre cada pocos segundos; los de más se ignoran y se avisa una vez por ráfaga.
+    /// </summary>
+    private bool AcceptSceneChange(SessionPlayer from) {
+        var now = NetPeer.Now;
+        if (from.SceneTokensAt == 0) {
+            from.SceneTokens = SceneChangeBurst;
+        } else {
+            from.SceneTokens = Math.Min(SceneChangeBurst, from.SceneTokens + (now - from.SceneTokensAt) * SceneChangesPerSecond);
+        }
+
+        from.SceneTokensAt = now;
+        if (from.SceneTokens >= 1) {
+            from.SceneTokens -= 1;
+            from.SceneLimitLogged = false;
+            return true;
+        }
+
+        if (!from.SceneLimitLogged) {
+            from.SceneLimitLogged = true;
+            _log($"{from} cambia de sala demasiado seguido: se ignoran los cambios de más");
+        }
+
+        return false;
+    }
+
     void INetListener.OnMessage(NetConnection connection, PacketReader reader) {
         var type = reader.ReadByte();
         if (_server != null) {
@@ -813,16 +939,23 @@ public sealed class GameSession : INetListener, IDisposable {
             }
 
             if (type == (byte) MessageType.EnterScene) {
-                MoveToScene(from, reader.ReadString(128));
+                var scene = reader.ReadString(MaxSceneNameLength);
+                if (!IsValidSceneName(scene)) {
+                    _log($"{from} mandó un nombre de sala no válido; se ignora");
+                } else if (AcceptSceneChange(from)) {
+                    MoveToScene(from, scene);
+                }
+
                 return;
             }
 
             if (type < (byte) MessageType.PlayerState) {
+                LogUnhandled(type);
                 return;
             }
 
             if (MessageRoutes.RouteOf(type) == Route.Server) {
-                _handlers[type]?.Invoke(from, reader);
+                Dispatch(type, from, reader);
                 return;
             }
 
@@ -837,7 +970,26 @@ public sealed class GameSession : INetListener, IDisposable {
 
         var fromId = reader.ReadUShort();
         if (_players.TryGetValue(fromId, out var sender)) {
-            _handlers[type]?.Invoke(sender, reader);
+            Dispatch(type, sender, reader);
+        }
+    }
+
+    /// <summary>Entrega un mensaje a su manejador; sin manejador se ignora y se avisa una vez por tipo.</summary>
+    private void Dispatch(byte type, SessionPlayer from, PacketReader reader) {
+        var handler = _handlers[type];
+        if (handler == null) {
+            LogUnhandled(type);
+            return;
+        }
+
+        handler(from, reader);
+    }
+
+    private readonly HashSet<byte> _unhandledLogged = new();
+
+    private void LogUnhandled(byte type) {
+        if (_unhandledLogged.Add(type)) {
+            _log($"Mensaje de tipo {type} sin manejador; se ignora");
         }
     }
 
@@ -856,6 +1008,12 @@ public sealed class GameSession : INetListener, IDisposable {
                         Id = reader.ReadUShort(), Name = CleanName(reader.ReadString(64)), Scene = reader.ReadString(128)
                     };
                     _players[player.Id] = player;
+                }
+
+                if (reader.Remaining >= PresenceGroupBytes) {
+                    var groupBytes = new byte[PresenceGroupBytes];
+                    reader.ReadBytes(groupBytes, 0, PresenceGroupBytes);
+                    PresenceGroup = ToHex(groupBytes);
                 }
 
                 IsActive = true;
@@ -926,6 +1084,9 @@ public sealed class GameSession : INetListener, IDisposable {
                 SceneOwnerChanged?.Invoke(scene, owner);
                 break;
             }
+            default:
+                LogUnhandled((byte) type);
+                break;
         }
     }
 

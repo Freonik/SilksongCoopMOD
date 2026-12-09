@@ -33,6 +33,14 @@ internal static class LogSummary {
     private static readonly Regex SteamId = new(@"\b7656119\d{10}\b", RegexOptions.Compiled);
     private static readonly Regex RoomCode = new(@"\b[A-Z0-9]{4}-[A-Z0-9]{4}\b", RegexOptions.Compiled);
 
+    /// <summary>
+    /// El código sin guion (como lo escribe quien lo copia): 8 caracteres exactos del alfabeto de <c>RoomCode</c> (sin I, O,
+    /// 0 ni 1), aislados, sin letras, números, guiones ni guiones bajos pegados. Un texto en mayúsculas de 8 letras podría
+    /// coincidir, pero en este registro casi todo va en minúsculas y es mejor tapar de más que filtrar un código.
+    /// </summary>
+    private static readonly Regex RoomCodePlain = new(
+        @"(?<![A-Za-z0-9_-])[A-HJ-NP-Z2-9]{8}(?![A-Za-z0-9_-])", RegexOptions.Compiled);
+
     /// <summary>Los nombres de usuario y del PC más cortos que esto no se reemplazan: como palabra suelta destrozarían líneas normales.</summary>
     private const int MinNameLength = 3;
 
@@ -132,7 +140,11 @@ internal static class LogSummary {
             text = SteamId.Replace(text, "<steamid>");
         }
 
-        return text.IndexOf('-') >= 0 ? RoomCode.Replace(text, "<código>") : text;
+        if (text.IndexOf('-') >= 0) {
+            text = RoomCode.Replace(text, "<código>");
+        }
+
+        return RoomCodePlain.Replace(text, "<código>");
     }
 
     /// <summary>
