@@ -10,6 +10,21 @@ public static partial class Program {
     private static void RunBackupRetentionTests() {
         Run("Copias: con muchas aperturas en un día quedan las 10 últimas y una por día de los anteriores", BackupsKeepRecentAndDaily);
         Run("Copias: las de rescate y de antes de restaurar no las borran las de cada sesión", BackupsKeepSpecial);
+        Run("Copias: la que se está restaurando no se poda aunque sea la más vieja de las especiales", BackupsKeepProtected);
+    }
+
+    private static void BackupsKeepProtected() {
+        // 10 de antes de restaurar más nuevas que la elegida: sin protegerla, la más vieja se poda
+        var names = new List<string> { "2026-11-01_10-00-00_before-restore" };
+        var start = new DateTime(2026, 12, 3, 10, 0, 0);
+        for (var i = 0; i < BackupRetention.Special; i++) {
+            names.Add(start.AddMinutes(i).ToString("yyyy-MM-dd_HH-mm-ss") + "_before-restore");
+        }
+
+        Assert(!BackupRetention.Keep(names, IsSessionBackup).Contains("2026-11-01_10-00-00_before-restore"),
+            "la prueba no demuestra nada: la más vieja se conserva sin protegerla");
+        var keep = BackupRetention.Keep(names, IsSessionBackup, "2026-11-01_10-00-00_before-restore");
+        Assert(keep.Contains("2026-11-01_10-00-00_before-restore"), "se podó la copia que se está restaurando");
     }
 
     private static bool IsSessionBackup(string name) => !name.Contains("_rescue") && !name.Contains("_before-restore");

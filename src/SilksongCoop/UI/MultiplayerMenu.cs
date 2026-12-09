@@ -242,8 +242,8 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         AddButton(codeButtons, Lang.T("Copiar código", "Copy code"), CopyCode, 34, 420);
 
         var host = NewPage(HostPage);
-        AddText(host, Lang.T("Elige el mundo que vas a abrir. Se abre una sala: tus amigos entran con tu dirección y el código, y empiezas cuando estén todos.",
-            "Choose the world to open. A room opens: your friends join with your address and the code, and you start when everyone is in."), 34);
+        AddParagraph(host, 34).text = Lang.T("Elige el mundo que vas a abrir. Se abre una sala: tus amigos entran con tu dirección y el código, y empiezas cuando estén todos.",
+            "Choose the world to open. A room opens: your friends join with your address and the code, and you start when everyone is in.");
         AddSpace(host, 10);
         _hostPort = AddInput(host, Lang.T("Puerto", "Port"), settings.Port.ToString(), 5, InputField.ContentType.IntegerNumber);
         AddSpace(host, 10);
@@ -633,6 +633,11 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
             return;
         }
 
+        if (world.NewerVersion) {
+            _hostStatus.text = NewerVersionText();
+            return;
+        }
+
         if (!TryPort(_hostPort, out var port)) {
             _hostStatus.text = Lang.T("El puerto no es válido", "The port is not valid");
             return;
@@ -705,6 +710,10 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
 
         if (world.Lost) {
             return text + Lang.T("  -  perdido", "  -  lost");
+        }
+
+        if (world.NewerVersion) {
+            return text + "  -  " + NewerVersionLabel();
         }
 
         if (world.IsNew) {

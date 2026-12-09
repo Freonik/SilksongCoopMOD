@@ -477,8 +477,10 @@ internal static class HostSettings {
             return;
         }
 
-        if (HostOptionCodec.Read(reader, Values, Choices, Defaults)) {
+        if (HostOptionCodec.Read(reader, Values, Choices, Defaults, out var version)) {
             Log.Info($"Ajustes de la partida (del host): {Describe()}");
+        } else {
+            Log.Warn($"Ajustes del host ignorados: formato versión {version} y este mod espera la {HostOptionCodec.FormatVersion}");
         }
     }
 

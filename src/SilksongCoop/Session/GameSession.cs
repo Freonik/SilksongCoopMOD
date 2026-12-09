@@ -940,10 +940,13 @@ public sealed class GameSession : INetListener, IDisposable {
     /// Envía datos grandes al host (troceados por el canal fiable). Solo en el cliente. Con
     /// <paramref name="lowPriority"/>, en segundo plano y a ritmo limitado (skins).
     /// </summary>
-    public void SendLargeToHost(byte kind, byte[] data, bool lowPriority = false) {
+    public bool SendLargeToHost(byte kind, byte[] data, bool lowPriority = false) {
         if (_client?.Connection is { State: ConnectionState.Connected } connection) {
             connection.SendLarge(kind, data, data.Length, lowPriority);
+            return true;
         }
+
+        return false;
     }
 
     /// <summary>Envía datos grandes a un jugador remoto. Solo en el host.</summary>

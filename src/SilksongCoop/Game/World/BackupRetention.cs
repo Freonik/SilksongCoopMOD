@@ -16,9 +16,10 @@ internal static class BackupRetention {
 
     /// <summary>
     /// Los nombres de carpeta que se quedan. Los nombres empiezan por la fecha (<c>yyyy-MM-dd_HH-mm-ss</c>), así que el
-    /// orden alfabético es el del tiempo; los de rescate y de antes de restaurar llevan su sufijo.
+    /// orden alfabético es el del tiempo; los de rescate y de antes de restaurar llevan su sufijo. Con
+    /// <paramref name="protect"/> (la copia que se está restaurando) esa también se queda, sea cual sea.
     /// </summary>
-    public static HashSet<string> Keep(IEnumerable<string> names, Func<string, bool> isSession) {
+    public static HashSet<string> Keep(IEnumerable<string> names, Func<string, bool> isSession, string protect = null) {
         var all = names.OrderByDescending(n => n, StringComparer.Ordinal).ToList();
         var keep = new HashSet<string>(StringComparer.Ordinal);
         var sessions = all.Where(isSession).ToList();
@@ -40,6 +41,11 @@ internal static class BackupRetention {
 
         foreach (var name in all.Where(n => !isSession(n)).Take(Special)) {
             keep.Add(name);
+        }
+
+        // La copia que se está restaurando nunca se poda, aunque sea la más vieja de las especiales
+        if (protect != null) {
+            keep.Add(protect);
         }
 
         return keep;

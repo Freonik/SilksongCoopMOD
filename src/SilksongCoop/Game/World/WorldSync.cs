@@ -29,6 +29,12 @@ internal sealed class WorldSync {
     /// <summary>El host va a cerrar o a salir del mundo: cada uno envía ya su personaje (host → todos).</summary>
     public const MessageType SaveNow = (MessageType) 41;
 
+    /// <summary>La etiqueta estable del mundo, justo antes de enviarlo (host → invitado; ver <see cref="GuestPending"/>).</summary>
+    public const MessageType WorldTagMessage = (MessageType) 132;
+
+    /// <summary>El host guardó el personaje que el invitado subió, con su tiempo jugado (host → invitado).</summary>
+    public const MessageType CharacterSavedMessage = (MessageType) 133;
+
     private const byte LargeWorld = 1;
     private const byte LargeCharacter = 2;
 
@@ -68,6 +74,9 @@ internal sealed class WorldSync {
     /// en blanco que pisaría el bueno.
     /// </summary>
     private bool _leaving;
+
+    /// <summary>Se recuperó un personaje de la copia local al entrar: se avisa al primer momento tranquilo.</summary>
+    private bool _recovered;
 
     /// <summary>Pasado este tiempo esperando el mundo, el menú dice por qué puede tardar.</summary>
     private const float SlowWorldSeconds = 8f;
@@ -110,6 +119,9 @@ internal sealed class WorldSync {
     static WorldSync() {
         MessageRoutes.Register(Identify, Route.Server, reliable: true);
         MessageRoutes.Register(SaveNow, Route.Everyone, reliable: true);
+        // Solo los manda el host a un invitado concreto: si un invitado los enviara, el servidor no los reenvía
+        MessageRoutes.Register(WorldTagMessage, Route.Server, reliable: true);
+        MessageRoutes.Register(CharacterSavedMessage, Route.Server, reliable: true);
     }
 
     public void Attach(GameSession session) {
@@ -119,12 +131,19 @@ internal sealed class WorldSync {
         _awaitingSave.Clear();
         session.On(Identify, OnIdentify);
         session.On(SaveNow, OnSaveNow);
+        session.On(WorldTagMessage, OnWorldTag);
+        session.On(CharacterSavedMessage, OnCharacterSaved);
         session.LargeMessage += OnLarge;
         session.Connected += OnConnected;
         session.PlayerLeft += OnPlayerLeft;
-        CoopSaves.GuestSaving += OnGuestSaving;
+        CoopSaves.GuestCharacterSender = OnGuestSaving;
         _nextAutosave = Time.unscaledTime + (session.IsHost ? HostAutosaveSeconds : GuestAutosaveSeconds);
         _leaving = false;
+        _recovered = false;
+        if (!session.IsHost) {
+            GuestPending.PurgeOld();
+        }
+
         JoinStatus = string.Empty;
     }
 
@@ -132,12 +151,14 @@ internal sealed class WorldSync {
         if (_session != null) {
             _session.On(Identify, null);
             _session.On(SaveNow, null);
+            _session.On(WorldTagMessage, null);
+            _session.On(CharacterSavedMessage, null);
             _session.LargeMessage -= OnLarge;
             _session.Connected -= OnConnected;
             _session.PlayerLeft -= OnPlayerLeft;
         }
 
-        CoopSaves.GuestSaving -= OnGuestSaving;
+        CoopSaves.GuestCharacterSender = null;
         _session = null;
         _keys.Clear();
         _waitingForWorld.Clear();
@@ -246,10 +267,21 @@ internal sealed class WorldSync {
         }
 
         Log.Info($"Mundo del host recibido ({data.Length / 1024} KB)");
+        // Si al salir de este mundo quedó un personaje que el anfitrión no llegó a guardar, se aplica antes de cargarlo
+        var recovered = GuestPending.TryRecover(world, Features.HostSettings.SharedMap);
+        if (recovered != null) {
+            world = recovered;
+        }
+
         JoinStatus = Lang.T("Entrando en el mundo...", "Entering the world...");
         if (!CoopSaves.StartGuest(world)) {
             Reject(Lang.T("No se pudo entrar en el mundo", "Could not enter the world"));
             return;
+        }
+
+        if (recovered != null) {
+            _recovered = true;
+            _saveSoon = true;
         }
 
         GuestEntering?.Invoke();
@@ -260,16 +292,58 @@ internal sealed class WorldSync {
         WorldRejected?.Invoke(status);
     }
 
-    /// <summary>El juego del cliente guardó (banco, salir, automático): se envía el personaje al host.</summary>
-    private void OnGuestSaving(PlayerData playerData) {
-        if (_session == null || _session.IsHost || !_session.IsActive) {
+    /// <summary>La etiqueta del mundo del host (solo la manda el host, antes del mundo).</summary>
+    private void OnWorldTag(SessionPlayer from, PacketReader reader) {
+        if (_session == null || _session.IsHost || from == null || from.Id != GameSession.HostPlayerId) {
             return;
         }
 
+        var tag = reader.ReadString(64);
+        if (!CharacterKey.IsValid(tag)) {
+            Log.Warn("El host mandó una etiqueta de mundo no válida: se ignora");
+            return;
+        }
+
+        GuestPending.SetWorldTag(tag);
+    }
+
+    /// <summary>El host guardó el personaje que se subió: la copia local con ese tiempo jugado ya no hace falta.</summary>
+    private void OnCharacterSaved(SessionPlayer from, PacketReader reader) {
+        if (_session == null || _session.IsHost || from == null || from.Id != GameSession.HostPlayerId) {
+            return;
+        }
+
+        var playTime = reader.ReadFloat();
+        if (float.IsNaN(playTime) || playTime < 0f || playTime > 1e9f) {
+            Log.Warn("El host mandó una confirmación con un tiempo no válido: se ignora");
+            return;
+        }
+
+        GuestPending.Confirmed(playTime);
+    }
+
+    /// <summary>El juego del cliente guardó (banco, salir, automático): se envía el personaje al host.</summary>
+    private bool OnGuestSaving(PlayerData playerData) {
+        if (_session == null || _session.IsHost) {
+            return false;
+        }
+
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var json = CharacterData.Extract(playerData).ToString(Formatting.None);
-        _session.SendLargeToHost(LargeCharacter, GzipText.Compress(json));
+        var character = CharacterData.Extract(playerData);
+        // Antes de enviar: si el envío sale hacia nadie (el anfitrión se cayó y la sesión aún no lo nota), queda esta copia
+        GuestPending.Store(character);
+        if (!_session.IsActive) {
+            return false;
+        }
+
+        var json = character.ToString(Formatting.None);
+        if (!_session.SendLargeToHost(LargeCharacter, GzipText.Compress(json))) {
+            return false;
+        }
+
+        CoopSaves.GuestSendPending = false;
         Log.Info($"Personaje enviado al host ({watch.ElapsedMilliseconds} ms)");
+        return true;
     }
 
     // =====================================================================================================
@@ -321,6 +395,7 @@ internal sealed class WorldSync {
         var gm = GameManager.instance;
         // Lo que hay en la sala actual pasa a los datos de las salas antes de copiarlos
         gm.SaveLevelState();
+        SendWorldTag(target, world);
         var character = HostCharacters.Claim(world, key, WorldStore.LoadCharacter(world.Id, key), target.Id);
         var sharedMap = Features.HostSettings.SharedMap;
         if (sharedMap && character != null) {
@@ -359,6 +434,25 @@ internal sealed class WorldSync {
         });
     }
 
+    /// <summary>
+    /// Manda al invitado la etiqueta estable de este mundo (se crea la primera vez y queda en la ficha), antes del mundo
+    /// mismo: con ella reconoce su copia local al volver a entrar.
+    /// </summary>
+    private void SendWorldTag(SessionPlayer target, CoopWorldInfo world) {
+        if (!CharacterKey.IsValid(world.WorldTag)) {
+            world.WorldTag = CharacterKey.New();
+            try {
+                WorldStore.UpdateInfo(world);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                Log.Warn($"No se pudo guardar la etiqueta del mundo en su ficha: {e.Message}");
+            }
+        }
+
+        var writer = _session.BeginTo(target, WorldTagMessage);
+        writer.WriteString(world.WorldTag);
+        _session.EndTo();
+    }
+
     private void ReceiveCharacter(SessionPlayer from, byte[] data) {
         var world = CoopSaves.ActiveWorld;
         if (from == null || world == null || !CoopSaves.IsHostWorld || !_keys.TryGetValue(from.Id, out var key)) {
@@ -382,6 +476,10 @@ internal sealed class WorldSync {
             WorldStore.SaveCharacter(world.Id, key, character, from.Name);
             _awaitingSave.Remove(from.Id);
             Log.Info($"Personaje del jugador {from.Id} guardado en el mundo ({watch.ElapsedMilliseconds} ms: {summary.ToLog()})");
+            // Confirmación al invitado, con el tiempo jugado guardado: así sabe qué copia local ya no hace falta
+            var confirm = _session.BeginTo(from, CharacterSavedMessage);
+            confirm.WriteFloat(CharacterData.PlayTimeOf(character));
+            _session.EndTo();
             // El mundo se guarda pronto si hace rato que no: los personajes se guardan cada 30 s y el mundo cada 2 min, y
             // si el host se cerraba de golpe, los invitados conservaban objetos cuyos datos del mundo volvían atrás
             if (Time.unscaledTime - _lastWorldSave > CharacterWorldGap) {
@@ -458,6 +556,18 @@ internal sealed class WorldSync {
             return;
         }
 
+        if (_recovered) {
+            _recovered = false;
+            Notice.Show(Lang.T("Se recuperó tu progreso que no había llegado al anfitrión",
+                "Your progress that had not reached the host was recovered"), 8f);
+        }
+
+        // Un guardado del invitado no salió por falta de conexión: en cuanto la hay, se guarda y se envía ya
+        if (CoopSaves.GuestSendPending && !_session.IsHost && _session.CanSend) {
+            CoopSaves.GuestSendPending = false;
+            _saveSoon = true;
+        }
+
         var now = Time.unscaledTime;
         if (now < _nextAutosave && !_saveSoon) {
             return;
@@ -517,5 +627,20 @@ internal sealed class WorldSync {
         return gm != null && hero != null && gm.GameState == GlobalEnums.GameState.PLAYING &&
                !gm.IsInSceneTransition && hero.acceptingInput && !hero.controlReqlinquished && !hero.cState.dead &&
                !gm.IsMemoryScene() && !InGameCutsceneInfo.IsInCutscene && !Enemies.EnemySync.FightInProgress;
+    }
+
+    /// <summary>
+    /// Si al cerrar el juego se puede recoger el estado vivo para guardar el mundo: lo mismo que pide el guardado
+    /// automático (<see cref="IsQuietMoment"/>) salvo el control y la entrada, porque cerrar desde la pausa es lo normal y
+    /// ahí el juego está quieto y el mundo es estable. En una pelea, un fundido, una cinemática o una memoria no: se queda
+    /// lo último bueno, que ya está en el disco.
+    /// </summary>
+    public static bool CanSaveOnQuit() {
+        var gm = GameManager.instance;
+        var hero = HeroController.instance;
+        return gm != null && hero != null &&
+               gm.GameState is GlobalEnums.GameState.PLAYING or GlobalEnums.GameState.PAUSED &&
+               !gm.IsInSceneTransition && !hero.controlReqlinquished && !hero.cState.dead && !gm.IsMemoryScene() &&
+               !InGameCutsceneInfo.IsInCutscene && !Enemies.EnemySync.FightInProgress;
     }
 }

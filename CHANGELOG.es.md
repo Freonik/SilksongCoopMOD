@@ -2,6 +2,30 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.51.0)
+
+- **«Deshacer la última restauración»** en las copias de un mundo: deja el mundo como estaba justo antes de la última
+  restauración.
+- **«Personajes»** en las copias de un mundo, para cuando alguien reinstaló el juego y le tocó un personaje nuevo:
+  - **«Es mío»**: el anfitrión se queda con ese personaje, y el que tenía pasa a la lista;
+  - **«Para el próximo que entre sin personaje»**: se lo queda el próximo amigo que entre sin personaje propio (o con
+    uno casi nuevo).
+- **Restaurar es más seguro:**
+  - si no se puede hacer la copia «antes de restaurar», no se restaura nada y el menú lo dice;
+  - la copia que se restaura nunca se borra para hacer sitio;
+  - si una restauración falla a mitad, el mundo vuelve a como estaba.
+- **Tu avance como invitado ya no se pierde si se cierra el juego del anfitrión:** si tu personaje no le llega, se
+  guarda en tu PC y se le manda la próxima vez que entres en su mundo.
+- **Aviso cuando el PC del anfitrión no puede guardar el mundo en el disco** (disco lleno, sin permisos), en vez de
+  solo una línea en el registro.
+- **Cerrar el juego en plena pelea, en un fundido o en una memoria** conserva el último guardado bueno en vez de
+  guardar el mundo a medias. Cerrar dos veces seguidas guarda una sola vez.
+- Los mundos y los personajes llevan una versión de formato: un mundo guardado con una versión más nueva del mod se
+  muestra así y no se abre, en vez de leerse mal.
+- Las líneas largas del menú «Hostear una partida» ya no se cortan.
+- Todos los textos traducidos a los idiomas del juego.
+- Protocolo de red 28 (todos necesitan la misma versión).
+
 ## Sin publicar (0.50.0)
 
 - **Arreglado: golpes que no hacían nada** cuando un enemigo pasaba de un jugador al otro justo al pegarle. Ahora el

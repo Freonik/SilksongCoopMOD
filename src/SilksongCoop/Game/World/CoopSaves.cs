@@ -37,6 +37,15 @@ internal static class CoopSaves {
     /// <summary>Mientras se juega el mundo de otro: el juego quiere guardar y hay que enviar el personaje al host.</summary>
     public static event Action<PlayerData> GuestSaving;
 
+    /// <summary>
+    /// Quien envía el personaje al host mientras hay sesión (lo pone <c>WorldSync</c>). Devuelve false si no salió (sin
+    /// sesión o sin conexión): el guardado no se da por bueno en silencio.
+    /// </summary>
+    public static Func<PlayerData, bool> GuestCharacterSender;
+
+    /// <summary>Un guardado del invitado no salió: al haber conexión otra vez se pide uno nuevo (lo atiende <c>WorldSync</c>).</summary>
+    public static bool GuestSendPending;
+
     /// <summary>Se volvió al menú principal desde un mundo coop.</summary>
     public static event Action ExitedWorld;
 
@@ -225,7 +234,21 @@ internal static class CoopSaves {
             if (!IsHostWorld) {
                 // Mundo de otro: el personaje va al host, aquí no se escribe nada
                 GuestSaving?.Invoke(playerData);
-                Log.Info($"Guardado del invitado: {watch.ElapsedMilliseconds} ms en el juego");
+                if (GuestCharacterSender?.Invoke(playerData) == true) {
+                    Log.Info($"Guardado del invitado: {watch.ElapsedMilliseconds} ms en el juego");
+                } else {
+                    // Sin sesión o sin conexión con el host: el personaje no salió. Se avisa y se reenvía al reconectar
+                    Log.Warn("Guardado del invitado: el personaje no se pudo enviar al host (sin conexión)");
+                    if (GuestCharacterSender == null) {
+                        // Sin sesión (ya no hay quien envíe): la copia local la guarda esta rama
+                        GuestPending.Store(CharacterData.Extract(playerData));
+                    }
+
+                    Notice.Show(Lang.T("No se pudo mandar tu personaje al anfitrión; se mandará la próxima vez que entres en su mundo",
+                        "Your character could not be sent to the host; it will be sent the next time you enter their world"), 6f);
+                    GuestSendPending = true;
+                }
+
                 Complete(callback, true);
                 return;
             }
@@ -409,6 +432,8 @@ internal static class CoopSaves {
         ActiveWorld = null;
         IsHostWorld = false;
         _enteredGame = false;
+        GuestSendPending = false;
+        GuestPending.Forget();
         ExitedWorld?.Invoke();
     }
 }

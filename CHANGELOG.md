@@ -2,6 +2,29 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.51.0)
+
+- **"Undo the last restore"** in a world's backups: puts the world back as it was right before the last restore.
+- **"Characters"** in a world's backups, for when someone reinstalled the game and got a new character:
+  - **"It's mine"**: the host takes that character, and the one they had goes to the list;
+  - **"For the next one who joins without a character"**: the next friend who joins without a character of their own
+    (or with an almost new one) gets it.
+- **Safer restores:**
+  - if the "before restoring" backup can't be made, nothing is restored and the menu says so;
+  - the backup being restored is never deleted to make room;
+  - if a restore fails halfway, the world goes back to how it was.
+- **Your progress as a guest is no longer lost when the host's game closes:** if your character can't reach the host,
+  it's kept on your PC and goes to them the next time you join their world.
+- **A notice when the host's PC can't save the world to disk** (full disk, no permissions), instead of only a line in
+  the log.
+- **Closing the game in the middle of a fight, a fade or a memory** keeps the last good save instead of saving the
+  world halfway. Closing twice in a row saves only once.
+- Worlds and characters now carry a format version: a world saved by a newer version of the mod is shown as such and
+  isn't opened, instead of being read wrong.
+- Long lines in the "Host a game" menu no longer get cut off.
+- All texts translated into the game's languages.
+- Network protocol 28 (everyone needs the same version).
+
 ## Unreleased (0.50.0)
 
 - **Fixed: hits that did nothing** when an enemy passed from one player to the other right as someone struck it. The

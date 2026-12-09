@@ -155,6 +155,11 @@ public static class Coop {
             return null;
         }
 
+        if (world.NewerVersion) {
+            Log.Warn($"El mundo {world.Name} se guardó con una versión más nueva del mod: no se abre hasta actualizarlo");
+            return null;
+        }
+
         if (!CoopSaves.CanStart) {
             Log.Warn("Los mundos coop se abren desde el menú principal");
             return null;

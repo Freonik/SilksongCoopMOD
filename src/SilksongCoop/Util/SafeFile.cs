@@ -62,6 +62,18 @@ internal static class SafeFile {
     private static string _writing;
     private static Thread _worker;
 
+    /// <summary>
+    /// Se escribió mal un archivo tras los reintentos (con su nombre, sin ruta). Se lanza en el hilo de escritura, una vez
+    /// por archivo hasta que uno se escriba bien y no más de uno cada <see cref="NoticeGapMilliseconds"/>: quien lo oye lo
+    /// pasa al hilo del juego para avisar en pantalla.
+    /// </summary>
+    public static event Action<string> WriteFailed;
+
+    private const long NoticeGapMilliseconds = 10000;
+    private static readonly HashSet<string> Failing = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Stopwatch NoticeClock = Stopwatch.StartNew();
+    private static long _lastNotice = -NoticeGapMilliseconds;
+
     /// <summary>Veces que se reintenta armar un texto que falló (lo que lee cambió a mitad, en el hilo del juego).</summary>
     private const int ProduceAttempts = 3;
 
@@ -115,6 +127,23 @@ internal static class SafeFile {
         return true;
     }
 
+    private static void NoticeFailure(string path) {
+        lock (Gate) {
+            var now = NoticeClock.ElapsedMilliseconds;
+            if (!Failing.Add(path) || now - _lastNotice < NoticeGapMilliseconds) {
+                return;
+            }
+
+            _lastNotice = now;
+        }
+
+        try {
+            WriteFailed?.Invoke(Path.GetFileName(path));
+        } catch (Exception e) {
+            Log.Warn($"Aviso de fallo de disco: {e.GetType().Name}");
+        }
+    }
+
     private static void WriteLoop() {
         while (true) {
             string path;
@@ -145,12 +174,17 @@ internal static class SafeFile {
 
                 var produced = watch.ElapsedMilliseconds;
                 Write(path, text);
+                lock (Gate) {
+                    Failing.Remove(path);
+                }
+
                 if (watch.ElapsedMilliseconds >= 50) {
                     Log.Info($"Guardar {Path.GetFileName(path)} en segundo plano: {produced} ms armando el texto, " +
                              $"{watch.ElapsedMilliseconds - produced} ms en el disco");
                 }
             } catch (Exception e) {
                 Log.Warn($"No se pudo guardar {Path.GetFileName(path)}: {e.Message}");
+                NoticeFailure(path);
             } finally {
                 lock (Gate) {
                     _writing = null;

@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SilksongCoop.Util;
 
@@ -16,6 +19,12 @@ internal static class HostCharacters {
     /// invitado que entra sin personaje propio, o con uno casi nuevo.
     /// </summary>
     public const string PreviousHostExtra = "previous-host";
+
+    /// <summary>
+    /// Personaje que el anfitrión dejó esperando desde el menú de personajes («Para el próximo que entre sin personaje»): lo
+    /// reclama el primer invitado que entra en las mismas condiciones que con <see cref="PreviousHostExtra"/>. Solo cabe uno.
+    /// </summary>
+    public const string ClaimableExtra = "claimable";
 
     /// <summary>Un personaje con menos de esto jugado se cambia por el del anfitrión anterior (se lo dieron nuevo por error).</summary>
     private const float ClaimMaxPlayTime = 30 * 60f;
@@ -39,27 +48,20 @@ internal static class HostCharacters {
         }
 
         try {
-            var json = JObject.Parse(SaveDataUtility.SerializeSaveData(data));
-            var previous = CharacterData.ExtractFromSave(json);
+            var result = ReplaceHost(world, data, mine, out var previous);
             if (previous == null) {
                 return data;
             }
 
-            previous = CharacterData.Sanitize(previous);
+            if (result?.playerData == null) {
+                Log.Warn("Cambio de anfitrión: la partida con tu personaje no se pudo leer; se abre como estaba");
+                return data;
+            }
+
             if (CharacterKey.IsValid(world.OwnerKey)) {
                 WorldStore.SaveCharacter(world.Id, world.OwnerKey, previous);
             } else {
                 WorldStore.SaveExtra(world.Id, PreviousHostExtra, previous);
-            }
-
-            var fresh = CharacterData.CreateNew(data.playerData);
-            var sharedMap = world.HostOptions == null ||
-                            !world.HostOptions.TryGetValue(Features.HostSettings.SharedMapOption.Key, out var map) || map == 0;
-            CharacterData.ApplyToWorld(json, mine != null ? CharacterData.Sanitize(mine) : fresh, fresh, sharedMap);
-            var result = SaveDataUtility.DeserializeSaveData<SaveGameData>(json.ToString(Newtonsoft.Json.Formatting.None));
-            if (result?.playerData == null) {
-                Log.Warn("Cambio de anfitrión: la partida con tu personaje no se pudo leer; se abre como estaba");
-                return data;
             }
 
             Log.Info($"Cambio de anfitrión en {world.Name}: el personaje de quien lo hospedaba se guardó aparte y se carga " +
@@ -74,13 +76,44 @@ internal static class HostCharacters {
     }
 
     /// <summary>
+    /// Pone <paramref name="incoming"/> (o uno nuevo si es null) como personaje de la partida del mundo. Devuelve la partida
+    /// resultante y, en <paramref name="previous"/>, el personaje que había (ya limpio); null en <paramref name="previous"/>
+    /// si la partida no lo lleva. No escribe nada en el disco.
+    /// </summary>
+    private static SaveGameData ReplaceHost(CoopWorldInfo world, SaveGameData data, JObject incoming, out JObject previous) {
+        previous = null;
+        var json = JObject.Parse(SaveDataUtility.SerializeSaveData(data));
+        var extracted = CharacterData.ExtractFromSave(json);
+        if (extracted == null) {
+            return null;
+        }
+
+        previous = CharacterData.Sanitize(extracted);
+        var fresh = CharacterData.CreateNew(data.playerData);
+        var sharedMap = world.HostOptions == null ||
+                        !world.HostOptions.TryGetValue(Features.HostSettings.SharedMapOption.Key, out var map) || map == 0;
+        CharacterData.ApplyToWorld(json, incoming != null ? CharacterData.Sanitize(incoming) : fresh, fresh, sharedMap);
+        return SaveDataUtility.DeserializeSaveData<SaveGameData>(json.ToString(Formatting.None));
+    }
+
+    /// <summary>
     /// El personaje para un invitado sin clave conocida en el mundo: si quedó guardado el del anfitrión anterior (sin clave)
     /// y el invitado no tiene personaje o el suyo es casi nuevo, es el suyo. Lo pasa a su clave y lo devuelve.
     /// </summary>
     public static JObject Claim(CoopWorldInfo world, string key, JObject character, int playerId) {
-        if (world == null || !CharacterKey.IsValid(key) ||
-            CharacterData.PlayTimeOf(character) >= ClaimMaxPlayTime || WorldStore.LoadExtra(world.Id, PreviousHostExtra) is not { } previous ||
-            CharacterData.PlayTimeOf(previous) <= CharacterData.PlayTimeOf(character)) {
+        if (world == null || !CharacterKey.IsValid(key) || CharacterData.PlayTimeOf(character) >= ClaimMaxPlayTime) {
+            return character;
+        }
+
+        // El del anfitrión anterior primero; luego el que dejó esperando el anfitrión desde el menú
+        var source = PreviousHostExtra;
+        var previous = WorldStore.LoadExtra(world.Id, source);
+        if (previous == null) {
+            source = ClaimableExtra;
+            previous = WorldStore.LoadExtra(world.Id, source);
+        }
+
+        if (previous == null || CharacterData.PlayTimeOf(previous) <= CharacterData.PlayTimeOf(character)) {
             return character;
         }
 
@@ -91,8 +124,138 @@ internal static class HostCharacters {
 
         previous = CharacterData.Sanitize(previous);
         WorldStore.SaveCharacter(world.Id, key, previous);
-        WorldStore.DeleteExtra(world.Id, PreviousHostExtra);
-        Log.Info($"El jugador {playerId} recupera el personaje con el que hospedaba este mundo");
+        WorldStore.DeleteExtra(world.Id, source);
+        Log.Info(source == PreviousHostExtra
+            ? $"El jugador {playerId} recupera el personaje con el que hospedaba este mundo"
+            : $"El jugador {playerId} se queda el personaje que el anfitrión dejó esperando en este mundo");
         return previous;
+    }
+
+    /// <summary>Si ya hay un personaje esperando a quien entre sin personaje (el del anfitrión anterior o uno dejado desde el menú).</summary>
+    public static bool HasClaimable(string worldId) =>
+        WorldStore.LoadExtra(worldId, PreviousHostExtra) != null || WorldStore.LoadExtra(worldId, ClaimableExtra) != null;
+
+    /// <summary>
+    /// «Es mío»: el anfitrión se queda con un personaje guardado del mundo. El de la partida pasa a <c>players/</c> con la
+    /// clave de su dueño (la del anfitrión si el mundo no tiene) y el elegido pasa a la partida; su archivo se quita. Antes se
+    /// hace una copia «antes de restaurar» y, si falla a mitad, todo vuelve a como estaba. Solo con el mundo cerrado (lo
+    /// comprueba el menú).
+    /// </summary>
+    public static RestoreResult TakeStored(CoopWorldInfo world, SavedCharacter stored) {
+        var myKey = Settings.Current.PlayerKey;
+        if (world == null || stored == null || !CharacterKey.IsValid(myKey) || (stored.Extra == null && !CharacterKey.IsValid(stored.Key))) {
+            return RestoreResult.NotFound;
+        }
+
+        var label = stored.Extra ?? WorldStore.Short(stored.Key);
+        var hostKey = CharacterKey.IsValid(world.OwnerKey) ? world.OwnerKey : myKey;
+        try {
+            var chosen = WorldStore.ReadStoredCharacter(world.Id, stored.Key, stored.Extra, out var newer);
+            // Donde se guarda el de la partida: si ahí hay uno de una versión más nueva, no se pisa
+            WorldStore.ReadStoredCharacter(world.Id, hostKey, null, out var hostNewer);
+            if (world.NewerVersion || newer || hostNewer) {
+                Log.Warn($"No se cambia al personaje {label} del mundo {world.Name}: se guardó con una versión más nueva del mod");
+                return RestoreResult.NewerVersion;
+            }
+
+            var data = WorldStore.Load(world.Id);
+            if (chosen == null || data == null) {
+                Log.Warn($"No se cambia al personaje {label} del mundo {world.Name}: no se pudo leer el personaje o la partida");
+                return RestoreResult.NotFound;
+            }
+
+            var result = ReplaceHost(world, data, chosen, out var previous);
+            if (previous == null || result?.playerData == null) {
+                Log.Warn($"No se cambia al personaje {label} del mundo {world.Name}: la partida con ese personaje no se pudo armar");
+                return RestoreResult.NotFound;
+            }
+
+            // Hasta aquí no se ha escrito nada; sin copia para deshacer, tampoco después
+            var undo = WorldStore.Backup(world.Id, BackupKind.BeforeRestore);
+            if (undo == null) {
+                Log.Error($"No se cambia al personaje {label} del mundo {world.Name}: no se pudo guardar antes lo de ahora en una copia " +
+                          "«antes de restaurar» (no se tocó nada)");
+                return RestoreResult.NoUndoCopy;
+            }
+
+            var touched = new List<string> { WorldStore.CharacterRelative(hostKey), WorldStore.WorldRelative, WorldStore.InfoRelative };
+            var oldOwner = world.OwnerKey;
+            try {
+                WorldStore.SaveCharacter(world.Id, hostKey, previous);
+                if (stored.Extra != null) {
+                    touched.Add(stored.Extra + ".json");
+                    WorldStore.DeleteExtra(world.Id, stored.Extra);
+                } else if (stored.Key != hostKey) {
+                    touched.Add(WorldStore.CharacterRelative(stored.Key));
+                    WorldStore.DeleteCharacter(world.Id, stored.Key);
+                }
+
+                world.OwnerKey = myKey;
+                WorldStore.Save(world, result);
+                SafeFile.Flush(SafeFile.WaitMilliseconds);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) {
+                Log.Error($"Falló a mitad el cambio al personaje {label} del mundo {world.Name}: {e.Message}");
+                world.OwnerKey = oldOwner;
+                return WorldStore.RollbackChanges(world, undo, touched) ? RestoreResult.RolledBack : RestoreResult.RollbackFailed;
+            }
+
+            Log.Info($"El anfitrión se quedó con el personaje {label} del mundo {world.Name}; el de la partida se guardó " +
+                     $"como {WorldStore.Short(hostKey)} (lo de antes, en {undo})");
+            return RestoreResult.Ok;
+        } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
+            Log.Error($"No se pudo cambiar al personaje {label} del mundo {world.Name}: {e.Message}");
+            return RestoreResult.NotFound;
+        }
+    }
+
+    /// <summary>
+    /// «Para el próximo que entre sin personaje»: un personaje de <c>players/</c> pasa a <see cref="ClaimableExtra"/> y
+    /// <see cref="Claim"/> se lo da al primer invitado que entre sin personaje propio o con uno casi nuevo. Solo cabe uno
+    /// esperando. Antes se hace una copia «antes de restaurar» y, si falla a mitad, todo vuelve a como estaba.
+    /// </summary>
+    public static RestoreResult LeaveForNext(CoopWorldInfo world, SavedCharacter stored) {
+        if (world == null || stored == null || stored.Extra != null || !CharacterKey.IsValid(stored.Key)) {
+            return RestoreResult.NotFound;
+        }
+
+        var label = WorldStore.Short(stored.Key);
+        try {
+            if (HasClaimable(world.Id)) {
+                return RestoreResult.ClaimPending;
+            }
+
+            var chosen = WorldStore.ReadStoredCharacter(world.Id, stored.Key, null, out var newer);
+            if (world.NewerVersion || newer) {
+                Log.Warn($"No se deja al personaje {label} del mundo {world.Name} para el próximo: se guardó con una versión más nueva del mod");
+                return RestoreResult.NewerVersion;
+            }
+
+            if (chosen == null) {
+                return RestoreResult.NotFound;
+            }
+
+            var undo = WorldStore.Backup(world.Id, BackupKind.BeforeRestore);
+            if (undo == null) {
+                Log.Error($"No se deja al personaje {label} del mundo {world.Name} para el próximo: no se pudo guardar antes lo de ahora " +
+                          "en una copia «antes de restaurar» (no se tocó nada)");
+                return RestoreResult.NoUndoCopy;
+            }
+
+            var touched = new List<string> { ClaimableExtra + ".json", WorldStore.CharacterRelative(stored.Key) };
+            try {
+                WorldStore.SaveExtra(world.Id, ClaimableExtra, chosen);
+                WorldStore.DeleteCharacter(world.Id, stored.Key);
+                SafeFile.Flush(SafeFile.WaitMilliseconds);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) {
+                Log.Error($"Falló a mitad dejar al personaje {label} del mundo {world.Name} para el próximo: {e.Message}");
+                return WorldStore.RollbackChanges(world, undo, touched) ? RestoreResult.RolledBack : RestoreResult.RollbackFailed;
+            }
+
+            Log.Info($"El personaje {label} del mundo {world.Name} queda esperando a quien entre sin personaje (lo de antes, en {undo})");
+            return RestoreResult.Ok;
+        } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
+            Log.Error($"No se pudo dejar al personaje {label} del mundo {world.Name} para el próximo: {e.Message}");
+            return RestoreResult.NotFound;
+        }
     }
 }

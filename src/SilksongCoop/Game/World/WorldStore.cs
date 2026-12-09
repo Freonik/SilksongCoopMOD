@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using GlobalEnums;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -35,6 +36,13 @@ public sealed class CoopWorldInfo {
     /// </summary>
     public string RoomCode { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Etiqueta al azar y estable de este mundo (32 caracteres hexadecimales), distinta del código de la partida: el
+    /// anfitrión la manda a los invitados para que reconozcan este mundo al volver a entrar (<see cref="GuestPending"/>) sin
+    /// saber nada más de él. Se crea al primer invitado. Vacía en los mundos de antes.
+    /// </summary>
+    public string WorldTag { get; set; } = string.Empty;
+
     /// <summary>Modo del mundo: clásico o Acero.</summary>
     public CoopWorldMode Mode { get; set; }
 
@@ -57,9 +65,46 @@ public sealed class CoopWorldInfo {
     /// </summary>
     public Dictionary<string, int> HostOptions { get; set; } = new();
 
+    /// <summary>
+    /// Versión del formato con que se escribió la ficha (<see cref="WorldStore.CurrentFormat"/>). 0 en los mundos de antes de
+    /// este dato, que se leen como siempre.
+    /// </summary>
+    [JsonProperty("formatVersion")]
+    public int FormatVersion { get; set; }
+
+    /// <summary>
+    /// El mundo (su ficha o su partida) lo guardó una versión más nueva del mod: no se abre ni se escribe, para no
+    /// estropearlo. Se calcula al leerlo.
+    /// </summary>
+    [JsonIgnore]
+    public bool NewerVersion { get; set; }
+
     /// <summary>Si aún no se ha guardado nunca (mundo recién creado: se empieza partida nueva).</summary>
     [JsonIgnore]
     public bool IsNew { get; set; }
+}
+
+/// <summary>Cómo acabó restaurar una copia (ver <see cref="WorldStore.RestoreWorld"/>).</summary>
+public enum RestoreResult {
+    Ok,
+
+    /// <summary>La copia no existe o está incompleta.</summary>
+    NotFound,
+
+    /// <summary>No se pudo guardar antes lo de ahora en una copia «antes de restaurar»: no se tocó nada.</summary>
+    NoUndoCopy,
+
+    /// <summary>La copia (o el mundo) se guardó con una versión más nueva del mod: no se tocó nada.</summary>
+    NewerVersion,
+
+    /// <summary>Falló a mitad, pero el mundo volvió a como estaba.</summary>
+    RolledBack,
+
+    /// <summary>Falló a mitad y no se pudo dejar el mundo como estaba del todo: lo de antes está en la copia «antes de restaurar».</summary>
+    RollbackFailed,
+
+    /// <summary>Ya hay un personaje esperando a quien entre sin personaje (solo se deja uno): no se tocó nada.</summary>
+    ClaimPending
 }
 
 /// <summary>Modo de juego de un mundo coop, como los de una partida nueva del juego.</summary>
@@ -114,6 +159,15 @@ internal sealed class SavedCharacter {
     public DateTime LastSaved { get; set; }
 
     public CharacterSummary Summary { get; set; }
+
+    /// <summary>Lo guardó una versión más nueva del mod: se muestra, pero no se restaura.</summary>
+    public bool NewerVersion { get; set; }
+
+    /// <summary>
+    /// Nombre del archivo aparte del mundo (<see cref="HostCharacters.PreviousHostExtra"/> o
+    /// <see cref="HostCharacters.ClaimableExtra"/>) si el personaje no es de <c>players/</c>; null si es de un invitado con clave.
+    /// </summary>
+    public string Extra { get; set; }
 }
 
 /// <summary>
@@ -141,6 +195,18 @@ internal static class WorldStore {
     private const string NameProperty = "_name";
 
     private const int MaxNameLength = 32;
+
+    /// <summary>
+    /// Versión del formato de lo que escribe esta clase (ficha, partida del mundo y personajes). Sube cuando un cambio hace
+    /// que una versión anterior del mod lea mal lo guardado. Falta en lo guardado antes de este dato: se lee como 0.
+    /// </summary>
+    public const int CurrentFormat = 1;
+
+    /// <summary>Propiedad con la versión del formato dentro de la partida del mundo y de cada personaje.</summary>
+    private const string FormatProperty = "formatVersion";
+
+    /// <summary>La versión al principio del texto de la partida del mundo (se pone ahí al guardar; ver <see cref="WithFormat"/>).</summary>
+    private static readonly Regex FormatPrefix = new(@"^\s*\{\s*""formatVersion""\s*:\s*(\d+)\s*,?", RegexOptions.Compiled);
 
     /// <summary>Nombres que Windows no deja usar como carpeta.</summary>
     private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase) {
@@ -216,6 +282,12 @@ internal static class WorldStore {
 
                 info.Id = id;
                 info.IsNew = !HasSave(dir);
+                info.NewerVersion = info.FormatVersion > CurrentFormat || WorldFileVersion(dir) > CurrentFormat;
+                if (info.NewerVersion) {
+                    ReportOnce(id, $"El mundo {id} se guardó con una versión más nueva del mod (formato {Math.Max(info.FormatVersion, WorldFileVersion(dir))}, " +
+                                   $"esta entiende hasta el {CurrentFormat}): no se abre ni se toca hasta actualizar el mod");
+                }
+
                 return info;
             } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
                 ReportOnce(id, $"No se pudo leer la ficha del mundo {id} ({Path.GetFileName(candidate)}): {e.Message}");
@@ -233,6 +305,14 @@ internal static class WorldStore {
         var dir = WorldDir(id);
         if (dir == null || !HasSave(dir)) {
             return null;
+        }
+
+        if (WorldFileVersion(dir) > CurrentFormat) {
+            // Sin ficha y con la partida de una versión más nueva: se muestra, pero ni se lee ni se rehace nada
+            ReportOnce(id, $"El mundo {id} se guardó con una versión más nueva del mod y no tiene ficha: no se abre ni se toca hasta actualizar el mod");
+            return new CoopWorldInfo {
+                Id = id, Name = id, NewerVersion = true, LastSaved = File.GetLastWriteTimeUtc(Path.Combine(dir, WorldFile))
+            };
         }
 
         var data = Load(id);
@@ -262,6 +342,55 @@ internal static class WorldStore {
 
         return info;
     }
+
+    /// <summary>Versión del formato de la partida del mundo (la primera de sus archivos que exista); 0 si falta o es de antes.</summary>
+    private static int WorldFileVersion(string dir) {
+        foreach (var candidate in SafeFile.Candidates(Path.Combine(dir, WorldFile))) {
+            try {
+                if (!File.Exists(candidate)) {
+                    continue;
+                }
+
+                // Solo el principio: la partida entera pesa varios MB
+                using var stream = new FileStream(candidate, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var reader = new StreamReader(stream);
+                var buffer = new char[256];
+                return PrefixVersion(new string(buffer, 0, reader.Read(buffer, 0, buffer.Length)));
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                // Se prueba con el siguiente archivo
+            }
+        }
+
+        return 0;
+    }
+
+    private static int PrefixVersion(string text) {
+        var match = FormatPrefix.Match(text);
+        return match.Success && int.TryParse(match.Groups[1].Value, out var version) ? version : 0;
+    }
+
+    /// <summary>El texto de la partida del mundo con su versión de formato al principio (la lee <see cref="PrefixVersion"/>).</summary>
+    private static string WithFormat(string text) {
+        var start = 0;
+        while (start < text.Length && char.IsWhiteSpace(text[start])) {
+            start++;
+        }
+
+        if (start >= text.Length || text[start] != '{') {
+            return text;
+        }
+
+        var next = start + 1;
+        while (next < text.Length && char.IsWhiteSpace(text[next])) {
+            next++;
+        }
+
+        var separator = next < text.Length && text[next] == '}' ? string.Empty : ",";
+        return text.Substring(0, start + 1) + $"\"{FormatProperty}\":{CurrentFormat}{separator}" + text.Substring(start + 1);
+    }
+
+    /// <summary>El texto de la partida tal como lo escribe el juego: sin la versión de formato que le pone <see cref="WithFormat"/>.</summary>
+    private static string WithoutFormat(string text) => FormatPrefix.Replace(text, "{", 1);
 
     /// <summary>Si el mundo ya se guardó alguna vez (el último guardado o su copia).</summary>
     private static bool HasSave(string dir) => SafeFile.Candidates(Path.Combine(dir, WorldFile)).Any(File.Exists);
@@ -330,9 +459,10 @@ internal static class WorldStore {
     /// <c>Backups/&lt;fecha y hora&gt;[_tipo]/</c> dentro de su carpeta. Se hace al abrirlo (cada sesión), antes de guardar
     /// un personaje que llega con menos progreso (<see cref="BackupKind.Rescue"/>) y antes de restaurar otra copia. Se
     /// vuelve a una desde el menú (<see cref="RestoreWorld"/>, <see cref="RestoreCharacter"/>). Un fallo no impide seguir.
-    /// Devuelve el nombre de la copia, o null si no se hizo.
+    /// Devuelve el nombre de la copia, o null si no se hizo. La poda de las viejas nunca borra <paramref name="protect"/>
+    /// (la copia que se va a restaurar).
     /// </summary>
-    public static string Backup(string id, BackupKind kind = BackupKind.Session) {
+    public static string Backup(string id, BackupKind kind = BackupKind.Session, string protect = null) {
         try {
             var dir = WorldDir(id);
             if (dir == null || !HasSave(dir)) {
@@ -363,7 +493,13 @@ internal static class WorldStore {
                 }
             }
 
-            PruneBackups(backups);
+            try {
+                PruneBackups(backups, protect);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                // La copia ya está hecha: que no se pueda podar no la invalida
+                Log.Warn($"No se pudieron podar las copias viejas del mundo: {e.Message}");
+            }
+
             Log.Info($"Copia de seguridad del mundo en {BackupFolder}/{Path.GetFileName(target)}");
             return Path.GetFileName(target);
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
@@ -384,9 +520,9 @@ internal static class WorldStore {
         : BackupKind.Session;
 
     /// <summary>Borra las copias que ya no hacen falta (ver <see cref="BackupRetention"/>).</summary>
-    private static void PruneBackups(string backups) {
+    private static void PruneBackups(string backups, string protect) {
         var names = Directory.GetDirectories(backups).Select(Path.GetFileName).ToList();
-        var keep = BackupRetention.Keep(names, n => KindOf(n) == BackupKind.Session);
+        var keep = BackupRetention.Keep(names, n => KindOf(n) == BackupKind.Session, protect);
         foreach (var name in names.Where(n => !keep.Contains(n))) {
             Directory.Delete(Path.Combine(backups, name), true);
         }
@@ -449,7 +585,9 @@ internal static class WorldStore {
                 }
 
                 var world = JObject.Parse(File.ReadAllText(candidate));
-                list.Add(new SavedCharacter { IsHost = true, Summary = CharacterSummary.From(world["playerData"] as JObject) });
+                list.Add(new SavedCharacter {
+                    IsHost = true, Summary = CharacterSummary.From(world["playerData"] as JObject), NewerVersion = IsNewer(world)
+                });
                 break;
             } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
                 Log.Warn($"No se pudo leer la partida de la copia {backup ?? "actual"} del mundo {id}: {e.Message}");
@@ -473,7 +611,8 @@ internal static class WorldStore {
                     Key = key,
                     Name = SavedName(character),
                     LastSaved = File.GetLastWriteTime(file),
-                    Summary = CharacterSummary.From(character)
+                    Summary = CharacterSummary.From(character),
+                    NewerVersion = IsNewer(character)
                 });
             } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
                 Log.Warn($"No se pudo leer un personaje de la copia {backup ?? "actual"} del mundo {id}: {e.Message}");
@@ -509,52 +648,130 @@ internal static class WorldStore {
     /// había entonces. Los personajes que llegaron después se quedan como están. Antes se copia el estado actual
     /// (<see cref="BackupKind.BeforeRestore"/>), para poder deshacerlo. Solo desde el menú, sin el mundo abierto.
     /// </summary>
-    public static bool RestoreWorld(CoopWorldInfo info, string backup) {
+    public static RestoreResult RestoreWorld(CoopWorldInfo info, string backup) {
         var source = FolderOf(info.Id, backup);
         if (source == null || !File.Exists(Path.Combine(source, WorldFile))) {
-            return false;
+            return RestoreResult.NotFound;
+        }
+
+        var dir = WorldDir(info.Id);
+        if (info.NewerVersion || FolderHasNewer(source)) {
+            Log.Warn($"No se restaura el mundo {info.Name} a la copia {backup}: se guardó con una versión más nueva del mod");
+            return RestoreResult.NewerVersion;
         }
 
         try {
-            var undo = Backup(info.Id, BackupKind.BeforeRestore);
-            var dir = WorldDir(info.Id);
-            foreach (var file in Directory.GetFiles(source, "*.json")) {
-                var fileName = Path.GetFileName(file);
-                // La ficha se rehace abajo: conserva el nombre, el código, el modo y los ajustes de ahora
-                if (fileName != InfoFile) {
-                    SafeFile.Write(Path.Combine(dir, fileName), File.ReadAllText(file));
+            // Sin copia de lo de ahora no se toca nada: si algo sale mal, no habría a dónde volver
+            var hadSave = HasSave(dir);
+            var undo = Backup(info.Id, BackupKind.BeforeRestore, backup);
+            if (hadSave && undo == null) {
+                Log.Error($"No se restaura el mundo {info.Name} a la copia {backup}: no se pudo guardar antes lo de ahora en una copia " +
+                          "«antes de restaurar» (el mundo no se tocó)");
+                return RestoreResult.NoUndoCopy;
+            }
+
+            var undoFolder = undo == null ? null : FolderOf(info.Id, undo);
+            var written = new List<string>();
+            var before = (info.OwnerKey, info.PlayTime, info.Area, info.LastSaved, info.IsNew);
+            try {
+                foreach (var file in Directory.GetFiles(source, "*.json")) {
+                    var fileName = Path.GetFileName(file);
+                    // La ficha se rehace abajo: conserva el nombre, el código, el modo y los ajustes de ahora
+                    if (fileName != InfoFile) {
+                        var path = Path.Combine(dir, fileName);
+                        written.Add(path);
+                        SafeFile.Write(path, File.ReadAllText(file));
+                    }
                 }
-            }
 
-            var players = Path.Combine(source, PlayersFolder);
-            if (Directory.Exists(players)) {
-                var target = Path.Combine(dir, PlayersFolder);
-                Directory.CreateDirectory(target);
-                foreach (var file in Directory.GetFiles(players, "*.json")) {
-                    SafeFile.Write(Path.Combine(target, Path.GetFileName(file)), File.ReadAllText(file));
+                var players = Path.Combine(source, PlayersFolder);
+                if (Directory.Exists(players)) {
+                    var target = Path.Combine(dir, PlayersFolder);
+                    Directory.CreateDirectory(target);
+                    foreach (var file in Directory.GetFiles(players, "*.json")) {
+                        var path = Path.Combine(target, Path.GetFileName(file));
+                        written.Add(path);
+                        SafeFile.Write(path, File.ReadAllText(file));
+                    }
                 }
+
+                // El personaje de la partida de la copia era el de quien hospedaba entonces: el dueño vuelve con ella, y si hoy
+                // la abre otro, el cambio de anfitrión (HostCharacters) pone cada personaje en su sitio
+                var owner = ReadBackupInfo(source)?.OwnerKey;
+                if (CharacterKey.IsValid(owner)) {
+                    info.OwnerKey = owner;
+                }
+
+                var data = Load(info.Id);
+                if (data != null) {
+                    info.PlayTime = data.playerData.playTime;
+                    info.Area = data.playerData.mapZone.ToString();
+                }
+
+                info.LastSaved = DateTime.UtcNow;
+                info.IsNew = false;
+                written.Add(Path.Combine(dir, InfoFile));
+                WriteInfo(info);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                Log.Error($"Falló a mitad la restauración del mundo {info.Name} a la copia {backup}: {e.Message}");
+                (info.OwnerKey, info.PlayTime, info.Area, info.LastSaved, info.IsNew) = before;
+                return Rollback(info.Name, dir, undoFolder, written) ? RestoreResult.RolledBack : RestoreResult.RollbackFailed;
             }
 
-            // El personaje de la partida de la copia era el de quien hospedaba entonces: el dueño vuelve con ella, y si hoy
-            // la abre otro, el cambio de anfitrión (HostCharacters) pone cada personaje en su sitio
-            var owner = ReadBackupInfo(source)?.OwnerKey;
-            if (CharacterKey.IsValid(owner)) {
-                info.OwnerKey = owner;
-            }
-
-            var data = Load(info.Id);
-            if (data != null) {
-                info.PlayTime = data.playerData.playTime;
-                info.Area = data.playerData.mapZone.ToString();
-            }
-
-            info.LastSaved = DateTime.UtcNow;
-            info.IsNew = false;
-            WriteInfo(info);
             Log.Info($"Mundo {info.Name} restaurado a la copia {backup} (lo de antes, en {undo ?? "ninguna copia"})");
-            return true;
+            return RestoreResult.Ok;
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
             Log.Error($"No se pudo restaurar el mundo {info.Name} a la copia {backup}: {e.Message}");
+            return RestoreResult.NotFound;
+        }
+    }
+
+    /// <summary>
+    /// Deja los archivos que una restauración llegó a escribir como estaban en la copia «antes de restaurar»; los que no
+    /// estaban (los creó la restauración) se borran. Devuelve false si algo no se pudo devolver.
+    /// </summary>
+    private static bool Rollback(string worldName, string dir, string undoFolder, List<string> written) {
+        var ok = true;
+        foreach (var path in written) {
+            try {
+                var relative = path.Substring(dir.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var saved = undoFolder == null ? null : Path.Combine(undoFolder, relative);
+                if (saved != null && File.Exists(saved)) {
+                    SafeFile.Write(path, File.ReadAllText(saved));
+                } else {
+                    foreach (var extra in new[] { path, path + ".tmp" }) {
+                        if (File.Exists(extra)) {
+                            File.Delete(extra);
+                        }
+                    }
+                }
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                ok = false;
+                Log.Error($"No se pudo devolver {Path.GetFileName(path)} del mundo {worldName} a como estaba: {e.Message}");
+            }
+        }
+
+        if (ok) {
+            Log.Warn($"El mundo {worldName} volvió a como estaba antes de la restauración que falló");
+        } else {
+            Log.Error($"El mundo {worldName} quedó a medias: lo de antes está en la copia «antes de restaurar» " +
+                      $"{(undoFolder == null ? "(ninguna)" : Path.GetFileName(undoFolder))}");
+        }
+
+        return ok;
+    }
+
+    /// <summary>Si algún archivo de una copia (partida, ficha o personajes) se guardó con una versión más nueva del mod.</summary>
+    private static bool FolderHasNewer(string folder) {
+        try {
+            if (WorldFileVersion(folder) > CurrentFormat || ReadBackupInfo(folder)?.FormatVersion > CurrentFormat) {
+                return true;
+            }
+
+            var players = Path.Combine(folder, PlayersFolder);
+            return Directory.Exists(players) && Directory.GetFiles(players, "*.json").Any(file => IsNewer(JObject.Parse(File.ReadAllText(file))));
+        } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
+            // Una copia que no se puede leer entera falla al restaurarse, con su propio aviso
             return false;
         }
     }
@@ -563,29 +780,160 @@ internal static class WorldStore {
     /// Vuelve un solo personaje (de un invitado) a como estaba en una copia; el mundo y los demás no se tocan. Antes se
     /// copia el estado actual, para poder deshacerlo. Solo desde el menú, sin el mundo abierto.
     /// </summary>
-    public static bool RestoreCharacter(CoopWorldInfo info, string backup, string playerKey) {
+    public static RestoreResult RestoreCharacter(CoopWorldInfo info, string backup, string playerKey) {
         var source = FolderOf(info.Id, backup);
         if (source == null || !CharacterKey.IsValid(playerKey)) {
-            return false;
+            return RestoreResult.NotFound;
         }
 
         var file = Path.Combine(Path.Combine(source, PlayersFolder), playerKey + ".json");
         if (!File.Exists(file)) {
-            return false;
+            return RestoreResult.NotFound;
         }
 
         try {
-            var undo = Backup(info.Id, BackupKind.BeforeRestore);
+            var text = File.ReadAllText(file);
             var path = CharacterPath(info.Id, playerKey);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            SafeFile.Write(path, File.ReadAllText(file));
+            ReadCharacterFile(info.Id, playerKey, out var currentNewer);
+            if (info.NewerVersion || currentNewer || IsNewer(JObject.Parse(text))) {
+                Log.Warn($"No se restaura el personaje {Short(playerKey)} a la copia {backup}: se guardó con una versión más nueva del mod");
+                return RestoreResult.NewerVersion;
+            }
+
+            var dir = WorldDir(info.Id);
+            var hadFile = SafeFile.Candidates(path).Any(File.Exists);
+            var undo = Backup(info.Id, BackupKind.BeforeRestore, backup);
+            if ((hadFile || HasSave(dir)) && undo == null) {
+                Log.Error($"No se restaura el personaje {Short(playerKey)} a la copia {backup}: no se pudo guardar antes lo de ahora " +
+                          "en una copia «antes de restaurar» (no se tocó nada)");
+                return RestoreResult.NoUndoCopy;
+            }
+
+            try {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                SafeFile.Write(path, text);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                Log.Error($"Falló la restauración del personaje {Short(playerKey)} a la copia {backup}: {e.Message}");
+                return Rollback($"{info.Name} (personaje {Short(playerKey)})", dir, undo == null ? null : FolderOf(info.Id, undo),
+                    new List<string> { path })
+                    ? RestoreResult.RolledBack
+                    : RestoreResult.RollbackFailed;
+            }
+
             Log.Info($"Personaje {Short(playerKey)} del mundo {info.Name} restaurado a la copia {backup} " +
                      $"(lo de antes, en {undo ?? "ninguna copia"})");
-            return true;
-        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            return RestoreResult.Ok;
+        } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
             Log.Error($"No se pudo restaurar el personaje {Short(playerKey)} a la copia {backup}: {e.Message}");
-            return false;
+            return RestoreResult.NotFound;
         }
+    }
+
+    /// <summary>
+    /// Los personajes guardados del mundo que no son el del anfitrión (<paramref name="exceptKey"/> es su clave): los de
+    /// <c>players/</c> y los que esperan a quien entre sin personaje (<see cref="HostCharacters.PreviousHostExtra"/> y
+    /// <see cref="HostCharacters.ClaimableExtra"/>). Lee los archivos: solo al abrir la página de personajes.
+    /// </summary>
+    internal static List<SavedCharacter> ReadStoredCharacters(string id, string exceptKey) {
+        var list = new List<SavedCharacter>();
+        var dir = WorldDir(id);
+        if (dir == null) {
+            return list;
+        }
+
+        foreach (var name in new[] { HostCharacters.PreviousHostExtra, HostCharacters.ClaimableExtra }) {
+            var character = LoadExtra(id, name);
+            if (character == null) {
+                continue;
+            }
+
+            var file = SafeFile.Candidates(Path.Combine(dir, name + ".json")).FirstOrDefault(File.Exists);
+            list.Add(new SavedCharacter {
+                Extra = name,
+                Name = SavedName(character),
+                LastSaved = file == null ? DateTime.MinValue : File.GetLastWriteTime(file),
+                Summary = CharacterSummary.From(character),
+                NewerVersion = IsNewer(character)
+            });
+        }
+
+        var players = Path.Combine(dir, PlayersFolder);
+        if (!Directory.Exists(players)) {
+            return list;
+        }
+
+        foreach (var file in Directory.GetFiles(players, "*.json").OrderBy(f => f, StringComparer.Ordinal)) {
+            var key = Path.GetFileNameWithoutExtension(file);
+            if (!CharacterKey.IsValid(key) || key == exceptKey) {
+                continue;
+            }
+
+            try {
+                var character = JObject.Parse(File.ReadAllText(file));
+                list.Add(new SavedCharacter {
+                    Key = key,
+                    Name = SavedName(character),
+                    LastSaved = File.GetLastWriteTime(file),
+                    Summary = CharacterSummary.From(character),
+                    NewerVersion = IsNewer(character)
+                });
+            } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
+                Log.Warn($"No se pudo leer un personaje del mundo {id}: {e.Message}");
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Un personaje guardado tal como lo usa el juego (sin la versión de formato): el de <c>players/</c> con su clave o el
+    /// archivo aparte <paramref name="extra"/>. <paramref name="newer"/> si lo guardó una versión más nueva del mod (entonces no se usa).
+    /// </summary>
+    internal static JObject ReadStoredCharacter(string id, string key, string extra, out bool newer) {
+        newer = false;
+        if (extra != null) {
+            var data = LoadExtra(id, extra);
+            newer = IsNewer(data);
+            return newer ? null : data;
+        }
+
+        var character = ReadCharacterFile(id, key, out newer);
+        if (newer) {
+            return null;
+        }
+
+        character?.Remove(FormatProperty);
+        return character;
+    }
+
+    /// <summary>Quita el personaje de un jugador del mundo, con su copia (si no, se volvería a leer la copia).</summary>
+    internal static void DeleteCharacter(string worldId, string playerKey) {
+        var path = CharacterPath(worldId, playerKey);
+        if (path == null) {
+            return;
+        }
+
+        foreach (var candidate in new[] { path, path + ".bak", path + ".tmp" }) {
+            if (File.Exists(candidate)) {
+                File.Delete(candidate);
+            }
+        }
+    }
+
+    /// <summary>Ruta, relativa a la carpeta del mundo, del archivo de un personaje de <c>players/</c> (para <see cref="RollbackChanges"/>).</summary>
+    internal static string CharacterRelative(string playerKey) => Path.Combine(PlayersFolder, playerKey + ".json");
+
+    internal const string WorldRelative = WorldFile;
+    internal const string InfoRelative = InfoFile;
+
+    /// <summary>
+    /// Deja los archivos (rutas relativas a la carpeta del mundo) como estaban en la copia <paramref name="undo"/> («antes de
+    /// restaurar»), después de un cambio que falló a mitad. Los que no estaban en la copia se borran. False si algo no se pudo devolver.
+    /// </summary>
+    internal static bool RollbackChanges(CoopWorldInfo info, string undo, IEnumerable<string> relatives) {
+        var dir = WorldDir(info.Id);
+        SafeFile.Flush(SafeFile.WaitMilliseconds);
+        return Rollback(info.Name, dir, undo == null ? null : FolderOf(info.Id, undo), relatives.Select(r => Path.Combine(dir, r)).ToList());
     }
 
     /// <summary>Principio de la clave de un personaje: para el registro y el menú, sin la clave entera.</summary>
@@ -662,7 +1010,13 @@ internal static class WorldStore {
             }
 
             try {
-                var data = SaveDataUtility.DeserializeSaveData<SaveGameData>(File.ReadAllText(candidate));
+                var text = File.ReadAllText(candidate);
+                if (PrefixVersion(text) > CurrentFormat) {
+                    ReportOnce(id, $"La partida del mundo {id} se guardó con una versión más nueva del mod: no se carga");
+                    return null;
+                }
+
+                var data = SaveDataUtility.DeserializeSaveData<SaveGameData>(WithoutFormat(text));
                 if (data?.playerData != null && data.sceneData != null) {
                     if (candidate != path) {
                         Log.Warn($"El mundo {id} estaba dañado: se cargó {Path.GetFileName(candidate)}");
@@ -686,7 +1040,7 @@ internal static class WorldStore {
         Directory.CreateDirectory(dir);
         data.playerData.UpdateDate();
         // Texto y disco en segundo plano, como guarda el juego sus partidas: en el hilo del juego eran 50–70 ms cada 30 s
-        SafeFile.WriteLater(Path.Combine(dir, WorldFile), () => SaveDataUtility.SerializeSaveData(data));
+        SafeFile.WriteLater(Path.Combine(dir, WorldFile), () => WithFormat(SaveDataUtility.SerializeSaveData(data)));
 
         info.PlayTime = data.playerData.playTime;
         info.Area = data.playerData.mapZone.ToString();
@@ -703,6 +1057,23 @@ internal static class WorldStore {
 
     /// <summary>Personaje guardado de un jugador en este mundo (null si es la primera vez).</summary>
     public static JObject LoadCharacter(string worldId, string playerKey) {
+        var character = ReadCharacterFile(worldId, playerKey, out var newer);
+        if (newer) {
+            ReportOnce(worldId, $"El personaje {Short(playerKey)} del mundo {worldId} se guardó con una versión más nueva del mod: no se carga");
+            return null;
+        }
+
+        // La versión del formato es del archivo, no del personaje: no se queda en lo que se envía
+        character?.Remove(FormatProperty);
+        return character;
+    }
+
+    /// <summary>
+    /// El personaje tal como está en el disco, con su versión de formato; <paramref name="newer"/> si lo guardó una versión
+    /// más nueva del mod (el objeto sale igual, para mirarlo, no para usarlo).
+    /// </summary>
+    private static JObject ReadCharacterFile(string worldId, string playerKey, out bool newer) {
+        newer = false;
         var path = CharacterPath(worldId, playerKey);
         if (path == null) {
             return null;
@@ -717,6 +1088,7 @@ internal static class WorldStore {
                         Log.Warn($"Un personaje estaba dañado o faltaba: se cargó {Path.GetFileName(candidate)}");
                     }
 
+                    newer = IsNewer(character);
                     return character;
                 }
             } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) {
@@ -727,6 +1099,10 @@ internal static class WorldStore {
         return null;
     }
 
+    /// <summary>Si un personaje guardado lleva una versión de formato que esta versión del mod no entiende (si falta, es 0).</summary>
+    private static bool IsNewer(JObject character) =>
+        character?[FormatProperty] is JValue { Type: JTokenType.Integer } version && (long) version > CurrentFormat;
+
     /// <summary>
     /// Como el mundo: se escribe aparte y el anterior queda como <c>.bak</c>. Con <paramref name="name"/> (el del jugador, que
     /// pone el anfitrión) el personaje lo lleva guardado; sin él se conserva el que ya tenía. Un nombre que venga dentro del
@@ -735,9 +1111,15 @@ internal static class WorldStore {
     public static void SaveCharacter(string worldId, string playerKey, JObject character, string name = null) {
         var path = CharacterPath(worldId, playerKey) ?? throw new InvalidOperationException("Id o clave no válidos");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var existing = ReadCharacterFile(worldId, playerKey, out var newer);
+        if (newer) {
+            ReportOnce(worldId, $"No se guarda el personaje {Short(playerKey)} del mundo {worldId}: el que hay se guardó con una versión más nueva del mod");
+            return;
+        }
+
         var clean = CleanName(name);
         if (clean.Length == 0) {
-            clean = SavedName(LoadCharacter(worldId, playerKey));
+            clean = SavedName(existing);
         }
 
         character.Remove(NameProperty);
@@ -745,8 +1127,13 @@ internal static class WorldStore {
             character[NameProperty] = clean;
         }
 
+        // El texto se arma aquí y la versión se quita después: el objeto sigue siendo del que llama
+        character[FormatProperty] = CurrentFormat;
+        var text = character.ToString(Formatting.None);
+        character.Remove(FormatProperty);
+
         // En segundo plano: llega uno por invitado cada 30 s y escribirlo en el hilo del juego era un tirón
-        SafeFile.WriteLater(path, character.ToString(Formatting.None));
+        SafeFile.WriteLater(path, text);
     }
 
     /// <summary>La clave debe ser hexadecimal (<see cref="CharacterKey"/>): no puede salirse de la carpeta del mundo.</summary>
@@ -806,6 +1193,13 @@ internal static class WorldStore {
     /// <summary>Con copia: un apagón no debe dejar la ficha vacía.</summary>
     private static void WriteInfo(CoopWorldInfo info) {
         var dir = WorldDir(info.Id) ?? throw new InvalidOperationException("Id de mundo no válido");
+        if (info.NewerVersion) {
+            // Escribirla con el formato de esta versión estropearía lo que guardó la más nueva
+            Log.Warn($"No se escribe la ficha del mundo {info.Id}: se guardó con una versión más nueva del mod");
+            return;
+        }
+
+        info.FormatVersion = CurrentFormat;
         SafeFile.Write(Path.Combine(dir, InfoFile), JsonConvert.SerializeObject(info, Formatting.Indented));
     }
 }

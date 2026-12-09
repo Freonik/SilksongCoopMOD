@@ -43,6 +43,17 @@ internal sealed partial class MultiplayerMenu {
     /// <summary>Lo que se va a restaurar: el personaje de un invitado, o null para el mundo entero.</summary>
     private SavedCharacter _restoreCharacter;
 
+    /// <summary>La confirmación es de «Deshacer la última restauración» (Cancelar vuelve a la lista de copias).</summary>
+    private bool _undoing;
+
+    /// <summary>Texto del mundo o personaje que guardó una versión más nueva del mod (no se abre ni se restaura).</summary>
+    private static string NewerVersionLabel() =>
+        Lang.T("guardado con una versión más nueva del mod", "saved with a newer version of the mod");
+
+    private static string NewerVersionText() => Lang.T(
+        "Ese mundo se guardó con una versión más nueva del mod: actualiza el mod para abrirlo.",
+        "That world was saved with a newer version of the mod: update the mod to open it.");
+
     private void BuildBackupPages() {
         var list = NewPage(BackupsPage, menu: true);
         _backupsTitle = AddText(list, string.Empty, HeadingSize, title: true);
@@ -52,12 +63,14 @@ internal sealed partial class MultiplayerMenu {
         _detailTitle = AddText(detail, string.Empty, HeadingSize, title: true);
         _detailList = AddList(detail, "BackupDetail");
 
+        BuildCharacterPages();
+
         var confirm = NewPage(RestoreConfirmPage, menu: true);
         AddText(confirm, Lang.T("¿Restaurar esta copia?", "Restore this backup?"), HeadingSize, title: true);
         _restoreQuestion = AddParagraph(confirm, InfoSize);
         _restoreDetail = AddParagraph(confirm, InfoSize);
         var buttons = AddMenuRow(confirm, "RestoreButtons", spacing: LeftRowSpacing);
-        AddButton(buttons, Lang.T("Cancelar", "Cancel"), () => ShowPage(BackupDetailPage));
+        AddButton(buttons, Lang.T("Cancelar", "Cancel"), () => ShowPage(_undoing ? BackupsPage : BackupDetailPage));
         AddButton(buttons, Lang.T("Restaurar", "Restore"), ConfirmRestore);
     }
 
@@ -72,6 +85,7 @@ internal sealed partial class MultiplayerMenu {
         _backupWorld = world;
         _backups = WorldStore.ListBackups(world.Id);
         _backupsOffset = 0;
+        _undoing = false;
         RefreshBackups();
         ShowPage(BackupsPage);
     }
@@ -82,6 +96,13 @@ internal sealed partial class MultiplayerMenu {
 
         var controls = AddMenuRow(_backupsList, "BackupsControls", spacing: LeftRowSpacing);
         AddButton(controls, Lang.T("Ver cómo está ahora", "See how it is now"), () => OpenBackupDetail(null));
+        AddButton(controls, Lang.T("Personajes", "Characters"), OpenCharacters);
+        // La última «antes de restaurar»: volver a como estaba el mundo antes de la última restauración
+        var undo = _backups.FirstOrDefault(b => b.Kind == BackupKind.BeforeRestore);
+        if (undo != null) {
+            AddButton(controls, Lang.T("Deshacer la última restauración", "Undo the last restore"), () => AskUndo(undo));
+        }
+
         if (_backupsOffset > 0) {
             AddButton(controls, Lang.T("Más recientes", "Newer"), () => {
                 _backupsOffset = Math.Max(0, _backupsOffset - BackupsPerPage);
@@ -124,6 +145,7 @@ internal sealed partial class MultiplayerMenu {
 
     private void OpenBackupDetail(BackupInfo backup) {
         _openBackup = backup;
+        _undoing = false;
         _detailOffset = 0;
         RefreshBackupDetail();
         ShowPage(BackupDetailPage);
@@ -147,9 +169,10 @@ internal sealed partial class MultiplayerMenu {
         foreach (var character in characters.Skip(_detailOffset).Take(CharactersPerPage)) {
             // El nombre y, si es un invitado de una copia, su botón de restaurar en la misma fila
             var row = AddMenuRow(_detailList, "Character", spacing: LeftRowSpacing);
-            var label = AddText(row, $"{CharacterName(character)}{Comparison(character, current)}", InfoSize);
+            var newer = character.NewerVersion ? "  ·  " + NewerVersionLabel() : string.Empty;
+            var label = AddText(row, $"{CharacterName(character)}{Comparison(character, current)}{newer}", InfoSize);
             label.color = new Color(1f, 0.95f, 0.75f, 0.95f);
-            if (backup != null && !character.IsHost) {
+            if (backup != null && !character.IsHost && !character.NewerVersion) {
                 var target = character;
                 AddButton(row, Lang.T("Restaurar", "Restore"), () => AskRestore(target));
             }
@@ -174,7 +197,7 @@ internal sealed partial class MultiplayerMenu {
             });
         }
 
-        if (backup != null && characters.Count > 0) {
+        if (backup != null && characters.Count > 0 && !characters.Any(c => c.NewerVersion)) {
             AddButton(controls, Lang.T("Restaurar el mundo entero a esta copia", "Restore the whole world to this backup"),
                 () => AskRestore(null));
         }
@@ -214,8 +237,23 @@ internal sealed partial class MultiplayerMenu {
             : string.Empty;
     }
 
+    /// <summary>Pide confirmar «Deshacer la última restauración»: el mundo vuelve a la última copia «antes de restaurar».</summary>
+    private void AskUndo(BackupInfo undo) {
+        _openBackup = undo;
+        _restoreCharacter = null;
+        _undoing = true;
+        _restoreQuestion.text = Lang.F("¿Deshacer la última restauración de «{0}»?", "Undo the last restore of \"{0}\"?",
+            _backupWorld.Name);
+        _restoreDetail.text = Lang.F(
+            "El mundo vuelve a como estaba justo antes de restaurar (la copia del {0}): el anfitrión, los personajes y lo compartido. Lo de ahora también queda en una copia «antes de restaurar», por si quieres volver a esto.",
+            "The world goes back to how it was right before restoring (the backup from {0}): the host, the characters and everything shared. The current state is also kept in a \"before restoring\" backup, in case you want to come back to this.",
+            FormatDate(undo.Date));
+        ShowPage(RestoreConfirmPage);
+    }
+
     private void AskRestore(SavedCharacter character) {
         _restoreCharacter = character;
+        _undoing = false;
         var date = FormatDate(_openBackup.Date);
         if (character == null) {
             _restoreQuestion.text = Lang.F("¿Volver «{0}» a la copia del {1}?", "Restore \"{0}\" to the backup from {1}?",
@@ -249,17 +287,32 @@ internal sealed partial class MultiplayerMenu {
 
         // La ficha de ahora (nombre, código, ajustes): la de la lista pudo quedar vieja
         var world = WorldStore.ReadInfo(_backupWorld.Id) ?? _backupWorld;
-        var restored = _restoreCharacter == null
+        var result = _restoreCharacter == null
             ? WorldStore.RestoreWorld(world, _openBackup.Name)
             : WorldStore.RestoreCharacter(world, _openBackup.Name, _restoreCharacter.Key);
         // La página de mundos limpia su estado al mostrarse: el resultado se pone después
         ShowPage(HostPage);
-        _hostStatus.text = restored
-            ? Lang.T("Copia restaurada. Lo de antes quedó en una copia «antes de restaurar».",
-                "Backup restored. The previous state was kept in a \"before restoring\" backup.")
-            : Lang.T("No se pudo restaurar la copia (mira el registro del mod).",
-                "The backup could not be restored (see the mod's log).");
+        _hostStatus.text = RestoreMessage(result);
     }
+
+    private static string RestoreMessage(RestoreResult result) => result switch {
+        RestoreResult.Ok => Lang.T("Copia restaurada. Lo de antes quedó en una copia «antes de restaurar».",
+            "Backup restored. The previous state was kept in a \"before restoring\" backup."),
+        RestoreResult.NoUndoCopy => Lang.T(
+            "No se restauró: no se pudo guardar antes lo de ahora en una copia «antes de restaurar». No se tocó nada (mira el registro del mod).",
+            "Not restored: the current state could not be saved first in a \"before restoring\" backup. Nothing was changed (see the mod's log)."),
+        RestoreResult.RolledBack => Lang.T(
+            "La restauración falló a mitad y el mundo volvió a como estaba (mira el registro del mod).",
+            "The restore failed halfway and the world went back to how it was (see the mod's log)."),
+        RestoreResult.RollbackFailed => Lang.T(
+            "La restauración falló y no se pudo dejar todo como estaba. Lo de antes está en la última copia «antes de restaurar» (mira el registro del mod).",
+            "The restore failed and everything could not be put back. The previous state is in the latest \"before restoring\" backup (see the mod's log)."),
+        RestoreResult.NewerVersion => Lang.T(
+            "Esa copia o ese mundo se guardó con una versión más nueva del mod: actualiza el mod para restaurarlo.",
+            "That backup or world was saved with a newer version of the mod: update the mod to restore it."),
+        _ => Lang.T("No se pudo restaurar la copia (mira el registro del mod).",
+            "The backup could not be restored (see the mod's log).")
+    };
 
     /// <summary>Volver atrás desde las páginas de copias; false si la página no es de las suyas.</summary>
     private bool BackupsBack() {
@@ -271,10 +324,10 @@ internal sealed partial class MultiplayerMenu {
                 ShowPage(BackupsPage);
                 return true;
             case RestoreConfirmPage:
-                ShowPage(BackupDetailPage);
+                ShowPage(_undoing ? BackupsPage : BackupDetailPage);
                 return true;
             default:
-                return false;
+                return CharactersBack();
         }
     }
 }

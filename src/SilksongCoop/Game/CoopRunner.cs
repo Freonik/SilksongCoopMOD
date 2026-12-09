@@ -152,6 +152,7 @@ internal sealed class CoopRunner : MonoBehaviour {
 
     /// <summary>Se acabó de recoger a los invitados: ya se puede cerrar el juego.</summary>
     private static bool _quitReady;
+    private static bool _quitting;
 
     /// <summary>Último estado legible de la conexión (para el menú y el registro). Sin partida, en el idioma de ahora.</summary>
     public string Status => _status ?? Lang.T("Sin partida", "No game");
@@ -354,6 +355,11 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Error("No se encontró GameManager.ReturnToMainMenu: al salir, el host no recogerá el personaje de los invitados");
         }
 
+        // Un archivo que no se pudo escribir en el disco (sin espacio, sin permisos, bloqueado): aviso en pantalla
+        SafeFile.WriteFailed += file => MainThread.Post(() => Notice.Show(UI.Lang.F(
+            "No se pudo guardar el mundo en el disco ({0}). Revisa el espacio libre y los permisos de la carpeta de partidas",
+            "The world could not be saved to disk ({0}). Check the free space and the permissions of the saves folder", file), 8f));
+
         // Al volver al menú desde un mundo, la sesión termina (el invitado no sigue conectado ni el host abierto)
         CoopSaves.ExitedWorld += () => {
             if (Session != null) {
@@ -375,6 +381,12 @@ internal sealed class CoopRunner : MonoBehaviour {
                 return true;
             }
 
+            // Un segundo clic en cerrar mientras se recoge y guarda no repite la recogida ni el guardado
+            if (_quitting) {
+                return false;
+            }
+
+            _quitting = true;
             StartCoroutine(CollectGuestsAndQuit());
             return false;
         };
@@ -411,13 +423,18 @@ internal sealed class CoopRunner : MonoBehaviour {
         CoopSaves.ActiveWorld != null && CoopSaves.IsHostWorld && HeroController.instance != null;
 
     private IEnumerator CollectGuestsAndQuit() {
+        // Se mira antes de recoger: al terminar la recogida la sesión ya se cerró y, sin ella, no se sabe si hay pelea
+        var quietBefore = WorldSync.CanSaveOnQuit();
         yield return World.CollectGuests(CollectTimeout);
         var gm = GameManager.instance;
-        if (HostWorldOpen && gm != null && !gm.IsMemoryScene()) {
+        if (HostWorldOpen && gm != null && quietBefore && WorldSync.CanSaveOnQuit()) {
             gm.SaveGame(null);
         } else if (HostWorldOpen) {
-            // Dentro de una memoria la partida lleva su estado y no el del personaje: se queda el último guardado automático
-            Log.Warn("Cierre del juego dentro de una memoria: no se guarda el mundo, se conserva el último guardado");
+            // En una pelea, un fundido o una memoria el estado vivo está a medias (en la memoria lleva el de ella y no el
+            // del personaje): no se recoge y se conserva el último guardado bueno, que ya está en el disco
+            Log.Warn(gm != null && gm.IsMemoryScene()
+                ? "Cierre del juego dentro de una memoria: no se recoge el estado vivo, se conserva el último guardado bueno"
+                : "Cierre del juego en un momento no tranquilo (pelea, fundido o escena): no se recoge el estado vivo, se conserva el último guardado bueno");
         }
 
         _quitReady = true;

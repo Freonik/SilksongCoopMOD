@@ -32,8 +32,12 @@ internal static class HostOptionCodec {
     /// Lee los ajustes en <paramref name="values"/>: cada uno debe ser menor que su número de opciones
     /// (<paramref name="choices"/>); si no, o si falta, se pone su valor por defecto. False si el formato no se entiende.
     /// </summary>
-    public static bool Read(PacketReader reader, int[] values, int[] choices, int[] defaults) {
-        var version = reader.ReadByte();
+    public static bool Read(PacketReader reader, int[] values, int[] choices, int[] defaults) =>
+        Read(reader, values, choices, defaults, out _);
+
+    /// <summary>Como el otro, y devuelve en <paramref name="version"/> la versión de formato leída (para el registro).</summary>
+    public static bool Read(PacketReader reader, int[] values, int[] choices, int[] defaults, out byte version) {
+        version = reader.ReadByte();
         if (version != FormatVersion) {
             return false;
         }
