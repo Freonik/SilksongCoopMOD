@@ -488,11 +488,14 @@ internal sealed partial class EnemySync {
 
         GameObject copy;
         _spawningRemote = true;
+        var since = FrameCost.Now;
         try {
             copy = pooled ? ObjectPool.Spawn(prefab, parent, world, rot) : Object.Instantiate(prefab, world, rot, parent);
         } finally {
             _spawningRemote = false;
         }
+
+        FrameCost.Probe($"crear «{name}» de otro PC", since);
 
         if (copy == null) {
             return null;
@@ -531,6 +534,14 @@ internal sealed partial class EnemySync {
             return prefab;
         }
 
+        // Casi todo lo que crean los enemigos sale de las piscinas del juego: buscarlo entre sus prefabs es inmediato,
+        // y recorrer todos los objetos cargados tarda ~20 ms (un tirón en medio de la pelea)
+        prefab = PooledPrefabNamed(name);
+        if (prefab != null) {
+            _prefabs[name] = prefab;
+            return prefab;
+        }
+
         var now = Time.unscaledTime;
         if (_prefabIndex == null) {
             RebuildPrefabIndex(now);
@@ -554,11 +565,35 @@ internal sealed partial class EnemySync {
         return prefab;
     }
 
+    private static readonly AccessTools.FieldRef<ObjectPool, Dictionary<GameObject, List<GameObject>>> PooledObjects =
+        AccessTools.FieldRefAccess<ObjectPool, Dictionary<GameObject, List<GameObject>>>("pooledObjects");
+
+    /// <summary>El prefab de una piscina del juego con ese nombre (null si no hay).</summary>
+    private static GameObject PooledPrefabNamed(string name) {
+        try {
+            var pool = ObjectPool.instance;
+            if (pool == null) {
+                return null;
+            }
+
+            foreach (var prefab in PooledObjects(pool).Keys) {
+                if (prefab != null && prefab.name == name) {
+                    return prefab;
+                }
+            }
+        } catch (Exception e) {
+            Log.Warn($"Al buscar «{name}» en las piscinas del juego: {e.Message}");
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// Recorre una vez todos los objetos cargados y los indexa por nombre. Entre varios con el mismo nombre gana el primer
     /// prefab (mejor que una copia ya creada en la sala) y, si no hay ninguno, la primera copia.
     /// </summary>
     private void RebuildPrefabIndex(float now) {
+        var since = FrameCost.Now;
         var index = new Dictionary<string, GameObject>();
         foreach (var candidate in Resources.FindObjectsOfTypeAll<GameObject>()) {
             if (candidate == null) {
@@ -573,5 +608,6 @@ internal sealed partial class EnemySync {
 
         _prefabIndex = index;
         _prefabIndexAt = now;
+        FrameCost.Probe("Enemies.RebuildPrefabIndex", since);
     }
 }

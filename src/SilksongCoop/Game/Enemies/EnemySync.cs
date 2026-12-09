@@ -574,6 +574,7 @@ internal sealed partial class EnemySync {
             _leavingSent = false;
         }
 
+        var scanStart = FrameCost.Now;
         UpdateOrphanGrab(now);
         if (_scanAt >= 0f && now >= _scanAt && ShouldWaitForOwner(now)) {
             // Sin dueño y con compañía: se espera al reparto para no registrar todo como propio
@@ -585,6 +586,8 @@ internal sealed partial class EnemySync {
             _nextRescan = now + RescanInterval;
             Scan(false);
         }
+
+        FrameCost.Probe("Enemies.Scan", scanStart);
 
         if (!_scanned) {
             return;
@@ -600,31 +603,56 @@ internal sealed partial class EnemySync {
             Assign(now);
         }
 
+        var step = FrameCost.Now;
         UpdateTakeovers(now);
+        step = FrameCost.Step("Enemies.UpdateTakeovers", step);
         RefreshAlerts();
+        step = FrameCost.Step("Enemies.RefreshAlerts", step);
         ResendAlreadyDead();
+        step = FrameCost.Step("Enemies.ResendAlreadyDead", step);
         ResendLocalLayouts(now);
+        step = FrameCost.Step("Enemies.ResendLocalLayouts", step);
         UpdatePuppets();
+        step = FrameCost.Step("Enemies.UpdatePuppets", step);
         GuardPuppetFsms(now);
+        step = FrameCost.Step("Enemies.GuardPuppetFsms", step);
         UpdateFinalFollow();
+        step = FrameCost.Step("Enemies.UpdateFinalFollow", step);
         UpdateSharedFinal();
+        step = FrameCost.Step("Enemies.UpdateSharedFinal", step);
         UpdateDirectors();
+        step = FrameCost.Step("Enemies.UpdateDirectors", step);
         UpdateFollowedScenes();
+        step = FrameCost.Step("Enemies.UpdateFollowedScenes", step);
         SendDirectorSpawns(now);
+        step = FrameCost.Step("Enemies.SendDirectorSpawns", step);
         SweepLaunched(now);
+        step = FrameCost.Step("Enemies.SweepLaunched", step);
         UpdateLifetimes();
+        step = FrameCost.Step("Enemies.UpdateLifetimes", step);
         CheckDeferredFight();
+        step = FrameCost.Step("Enemies.CheckDeferredFight", step);
         ApplyLateIntros();
+        step = FrameCost.Step("Enemies.ApplyLateIntros", step);
         if (_session.CanSend) {
             CheckRevived();
+            step = FrameCost.Step("Enemies.CheckRevived", step);
             CheckSpecialDeaths();
+            step = FrameCost.Step("Enemies.CheckSpecialDeaths", step);
             CheckFinalSequences();
+            step = FrameCost.Step("Enemies.CheckFinalSequences", step);
             SendFinalPoses(now);
+            step = FrameCost.Step("Enemies.SendFinalPoses", step);
             CheckRangeStarts(now);
+            step = FrameCost.Step("Enemies.CheckRangeStarts", step);
             CheckWakeRanges(now);
+            step = FrameCost.Step("Enemies.CheckWakeRanges", step);
             CheckNpcClaims(now);
+            step = FrameCost.Step("Enemies.CheckNpcClaims", step);
             SendRoomChoices(now);
+            step = FrameCost.Step("Enemies.SendRoomChoices", step);
             SendStates(now);
+            step = FrameCost.Step("Enemies.SendStates", step);
             if (_joinCatchUpAt >= 0f && now >= _joinCatchUpAt) {
                 // Quien entró ya escaneó: vida y directores otra vez, que lo del momento lo descartó
                 _joinCatchUpAt = -1f;
@@ -633,7 +661,9 @@ internal sealed partial class EnemySync {
             }
 
             SendHealth(now);
+            step = FrameCost.Step("Enemies.SendHealth", step);
             SendSpawns();
+            step = FrameCost.Step("Enemies.SendSpawns", step);
         } else {
             PendingSpawns.Clear();
         }
@@ -720,6 +750,7 @@ internal sealed partial class EnemySync {
 
             Log.Info($"Enemigos de {_scene}: {found}; los mueve {Describe(OwnerOfScene())}");
         } else {
+            var registerStart = FrameCost.Now;
             foreach (var health in HealthManager.EnumerateActiveEnemies()) {
                 // Una invocación recién creada la apunta su envío, con la identidad que llevará a los otros PC
                 if (health != null && !_byHealth.ContainsKey(health) && InRoom(health.gameObject.scene) &&
@@ -729,13 +760,17 @@ internal sealed partial class EnemySync {
             }
 
             if (found > 0) {
+                FrameCost.Probe("Enemies.Register (enemigos nuevos)", registerStart);
                 _fsmOwners.Clear();
                 Log.Info($"Enemigos nuevos en {_scene}: {found}");
+                var linkStart = FrameCost.Now;
                 try {
                     LinkFollowers();
                 } catch (Exception e) {
                     Log.Error($"Enemigos que maneja otro en {_scene}", e);
                 }
+
+                FrameCost.Probe("Enemies.LinkFollowers", linkStart);
             }
         }
     }

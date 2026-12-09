@@ -2,7 +2,17 @@
 
 [Español](CHANGELOG.es.md)
 
-## Unreleased (0.57.0)
+## Unreleased (0.58.0)
+
+- **Reviving from the water.** Swimming, the game does not let Hornet bind, so a downed partner who sank in a pond
+  could only get up at a bench. Holding bind while swimming next to them now revives them, with the same time and silk
+  as the bind.
+- No more hitches when a partner appears: the first time, drawing their name took between 70 and 400 ms. The letters
+  are now prepared while the room loads.
+- Fewer hitches in fights with waves: what the enemies of another PC create is looked up in the game's pools, and a few
+  lookups that took 20 to 100 ms the first time in a room are now immediate.
+- Tested with three players: revive, travel invitations, guest characters saved apart, and a boss fight with the
+  enemies passing between the three PCs.
 
 - **Coming back into a fight shows the boss's real health.** When you entered a room with a fight already going on, the
   enemies' health and the state of multi-part bosses arrived before the game had finished loading the room and were

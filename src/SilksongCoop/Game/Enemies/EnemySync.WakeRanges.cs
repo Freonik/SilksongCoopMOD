@@ -49,9 +49,9 @@ internal sealed partial class EnemySync {
 
     private static void LookUpWakeRanges() {
         _wakeLookedUp = true;
-        _wakeRangeType = AccessTools.TypeByName("AlertRange");
-        var byName = AccessTools.TypeByName("CheckAlertRangeByName");
-        var byObject = AccessTools.TypeByName("CheckAlertRange");
+        _wakeRangeType = typeof(AlertRange);
+        var byName = typeof(CheckAlertRangeByName);
+        var byObject = typeof(CheckAlertRange);
         if (_wakeRangeType == null || byName == null || byObject == null) {
             Log.Warn("Detectores de enemigos: no están AlertRange o sus acciones; un compañero no despertará a los que esperan escondidos");
             return;

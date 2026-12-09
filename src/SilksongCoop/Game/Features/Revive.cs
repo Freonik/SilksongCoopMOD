@@ -66,6 +66,12 @@ internal sealed partial class Revive {
     /// <summary>Cada cuánto se avisa «estoy levantando» mientras se hace bind.</summary>
     private const float RevivingInterval = 0.1f;
 
+    /// <summary>
+    /// Lo que hay que mantener Enlazar nadando junto a un caído para levantarlo, si el anfitrión no fijó otro tiempo: lo que
+    /// dura más o menos el bind del juego.
+    /// </summary>
+    private const float SwimReviveTime = 1.2f;
+
     /// <summary>Un «está levantando» recibido vale este tiempo (se repite cada 0,1 s).</summary>
     private const float RevivingFresh = 0.6f;
 
@@ -167,6 +173,9 @@ internal sealed partial class Revive {
     private float _pendingAt;
 
     private float _nextReviving;
+
+    /// <summary>Desde cuándo Hornet local mantiene Enlazar nadando junto a un caído (-1 si no).</summary>
+    private float _swimHoldSince = -1f;
     private readonly Dictionary<ushort, Reviver> _revivers = new();
 
     /// <summary>Cuándo termina la animación de levantarse (0: no hay).</summary>
@@ -617,11 +626,14 @@ internal sealed partial class Revive {
 
         if (hero == null || pd == null || gm == null || gm.GameState != GameState.PLAYING || LocalDowned) {
             _wasAtBench = false;
+            _swimHoldSince = -1f;
             return;
         }
 
+        UpdateSwimRevive(hero, pd, now);
+
         // Hacer bind junto a un caído: se avisa a la sala cada 0,1 s
-        if (hero.cState.isBinding && now >= _nextReviving && _session.CanSend) {
+        if ((hero.cState.isBinding || _swimHoldSince >= 0f) && now >= _nextReviving && _session.CanSend) {
             var target = FindNearestDowned(hero, HelpReach, out _);
             if (target != 0) {
                 _nextReviving = now + RevivingInterval;
@@ -646,6 +658,62 @@ internal sealed partial class Revive {
     }
 
     /// <summary>
+    /// Levantar desde el agua. Nadando, el agua le quita el mando a Hornet y el juego no deja hacer bind, así que un caído que
+    /// se hundió en un estanque solo se levantaría con el banco: mantener Enlazar nadando a su lado lo levanta igual, con el
+    /// mismo tiempo y la misma seda que el bind. Lo valida el anfitrión, como siempre.
+    /// </summary>
+    private void UpdateSwimRevive(HeroController hero, PlayerData pd, float now) {
+        try {
+            var input = InputHandler.Instance?.inputActions;
+            if (!hero.cState.swimming || !HostSettings.ReviveEnabled || _pendingTarget != 0 || !_session.CanSend ||
+                input == null || !input.Cast.IsPressed) {
+                StopSwimRevive("suelta Enlazar o sale del agua");
+                return;
+            }
+
+            var target = FindNearestDowned(hero, HelpReach + ReviveBindSlack, out _, true);
+            var cost = ReviveSilkCost();
+            if (target == 0 || pd.silk < cost) {
+                StopSwimRevive(target == 0 ? "no hay caído al lado" : "falta seda");
+                return;
+            }
+
+            if (_swimHoldSince < 0f) {
+                _swimHoldSince = now;
+                Log.Info($"Enlazar nadando junto al caído {target}: se empieza a levantarlo ({cost} de seda)");
+            }
+
+            var needed = HostSettings.ReviveTime > 0f ? HostSettings.ReviveTime : SwimReviveTime;
+            if (now - _swimHoldSince < needed) {
+                return;
+            }
+
+            _swimHoldSince = -1f;
+            hero.TakeSilk(cost);
+            _pendingAmount = 0;
+            _pendingSilk = cost;
+            _pendingTarget = target;
+            _pendingAt = now;
+            Log.Info($"Enlazar nadando junto al caído {target}: se pide levantarlo");
+            var writer = _session.Begin(ReviveRequest);
+            ReviveFrame.WriteRequest(writer, target, hero.transform.position.x, hero.transform.position.y);
+            _session.End();
+        } catch (Exception e) {
+            _swimHoldSince = -1f;
+            Log.Error("Al levantar a un caído desde el agua", e);
+        }
+    }
+
+    private void StopSwimRevive(string why) {
+        if (_swimHoldSince < 0f) {
+            return;
+        }
+
+        _swimHoldSince = -1f;
+        Log.Info($"Se deja de levantar desde el agua: {why}");
+    }
+
+    /// <summary>
     /// El sonido de revivir de este PC: suena mientras Hornet local hace bind junto a un caído, o mientras un compañero lo
     /// hace junto a Hornet local caída. Si se corta (suelta el bind, la golpean, el caído desaparece o se pausa) se apaga solo.
     /// </summary>
@@ -654,7 +722,8 @@ internal sealed partial class Revive {
             var wanted = false;
             if (LocalDowned) {
                 wanted = _revivers.TryGetValue(_session.LocalId, out var reviver) && now - reviver.At < RevivingFresh;
-            } else if (hero != null && gm != null && gm.GameState == GameState.PLAYING && hero.cState.isBinding) {
+            } else if (hero != null && gm != null && gm.GameState == GameState.PLAYING &&
+                       (hero.cState.isBinding || _swimHoldSince >= 0f)) {
                 wanted = FindNearestDowned(hero, HelpReach, out _) != 0;
             }
 

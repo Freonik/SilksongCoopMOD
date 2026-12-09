@@ -89,6 +89,12 @@ internal static class FrameCost {
         Log.Info($"Lento: {name} tardó {ms:0.0} ms en un cuadro");
     }
 
+    /// <summary>Un paso de una cadena de llamadas: <see cref="Probe"/> desde <paramref name="since"/> y la marca del siguiente.</summary>
+    public static long Step(string name, long since) {
+        Probe(name, since);
+        return Stopwatch.GetTimestamp();
+    }
+
     /// <summary>Al final del frame del mod: suma lo de este frame y avisa si fue un tirón.</summary>
     public static void EndFrame() {
         long sum = 0;

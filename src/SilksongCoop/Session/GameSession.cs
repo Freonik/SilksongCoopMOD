@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Net;
 using SilksongCoop.Net;
 using SilksongCoop.Net.Transport;
@@ -1090,7 +1091,31 @@ public sealed class GameSession : INetListener, IDisposable {
             return;
         }
 
+        var start = Stopwatch.GetTimestamp();
         handler(from, reader);
+        var ms = (Stopwatch.GetTimestamp() - start) * MsPerTick;
+        if (ms >= SlowHandlerMs) {
+            LogSlowHandler(type, ms);
+        }
+    }
+
+    /// <summary>Un manejador que tarda esto o más en un mensaje queda en el registro (los tirones de «red»).</summary>
+    private const double SlowHandlerMs = 5.0;
+
+    /// <summary>Cada tipo de mensaje lento se dice como mucho cada 2 min.</summary>
+    private const double SlowHandlerEveryMs = 120_000.0;
+
+    private static readonly double MsPerTick = 1000.0 / Stopwatch.Frequency;
+    private readonly Dictionary<byte, long> _nextSlowHandler = new();
+
+    private void LogSlowHandler(byte type, double ms) {
+        var now = Stopwatch.GetTimestamp();
+        if (_nextSlowHandler.TryGetValue(type, out var next) && now < next) {
+            return;
+        }
+
+        _nextSlowHandler[type] = now + (long) (SlowHandlerEveryMs / MsPerTick);
+        _log($"Lento: el mensaje {type} ({(MessageType) type}) tardó {ms:0.0} ms en atenderse");
     }
 
     private readonly HashSet<byte> _unhandledLogged = new();

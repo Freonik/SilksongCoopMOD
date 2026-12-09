@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using UnityEngine;
 
 namespace SilksongCoop.Game.Players;
@@ -30,7 +31,11 @@ internal sealed class RemoteAvatar {
     private bool _pulseReverse;
     private float _pulseTime;
 
+    /// <summary>Lo que tardaron el sprite y el nombre de la última marioneta creada (para el registro, si tarda).</summary>
+    public static string LastBuild { get; private set; } = string.Empty;
+
     public RemoteAvatar(string name, HeroController hero, Font font) {
+        var start = Stopwatch.GetTimestamp();
         _root = new GameObject($"SilksongCoop jugador remoto {name}");
         Object.DontDestroyOnLoad(_root);
 
@@ -54,20 +59,12 @@ internal sealed class RemoteAvatar {
             _renderer.sortingOrder = heroRenderer.sortingOrder;
         }
 
+        var spriteDone = Stopwatch.GetTimestamp();
         if (font != null) {
-            _label = new GameObject("Nombre");
+            _label = NewLabel(name, font);
             _label.transform.SetParent(_root.transform, false);
             _label.transform.localPosition = new Vector3(0f, 1.6f, 0f);
-            var text = _label.AddComponent<TextMesh>();
-            text.font = font;
-            text.text = name;
-            text.fontSize = 48;
-            text.characterSize = 0.1f;
-            text.anchor = TextAnchor.LowerCenter;
-            text.alignment = TextAlignment.Center;
-            text.color = new Color(1f, 1f, 1f, 0.85f);
             var labelRenderer = _label.GetComponent<MeshRenderer>();
-            labelRenderer.sharedMaterial = font.material;
             if (heroRenderer != null) {
                 labelRenderer.sortingLayerID = heroRenderer.sortingLayerID;
                 labelRenderer.sortingOrder = heroRenderer.sortingOrder + 10;
@@ -75,6 +72,36 @@ internal sealed class RemoteAvatar {
         }
 
         _root.transform.position = heroTransform.position;
+        var msPerTick = 1000.0 / Stopwatch.Frequency;
+        LastBuild = $"sprite {(spriteDone - start) * msPerTick:0.0}, nombre {(Stopwatch.GetTimestamp() - spriteDone) * msPerTick:0.0}";
+    }
+
+    /// <summary>El nombre sobre la marioneta: un TextMesh con la letra de los títulos.</summary>
+    private static GameObject NewLabel(string name, Font font) {
+        var label = new GameObject("Nombre");
+        var text = label.AddComponent<TextMesh>();
+        text.font = font;
+        text.text = name;
+        text.fontSize = 48;
+        text.characterSize = 0.1f;
+        text.anchor = TextAnchor.LowerCenter;
+        text.alignment = TextAlignment.Center;
+        text.color = new Color(1f, 1f, 1f, 0.85f);
+        label.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+        return label;
+    }
+
+    /// <summary>
+    /// Prepara las letras de esos nombres como lo hará la marioneta, con un nombre que se borra al momento. La primera vez
+    /// que el juego dibuja esa letra a ese tamaño tarda cientos de ms (carga sus letras de reserva): mejor durante una
+    /// carga, con la pantalla en negro, que cuando aparece el compañero. Devuelve lo que tardó, en ms.
+    /// </summary>
+    public static double WarmLabel(string names, Font font) {
+        var start = Stopwatch.GetTimestamp();
+        var label = NewLabel(names, font);
+        label.SetActive(false);
+        Object.Destroy(label);
+        return (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
     }
 
     /// <summary>Profundidad extra respecto al jugador local: el propio queda delante si se solapan.</summary>

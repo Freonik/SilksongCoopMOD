@@ -38,6 +38,8 @@ internal sealed partial class PlayerSync {
         public double MeasureMs;
         public double MeasureMirrorMs;
         public double MeasureSoundsMs;
+        public double MeasureCreateMs;
+        public double MeasureFontMs;
 
         /// <summary>X a la que se la dibuja sentada en el banco compartido (null si no comparte banco con esta Hornet).</summary>
         public float? BenchX;
@@ -418,6 +420,10 @@ internal sealed partial class PlayerSync {
         var time = Time.unscaledTimeAsDouble;
         var visible = 0;
         var heroReady = RefreshHero();
+        if (!heroReady) {
+            WarmNames();
+        }
+
         var z = heroReady ? _hero.transform.position.z : 0f;
         _sampled.Clear();
         PartnerNeedolin.BeginFrame();
@@ -449,11 +455,14 @@ internal sealed partial class PlayerSync {
             var measuring = remote.Avatar == null || remote.MeasureFrames > 0;
             var start = measuring ? Stopwatch.GetTimestamp() : 0L;
             if (remote.Avatar == null) {
-                remote.Avatar = new RemoteAvatar(remote.Player.Name, _hero, Font);
+                var font = Font;
+                remote.MeasureFontMs = (Stopwatch.GetTimestamp() - start) * MsPerTick;
+                remote.Avatar = new RemoteAvatar(remote.Player.Name, _hero, font);
                 remote.MeasureFrames = MeasuredFrames;
                 remote.MeasureMs = 0;
                 remote.MeasureMirrorMs = 0;
                 remote.MeasureSoundsMs = 0;
+                remote.MeasureCreateMs = (Stopwatch.GetTimestamp() - start) * MsPerTick;
             }
 
             remote.Avatar.SetNameVisible(state.Visible && !paused && Features.HostSettings.ShowNames);
@@ -473,7 +482,7 @@ internal sealed partial class PlayerSync {
                 remote.MeasureSoundsMs = System.Math.Max(remote.MeasureSoundsMs, (end - soundsStart) * MsPerTick);
                 if (--remote.MeasureFrames == 0 && remote.MeasureMs >= SlowAvatarMs) {
                     Util.Log.Info($"Marioneta de {remote.Player.Name} al aparecer en {_localScene}: peor cuadro {remote.MeasureMs:0.0} ms " +
-                             $"(espejo {remote.MeasureMirrorMs:0.0}, sonidos {remote.MeasureSoundsMs:0.0})");
+                             $"(crearla {remote.MeasureCreateMs:0.0}: letra {remote.MeasureFontMs:0.0}, {RemoteAvatar.LastBuild}; espejo {remote.MeasureMirrorMs:0.0}, sonidos {remote.MeasureSoundsMs:0.0})");
                 }
             }
             if (state.Visible && state.Performing) {
@@ -493,6 +502,41 @@ internal sealed partial class PlayerSync {
 
         VisibleCount = visible;
         _darkness.Update(heroReady ? _hero : null, _darknessPartners);
+    }
+
+    /// <summary>Las letras que más salen en los nombres de los jugadores.</summary>
+    private const string CommonNameLetters =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _-.'!?ÁÉÍÓÚÑÜáéíóúñüÀÂÇÈÊËÎÏÔÙÛàâçèêëîïôùûÄÖäößÃÕãõ";
+
+    /// <summary>Los nombres cuyas letras ya se prepararon (ver <see cref="WarmNames"/>).</summary>
+    private string _warmedNames = string.Empty;
+
+    /// <summary>
+    /// Mientras carga una sala, sin Hornet, prepara las letras de los nombres de los compañeros: así la primera marioneta
+    /// de la partida no se come un cuadro de cientos de ms al aparecer (ver <see cref="RemoteAvatar.WarmLabel"/>).
+    /// </summary>
+    private void WarmNames() {
+        try {
+            // Con las letras de siempre: un compañero que llega con la partida en marcha (al anfitrión no le toca otra carga)
+            // casi nunca trae una letra nueva, y cada letra nueva rehace la textura de la letra (~70 ms)
+            var names = CommonNameLetters + string.Concat(System.Linq.Enumerable.Select(_remotes.Values, r => r.Player.Name));
+            if (names == _warmedNames) {
+                return;
+            }
+
+            var font = Font;
+            if (font == null) {
+                return;
+            }
+
+            _warmedNames = names;
+            var ms = RemoteAvatar.WarmLabel(names, font);
+            if (ms >= SlowAvatarMs) {
+                Util.Log.Info($"Letras de los nombres preparadas durante la carga: {ms:0} ms");
+            }
+        } catch (System.Exception e) {
+            Util.Log.Warn($"Al preparar las letras de los nombres: {e.Message}");
+        }
     }
 
     private Font Font {

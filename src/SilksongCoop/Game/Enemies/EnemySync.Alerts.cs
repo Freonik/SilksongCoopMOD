@@ -42,7 +42,7 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        _proxyType ??= AccessTools.TypeByName("PlayMakerUnity2DProxy");
+        _proxyType ??= typeof(PlayMakerUnity2DProxy);
         if (_proxyType == null) {
             return;
         }
@@ -66,7 +66,7 @@ internal sealed partial class EnemySync {
 
         if (!_alertLookedUp) {
             _alertLookedUp = true;
-            _alertRangeType = AccessTools.TypeByName("AlertRange");
+            _alertRangeType = typeof(AlertRange);
             _alertRefresh = _alertRangeType != null ? AccessTools.Method(_alertRangeType, "Refresh", Type.EmptyTypes) : null;
             if (_alertRefresh == null) {
                 Log.Warn("Detectores de enemigos: no se encontró AlertRange.Refresh; al pasar a este PC pueden no ver a Hornet");

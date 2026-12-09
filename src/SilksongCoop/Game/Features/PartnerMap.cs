@@ -142,7 +142,7 @@ internal sealed class PartnerMap {
         try {
             if (!_compassLookedUp) {
                 _compassLookedUp = true;
-                var type = AccessTools.TypeByName("Gameplay");
+                var type = typeof(GlobalSettings.Gameplay);
                 var member = type == null ? null : (MemberInfo) AccessTools.Property(type, "CompassTool") ?? AccessTools.Field(type, "CompassTool");
                 _compassTool = member switch {
                     PropertyInfo property => () => property.GetValue(null),
@@ -409,7 +409,7 @@ internal sealed class PartnerMap {
 
         try {
             var type = typeof(GameMap);
-            var sceneType = AccessTools.TypeByName("GameMapScene");
+            var sceneType = typeof(GameMapScene);
             _compassField = AccessTools.Field(type, "compassIcon");
             _zoneOf = AccessTools.Method(type, "GetMapZoneFromSceneName", new[] { typeof(string) });
             if (sceneType != null) {

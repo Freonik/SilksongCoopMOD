@@ -184,7 +184,7 @@ internal sealed class LoopPhaseSync {
 
     private void FindTicker() {
         if (_tickerType == null) {
-            _tickerType = AccessTools.TypeByName("TimedTicker");
+            _tickerType = typeof(TimedTicker);
             _tickerElapsed = _tickerType != null ? AccessTools.Field(_tickerType, "timeElapsed") : null;
             _tickerDelay = _tickerType != null ? AccessTools.Property(_tickerType, "TickDelay") : null;
         }

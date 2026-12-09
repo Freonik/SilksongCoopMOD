@@ -2,7 +2,17 @@
 
 [English](CHANGELOG.md)
 
-## Sin publicar (0.57.0)
+## Sin publicar (0.58.0)
+
+- **Levantar desde el agua.** Nadando, el juego no deja hacer bind, así que un compañero caído que se hundió en un
+  estanque solo se levantaba en un banco. Ahora, mantener Enlazar nadando a su lado lo levanta, con el mismo tiempo y la
+  misma seda que el bind.
+- Sin tirones al aparecer un compañero: la primera vez, dibujar su nombre tardaba entre 70 y 400 ms. Ahora sus letras
+  se preparan mientras carga la sala.
+- Menos tirones en las peleas con oleadas: lo que crean los enemigos de otro PC se busca en las piscinas del juego, y
+  unas búsquedas que tardaban de 20 a 100 ms la primera vez en una sala ahora son inmediatas.
+- Probado con tres jugadores: levantar, invitaciones de viaje, personajes de los invitados guardados aparte y una pelea
+  de jefe con los enemigos pasando entre los tres PC.
 
 - **Quien vuelve a una pelea ve la vida real del jefe.** Al entrar en una sala donde ya se pelea, la vida de los
   enemigos y el estado de los jefes con varias partes llegaban antes de que el juego terminara de cargar la sala y se
