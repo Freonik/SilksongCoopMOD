@@ -9,6 +9,11 @@
   objetos y no se busca nada.
 - El anfitrión ya no se congela 60–90 ms cada vez que entra alguien: el mundo para el que llega se prepara en segundo
   plano, como los guardados del juego. Si eso falla, se prepara como antes para que entre igual.
+- Los orbes de memoria recogidos en Clover_18 y Clover_19 ya se comparten: antes, lo que recogía un invitado ahí no
+  llegaba al mundo y se perdía al volver a entrar. Si dos jugadores recogen orbes distintos a la vez, cuentan los dos.
+  (Protocolo 30: todos necesitan esta versión.)
+- El registro ya no dice que un jugador «murió» cuando solo se sentó en un banco (descansar también hace volver lo que
+  vuelve al morir, como en el juego).
 - La línea de red que el registro escribe cada minuto dice también cuántos paquetes se perdieron al recibir y cuántos
   mensajes hubo que reenviar: así un reporte de lag muestra si la conexión perdía paquetes.
 

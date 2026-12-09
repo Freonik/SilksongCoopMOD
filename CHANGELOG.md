@@ -9,6 +9,11 @@
   objects appear, so nothing is searched.
 - The host no longer freezes for 60–90 ms each time someone joins: the world for the newcomer is prepared in the
   background, like the game's own saves. If that fails, it's prepared the old way so the newcomer still gets in.
+- Memory orbs collected in Clover_18 and Clover_19 are now shared: before, what a guest collected there never reached
+  the world and was lost on rejoining. If two players collect different orbs at once, both count. (Protocol 30: everyone
+  needs this version.)
+- The log no longer says a player "died" when they just sat on a bench (resting also brings back what returns on death,
+  as in the game).
 - The log's once-a-minute network line also says how many packets were lost on the way in and how many messages had to
   be resent, so a report of lag shows whether the connection was dropping packets.
 

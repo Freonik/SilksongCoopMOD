@@ -56,13 +56,20 @@ internal sealed partial class SharedProgress {
         IntOr = 9,
 
         /// <summary>Un decimal de <see cref="SharedFloats"/> (sus bits en <c>Value</c>).</summary>
-        Float = 10
+        Float = 10,
+
+        /// <summary>
+        /// Una máscara de 64 bits (los orbes de memoria de Clover_18 y Clover_19): los bits de ese PC se unen a los de cada
+        /// uno. La mitad baja va en <c>Value</c> y la alta en <c>High</c>.
+        /// </summary>
+        LongOr = 11
     }
 
     private struct Change {
         public Kind Kind;
         public ushort Index;
         public int Value;
+        public int High;
         public string Scene;
         public string Id;
         public ushort Origin;
@@ -127,6 +134,12 @@ internal sealed partial class SharedProgress {
     private static readonly FieldInfo[] JsonFields;
     private static readonly FieldInfo[] FloatFields;
 
+    /// <summary>
+    /// Máscaras de 64 bits del mundo (<c>ulong</c>): los orbes de memoria recogidos en Clover_18 (A–E) y Clover_19. Sin esto
+    /// no se compartían: lo que recogía un invitado no llegaba al mundo y se perdía al volver a entrar.
+    /// </summary>
+    private static readonly FieldInfo[] LongFields;
+
     /// <summary>Qué listas de <see cref="SetFields"/> son las del mapa (ver <see cref="CharacterData.MapLists"/>).</summary>
     private static readonly bool[] MapSetFlags;
 
@@ -142,6 +155,7 @@ internal sealed partial class SharedProgress {
     private bool[] _bools = Array.Empty<bool>();
     private int[] _ints = Array.Empty<int>();
     private float[] _floats = Array.Empty<float>();
+    private ulong[] _longs = Array.Empty<ulong>();
     private string[] _texts = Array.Empty<string>();
     private HashSet<string>[] _sets = Array.Empty<HashSet<string>>();
     private string[] _jsons = Array.Empty<string>();
@@ -172,6 +186,7 @@ internal sealed partial class SharedProgress {
         SetFields = fields.Where(f => f.FieldType == typeof(HashSet<string>) || f.FieldType == typeof(List<string>)).ToArray();
         MapSetFlags = SetFields.Select(f => Array.IndexOf(CharacterData.MapLists, f.Name) >= 0).ToArray();
         FloatFields = fields.Where(f => f.FieldType == typeof(float) && SharedFloats.Contains(f.Name)).ToArray();
+        LongFields = fields.Where(f => f.FieldType == typeof(ulong)).ToArray();
         JsonFields = fields.Where(f => !f.FieldType.IsPrimitive && !f.FieldType.IsEnum && f.FieldType != typeof(string) &&
                                        !SetFields.Contains(f) && f.FieldType.IsClass).ToArray();
         BoolGetters = BoolFields.Select(Getter<bool>).ToArray();
@@ -209,7 +224,8 @@ internal sealed partial class SharedProgress {
 
     /// <summary>Número de campos compartidos (para el registro).</summary>
     public static string Describe() =>
-        $"{BoolFields.Length} sí/no, {IntFields.Length} números, {FloatFields.Length} decimales, {TextFields.Length} textos, " +
+        $"{BoolFields.Length} sí/no, {IntFields.Length} números, {LongFields.Length} máscaras de 64 bits, " +
+        $"{FloatFields.Length} decimales, {TextFields.Length} textos, " +
         $"{SetFields.Length} listas y " +
         $"{JsonFields.Length} datos con clase ({string.Join(", ", JsonFields.Select(f => f.Name))})";
 
@@ -217,6 +233,7 @@ internal sealed partial class SharedProgress {
     public static string ListFields() =>
         string.Join("\n", BoolFields.Select(f => "bool " + f.Name)
             .Concat(IntFields.Select(f => "int " + f.Name))
+            .Concat(LongFields.Select(f => "ulong " + f.Name))
             .Concat(FloatFields.Select(f => "float " + f.Name))
             .Concat(TextFields.Select(f => "text " + f.Name))
             .Concat(SetFields.Select(f => "set " + f.Name))
@@ -236,6 +253,7 @@ internal sealed partial class SharedProgress {
 
         _digestKeys ??= BoolFields.Select(f => "wb:" + f.Name)
             .Concat(IntFields.Select(f => "wi:" + f.Name))
+            .Concat(LongFields.Select(f => "wl:" + f.Name))
             .Concat(TextFields.Select(f => "wt:" + f.Name))
             .Concat(SetFields.Select(f => "ws:" + f.Name))
             .Concat(JsonFields.Select(f => "wj:" + f.Name))
@@ -247,6 +265,11 @@ internal sealed partial class SharedProgress {
 
         for (var i = 0; i < _ints.Length; i++) {
             into.Add(new DigestEntry(_digestKeys[k++], _ints[i]));
+        }
+
+        for (var i = 0; i < LongFields.Length; i++) {
+            var value = i < _longs.Length ? _longs[i] : 0UL;
+            into.Add(new DigestEntry(_digestKeys[k++], unchecked((int) (value ^ (value >> 32)))));
         }
 
         for (var i = 0; i < _texts.Length; i++) {
@@ -456,6 +479,7 @@ internal sealed partial class SharedProgress {
         _bools = new bool[BoolGetters.Length];
         _ints = new int[IntGetters.Length];
         _floats = new float[FloatFields.Length];
+        _longs = new ulong[LongFields.Length];
         _texts = new string[TextFields.Length];
         _sets = new HashSet<string>[SetFields.Length];
         _jsons = new string[JsonFields.Length];
@@ -469,6 +493,10 @@ internal sealed partial class SharedProgress {
 
         for (var i = 0; i < FloatFields.Length; i++) {
             _floats[i] = (float) FloatFields[i].GetValue(playerData);
+        }
+
+        for (var i = 0; i < LongFields.Length; i++) {
+            _longs[i] = (ulong) LongFields[i].GetValue(playerData);
         }
 
         for (var i = 0; i < TextFields.Length; i++) {
@@ -514,6 +542,17 @@ internal sealed partial class SharedProgress {
                 NoteFirst(name, value.ToString());
                 var kind = Counters.Contains(name) ? Kind.IntAdd : BitMasks.Contains(name) ? Kind.IntOr : Kind.Int;
                 Send(new Change { Kind = kind, Index = (ushort) i, Value = kind == Kind.IntAdd ? delta : value });
+            }
+        }
+
+        for (var i = 0; i < LongFields.Length && i < _longs.Length; i++) {
+            var value = (ulong) LongFields[i].GetValue(playerData);
+            if (value != _longs[i]) {
+                _longs[i] = value;
+                NoteFirst(LongFields[i].Name, "0x" + value.ToString("X"));
+                Send(new Change {
+                    Kind = Kind.LongOr, Index = (ushort) i, Value = unchecked((int) value), High = unchecked((int) (value >> 32))
+                });
             }
         }
 
@@ -668,6 +707,11 @@ internal sealed partial class SharedProgress {
                 writer.WriteUShort(change.Index);
                 writer.WriteInt(change.Value);
                 break;
+            case Kind.LongOr:
+                writer.WriteUShort(change.Index);
+                writer.WriteInt(change.Value);
+                writer.WriteInt(change.High);
+                break;
             case Kind.Text:
             case Kind.SetAdd:
                 writer.WriteUShort(change.Index);
@@ -701,6 +745,11 @@ internal sealed partial class SharedProgress {
                 change.Index = reader.ReadUShort();
                 change.Value = reader.ReadInt();
                 return change.Index < IntFields.Length && BitMasks.Contains(IntFields[change.Index].Name);
+            case Kind.LongOr:
+                change.Index = reader.ReadUShort();
+                change.Value = reader.ReadInt();
+                change.High = reader.ReadInt();
+                return change.Index < LongFields.Length;
             case Kind.Float: {
                 change.Index = reader.ReadUShort();
                 change.Value = reader.ReadInt();
@@ -808,6 +857,17 @@ internal sealed partial class SharedProgress {
                     IntSetters[change.Index](playerData, IntGetters[change.Index](playerData) | change.Value);
                     _ints[change.Index] = before | change.Value;
                     break;
+                case Kind.LongOr: {
+                    field = LongFields[change.Index].Name;
+                    var bits = (ulong) (uint) change.Value | (ulong) (uint) change.High << 32;
+                    var current = (ulong) LongFields[change.Index].GetValue(playerData);
+                    LongFields[change.Index].SetValue(playerData, current | bits);
+                    if (change.Index < _longs.Length) {
+                        _longs[change.Index] |= bits;
+                    }
+
+                    break;
+                }
                 case Kind.Float:
                     field = FloatFields[change.Index].Name;
                     FloatFields[change.Index].SetValue(playerData, FromBits(change.Value));
