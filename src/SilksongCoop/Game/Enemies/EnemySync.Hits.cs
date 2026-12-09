@@ -266,6 +266,13 @@ internal sealed partial class EnemySync {
         }
 
         enemy.SpecialDying = false;
+        if (__state.Special && NpcFighterDefeat(enemy) is { } defeat) {
+            // NPC que ofrece pelea y pierde: su FSM la marcó muerta y sigue con la derrota (aturdida, vuelve a sentarse y da
+            // la recompensa). Cada PC la sigue desde el mismo estado en vez de matar su marioneta
+            sync.SendFinalSequence(enemy, defeat);
+            return;
+        }
+
         if (__state.Special && sync.EnteredOwnDeath(enemy, __state.FsmState)) {
             // Muerte especial cuya FSM se marca muerta ella misma al recibir ZERO HP y lleva el final (la Hilandera:
             // SetIsDead en Death Stagger, Hornet la enlaza y va a la memoria). Matar la marioneta con Die la quitaba en

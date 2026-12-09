@@ -424,14 +424,17 @@ internal sealed class PartnerConversations {
     // =====================================================================================================
 
     /// <summary>
-    /// Estados de NPC que esperan escondidas a que la Hornet local hable con ellas (el vendedor de reliquias con solo la cola
-    /// fuera, o rebuscando): si un compañero habla con ella, aquí seguía escondida y el compañero hablaba con nadie.
+    /// Estados de NPC que esperan escondidas o dormidas a que la Hornet local hable con ellas, y el de espera despierta al que
+    /// pasan: el vendedor de reliquias con solo la cola fuera o rebuscando (→ «Idle»), y Pinstress dormida sentada tras el
+    /// duelo (→ «Sitting Awake 2»). Si un compañero habla con ella, aquí seguía escondida o dormida mientras hablaba.
     /// </summary>
-    private static readonly string[] HiddenNpcStates = { "Tail Out", "Rummaging", "Rummaging Idle" };
+    private static readonly (string From, string To)[] HiddenNpcStates = {
+        ("Tail Out", "Idle"), ("Rummaging", "Idle"), ("Rummaging Idle", "Idle"), ("Sitting Asleep", "Sitting Awake 2")
+    };
 
     private const float WakeNpcRange = 8f;
 
-    /// <summary>La NPC escondida junto a quien habla pasa a su espera de pie («Idle»), sin abrir la charla aquí.</summary>
+    /// <summary>La NPC escondida o dormida junto a quien habla pasa a su espera despierta, sin abrir la charla aquí.</summary>
     private static void WakeHiddenNpc(SessionPlayer from) {
         try {
             if (from == null || !Coop.TryGetPartnerPosition(from.Id, out var partner)) {
@@ -444,9 +447,16 @@ internal sealed class PartnerConversations {
                 }
 
                 foreach (var fsm in npc.GetComponents<PlayMakerFSM>()) {
-                    if (fsm != null && Array.IndexOf(HiddenNpcStates, fsm.ActiveStateName) >= 0 && fsm.Fsm?.GetState("Idle") != null) {
-                        Log.Info($"{npc.name} estaba escondida ({fsm.ActiveStateName}) y un compañero habla con ella: aquí se pone de pie");
-                        fsm.SetState("Idle");
+                    if (fsm == null || !fsm.enabled) {
+                        continue;
+                    }
+
+                    foreach (var (hidden, to) in HiddenNpcStates) {
+                        if (fsm.ActiveStateName == hidden && fsm.Fsm?.GetState(to) != null) {
+                            Log.Info($"{npc.name} estaba escondida o dormida ({hidden}) y un compañero habla con ella: aquí pasa a {to}");
+                            fsm.SetState(to);
+                            break;
+                        }
                     }
                 }
             }

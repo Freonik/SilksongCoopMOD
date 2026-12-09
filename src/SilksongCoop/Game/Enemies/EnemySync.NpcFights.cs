@@ -25,8 +25,14 @@ internal sealed partial class EnemySync {
             return enemy.NpcFighter;
         }
 
+        // Sin clasificar todavía (al escanear la sala, la marioneta se hace antes de mirar quién es jefe): no se apunta,
+        // o se quedaba en «no» para toda la sala en el PC donde empieza como marioneta
+        if (enemy.CalmStates == null || enemy.Root == null) {
+            return false;
+        }
+
         enemy.NpcChecked = true;
-        enemy.NpcFighter = enemy.CalmStates != null && enemy.Root != null && enemy.Root.GetComponentInChildren<NPCControlBase>(true) != null;
+        enemy.NpcFighter = enemy.Root.GetComponentInChildren<NPCControlBase>(true) != null;
         return enemy.NpcFighter;
     }
 
@@ -101,6 +107,25 @@ internal sealed partial class EnemySync {
             Util.Log.Info($"{enemy.Root.name}: su charla vuelve a este PC; se puede hablar con ella aquí");
         } catch (System.Exception e) {
             Util.Log.Warn($"{enemy.Root.name}: no se pudo rehacer su letrero de charla ({e.GetType().Name}: {e.Message})");
+        }
+    }
+
+    /// <summary>
+    /// En la marioneta de una NPC que ofrece pelea, su charla (Pinstress la tiene en su hijo «NPC») no se ofrece. Si no, la
+    /// Hornet de aquí le hablaba y aceptaba en una FSM que el mod vuelve a apagar: se quedaba sin mando en la oferta y la
+    /// pelea no empezaba en ningún PC. Se habla con ella al reclamarla (vuelve con lo demás al tomarla). Se llama al hacerla
+    /// marioneta y al clasificarla como jefe, que al escanear la sala llega después.
+    /// </summary>
+    private static void HideNpcTalk(Enemy enemy) {
+        if (!enemy.Puppet || enemy.Root == null || !IsNpcFighter(enemy)) {
+            return;
+        }
+
+        foreach (var npc in enemy.Root.GetComponentsInChildren<NPCControlBase>()) {
+            if (npc != null && npc.enabled && npc.gameObject != enemy.Root) {
+                npc.enabled = false;
+                enemy.Disabled.Add(npc);
+            }
         }
     }
 

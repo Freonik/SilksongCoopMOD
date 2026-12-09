@@ -370,6 +370,22 @@ internal static class WorldStore {
         return match.Success && int.TryParse(match.Groups[1].Value, out var version) ? version : 0;
     }
 
+    /// <summary>Candado de <see cref="SerializeLive"/>.</summary>
+    private static readonly object LiveSerializeGate = new();
+
+    /// <summary>
+    /// La partida viva del juego (<c>gm.playerData</c> y <c>gm.sceneData</c>) a texto, una conversión cada vez. El guardado
+    /// del mundo y el mundo para quien entra se arman en otros hilos, y convertir las colecciones de las salas rehace su
+    /// lista interna (<c>OnBeforeSerialize</c>): dos a la vez se pisaban. Al entrar alguien justo con el guardado automático,
+    /// el mundo le llegaba con huecos (NullReferenceException al leerlo) y se quedaba en el título sin entrar; el archivo
+    /// del mundo podía salir igual de roto.
+    /// </summary>
+    public static string SerializeLive(SaveGameData data) {
+        lock (LiveSerializeGate) {
+            return SaveDataUtility.SerializeSaveData(data);
+        }
+    }
+
     /// <summary>El texto de la partida del mundo con su versión de formato al principio (la lee <see cref="PrefixVersion"/>).</summary>
     private static string WithFormat(string text) {
         var start = 0;
@@ -1125,7 +1141,7 @@ internal static class WorldStore {
         Directory.CreateDirectory(dir);
         data.playerData.UpdateDate();
         // Texto y disco en segundo plano, como guarda el juego sus partidas: en el hilo del juego eran 50–70 ms cada 30 s
-        SafeFile.WriteLater(Path.Combine(dir, WorldFile), () => WithFormat(SaveDataUtility.SerializeSaveData(data)));
+        SafeFile.WriteLater(Path.Combine(dir, WorldFile), () => WithFormat(SerializeLive(data)));
 
         info.PlayTime = data.playerData.playTime;
         info.Area = data.playerData.mapZone.ToString();

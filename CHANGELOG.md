@@ -22,6 +22,14 @@
 - **The flea caravan leaves on every screen.** When it was sent off, it only disappeared on the PC of whoever talked to
   its leader; everyone else kept seeing it, bench included. It now leaves for everyone in the room too, with the same
   fade, and if whoever talked travelled with it, the others can go too from the pause menu ("Travel too").
+- **Duels with Pinstress and Garmond work on every PC.** After a cancelled fight, whoever walked up to Pinstress could
+  not talk to her if another PC was running her, and trying got them stuck on the offer. Now whoever stands next to her
+  can always talk to her. When she lost, she disappeared on the other PCs; now everyone sees her beaten and sitting, and
+  each player talks to her to collect their own reward. While a partner collects theirs, she stays in the room for the
+  others, and if a partner talks to her she wakes up on your screen too.
+- **Joining right during a save.** Whoever joined the world at the same moment as the autosave could get stuck on the
+  title screen, neither joining nor leaving, and the world file could be saved damaged. That no longer happens, and if
+  the world arrives damaged you get a message instead of waiting forever.
 - In the other languages, the texts for reviving a downed player use the game's own name for bind ("Enlazar",
   "Binden", "Tisser"…).
 - Another player breaking scenery, chests or rosary deposits no longer makes your controller vibrate.

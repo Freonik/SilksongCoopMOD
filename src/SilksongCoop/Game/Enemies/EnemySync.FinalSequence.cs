@@ -11,7 +11,10 @@ namespace SilksongCoop.Game.Enemies;
 /// «Heart Death Start» (corazón, diálogo final y salida de la memoria). En los otros PC la marioneta tiene la FSM apagada
 /// y se quedaba con 1 de vida y la pantalla en blanco. Cuando el dueño ve un jefe sin vida en un estado de muerte de su
 /// FSM principal, avisa a la sala: cada PC suelta su marioneta y sigue esa FSM desde el mismo estado, como hace con los
-/// cadáveres. Desde ahí nadie lo mueve.
+/// cadáveres. Desde ahí nadie lo mueve. Las NPC que ofrecen pelea pierden igual: su «ZERO HP» va a «Set Defeated»
+/// (Pinstress), que la marca muerta y en el mismo cuadro sigue a su aturdimiento, y después vuelve a sentarse para dar la
+/// recompensa. Matarla con Die en los demás PC la quitaba de la sala; ahora cada PC sigue su derrota desde ese estado y cada
+/// Hornet le habla en el suyo.
 /// </summary>
 internal sealed partial class EnemySync {
     private int _finalsSent;
@@ -60,6 +63,29 @@ internal sealed partial class EnemySync {
         var state = enemy.MainFsm.ActiveStateName;
         return !string.IsNullOrEmpty(state) && state != before &&
                state.IndexOf("Death", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    /// <summary>
+    /// En el dueño, al morir con muerte especial: una NPC que ofrece pelea y que su FSM marcó muerta al perder. Devuelve el
+    /// estado al que lleva «ZERO HP» (la transición global de su FSM principal), desde donde la siguen los demás PC.
+    /// </summary>
+    private static string NpcFighterDefeat(Enemy enemy) {
+        if (!IsNpcFighter(enemy) || enemy.MainFsm == null || !enemy.MainFsm.enabled) {
+            return null;
+        }
+
+        var transitions = enemy.MainFsm.FsmGlobalTransitions;
+        if (transitions == null) {
+            return null;
+        }
+
+        foreach (var transition in transitions) {
+            if (transition != null && transition.EventName == ZeroHpEvent && !string.IsNullOrEmpty(transition.ToState)) {
+                return transition.ToState;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Avisa a la sala de que el jefe sigue el final de su FSM desde <paramref name="state"/>.</summary>

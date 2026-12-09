@@ -226,7 +226,20 @@ internal sealed partial class EnemySync {
         }
 
         // Una NPC con la que habla la Hornet de aquí tampoco (su charla corre en este PC)
+        if (TalkingHere(enemy)) {
+            return true;
+        }
+
         var state = enemy.MainFsm.ActiveStateName;
-        return !string.IsNullOrEmpty(state) && !enemy.CalmStates.Contains(state) || TalkingHere(enemy);
+        if (string.IsNullOrEmpty(state) || enemy.CalmStates.Contains(state)) {
+            return false;
+        }
+
+        // Una NPC que ofrece pelea, dormida entre combates (antes de aceptar o tras anularse la pelea), está en calma: si
+        // no, quien se le acerca para hablarle no podía reclamarla y la charla se quedaba en el PC del último dueño
+        return !(state == NpcFighterDormantState && IsNpcFighter(enemy));
     }
+
+    /// <summary>Estado de la FSM principal de Pinstress (y de las NPC de pelea así) mientras no hay combate.</summary>
+    private const string NpcFighterDormantState = "Dormant";
 }

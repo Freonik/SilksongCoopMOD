@@ -268,8 +268,10 @@ internal sealed class WorldSync {
         try {
             // Sin nombres de tipo (como el guardado del juego): quien envía no elige qué clase se crea
             world = SaveDataUtility.DeserializeSaveData<SaveGameData>(GzipText.Decompress(data, MaxWorldChars));
-        } catch (Exception e) when (e is JsonException or InvalidDataException) {
-            Log.Error($"El mundo recibido no es válido: {e.Message}");
+        } catch (Exception e) {
+            // También lo que falla al rehacer las colecciones de las salas (TargetInvocationException): sin esto la
+            // transferencia lo tragaba y el invitado se quedaba conectado en el título, sin entrar ni salir
+            Log.Error($"El mundo recibido no es válido: {e.GetType().Name}: {e.InnerException?.Message ?? e.Message}");
             Reject(Lang.T("El mundo recibido no es válido", "The received world is not valid"));
             return;
         }
@@ -438,7 +440,7 @@ internal sealed class WorldSync {
         var parts = $"sala y personaje {before}, personaje nuevo {created - before}, misiones y resumen {inGame - created}";
         var session = _session;
         byte[] Build() {
-            var json = JObject.Parse(SaveDataUtility.SerializeSaveData(saveData));
+            var json = JObject.Parse(WorldStore.SerializeLive(saveData));
             CharacterData.ApplyToWorld(json, character ?? fresh, fresh, sharedMap);
             return GzipText.Compress(json.ToString(Formatting.None));
         }

@@ -125,7 +125,9 @@ internal sealed partial class RoomRecheck {
             return;
         }
 
-        if (isBool && InRoom(origin)) {
+        // Las misiones también: quien termina una hablando con su personaje lo sigue viendo hasta volver a entrar (Pinstress
+        // daba su recompensa en el PC de quien le hablaba y en el del compañero de la sala desaparecía de golpe)
+        if ((isBool || field == QuestField) && InRoom(origin)) {
             _changedHere.Add(field);
         } else {
             _changedHere.Remove(field);

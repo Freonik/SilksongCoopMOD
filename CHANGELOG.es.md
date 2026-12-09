@@ -23,6 +23,14 @@
 - **La caravana de las pulgas se va en todas las pantallas.** Al despedirla, solo desaparecía en el PC de quien hablaba
   con su jefe; los demás la seguían viendo, con su banco. Ahora se va también para los que están en la sala, con el
   mismo fundido, y si quien habló viajó con ella, los demás pueden ir también desde la pausa («Viajar también»).
+- **Los duelos con Pinstress y Garmond, bien en todos los PC.** Después de una pelea anulada, quien se acercaba a
+  Pinstress no podía hablarle si la llevaba otro PC, y si lo intentaba se quedaba trabado en la oferta. Ahora quien está
+  a su lado puede hablarle siempre. Al ganarle, desaparecía en los demás PC; ahora todos la ven derrotada y sentada, y
+  cada uno le habla para cobrar su recompensa. Mientras un compañero cobra la suya, sigue en la sala para los demás, y si
+  le habla un compañero también se despierta en tu pantalla.
+- **Entrar justo durante un guardado.** Quien entraba en el mundo en el mismo momento del guardado automático podía
+  quedarse en el título sin entrar ni salir, y el archivo del mundo podía guardarse dañado. Ya no pasa, y si el mundo
+  llega dañado, se avisa en vez de quedarse esperando.
 - Los textos para levantar a un caído usan el nombre que da el juego al bind en cada idioma («Enlazar», «Binden»,
   «Tisser»…) en vez de «bind».
 - Romper escenario, cofres o depósitos de rosarios de otro jugador ya no hace vibrar tu mando.

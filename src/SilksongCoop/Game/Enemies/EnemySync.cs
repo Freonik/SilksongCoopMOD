@@ -693,6 +693,7 @@ internal sealed partial class EnemySync {
                 foreach (var enemy in _enemies.Values) {
                     if (enemy.Root != null) {
                         ClassifyBoss(enemy);
+                        HideNpcTalk(enemy);
                     }
                 }
             } catch (Exception e) {
@@ -812,6 +813,7 @@ internal sealed partial class EnemySync {
         if (_scanned) {
             // Uno que aparece después del escaneo (los demás se clasifican al terminar, con la sala ya mirada)
             ClassifyBoss(enemy);
+            HideNpcTalk(enemy);
         }
         if (summonId == 0 && _pendingControl.TryGetValue(id, out var pendingControl)) {
             _pendingControl.Remove(id);
@@ -1017,6 +1019,7 @@ internal sealed partial class EnemySync {
             enemy.Disabled.Add(behaviour);
         }
 
+        HideNpcTalk(enemy);
         if (enemy.Body != null) {
             // Ya marioneta (se repite): lo guardado es el de antes, no el Kinematic que puso el mod
             if (!enemy.BodyChanged) {
