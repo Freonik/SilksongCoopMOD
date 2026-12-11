@@ -173,6 +173,5 @@ internal sealed partial class PlayerSync {
     /// Si esta Hornet está sentada en un banco: <c>atBench</c> y sin control. <c>atBench</c> solo no basta: el juego puede
     /// dejarlo puesto al salir de la sala sin levantarse, y Hornet se quedaría clavada.
     /// </summary>
-    private bool SittingOnBench() =>
-        PlayerData.instance is { atBench: true } && _hero != null && _hero.controlReqlinquished;
+    private bool SittingOnBench() => _hero != null && World.BenchSeat.LocalSitting();
 }

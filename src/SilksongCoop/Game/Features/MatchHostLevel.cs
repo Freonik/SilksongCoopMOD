@@ -95,9 +95,7 @@ internal sealed class MatchHostLevel {
     }
 
     private static bool Sitting() {
-        var pd = PlayerData.instance;
-        var hero = HeroController.instance;
-        return pd != null && hero != null && pd.atBench && hero.controlReqlinquished;
+        return World.BenchSeat.LocalSitting();
     }
 
     private void SetStatus(string text) {

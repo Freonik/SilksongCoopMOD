@@ -146,6 +146,18 @@ internal sealed class SharedScenes {
         /// golpear la palanca). Sin esto, quien la sigue queda sin mando como en el ritual, donde va sentada.
         /// </summary>
         public bool KeepControl;
+
+        /// <summary>
+        /// Su evento llega una sola vez (no lo repite la zona): si quien espera se aleja, se sigue esperando en vez de
+        /// soltarlo, porque soltado no volvería a empezar y la FSM se quedaría parada.
+        /// </summary>
+        public bool HoldAnywhere;
+
+        /// <summary>
+        /// La zona es la del propio objeto (sus colliders de disparo) en vez de la distancia a donde empezó, y llega sin
+        /// límite hacia arriba: quien ya subió por encima de una franja que hay que cruzar trepando también la pasó.
+        /// </summary>
+        public bool ZoneUpward;
     }
 
     private static readonly KnownStart[] KnownStarts = {
@@ -166,6 +178,25 @@ internal sealed class SharedScenes {
             Object = "Understore_lift", FsmName = "Control", State = "Idle", Event = "ENTER", ToState = "Entered",
             After = new[] { "Entered", "Ready 1", "Rise Pause", "Rise", "Rise Stop", "Drop 1", "Broken" },
             Label = "ascensor de la Bodega", KeepControl = true
+        },
+        // El comienzo de Sea of Sorrow (Bay_02): al enlazar en el santuario de la capilla, el santuario manda CREST EVENT a
+        // la secuencia de la capilla, que trae los arpones, tira de Hornet y la lleva atada a Bay_Pirate_Intro. Sin esperar,
+        // solo se iba quien enlazaba y el compañero se quedaba en la capilla. Ahora espera a que estén los dos junto al
+        // santuario y los lleva a la vez; quien sigue no tiene que enlazar
+        new() {
+            Object = "Present", FsmName = "Sequence Control", State = "Idle", Event = "CREST EVENT",
+            ToState = "Harpoons Arrive",
+            After = new[] { "Harpoons Arrive", "Harpoons Strain", "Harpoons Pull", "Blackout", "Change Scene" },
+            Label = "comienzo del mar (arpones)", HoldAnywhere = true
+        },
+        // El mar que sube en la isla del tesoro (Bay_Treasure_Island): la franja «Start Range» lo pone en marcha al cruzarla
+        // trepando. Sin esperar, empezaba con el compañero aún en el submarino, que se ahogaba sin poder evitarlo. Ahora espera
+        // a que todos hayan llegado a la franja (o estén más arriba: quien llega tarde no espera a los que ya subieron). El
+        // mar es uno para todos (LavaSync)
+        new() {
+            Object = "Start Range", FsmName = "Control", State = "Idle", Event = "ENTER", ToState = "Rumble Start",
+            After = new[] { "Rumble Start", "End" }, Label = "mar que sube (isla del tesoro)", KeepControl = true,
+            ZoneUpward = true
         }
     };
 
@@ -195,6 +226,9 @@ internal sealed class SharedScenes {
         /// toca de un salto: quien lo toca cae a la plataforma de abajo y el compañero llega por ahí.
         /// </summary>
         public float ReachBelow;
+
+        /// <summary>La zona llega sin límite hacia arriba (<see cref="KnownStart.ZoneUpward"/>).</summary>
+        public bool ReachAbove;
 
         /// <summary>De <see cref="KnownStarts"/>: en los demás PC se sigue desde cualquier estado anterior.</summary>
         public KnownStart Known;
@@ -419,6 +453,12 @@ internal sealed class SharedScenes {
     }
 
     private void Scan() {
+        if (PartnerTravel.IsSoloMinigame(_scene)) {
+            // Un minijuego de un solo jugador (nadie más puede entrar): sus diálogos no esperan a nadie
+            Log.Info($"Escenas juntos: {_scene} es un minijuego de uno; no se espera a nadie");
+            return;
+        }
+
         foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
             if (fsm == null || fsm.Fsm == null || !InRoom(fsm.gameObject.scene.name) || Coop.IsMirrorCopy(fsm.transform) ||
                 SkippedByName(fsm)) {
@@ -522,7 +562,8 @@ internal sealed class SharedScenes {
             var start = new Start {
                 Id = LootSeeds.Fnv(path), Fsm = fsm, State = known.State, Event = known.Event, ToState = known.ToState,
                 Label = $"{known.Label} ({fsm.gameObject.name}/{fsm.FsmName} {known.State} -{known.Event}-> {known.ToState})",
-                Known = known
+                Known = known, ReachAbove = known.ZoneUpward,
+                Zones = known.ZoneUpward ? fsm.GetComponents<Collider2D>().Where(c => c.isTrigger).ToArray() : null
             };
             if (_byId.ContainsKey(start.Id)) {
                 continue;
@@ -1044,7 +1085,7 @@ internal sealed class SharedScenes {
             return;
         }
 
-        if (!HeroInZone(_pending)) {
+        if (start.Known is not { HoldAnywhere: true } && !HeroInZone(_pending)) {
             SendSimple(KindClear);
             _pending = null;
             if (start.Event == "FINISHED" && !start.Gone && start.StillWaiting) {
@@ -1155,6 +1196,10 @@ internal sealed class SharedScenes {
             if (start.ReachBelow > 0f) {
                 bounds.SetMinMax(bounds.min - new Vector3(TriggerReachSide, start.ReachBelow, 0f),
                     bounds.max + new Vector3(TriggerReachSide, 0f, 0f));
+            }
+
+            if (start.ReachAbove) {
+                bounds.SetMinMax(bounds.min, bounds.max + new Vector3(0f, 10000f, 0f));
             }
             if (bounds.Contains(new Vector3(position.x, position.y, bounds.center.z))) {
                 return true;

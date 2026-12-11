@@ -80,8 +80,7 @@ internal sealed partial class EnemySync {
     private static void FreeLocalHero() {
         try {
             var hero = HeroController.instance;
-            var pd = PlayerData.instance;
-            if (hero != null && hero.controlReqlinquished && (pd == null || !pd.atBench)) {
+            if (hero != null && hero.controlReqlinquished && !World.BenchSeat.LocalSitting()) {
                 hero.RegainControl();
                 hero.StartAnimationControl();
                 Log.Info("Tras el parry fallado, Hornet recupera el mando");

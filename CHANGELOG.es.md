@@ -53,7 +53,18 @@
   escondía en todas las pantallas.
 - Ya no sale «Waiting for … for the scene» por animaciones de la propia Hornet.
 - El panel ya no muestra «en un banco» a un compañero que habla con alguien o que nada: ahora solo sale si de verdad
-  está sentado en un banco.
+  está sentado en un banco. Un compañero que nada junto a un banco ya no se queda clavado en el agua.
+- **Comienzo de Sea of Sorrow:** enlazar en el santuario de la capilla espera a que estén todos a su lado, y los arpones
+  llevan a todos a la vez con los piratas. Antes solo se iba quien enlazaba y el compañero se quedaba en la capilla.
+- **Los dirigibles se mueven igual en todas las pantallas** (Bay_Armada y los demás): siguen el reloj de la partida. Un
+  compañero de pie en una cubierta se queda en ella en vez de ir a saltitos. Antes cada PC movía los suyos, que se
+  paraban fuera de la pantalla, y se iban separando.
+- **El minijuego de pesca del insecto barquero se juega solo.** «Ir con el compañero» avisa de que está en un minijuego
+  y de que hay que esperar, y el final del juego ya no espera al otro jugador.
+- **El mar que sube en la isla del capitán es el mismo para todos.** Empieza cuando todos llegaron a la franja donde
+  arranca (antes empezaba con un compañero aún en el submarino, que se ahogaba). Sube a la misma altura en todas las
+  pantallas, solo corre cuando todos están arriba a la izquierda, y si alguien se ahoga vuelve a bajar para todos, como
+  jugando solo. Si llegó arriba antes de la pelea con alguien todavía abajo, vuelve a bajar para que pueda subir.
 
 ## Sin publicar (0.58.0)
 

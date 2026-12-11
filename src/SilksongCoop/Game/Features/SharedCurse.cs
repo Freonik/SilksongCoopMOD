@@ -268,7 +268,7 @@ internal sealed class SharedCurse {
             return;
         }
 
-        if (gm == null || hero == null || gm.IsInSceneTransition || hero.controlReqlinquished || pd.atBench ||
+        if (gm == null || hero == null || gm.IsInSceneTransition || hero.controlReqlinquished || World.BenchSeat.LocalSitting() ||
             PartnerTravel.LocalBusy() != null) {
             return;
         }

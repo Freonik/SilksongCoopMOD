@@ -108,7 +108,7 @@ internal sealed partial class RoomRecheck {
 
     /// <summary>Cada frame: dónde empieza y acaba la conversación de este jugador.</summary>
     private void TrackConversation() {
-        if (InConversation() && PlayerData.instance is { atBench: false }) {
+        if (InConversation() && !BenchSeat.LocalSitting()) {
             if (_conversationStart < 0f) {
                 _conversationStart = Time.unscaledTime;
             }

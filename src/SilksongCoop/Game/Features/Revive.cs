@@ -681,7 +681,8 @@ internal sealed partial class Revive {
         // Sentarse en un banco levanta a los caídos de la sala (lo decide el anfitrión)
         var scene = CoopRunner.CurrentScene();
         if (scene.Length > 0) {
-            var atBench = pd.atBench;
+            // Sentada de verdad: atBench se queda puesto al cargar o viajar y entonces sentarse no se notaba
+            var atBench = World.BenchSeat.LocalSitting();
             if (atBench && !_wasAtBench && on && HostSettings.ReviveAtBench && _session.CanSend) {
                 var writer = _session.Begin(BenchRest);
                 ReviveFrame.WriteScene(writer, scene);

@@ -221,7 +221,7 @@ internal sealed partial class PlayerSync {
             FacingRight = _hero.transform.localScale.x < 0f,
             Visible = drawn != null,
             Invulnerable = _hero.cState.invulnerable,
-            AtBench = PlayerData.instance is { atBench: true } && _hero.controlReqlinquished,
+            AtBench = World.BenchSeat.LocalSitting(),
             Performing = HeroPerformanceRegion.IsPerforming,
             Collection = VisualAssets.HashOf((drawn ?? _heroSprite).Collection),
             SpriteId = (ushort) (drawn ?? _heroSprite).spriteId
@@ -441,6 +441,14 @@ internal sealed partial class PlayerSync {
             }
 
             if (remote.Buffer.Sample(time, out var state)) {
+                // De pie en un dirigible: pegada al barco de este PC, no a su posición con retraso
+                var lag = remote.Buffer.RenderLagSeconds(time) + remote.Player.Ping / 2000.0;
+                if (SilksongCoop.Game.World.AirshipSync.TryRide(remote.Player.Id, new Vector2(state.X, state.Y), lag,
+                        Time.unscaledDeltaTime, out var ridden)) {
+                    state.X = ridden.x;
+                    state.Y = ridden.y;
+                }
+
                 _sampled.Add((remote, state));
             }
         }

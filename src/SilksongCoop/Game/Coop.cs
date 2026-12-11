@@ -473,6 +473,12 @@ public static class Coop {
     public static string SceneryCommand(string arg) =>
         CoopRunner.Instance != null ? CoopRunner.Instance.Scenery.Command(arg) : "sin coop";
 
+    /// <summary>Para quien maneja el mod desde fuera: «Ir a su lado» con ese compañero, como el botón del menú (null si se pidió).</summary>
+    public static string GoToPartner(ushort id) => CoopRunner.Instance is { } runner ? runner.Travel.Request(id) : "sin partida";
+
+    /// <summary>Para quien maneja el mod desde fuera: los dirigibles de la sala y si un compañero va pegado a alguno.</summary>
+    public static string DescribeAirships() => World.AirshipSync.Describe();
+
     public static string DescribeRevive() =>
         CoopRunner.Instance != null && CoopRunner.Instance.Revive != null ? CoopRunner.Instance.Revive.Describe() : "sin coop";
 

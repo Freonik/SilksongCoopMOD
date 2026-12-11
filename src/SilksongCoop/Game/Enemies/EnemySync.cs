@@ -1487,7 +1487,7 @@ internal sealed partial class EnemySync {
     private static bool HoldsLocalHero(Enemy enemy) {
         var hero = HeroController.instance;
         var pd = PlayerData.instance;
-        if (hero == null || pd == null || !hero.controlReqlinquished || pd.atBench || Features.Revive.LocalDowned ||
+        if (hero == null || pd == null || !hero.controlReqlinquished || World.BenchSeat.LocalSitting() || Features.Revive.LocalDowned ||
             enemy.Transform == null) {
             return false;
         }

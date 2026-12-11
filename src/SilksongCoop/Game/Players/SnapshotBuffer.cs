@@ -48,6 +48,12 @@ internal sealed class SnapshotBuffer {
     /// <summary>Tick del remitente que se está dibujando (los efectos esperan a que llegue el suyo).</summary>
     public double RenderTick => _renderTick;
 
+    /// <summary>
+    /// Cuánto va por detrás lo que se dibuja del último estado que el remitente podría haber mandado ya, en segundos, sin
+    /// contar la latencia mínima de la red (la mitad del ping, que suma quien lo usa).
+    /// </summary>
+    public double RenderLagSeconds(double time) => _hasClock ? Math.Max(0, time * TickRate - _offset - _renderTick) / TickRate : 0;
+
     /// <summary>Variación observada de las llegadas, en ticks.</summary>
     public double Jitter => _jitterPeak;
 

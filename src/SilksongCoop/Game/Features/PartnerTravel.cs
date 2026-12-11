@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using SilksongCoop.Game.World;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
@@ -39,6 +41,16 @@ internal sealed class PartnerTravel {
     private const byte PartnerDead = 4;
     private const byte PartnerMemory = 5;
     private const byte NotInWorld = 6;
+    private const byte PartnerMinigame = 7;
+
+    /// <summary>
+    /// Salas de un minijuego que se entra por su propia puerta y solo se sale al terminarlo (el de la red en la lancha):
+    /// quien llegara con «Ir con» quedaría en el mar sin partida propia y sin salida.
+    /// </summary>
+    private static readonly HashSet<string> MinigameScenes = new(StringComparer.Ordinal) { "Bay_Open_Sea" };
+
+    /// <summary>Si es la sala de un minijuego de un solo jugador (ver <see cref="MinigameScenes"/>).</summary>
+    public static bool IsSoloMinigame(string scene) => scene != null && MinigameScenes.Contains(scene);
 
     private GameSession _session;
     private ushort _waitingFor;
@@ -244,7 +256,7 @@ internal sealed class PartnerTravel {
 
         // Sentada de verdad es atBench y sin mando: el juego deja atBench puesto al aparecer de pie junto al banco (quien
         // entra a un mundo ya empezado) y entonces la llegada al anfitrión se quedaba esperando para siempre
-        if (pd.atBench && hero.controlReqlinquished) {
+        if (World.BenchSeat.LocalSitting()) {
             return Lang.T("Levántate del banco primero", "Get up from the bench first");
         }
 
@@ -379,6 +391,7 @@ internal sealed class PartnerTravel {
         PartnerDead => Lang.F("{0} está muerta ahora", "{0} is dead right now", name),
         PartnerMemory => Lang.F("{0} está en una memoria: no se puede ir allí", "{0} is in a memory: you can't go there", name),
         NotInWorld => Lang.T("No están en el mismo mundo", "You're not in the same world"),
+        PartnerMinigame => Lang.F("{0} está en un minijuego: espera a que termine", "{0} is playing a minigame: wait until it ends", name),
         _ => Lang.T("Ese compañero ya no está", "That partner is gone")
     };
 
@@ -497,6 +510,10 @@ internal sealed class PartnerTravel {
 
         if (gm.IsMemoryScene()) {
             return PartnerMemory;
+        }
+
+        if (MinigameScenes.Contains(current)) {
+            return PartnerMinigame;
         }
 
         // Sin un suelo pisado en esta sala, o a mitad de una transición, no hay un sitio fiable (el punto de reaparición

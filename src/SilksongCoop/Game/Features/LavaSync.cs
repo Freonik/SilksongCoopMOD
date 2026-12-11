@@ -33,6 +33,9 @@ namespace SilksongCoop.Game.Features;
 /// frena en las paredes que explotan hasta que «Hero» pasa de cierta altura y persigue el supersalto. Empieza cuando cae
 /// la roca de arriba (sus paredes ya se rompen en todos los PC). En cada PC subía la suya, a otra altura: ahora va igual,
 /// y como «Hero» es el jugador en pie más bajo, la lava espera en cada pared a que pasen todos.
+/// <para>El mar que sube en la isla del tesoro (<c>Bay_Treasure_Island</c>) va igual: uno para todos, el del dueño. Corre
+/// solo cuando todos los que siguen en pie están arriba a la izquierda, y si alguien se ahoga vuelve a bajar para todos,
+/// como en una partida de uno. Lo enciende la zona «Start Range», que ya se avisa a la sala como evento.</para>
 /// </summary>
 internal sealed class LavaSync {
     /// <summary>La lava del dueño de la sala (dueño → su sala): altura y velocidad vertical.</summary>
@@ -41,10 +44,97 @@ internal sealed class LavaSync {
     /// <summary>Un jugador cayó en la lava (jugador → su sala; lo usa el dueño): dónde cayó.</summary>
     public const MessageType FellMessage = (MessageType) 95;
 
-    /// <summary>Las salas con lava que sube (desafío de Bone_East y subida del Abismo).</summary>
-    private static readonly string[] Scenes = { "Bone_East_LavaChallenge", "Abyss_09" };
-    private const string LavaObject = "Rising Lava";
-    private const string FsmName = "Rise Control";
+    /// <summary>Un peligro que sube, su FSM y los eventos con los que el juego le avisa de que Hornet cayó en él.</summary>
+    private sealed class Hazard {
+        public string Scene;
+        public string Object;
+        public string Fsm;
+        public string Label;
+        public string[] RisingStates;
+        public string DeathEvent;
+        public string ResetEvent;
+        public string RespawnedEvent;
+
+        /// <summary>
+        /// «Hero» va en todos los PC (no solo en el dueño) al borde más exigente del grupo en pie: el x más a la derecha y el
+        /// y más bajo. Así la FSM de cada PC elige la misma velocidad que la del dueño y seguirla no tira del peligro.
+        /// </summary>
+        public bool GroupTargetEverywhere;
+
+        /// <summary>Solo se manda la altura con el peligro encendido (el mar se enciende al pasar por su zona).</summary>
+        public bool SendOnlyActive;
+
+        /// <summary>
+        /// Estados de «ya llegó arriba» en los que una caída lo hace volver a empezar (por <see cref="RestartVia"/>), salvo
+        /// con <see cref="HoldFsm"/> en <see cref="HoldState"/>; null = una caída ahí no cambia nada, como en el juego.
+        /// </summary>
+        public string[] RestartStates;
+
+        public string RestartVia;
+
+        /// <summary>Hijo del peligro con la FSM que, en ese estado, lo deja arriba (la pelea ya empezó).</summary>
+        public string HoldChild;
+
+        public string HoldFsm;
+        public string HoldState;
+
+        /// <summary>
+        /// Al bajar tras ahogarse alguien, queda al menos esto por debajo de donde reaparece (0 = la altura de su FSM). El mar
+        /// baja a y=19, por encima del submarino: quien reaparecía allí no podía salir sin ahogarse otra vez. La superficie
+        /// que ahoga va 4,6 u por encima del objeto y los pies de Hornet 1,4 u por debajo de su posición; con 11 u queda el
+        /// mismo margen que en una partida de uno (el mar en 19 y el punto de reaparición de la isla en 29,6).
+        /// </summary>
+        public float ResetBelowRespawn;
+
+        /// <summary>Los estados en los que el peligro ya bajó y espera para volver a subir.</summary>
+        public string[] ResetStates;
+    }
+
+    private static readonly string[] LavaRisingStates = {
+        "Rise Slow", "Rise Normal", "Rise Near", "Catchup",
+        // Abyss_09: paredes que explotan y supersalto
+        "Near Mid Explode Wall", "Near Top Explode Wall", "Escaped Mid", "Escaped Top", "Near Super Jump Plate",
+        "Superjump Chase Start", "Super Jump Chase", "Superjump Resume", "Super Jump End"
+    };
+
+    /// <summary>
+    /// Las salas con un peligro que sube: la lava del desafío de Bone_East y de la subida del Abismo, y el mar de la isla
+    /// del tesoro (<c>Bay_Treasure_Island</c>, «Ocean Parent Hazard», FSM «Control»). El mar sube a 1 u/s, a 4,5 u/s si
+    /// «Hero» está por encima de y=35 y a la izquierda de x=293, y vuelve a y=19 si Hornet se ahoga; en cada PC subía el suyo
+    /// según su Hornet, y el compañero se veía bajo el agua en una pantalla y fuera en la otra.
+    /// </summary>
+    private static readonly Hazard[] Hazards = {
+        new() {
+            Scene = "Bone_East_LavaChallenge", Object = "Rising Lava", Fsm = "Rise Control", Label = "Lava",
+            RisingStates = LavaRisingStates, DeathEvent = "LAVA DEATH", ResetEvent = "HAZARD RESPAWN RESET",
+            RespawnedEvent = "HAZARD RESPAWNED"
+        },
+        new() {
+            Scene = "Abyss_09", Object = "Rising Lava", Fsm = "Rise Control", Label = "Lava",
+            RisingStates = LavaRisingStates, DeathEvent = "LAVA DEATH", ResetEvent = "HAZARD RESPAWN RESET",
+            RespawnedEvent = "HAZARD RESPAWNED"
+        },
+        new() {
+            Scene = "Bay_Treasure_Island", Object = "Ocean Parent Hazard", Fsm = "Control", Label = "Mar",
+            RisingStates = new[] { "Rise", "Rise Fast", "Rise End" }, DeathEvent = "HERO HAZARD DEATH",
+            ResetEvent = "HAZARD RESPAWN PRE RESTORE", RespawnedEvent = "HAZARD RESPAWNED",
+            GroupTargetEverywhere = true, SendOnlyActive = true,
+            RestartStates = new[] { "End" }, RestartVia = "Hazard Stop",
+            HoldChild = "Cam Controller", HoldFsm = "Camera Control", HoldState = "End Free Mode",
+            ResetBelowRespawn = 11f, ResetStates = new[] { "Reset Pos", "Restart Pause" }
+        }
+    };
+
+    private static Hazard HazardOf(string scene) {
+        foreach (var hazard in Hazards) {
+            if (hazard.Scene == scene) {
+                return hazard;
+            }
+        }
+
+        return null;
+    }
+
     private const string HeroVariable = "Hero";
     private const float SendSeconds = 0.05f;
     private const float StateTimeout = 0.5f;
@@ -59,21 +149,28 @@ internal sealed class LavaSync {
     /// <summary>A esta distancia de la lava, el cuerpo de un caído sube con un compañero.</summary>
     private const float BodyMargin = 3f;
 
-    private static readonly string[] RisingStates = {
-        "Rise Slow", "Rise Normal", "Rise Near", "Catchup",
-        // Abyss_09: paredes que explotan y supersalto
-        "Near Mid Explode Wall", "Near Top Explode Wall", "Escaped Mid", "Escaped Top", "Near Super Jump Plate",
-        "Superjump Chase Start", "Super Jump Chase", "Superjump Resume", "Super Jump End"
-    };
-
     private static LavaSync _active;
 
     private GameSession _session;
     private PlayerSync _players;
     private Revive _revive;
     private string _scene;
+    private Hazard _hazard;
     private PlayMakerFSM _fsm;
     private Rigidbody2D _body;
+
+    /// <summary>Sin cuerpo (el mar se mueve por su transform): la velocidad del dueño se mide por cuadros.</summary>
+    private float _lastOwnY = float.NaN;
+
+    private float _ownVelocity;
+
+    /// <summary>Hasta dónde baja como mínimo tras la última caída (<see cref="Hazard.ResetBelowRespawn"/>) y hasta cuándo vale.</summary>
+    private float? _resetBelow;
+
+    private float _resetBelowUntil;
+
+    /// <summary>Tras ahogarse, tiempo hasta que su FSM baja y vuelve a subir (incluido el fundido de reaparecer).</summary>
+    private const float ResetBelowSeconds = 6f;
     private GameObject _target;
     private Rigidbody2D _targetBody;
     private Vector3? _lastTargetPosition;
@@ -102,7 +199,7 @@ internal sealed class LavaSync {
     public static void Install(Harmony harmony) {
         var reset = AccessTools.Method(typeof(HeroController), nameof(HeroController.HazardRespawnReset));
         if (reset == null) {
-            Log.Warn("Lava: no se encontró HeroController.HazardRespawnReset; las caídas de los compañeros no pararán la lava");
+            Log.Warn("Lava y mar: no se encontró HeroController.HazardRespawnReset; las caídas de los compañeros no pararán la lava ni el mar");
             return;
         }
 
@@ -137,8 +234,12 @@ internal sealed class LavaSync {
 
     private void Clear() {
         _scene = null;
+        _hazard = null;
         _fsm = null;
         _body = null;
+        _lastOwnY = float.NaN;
+        _ownVelocity = 0f;
+        _resetBelow = null;
         if (_target != null) {
             Object.Destroy(_target);
         }
@@ -153,6 +254,8 @@ internal sealed class LavaSync {
 
     private bool IsOwner => _session != null && _session.OwnerOf(_scene) == _session.LocalId;
 
+    private string Label => _hazard?.Label ?? "Lava";
+
     /// <summary>Llamar cada frame con la sala actual.</summary>
     public void Update(string scene) {
         if (_session == null) {
@@ -164,7 +267,8 @@ internal sealed class LavaSync {
             _scene = scene;
         }
 
-        if (Array.IndexOf(Scenes, scene) < 0 || !Find()) {
+        _hazard ??= HazardOf(scene);
+        if (_hazard == null || !Find()) {
             return;
         }
 
@@ -173,6 +277,7 @@ internal sealed class LavaSync {
         RaiseDownedBody(now);
         if (IsOwner) {
             RunQueued(now);
+            ApplyResetBelow(now);
             Send(now);
         } else if (now - _lastState <= StateTimeout) {
             Follow();
@@ -194,7 +299,8 @@ internal sealed class LavaSync {
 
         _nextSearch = Time.unscaledTime + SearchSeconds;
         foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-            if (fsm != null && fsm.FsmName == FsmName && fsm.gameObject.name == LavaObject && fsm.gameObject.scene.name == _scene) {
+            if (fsm != null && fsm.FsmName == _hazard.Fsm && fsm.gameObject.name == _hazard.Object &&
+                fsm.gameObject.scene.name == _scene) {
                 _fsm = fsm;
                 break;
             }
@@ -218,7 +324,7 @@ internal sealed class LavaSync {
         }
 
         var rebound = Rebind(_fsm, new FsmGameObject(HeroVariable) { Value = _target });
-        Log.Info($"Lava: encontrada en {_scene} (estado {_fsm.ActiveStateName}); {rebound} referencias a «Hero» apuntan al objetivo del mod");
+        Log.Info($"{Label}: encontrada en {_scene} (estado {_fsm.ActiveStateName}); {rebound} referencias a «Hero» apuntan al objetivo del mod");
         return true;
     }
 
@@ -275,14 +381,18 @@ internal sealed class LavaSync {
         _lockPosition = null;
         _lockLocal = false;
         var best = Revive.LocalDowned ? (Vector3?) null : hero.transform.position;
-        if (IsOwner && _players != null) {
+        var group = _hazard is { GroupTargetEverywhere: true };
+        if ((IsOwner || group) && _players != null) {
             foreach (var player in _session.Players) {
                 if (player.IsLocal || player.Scene != _scene || (_revive != null && _revive.IsDowned(player.Id)) ||
                     !_players.TryGetAvatarPosition(player.Id, out var position)) {
                     continue;
                 }
 
-                if (best == null || position.y < best.Value.y) {
+                if (group && best is { } edge) {
+                    // El borde más exigente: el más bajo y el más a la derecha, aunque sean jugadores distintos
+                    best = new Vector3(Mathf.Max(edge.x, position.x), Mathf.Min(edge.y, position.y), edge.z);
+                } else if (best == null || position.y < best.Value.y) {
                     best = position;
                 }
             }
@@ -344,7 +454,7 @@ internal sealed class LavaSync {
         }
 
         SceneTravel.PlaceHere(hero, target);
-        Log.Info($"Lava: el cuerpo de la Hornet local, caída, sube junto a un compañero en pie ({target.x:0.0}, {target.y:0.0})");
+        Log.Info($"{Label}: el cuerpo de la Hornet local, caída, sube junto a un compañero en pie ({target.x:0.0}, {target.y:0.0})");
     }
 
     // =====================================================================================================
@@ -352,15 +462,35 @@ internal sealed class LavaSync {
     // =====================================================================================================
 
     private void Send(float now) {
-        if (!_session.CanSend || now < _nextSend) {
+        var y = _fsm.transform.position.y;
+        if (_body == null) {
+            MeasureOwnVelocity(y);
+        }
+
+        if (!_session.CanSend || now < _nextSend ||
+            (_hazard is { SendOnlyActive: true } && !_fsm.gameObject.activeInHierarchy)) {
             return;
         }
 
         _nextSend = now + SendSeconds;
         var writer = _session.Begin(StateMessage);
-        writer.WriteFloat(_fsm.transform.position.y);
-        writer.WriteFloat(_body != null ? _body.linearVelocity.y : 0f);
+        writer.WriteFloat(y);
+        writer.WriteFloat(_body != null ? _body.linearVelocity.y : _ownVelocity);
         _session.End();
+    }
+
+    /// <summary>Un salto mayor que esta velocidad no es subir: es volver a empezar tras ahogarse.</summary>
+    private const float MaxMeasuredSpeed = 30f;
+
+    /// <summary>La velocidad del peligro sin cuerpo, por lo que se movió desde el cuadro anterior (suavizada).</summary>
+    private void MeasureOwnVelocity(float y) {
+        var dt = Time.deltaTime;
+        if (!float.IsNaN(_lastOwnY) && dt > 0.0001f) {
+            var raw = (y - _lastOwnY) / dt;
+            _ownVelocity = Mathf.Abs(raw) > MaxMeasuredSpeed ? 0f : Mathf.Lerp(_ownVelocity, raw, 0.3f);
+        }
+
+        _lastOwnY = y;
     }
 
     private void OnFell(SessionPlayer from, PacketReader reader) {
@@ -371,22 +501,94 @@ internal sealed class LavaSync {
             return;
         }
 
-        if (Array.IndexOf(RisingStates, _fsm.ActiveStateName) < 0) {
-            Log.Info($"Lava: {from.Id} cayó, pero la lava no está subiendo ({_fsm.ActiveStateName}): no se para");
+        NoteRespawn(y);
+        if (Array.IndexOf(_hazard.RisingStates, _fsm.ActiveStateName) < 0) {
+            if (!TryRestart($"el jugador {from.Id}")) {
+                Log.Info($"{Label}: {from.Id} cayó, pero no está subiendo ({_fsm.ActiveStateName}): no se para");
+            }
+
             return;
         }
 
         // Lo mismo que cuando cae la Hornet local: parar, bajar a 6 u por debajo de donde cayó y seguir
-        Log.Info($"Lava: {from.Id} cayó en ({x:0.0}, {y:0.0}); la lava se para y baja");
+        Log.Info($"{Label}: {from.Id} cayó en ({x:0.0}, {y:0.0}); se para y baja");
         var now = Time.unscaledTime;
         _lockPosition = new Vector2(x, y);
         _lockLocal = false;
         _lockUntil = now + FallLockSeconds;
         _target.transform.position = new Vector3(x, y, _target.transform.position.z);
         _queued.Clear();
-        _fsm.SendEvent("LAVA DEATH");
-        _queued.Add((now, "HAZARD RESPAWN RESET"));
-        _queued.Add((now + RespawnedDelay, "HAZARD RESPAWNED"));
+        _fsm.SendEvent(_hazard.DeathEvent);
+        _queued.Add((now, _hazard.ResetEvent));
+        _queued.Add((now + RespawnedDelay, _hazard.RespawnedEvent));
+    }
+
+    /// <summary>
+    /// Alguien se ahogó con el mar ya arriba y la pelea sin empezar: estaba en el submarino, que lo protege, o llegó tarde a
+    /// la sala. Reaparecía bajo el agua, con la cámara en la superficie, sin poder subir. En una partida de uno no pasa,
+    /// porque el mar solo sube mientras Hornet trepa: vuelve a bajar para todos y sube otra vez, como tras ahogarse.
+    /// </summary>
+    private bool TryRestart(string who) {
+        if (_hazard.RestartStates == null || Array.IndexOf(_hazard.RestartStates, _fsm.ActiveStateName) < 0 || Held()) {
+            return false;
+        }
+
+        Log.Info($"{Label}: {who} se ahogó con el agua ya arriba y sin pelea; baja para todos y vuelve a subir");
+        var now = Time.unscaledTime;
+        _queued.Clear();
+        _fsm.Fsm.SetState(_hazard.RestartVia);
+        _queued.Add((now, _hazard.ResetEvent));
+        _queued.Add((now + RespawnedDelay, _hazard.RespawnedEvent));
+        return true;
+    }
+
+    /// <summary>Si la FSM que deja el peligro arriba está en su estado (en el mar: la cámara de la pelea).</summary>
+    private bool Held() {
+        var child = _hazard.HoldChild == null ? null : _fsm.transform.Find(_hazard.HoldChild);
+        if (child == null) {
+            return false;
+        }
+
+        foreach (var fsm in child.GetComponents<PlayMakerFSM>()) {
+            if (fsm != null && fsm.FsmName == _hazard.HoldFsm && fsm.ActiveStateName == _hazard.HoldState) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Quien cayó reaparece a esa altura: el peligro, al bajar, queda por debajo (si su tipo lo pide).</summary>
+    private void NoteRespawn(float respawnY) {
+        if (_hazard.ResetBelowRespawn <= 0f) {
+            return;
+        }
+
+        var below = respawnY - _hazard.ResetBelowRespawn;
+        var now = Time.unscaledTime;
+        _resetBelow = _resetBelow is { } known && now <= _resetBelowUntil ? Mathf.Min(known, below) : below;
+        _resetBelowUntil = now + ResetBelowSeconds;
+    }
+
+    /// <summary>Mientras el peligro está bajado y en pausa, no queda por encima de donde reaparece quien cayó.</summary>
+    private void ApplyResetBelow(float now) {
+        if (_resetBelow is not { } below) {
+            return;
+        }
+
+        if (now > _resetBelowUntil) {
+            _resetBelow = null;
+            return;
+        }
+
+        var transform = _fsm.transform;
+        if (_hazard.ResetStates == null || Array.IndexOf(_hazard.ResetStates, _fsm.ActiveStateName) < 0 ||
+            transform.position.y <= below) {
+            return;
+        }
+
+        transform.position = new Vector3(transform.position.x, below, transform.position.z);
+        Log.Info($"{Label}: baja a y={below:0.0}, por debajo de donde reaparece quien cayó");
     }
 
     private void RunQueued(float now) {
@@ -406,12 +608,12 @@ internal sealed class LavaSync {
         try {
             _active?.OnLocalHazardReset(__instance);
         } catch (Exception e) {
-            Log.Warn($"Lava: al avisar de la caída: {e.GetType().Name}: {e.Message}");
+            Log.Warn($"Lava y mar: al avisar de la caída: {e.GetType().Name}: {e.Message}");
         }
     }
 
     private void OnLocalHazardReset(HeroController hero) {
-        if (_session == null || _fsm == null || Array.IndexOf(Scenes, _scene) < 0 || hero == null) {
+        if (_session == null || _fsm == null || _hazard == null || hero == null) {
             return;
         }
 
@@ -423,13 +625,25 @@ internal sealed class LavaSync {
 
         _lastLocalFall = now;
         var position = hero.transform.position;
+        if (_hazard.ResetBelowRespawn > 0f && PlayerData.instance is { } data) {
+            // Lo que cuenta es dónde reaparece (el juego lo guarda al cruzar cada punto de reaparición)
+            position = data.hazardRespawnLocation;
+        }
+
         _lockLocal = true;
         _lockUntil = now + FallLockSeconds;
         if (_target != null) {
             _target.transform.position = position;
         }
 
-        if (IsOwner || !_session.CanSend) {
+        if (IsOwner) {
+            // En los estados de subir ya la para su FSM; arriba del todo, no
+            NoteRespawn(position.y);
+            TryRestart("la Hornet local");
+            return;
+        }
+
+        if (!_session.CanSend) {
             return;
         }
 
@@ -437,7 +651,7 @@ internal sealed class LavaSync {
         writer.WriteFloat(position.x);
         writer.WriteFloat(position.y);
         _session.End();
-        Log.Info($"Lava: la Hornet local cayó en ({position.x:0.0}, {position.y:0.0}); se avisa al dueño de la sala");
+        Log.Info($"{Label}: la Hornet local cayó en ({position.x:0.0}, {position.y:0.0}); se avisa al dueño de la sala");
     }
 
     // =====================================================================================================
@@ -453,7 +667,7 @@ internal sealed class LavaSync {
         }
 
         if (_lastState < 0f || Time.unscaledTime - _lastState > StateTimeout) {
-            Log.Info($"Lava: se sigue la del jugador {from.Id} (y={y:0.0})");
+            Log.Info($"{Label}: se sigue la del jugador {from.Id} (y={y:0.0})");
         }
 
         _lastState = Time.unscaledTime;
@@ -498,5 +712,5 @@ internal sealed class LavaSync {
 
     public string Describe() => _fsm == null
         ? "lava[-]"
-        : $"lava[{_fsm.ActiveStateName} y={_fsm.transform.position.y:0.0} dueño={IsOwner} objetivo={_target?.transform.position.y:0.0}]";
+        : $"{Label.ToLowerInvariant()}[{_fsm.ActiveStateName} y={_fsm.transform.position.y:0.0} dueño={IsOwner} objetivo={_target?.transform.position.y:0.0}]";
 }

@@ -323,6 +323,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             RingSlideSync.Install(harmony);
             RingRideSync.Install(harmony);
             CurveLoopSync.Install(harmony);
+            AirshipSync.Install(harmony);
             RandomTimerSync.Install(harmony);
             LoopPhaseSync.Install(harmony);
             SemiPersistentSync.Install(harmony);

@@ -52,7 +52,19 @@
   was hidden on every screen.
 - No more "Waiting for … for the scene" caused by Hornet's own animations.
 - The panel no longer shows "resting at a bench" for a partner who is talking to someone or swimming: it now only shows
-  when they are really sitting on a bench.
+  when they are really sitting on a bench. A partner swimming near a bench is no longer held in place in the water.
+- **Start of Sea of Sorrow:** binding at the chapel shrine waits until everyone is next to it, and the harpoons take
+  everyone to the pirates at once. Before, only whoever bound went, and their partner stayed behind in the chapel.
+- **Airships move the same on every screen** (Bay_Armada and the others): they follow the session clock. A partner
+  standing on a deck stays on it instead of hopping around. Before, each PC moved its own ships, which stopped while off
+  screen, so they drifted apart.
+- **The boatbug catching game is played alone.** "Go to partner" tells you your partner is in a minigame and to wait,
+  and the end of the game no longer waits for the other player.
+- **The rising sea on the captain's island is the same for everyone.** It starts once everyone has reached the strip
+  where it begins (it used to start with a partner still in the submarine, who drowned). It rises at the same height on
+  every screen, only speeds up when everyone is high up on the left, and if anyone drowns it goes back down for
+  everyone, as in single player. If it reached the top before the fight while someone was still below, it goes back
+  down so they can climb.
 
 ## Unreleased (0.58.0)
 

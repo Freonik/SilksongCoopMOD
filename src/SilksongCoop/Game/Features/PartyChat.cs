@@ -144,8 +144,7 @@ internal sealed class PartyChat {
     private bool CanType() {
         var hero = HeroController.instance;
         var gm = GameManager.instance;
-        var pd = PlayerData.instance;
-        var sitting = pd != null && pd.atBench && hero != null && hero.controlReqlinquished;
+        var sitting = World.BenchSeat.LocalSitting();
         return hero != null && gm != null && !gm.isPaused && !hero.cState.transitioning && !hero.cState.dead &&
                (_heldInput || sitting || hero.acceptingInput && !hero.controlReqlinquished);
     }

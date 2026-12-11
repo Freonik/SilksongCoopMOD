@@ -279,7 +279,7 @@ internal sealed class CaptureSync {
 
         var gm = GameManager.instance;
         var hero = HeroController.instance;
-        if (gm == null || hero == null || gm.IsInSceneTransition || hero.controlReqlinquished || pd.atBench ||
+        if (gm == null || hero == null || gm.IsInSceneTransition || hero.controlReqlinquished || World.BenchSeat.LocalSitting() ||
             PartnerTravel.LocalBusy() != null) {
             return;
         }
