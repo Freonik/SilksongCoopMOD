@@ -27,6 +27,9 @@
   cada PC a por su propia Hornet y atrapaba a todos a la vez, aunque estuvieran lejos.
 - Los dados de la taberna avisan a los demás de la sala de cada ronda, como los del peregrino.
 - Una palanca que acciona un compañero queda girada hacia el lado en que la golpeó (la actualización guarda ese lado).
+- **Gaviota gigante:** su rugido al llamar a las gaviotas pequeñas se ve también en el PC que no la mueve.
+- Lo que cae al agua de la taberna ya no vuelve a salpicar en el otro PC (allí ese chapoteo fallaba con un error): cada
+  PC salpica con lo que cae en su propia agua.
 
 ## Sin publicar (0.58.0)
 

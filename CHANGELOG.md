@@ -26,6 +26,9 @@
   it went after that PC's own Hornet and grabbed everyone at once, even far apart.
 - The tavern dice tell the rest of the room about each round, like the pilgrim's dice.
 - A lever a partner pulls stays turned toward the side they hit it from (the update saves that side).
+- **Giant gull:** its roar when it calls the small gulls now also shows on the PC that does not run it.
+- Something falling into the tavern's water no longer splashes again on the other PC (that splash failed there with an
+  error): each PC splashes with whatever falls into its own water.
 
 ## Unreleased (0.58.0)
 

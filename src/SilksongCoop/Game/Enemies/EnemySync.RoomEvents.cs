@@ -38,7 +38,7 @@ internal sealed partial class EnemySync {
 
     /// <summary>Acciones que solo usan las peleas de jefe.</summary>
     private static readonly HashSet<string> BossControlActions = new(StringComparer.Ordinal) {
-        "DisplayBossTitle", "StartRoarEmitter"
+        "DisplayBossTitle", "StartRoarEmitter", "StartRoarEmitterV2"
     };
 
     /// <summary>Acciones de la FSM de un jefe que se repiten con su marioneta (por el nombre de su clase).</summary>
@@ -47,8 +47,10 @@ internal sealed partial class EnemySync {
     /// <c>ActivateGameObjectDelay</c> y <c>SetPositionToObject2D</c>: los efectos sueltos que el jefe coloca junto a él y
     /// enciende un instante después (la explosión de sal del Kelp de Sea of Sorrow, «Salt Bomb Blast», que su FSM suelta al
     /// empezar); en el PC que no lo mueve no salían.
+    /// <c>StartRoarEmitterV2</c>: el rugido de los jefes de Sea of Sorrow (la gaviota gigante al llamar a las pequeñas,
+    /// «Summon Roar»); con solo la primera versión, su onda no salía en el PC que no lo mueve.
     private static readonly string[] MirroredActions = {
-        "DisplayBossTitle", "StartRoarEmitter", "StopRoarEmitter", "ApplyMusicCue", "TransitionToAudioSnapshot",
+        "DisplayBossTitle", "StartRoarEmitter", "StartRoarEmitterV2", "StopRoarEmitter", "ApplyMusicCue", "TransitionToAudioSnapshot",
         "ActivateGameObject", "ActivateAllChildren", "AnimatorPlay", "Tk2dPlayAnimationChildren", "SetDarknessLevel",
         "ActivateGameObjectDelay", "SetPositionToObject2D"
     };
@@ -546,7 +548,7 @@ internal sealed partial class EnemySync {
                     }
 
                     if (type.Name.StartsWith("SendEventByName", StringComparison.Ordinal) &&
-                        AccessTools.Field(type, "sendEvent")?.GetValue(action) is FsmString sent &&
+                        ActionField(type, "sendEvent")?.GetValue(action) is FsmString sent &&
                         sent.Value != null && BossControlEvents.Contains(sent.Value)) {
                         return true;
                     }
@@ -567,6 +569,69 @@ internal sealed partial class EnemySync {
     private static bool IsLocalOnly(string name) =>
         name.Length == 0 || name == "FINISHED" || name.Contains("HERO") || name.Contains("HORNET") ||
         name.Contains("PARRY") || name.Contains("REMINDER");
+
+    /// <summary>
+    /// El campo de una acción por su nombre, buscado también en sus bases, o null. Sin el aviso de HarmonyX cuando no lo
+    /// tiene: <c>SendEventByNameUpwards</c> no tiene <c>sendEvent</c> y llenaba el registro de BepInEx en cada sala.
+    /// </summary>
+    private static System.Reflection.FieldInfo ActionField(Type type, string name) {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
+                                                     System.Reflection.BindingFlags.Public |
+                                                     System.Reflection.BindingFlags.NonPublic |
+                                                     System.Reflection.BindingFlags.DeclaredOnly;
+        for (var current = type; current != null && current != typeof(object); current = current.BaseType) {
+            var field = current.GetField(name, flags);
+            if (field != null) {
+                return field;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>El arranque del rugido de <c>StartRoarEmitterV2</c> (privado; con retraso lo llama su OnUpdate).</summary>
+    private static readonly System.Reflection.MethodInfo RoarV2Start =
+        AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.StartRoarEmitterV2), "StartRoar");
+
+    /// <summary>Por tipo de acción: su campo con el objeto que chocó y el del evento que manda (o null si no tiene).</summary>
+    private static readonly Dictionary<Type, (System.Reflection.FieldInfo Store, System.Reflection.FieldInfo Event)?> CatchFields =
+        new();
+
+    /// <summary>
+    /// Si el evento lo manda un choque o una zona que guarda lo que chocó (<c>storeCollider</c>), como el agua que salpica
+    /// cuando algo le cae: cada PC lo nota con su propia física, y en otro el estado leería un objeto que allí no chocó
+    /// (o ninguno, y la FSM falla).
+    /// </summary>
+    private static bool FromCaughtObject(Fsm fsm, string name) {
+        var actions = fsm.ActiveState?.Actions;
+        if (actions == null) {
+            return false;
+        }
+
+        foreach (var action in actions) {
+            if (action == null || !action.Enabled) {
+                continue;
+            }
+
+            var type = action.GetType();
+            if (!CatchFields.TryGetValue(type, out var fields)) {
+                var store = ActionField(type, "storeCollider");
+                var sent = ActionField(type, "sendEvent");
+                fields = store != null && store.FieldType == typeof(FsmGameObject) && sent != null &&
+                         sent.FieldType == typeof(FsmEvent)
+                    ? (store, sent)
+                    : null;
+                CatchFields[type] = fields;
+            }
+
+            if (fields is { } found && found.Event.GetValue(action) is FsmEvent sentEvent && sentEvent.Name == name &&
+                found.Store.GetValue(action) is FsmGameObject { UsesVariable: true }) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Si el evento saca a la FSM de su estado (una transición del estado actual o global).</summary>
     private static bool Moves(Fsm fsm, string name) {
@@ -633,7 +698,7 @@ internal sealed partial class EnemySync {
                 return;
             }
 
-            if (IsLocalOnly(name) || !Moves(__instance, name)) {
+            if (IsLocalOnly(name) || !Moves(__instance, name) || FromCaughtObject(__instance, name)) {
                 return;
             }
 
@@ -780,6 +845,10 @@ internal sealed partial class EnemySync {
                 action.OnExit();
             } else {
                 action.OnEnter();
+                if (action is HutongGames.PlayMaker.Actions.StartRoarEmitterV2 roar && roar.delay.Value >= 0.001f) {
+                    // Con retraso arranca en OnUpdate, que la FSM apagada de la marioneta no corre: se arranca ya
+                    RoarV2Start?.Invoke(roar, null);
+                }
             }
 
             RememberAudio(action, received.Kind, enemy.Id, received.FromState, received.Event, received.ActionIndex);
@@ -833,7 +902,7 @@ internal sealed partial class EnemySync {
             foreach (var action in state.Actions) {
                 var type = action?.GetType();
                 if (type != null && type.Name.StartsWith("SendEventByName", StringComparison.Ordinal) &&
-                    AccessTools.Field(type, "sendEvent")?.GetValue(action) is FsmString sent && sent.Value == name) {
+                    ActionField(type, "sendEvent")?.GetValue(action) is FsmString sent && sent.Value == name) {
                     return state.Name;
                 }
             }
@@ -907,7 +976,7 @@ internal sealed partial class EnemySync {
             }
 
             // Solo desde el mismo estado: si ya pasó (lo hizo aquí también) o va por otro lado, no se mueve
-            if (fsm.ActiveStateName != _readRoomEvent.FromState || !Moves(fsm.Fsm, name)) {
+            if (fsm.ActiveStateName != _readRoomEvent.FromState || !Moves(fsm.Fsm, name) || FromCaughtObject(fsm.Fsm, name)) {
                 return;
             }
 
@@ -924,7 +993,7 @@ internal sealed partial class EnemySync {
                 FollowNpcTrigger(name);
             }
         } catch (Exception e) {
-            Log.Error($"Repetir el evento de sala {name}", e);
+            Log.Error($"Repetir el evento de sala {name} (FSM {_readRoomEvent.FsmId:x8} en {_readRoomEvent.FromState})", e);
         } finally {
             _applyingRoomEvent = false;
         }

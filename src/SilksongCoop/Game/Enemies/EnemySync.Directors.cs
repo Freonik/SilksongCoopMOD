@@ -1196,7 +1196,7 @@ internal sealed partial class EnemySync {
         }
 
         foreach (var action in state.Actions) {
-            if (action != null && action.GetType().Name is "StartRoarEmitter" or "StopRoarEmitter") {
+            if (action != null && action.GetType().Name is "StartRoarEmitter" or "StartRoarEmitterV2" or "StopRoarEmitter") {
                 return true;
             }
         }
