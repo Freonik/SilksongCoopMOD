@@ -150,6 +150,8 @@ internal static class PatchAudit {
         "HutongGames.PlayMaker.Actions.SpawnRandomObjectsVelocity.OnEnter",
         "HutongGames.PlayMaker.Actions.StartRoarEmitter.OnEnter",
         "HutongGames.PlayMaker.Actions.StartRoarEmitter.OnExit",
+        "ActivateRandomChildrenTimer.OnEnable",
+        "ActivateRandomChildrenTimer.Enable",
         "HutongGames.PlayMaker.Actions.StartRoarEmitterV2.OnEnter",
         "HutongGames.PlayMaker.Actions.StartRoarEmitterV2.OnExit",
         "HutongGames.PlayMaker.Actions.StopRoarEmitter.OnEnter",

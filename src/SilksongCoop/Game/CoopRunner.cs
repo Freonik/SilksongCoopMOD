@@ -98,6 +98,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public CurveLoopSync CurveLoops { get; } = new();
     public LoopPhaseSync Loops { get; } = new();
     public AmbientParticlesSync AmbientParticles { get; } = new();
+    public RandomTimerSync RandomTimers { get; } = new();
     public SemiPersistentSync SemiPersistent { get; } = new();
     public QuestRewardSync QuestRewards { get; } = new();
     public FarLootSync FarLoot { get; } = new();
@@ -314,6 +315,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             RingSlideSync.Install(harmony);
             RingRideSync.Install(harmony);
             CurveLoopSync.Install(harmony);
+            RandomTimerSync.Install(harmony);
             LoopPhaseSync.Install(harmony);
             SemiPersistentSync.Install(harmony);
             QuestRewardSync.Install(harmony);
@@ -894,6 +896,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         CurveLoops.Detach();
         Loops.Detach();
         AmbientParticles.Detach();
+        RandomTimers.Detach();
         SemiPersistent.Detach();
         QuestRewards.Detach();
         FarLoot.Detach();
@@ -982,6 +985,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         CurveLoops.Attach(session);
         Loops.Attach(session);
         AmbientParticles.Attach(session);
+        RandomTimers.Attach(session);
         SemiPersistent.Attach(session);
         QuestRewards.Attach(session);
         FarLoot.Attach(session, World);
@@ -1503,6 +1507,9 @@ internal sealed class CoopRunner : MonoBehaviour {
             var probeAmbient = FrameCost.Now;
             AmbientParticles.Update(scene);
             FrameCost.Probe("AmbientParticles.Update", probeAmbient);
+            var probeRandomTimers = FrameCost.Now;
+            RandomTimers.Update(scene);
+            FrameCost.Probe("RandomTimers.Update", probeRandomTimers);
         } catch (Exception e) {
             Log.Error("Los aros con cadena", e);
         }

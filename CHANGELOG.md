@@ -29,6 +29,10 @@
 - **Giant gull:** its roar when it calls the small gulls now also shows on the PC that does not run it.
 - Something falling into the tavern's water no longer splashes again on the other PC (that splash failed there with an
   error): each PC splashes with whatever falls into its own water.
+- **Pirate assault on Bay_01:** the cannonballs that keep landing in the water around the dock now land in the same
+  place and at the same moment on every screen (each PC picked its own at random).
+- **Pirate captain:** walking up to him mid-fight no longer passes him to your PC as if you wanted to talk to him (his
+  end-of-fight conversations are inside him, switched off), which cut his attack short.
 
 ## Unreleased (0.58.0)
 

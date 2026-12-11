@@ -30,6 +30,10 @@
 - **Gaviota gigante:** su rugido al llamar a las gaviotas pequeñas se ve también en el PC que no la mueve.
 - Lo que cae al agua de la taberna ya no vuelve a salpicar en el otro PC (allí ese chapoteo fallaba con un error): cada
   PC salpica con lo que cae en su propia agua.
+- **Asalto pirata de Bay_01:** los cañonazos que caen al agua alrededor del muelle salen en el mismo sitio y a la vez en
+  todas las pantallas (cada PC elegía los suyos al azar).
+- **Capitán pirata:** acercarse a él en plena pelea ya no lo pasa a tu PC como si quisieras hablarle (lleva dentro sus
+  charlas del final, apagadas), lo que cortaba su ataque.
 
 ## Sin publicar (0.58.0)
 

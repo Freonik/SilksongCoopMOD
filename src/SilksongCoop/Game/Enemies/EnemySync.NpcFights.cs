@@ -39,9 +39,16 @@ internal sealed partial class EnemySync {
     /// <summary>En el dueño: su Hornet está hablando con la NPC (sin mando y al lado).</summary>
     private static bool TalkingHere(Enemy enemy) {
         var hero = HeroController.instance;
-        return hero != null && hero.controlReqlinquished && IsNpcFighter(enemy) &&
+        return hero != null && hero.controlReqlinquished && IsNpcFighter(enemy) && CanTalkNow(enemy) &&
                Vector2.Distance(hero.transform.position, enemy.Transform.position) < NpcTalkRange;
     }
+
+    /// <summary>
+    /// Si ahora se le puede hablar: alguna de sus charlas está encendida. El capitán pirata lleva dentro las del final
+    /// («Final Intro NPC», «Final Defeat NPC»), apagadas durante la pelea; contaban igual, y quien se le acercaba lo
+    /// reclamaba a mitad de un ataque, que se cortaba al cambiar de dueño.
+    /// </summary>
+    private static bool CanTalkNow(Enemy enemy) => enemy.Root != null && enemy.Root.GetComponentInChildren<NPCControlBase>(false) != null;
 
     /// <summary>En la marioneta: si la Hornet de aquí es la más cercana y está al lado, la reclama para poder hablarle.</summary>
     private void CheckNpcClaims(float now) {
@@ -57,7 +64,7 @@ internal sealed partial class EnemySync {
 
         foreach (var enemy in _enemies.Values) {
             if (!enemy.Puppet || enemy.Dead || enemy.Busy || enemy.Root == null || !enemy.Root.activeInHierarchy ||
-                !IsNpcFighter(enemy)) {
+                !IsNpcFighter(enemy) || !CanTalkNow(enemy)) {
                 continue;
             }
 
