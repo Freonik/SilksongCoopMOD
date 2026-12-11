@@ -272,6 +272,12 @@ internal sealed partial class EnemySync {
         /// <summary>Jefe: su FSM principal y sus estados de calma (null si no es jefe). Ver EnemySync.Bosses.</summary>
         public PlayMakerFSM MainFsm;
 
+        /// <summary>Las FSM de las NPC de charla que lleva dentro (ver EnemySync.RangeStarts); null si aún no se buscaron.</summary>
+        public PlayMakerFSM[] NpcFsms;
+
+        /// <summary>Desde cuándo hay solo compañeros en la zona de su NPC de intro (-1 = nadie). Ver EnemySync.RangeStarts.</summary>
+        public float RangeRemoteSince = -1f;
+
         /// <summary>
         /// Un jefe que muere por su propia FSM (sin <c>Die</c>, como el corazón del Rey de Coral): cada PC hace su final
         /// por su cuenta desde el mismo estado y nadie lo mueve ya.

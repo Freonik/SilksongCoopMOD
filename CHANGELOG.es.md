@@ -36,6 +36,10 @@
   charlas del final, apagadas), lo que cortaba su ataque.
 - **Final del asalto pirata:** cuando un jugador habla con el capitán vencido, en las otras pantallas también se levanta,
   salta lejos y la batalla termina. Antes se quedaba de rodillas para siempre en las demás y la sala seguía en pelea.
+- **Pelea final contra el capitán pirata:** su charla de inicio espera a que lleguen todos, como las demás peleas de
+  jefe. Antes empezaba con un jugador todavía abajo en el submarino, y el mar que sube con la pelea lo dejaba bajo el
+  agua y con la pantalla a oscuras. La charla sale en la pantalla de quien llegó, aunque el capitán lo moviera el otro
+  PC, y el turno de ataque ya no se lo lleva a mitad de la charla (antes salía dos veces).
 
 ## Sin publicar (0.58.0)
 

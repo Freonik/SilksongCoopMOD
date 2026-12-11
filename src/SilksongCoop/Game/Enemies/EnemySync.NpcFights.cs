@@ -50,6 +50,77 @@ internal sealed partial class EnemySync {
     /// </summary>
     private static bool CanTalkNow(Enemy enemy) => enemy.Root != null && enemy.Root.GetComponentInChildren<NPCControlBase>(false) != null;
 
+    /// <summary>
+    /// En el dueño: una NPC de charla que el jefe lleva dentro está a mitad de su diálogo (la intro del capitán pirata en
+    /// Bay_Treasure_Island: «Final Intro NPC» habla mientras su FSM principal sigue en «Final Idle», que es calma). El turno de
+    /// ataque se lo llevaba a mitad de la charla: la FSM de la NPC seguía en el otro PC desde «Convo» y abría la charla
+    /// también allí, y en este se quedaba sin terminar. Cuenta el estado con una acción de diálogo o que espera el fin de
+    /// una línea o de la charla, y el que lleva directo a uno así.
+    /// </summary>
+    private static bool NpcInDialogue(Enemy enemy) {
+        if (enemy.Root == null) {
+            return false;
+        }
+
+        enemy.NpcFsms ??= NpcFsmsOf(enemy);
+        foreach (var npc in enemy.NpcFsms) {
+            if (npc == null || !npc.enabled || !npc.gameObject.activeInHierarchy) {
+                continue;
+            }
+
+            var state = npc.Fsm?.ActiveState;
+            if (state == null) {
+                continue;
+            }
+
+            if (IsDialogueState(state)) {
+                return true;
+            }
+
+            // El paso justo antes de la charla (la NPC acaba de atrapar a Hornet y la coloca). Solo el paso que sigue solo
+            // (FINISHED): la espera con INTERACT también lleva a una charla, y no por eso está hablando
+            foreach (var transition in state.Transitions) {
+                var next = transition?.EventName == "FINISHED" ? npc.Fsm.GetState(transition.ToState) : null;
+                if (next != null && IsDialogueState(next)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static readonly System.Collections.Generic.Dictionary<HutongGames.PlayMaker.FsmState, bool> DialogueStates = new();
+
+    private static bool IsDialogueState(HutongGames.PlayMaker.FsmState state) {
+        if (DialogueStates.TryGetValue(state, out var known)) {
+            return known;
+        }
+
+        var dialogue = false;
+        foreach (var transition in state.Transitions) {
+            var name = transition?.EventName;
+            if (name == "CONVO_END" || name == "LINE_END") {
+                dialogue = true;
+            }
+        }
+
+        foreach (var action in state.Actions) {
+            var type = action?.GetType().Name;
+            if (type != null && (type.StartsWith("RunDialogue", System.StringComparison.Ordinal) ||
+                                 type.StartsWith("EndDialogue", System.StringComparison.Ordinal))) {
+                dialogue = true;
+            }
+        }
+
+        if (DialogueStates.Count > 4096) {
+            DialogueStates.Clear();
+        }
+
+        DialogueStates[state] = dialogue;
+        return dialogue;
+    }
+
     /// <summary>En la marioneta: si la Hornet de aquí es la más cercana y está al lado, la reclama para poder hablarle.</summary>
     private void CheckNpcClaims(float now) {
         if (now < _nextNpcClaim) {

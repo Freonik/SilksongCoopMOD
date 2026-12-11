@@ -226,7 +226,7 @@ internal sealed partial class EnemySync {
         }
 
         // Una NPC con la que habla la Hornet de aquí tampoco (su charla corre en este PC)
-        if (TalkingHere(enemy)) {
+        if (TalkingHere(enemy) || NpcInDialogue(enemy)) {
             return true;
         }
 

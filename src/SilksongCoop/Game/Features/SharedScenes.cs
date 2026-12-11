@@ -428,7 +428,7 @@ internal sealed class SharedScenes {
             AddKnownStarts(fsm);
             var health = fsm.GetComponentInParent<HealthManager>(true);
             // En un enemigo solo cuenta si la FSM es de jefe (título, arena o rejas) o el coop ya lo tiene por jefe
-            var bossFsm = health == null || LooksLikeBoss(fsm.Fsm) || EnemySync.IsBoss(health);
+            var bossFsm = health == null || LooksLikeBoss(fsm.Fsm) || EnemySync.IsBoss(health) || HolderLooksLikeBoss(health);
 
             // Una FSM que espera la aguja (memorias del hilo): la entrada no sale del estado de la zona sino de uno
             // posterior («Burst? Hold.» -TRUE-> «Deep Memory Enter»), mientras Hornet sigue tocando dentro de la zona
@@ -661,8 +661,11 @@ internal sealed class SharedScenes {
     /// <summary>
     /// Si el aviso de la zona despierta a un jefe: el evento es de despertar (WAKE, BATTLE START…) o el estado al que
     /// lleva (o el que le sigue sin esperar nada) enseña el título de un jefe o le manda uno de esos eventos a otro.
+    /// También tras una charla corta: la intro del capitán pirata (Bay_Treasure_Island, «Final Intro NPC») atrapa a Hornet,
+    /// le habla (LINE_END, CONVO_END) y solo entonces manda BATTLE START. Sin verla, empezaba con el compañero abajo en el
+    /// submarino, y el mar que sube con la pelea lo dejaba bajo el agua y con la pantalla a oscuras.
     /// </summary>
-    private static bool StartsBoss(Fsm fsm, FsmTransition transition, int depth) {
+    private static bool StartsBoss(Fsm fsm, FsmTransition transition, int depth, int talk = 0) {
         if (depth == 0 && BossEvents.Contains(transition.EventName)) {
             return true;
         }
@@ -685,12 +688,35 @@ internal sealed class SharedScenes {
             }
         }
 
-        if (depth >= 2 || state.Transitions == null) {
+        if (state.Transitions == null) {
             return false;
         }
 
         foreach (var next in state.Transitions) {
-            if (next?.EventName == "FINISHED" && StartsBoss(fsm, next, depth + 1)) {
+            var name = next?.EventName;
+            if (name == "FINISHED" && depth < 2 && StartsBoss(fsm, next, depth + 1, talk) ||
+                (name == "LINE_END" || name == "CONVO_END") && talk < MaxTalkSteps && StartsBoss(fsm, next, depth, talk + 1)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Cuántos pasos de charla (fin de línea o de charla) se siguen buscando el arranque de un jefe.</summary>
+    private const int MaxTalkSteps = 4;
+
+    /// <summary>
+    /// Si el enemigo que lleva esa FSM tiene en su propio objeto una de jefe. La NPC de intro del capitán pirata va dentro de
+    /// él: si la sala se revisaba antes de que el coop lo tuviera por jefe (pasaba en un PC sí y en otro no), no contaba.
+    /// </summary>
+    private static bool HolderLooksLikeBoss(HealthManager health) {
+        if (health == null) {
+            return false;
+        }
+
+        foreach (var own in health.GetComponents<PlayMakerFSM>()) {
+            if (own != null && own.Fsm != null && LooksLikeBoss(own.Fsm)) {
                 return true;
             }
         }
