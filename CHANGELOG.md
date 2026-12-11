@@ -39,6 +39,20 @@
   Before, it started with a player still down at the submarine, and the sea that rises with the fight left them
   underwater with a dark screen. The conversation shows on the screen of whoever walked up, even if the other PC was
   running the captain, and the attack turn no longer takes him away mid-conversation (it used to show twice).
+- **Everyone gets their own upgraded Seafarer crest.** Binding it after the final fight only counted for one player: the
+  quest was marked done for everyone and the other player could no longer get it. Now it belongs to each character.
+- **The captain's island is the same for both players.** Its state depends on the character: sunk for whoever already
+  has the crest, stormy for whoever doesn't. Before, each player saw a different island in the same room: one fell into
+  the sea where the other had ground, and after both went down each respawned somewhere else. While you are together,
+  the island stays stormy until everyone has the crest.
+- **Final fight against the captain:** it starts even when the captain is run by the PC that didn't have him when the
+  room loaded, and the intro wall is removed on every screen (before, one player couldn't go right). The intro no longer
+  starts a second time on the PC that isn't running the captain.
+- An enemy that the PC running it doesn't have in its room (another room state) moves to a player who does; before, it
+  was hidden on every screen.
+- No more "Waiting for … for the scene" caused by Hornet's own animations.
+- The panel no longer shows "resting at a bench" for a partner who is talking to someone or swimming: it now only shows
+  when they are really sitting on a bench.
 
 ## Unreleased (0.58.0)
 

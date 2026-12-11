@@ -931,7 +931,30 @@ internal static class EnemyFrame {
         /// es el enemigo, <see cref="RoomEvent.Event"/> el nombre de su FSM y <see cref="RoomEvent.FromState"/>, la
         /// variable (sí/no) que pasa a verdadero.
         /// </summary>
-        Flag = 11
+        Flag = 11,
+
+        /// <summary>
+        /// Este PC tiene al enemigo en su sala y su dueño no (otro estado de la sala: la isla del pirata hundida para quien
+        /// ya ganó): el reparto no se lo da a ese dueño mientras otro sí lo tenga (EnemySync.Absence).
+        /// <see cref="RoomEvent.FsmId"/> es el enemigo, <see cref="RoomEvent.FromState"/> el número del dueño y
+        /// <see cref="RoomEvent.Event"/>, «1».
+        /// </summary>
+        Absent = 12
+    }
+
+    /// <summary>Un número de jugador escrito con cifras (de 1 a 5 cifras).</summary>
+    private static bool IsPlayerNumber(string text) {
+        if (text.Length is 0 or > 5) {
+            return false;
+        }
+
+        foreach (var c in text) {
+            if (c is < '0' or > '9') {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Acciones como mucho en un estado de FSM (los del juego tienen unas decenas).</summary>
@@ -990,7 +1013,7 @@ internal static class EnemyFrame {
             FsmId = reader.ReadUInt();
             FromState = reader.ReadName(MaxNameBytes);
             Event = reader.ReadName(MaxNameBytes);
-            if (kind > (byte) RoomEventKind.Flag || Event.Length == 0) {
+            if (kind > (byte) RoomEventKind.Absent || Event.Length == 0) {
                 return false;
             }
 
@@ -1011,6 +1034,11 @@ internal static class EnemyFrame {
 
             if (action && (FromState.Length == 0 || ActionIndex >= MaxStateActions) ||
                 Kind == RoomEventKind.SharedFinal && ActionIndex > 2) {
+                return false;
+            }
+
+            // El aviso de que el dueño no lo tiene: «1» y el número del dueño
+            if (Kind == RoomEventKind.Absent && (Event != "1" || !IsPlayerNumber(FromState))) {
                 return false;
             }
 

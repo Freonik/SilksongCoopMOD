@@ -783,6 +783,7 @@ internal sealed partial class EnemySync {
             EnemyFrame.RoomEventKind.Claim => $"reclamo del enemigo {fsmId:x8} desde {fromState}",
             EnemyFrame.RoomEventKind.SceneState => $"escena que lleva este PC, estado {fromState}",
             EnemyFrame.RoomEventKind.Flag => $"marca {fromState} del enemigo {fsmId:x8}",
+            EnemyFrame.RoomEventKind.Absent => $"el enemigo {fsmId:x8} está aquí y en la sala de {fromState}, que lo mueve, no",
             _ => $"FSM {fsmId:x8} en {fromState}"
         };
         Log.Info($"Evento de sala {name} ({what}): se avisa a la sala");
@@ -953,6 +954,11 @@ internal sealed partial class EnemySync {
 
             if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.Flag) {
                 ApplyFlag(from, _readRoomEvent);
+                return;
+            }
+
+            if (_readRoomEvent.Kind == EnemyFrame.RoomEventKind.Absent) {
+                ApplyAbsent(from, _readRoomEvent);
                 return;
             }
 

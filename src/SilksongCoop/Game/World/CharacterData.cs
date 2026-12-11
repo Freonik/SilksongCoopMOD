@@ -769,7 +769,7 @@ internal static class CharacterData {
         // tiene terminadas si ya recibió su habilidad
         if (playerJson[IndividualQuests.Field] is JObject quests) {
             IndividualQuests.Put(quests, character[QuestsProperty] is JArray own
-                ? IndividualQuests.Clean(own)
+                ? IndividualQuests.WithMissing(IndividualQuests.Clean(own), quests, playerJson)
                 : IndividualQuests.FromAbilities(playerJson));
         }
     }

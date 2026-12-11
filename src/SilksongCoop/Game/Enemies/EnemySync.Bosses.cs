@@ -195,7 +195,8 @@ internal sealed partial class EnemySync {
         ushort next = 0;
         ushort first = 0;
         foreach (var candidate in _candidates) {
-            if (candidate.Key == enemy.Controller || Vector2.Distance(at, candidate.Value) > BossTurnRange) {
+            if (candidate.Key == enemy.Controller || Vector2.Distance(at, candidate.Value) > BossTurnRange ||
+                AbsentFor(enemy, candidate.Key, now)) {
                 continue;
             }
 

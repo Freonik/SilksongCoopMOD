@@ -434,10 +434,19 @@ public static partial class Program {
                    read.FromState == "Control" && read.Event == "CHALLENGE" && read.Text.Length == 0, $"{kind} no llegó igual");
         }
 
+        // El dueño no tiene al enemigo en su sala: enemigo, número del dueño y «1»
+        sent = new EnemyFrame.RoomEvent { SceneHash = 77, Kind = EnemyFrame.RoomEventKind.Absent, FsmId = 0x66, FromState = "2", Event = "1" };
+        writer = NewReviveWriter(buffer);
+        sent.Write(writer);
+        Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.Absent &&
+               read.FsmId == 0x66 && read.FromState == "2" && read.Event == "1", "el aviso de ausencia no llegó igual");
+
         // Sin evento, tipo desconocido, registro con FSM, FSM sin huella, acción sin estado o fuera de rango
         foreach (var bad in new[] {
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Fsm, FsmId = 1 },
-                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Flag + 1, FromState = "S", FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Absent + 1, FromState = "S", FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Absent, FromState = "2", FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Absent, FromState = "S", FsmId = 1, Event = "1" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.ToOwner, FsmId = 0, FromState = "S", Event = "X" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Action, FsmId = 1, Event = "X" },
                      new EnemyFrame.RoomEvent {

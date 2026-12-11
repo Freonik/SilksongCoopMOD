@@ -100,6 +100,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public AmbientParticlesSync AmbientParticles { get; } = new();
     public RandomTimerSync RandomTimers { get; } = new();
     public TalkOutroSync TalkOutros { get; } = new();
+    public SharedRoomStates RoomStates { get; } = new();
     public SemiPersistentSync SemiPersistent { get; } = new();
     public QuestRewardSync QuestRewards { get; } = new();
     public FarLootSync FarLoot { get; } = new();
@@ -229,6 +230,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             LavaSync.Install(harmony);
         } catch (Exception e) {
             Log.Error("Una sola lava (las caídas de los compañeros no pararán la lava)", e);
+        }
+
+        try {
+            SharedRoomStates.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("Estado de sala compartido (cada PC verá la sala según su personaje)", e);
         }
 
         try {
@@ -899,6 +906,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         AmbientParticles.Detach();
         RandomTimers.Detach();
         TalkOutros.Detach();
+        RoomStates.Detach();
         SemiPersistent.Detach();
         QuestRewards.Detach();
         FarLoot.Detach();
@@ -989,6 +997,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         AmbientParticles.Attach(session);
         RandomTimers.Attach(session);
         TalkOutros.Attach(session);
+        RoomStates.Attach(session);
         SemiPersistent.Attach(session);
         QuestRewards.Attach(session);
         FarLoot.Attach(session, World);
@@ -1516,6 +1525,9 @@ internal sealed class CoopRunner : MonoBehaviour {
             var probeTalkOutros = FrameCost.Now;
             TalkOutros.Update(scene);
             FrameCost.Probe("TalkOutros.Update", probeTalkOutros);
+            var probeRoomStates = FrameCost.Now;
+            RoomStates.Update(scene);
+            FrameCost.Probe("RoomStates.Update", probeRoomStates);
         } catch (Exception e) {
             Log.Error("Los aros con cadena", e);
         }

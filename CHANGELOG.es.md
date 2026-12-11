@@ -40,6 +40,20 @@
   jefe. Antes empezaba con un jugador todavía abajo en el submarino, y el mar que sube con la pelea lo dejaba bajo el
   agua y con la pantalla a oscuras. La charla sale en la pantalla de quien llegó, aunque el capitán lo moviera el otro
   PC, y el turno de ataque ya no se lo lleva a mitad de la charla (antes salía dos veces).
+- **Cada uno consigue su blasón del marinero mejorado.** Enlazarlo tras la pelea final era de un solo jugador: la misión
+  quedaba terminada para todos y el otro ya no podía conseguirlo. Ahora es de cada personaje.
+- **La isla del capitán es la misma para los dos.** Su estado depende del personaje: hundida para quien ya tiene el
+  blasón y con tormenta para quien no. Antes cada jugador veía una isla distinta en la misma sala: uno caía al mar donde
+  el otro tenía suelo y, tras caer los dos, cada uno reaparecía en un sitio. Mientras estén juntos, la isla sigue en
+  tormenta hasta que todos tengan el blasón.
+- **Pelea final contra el capitán:** empieza aunque el capitán lo mueva el PC que no lo tenía al cargar la sala, y el muro
+  de la intro se quita en todas las pantallas (antes uno no podía pasar a la derecha). La intro ya no empieza otra vez en
+  el PC que no mueve al capitán.
+- Un enemigo que el PC que lo mueve no tiene en su sala (otro estado de la sala) pasa a quien sí lo tiene; antes se
+  escondía en todas las pantallas.
+- Ya no sale «Waiting for … for the scene» por animaciones de la propia Hornet.
+- El panel ya no muestra «en un banco» a un compañero que habla con alguien o que nada: ahora solo sale si de verdad
+  está sentado en un banco.
 
 ## Sin publicar (0.58.0)
 

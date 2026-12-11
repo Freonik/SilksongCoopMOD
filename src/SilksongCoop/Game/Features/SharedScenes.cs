@@ -561,6 +561,13 @@ internal sealed class SharedScenes {
 
     /// <summary>Si la FSM es de una escena que cada uno vive por su cuenta (<see cref="SkippedNames"/>).</summary>
     internal static bool SkippedByName(PlayMakerFSM fsm) {
+        // Las FSM de la propia Hornet nunca son escenas de la sala. Con el juego 1.1 varias parecían una («Mantle Facing»,
+        // la de agarrarse a un borde, o «Roar and Wound States»): esperan una zona de C# y pasan a un estado que quita el
+        // mando. Retenerlas dejaba a la Hornet de ese PC a medio movimiento, con «Esperando a X para la escena»
+        if (fsm.GetComponentInParent<HeroController>(true) != null) {
+            return true;
+        }
+
         var names = (fsm.FsmName + " " + fsm.gameObject.name + " " + (fsm.transform.parent != null ? fsm.transform.parent.name : ""))
             .ToLowerInvariant();
         return SkippedNames.Any(names.Contains);

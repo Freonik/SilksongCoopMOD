@@ -165,6 +165,12 @@ internal sealed partial class EnemySync {
         /// <summary>Escondido aquí porque en el dueño no se ve (ver MatchOwnerPresence).</summary>
         public bool HiddenByOwner;
 
+        /// <summary>Cuándo se avisó por última vez de que aquí está y en el dueño no (ver EnemySync.Absence).</summary>
+        public float AbsentSentAt = -100f;
+
+        /// <summary>En el dueño de la sala: hasta cuándo vale que la sala del PC de cada jugador no lo tiene.</summary>
+        public Dictionary<ushort, float> AbsentAt;
+
         /// <summary>Color del sprite (RGBA) y Z al registrarlo; si su FSM los cambió alguna vez, viajan en su estado.</summary>
         public uint InitialColor;
 
@@ -517,6 +523,8 @@ internal sealed partial class EnemySync {
         _layoutResends.Clear();
         _savedHandovers.Clear();
         _enemies.Clear();
+        _pausedNpcFsms.Clear();
+        _npcEventsLogged.Clear();
         _byHealth.Clear();
         _pendingControl.Clear();
         _pendingDead.Clear();
@@ -610,6 +618,8 @@ internal sealed partial class EnemySync {
         }
 
         var step = FrameCost.Now;
+        UpdateAbsence(now);
+        step = FrameCost.Step("Enemies.UpdateAbsence", step);
         UpdateTakeovers(now);
         step = FrameCost.Step("Enemies.UpdateTakeovers", step);
         RefreshAlerts();
@@ -1090,6 +1100,14 @@ internal sealed partial class EnemySync {
                     enemy.PausedPosition = enemy.Transform.position;
                 }
             }
+
+            // Se apaga sin haber empezado: su estado inicial no llegaría a guardar con qué objetos trabaja
+            // (EnemySync.StartGetters); se buscan ya, como al cargar la sala en el PC del dueño
+            if (!fsm.Fsm.Started) {
+                RunStartGetters(enemy, fsm);
+            }
+
+            NotePausedNpcFsm(fsm);
 
             fsm.Fsm.RestartOnEnable = false;
             fsm.enabled = false;
@@ -2462,7 +2480,10 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            var target = enemy.Alive && enemy.Root.activeInHierarchy ? Pick(enemy, now) : enemy.Controller;
+            // Escondido aquí porque su dueño no lo tiene en su sala: también se reparte, para que lo mueva quien sí
+            var target = enemy.Alive && (enemy.Root.activeInHierarchy || AbsentFor(enemy, enemy.Controller, now))
+                ? Pick(enemy, now)
+                : enemy.Controller;
             enemy.Planned = target != 0 ? target : _session.LocalId;
         }
 
@@ -2536,7 +2557,13 @@ internal sealed partial class EnemySync {
         var bestDistance = float.MaxValue;
         var currentDistance = float.MaxValue;
         var walks = Walks(enemy);
+        var someoneHasIt = SomeoneHasIt(enemy, now);
         foreach (var candidate in _candidates) {
+            if (someoneHasIt && AbsentFor(enemy, candidate.Key, now)) {
+                // En su sala no está (otro estado de la sala, como la isla hundida de quien ya ganó): que lo mueva quien lo tiene
+                continue;
+            }
+
             var offset = candidate.Value - at;
             if (walks) {
                 offset.y *= GroundHeightWeight;

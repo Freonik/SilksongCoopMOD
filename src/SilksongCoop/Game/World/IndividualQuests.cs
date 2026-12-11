@@ -26,7 +26,11 @@ internal static class IndividualQuests {
 
     /// <summary>Misión → habilidad (campo de PlayerData) que da su NPC al entregarla.</summary>
     public static readonly IReadOnlyDictionary<string, string> Abilities = new Dictionary<string, string>(StringComparer.Ordinal) {
-        ["Brolly Get"] = "hasBrolly"
+        ["Brolly Get"] = "hasBrolly",
+        // El capitán pirata vencido en Bay_Treasure_Island hace de santuario: quien lo enlaza mejora su blasón del Marinero
+        // (upgradedSeafarerCrest) y el santuario termina esta misión. Con la misión del grupo, la isla salía hundida
+        // («Scene States/Sink») para todos y el capitán ya no estaba para el que no lo había enlazado: sin blasón
+        ["Bay Final Treasure Final"] = "upgradedSeafarerCrest"
     };
 
     private static readonly string[] BoolData = { "HasBeenSeen", "IsAccepted", "IsCompleted", "WasEverCompleted" };
@@ -120,6 +124,56 @@ internal static class IndividualQuests {
         }
 
         return entries;
+    }
+
+    /// <summary>
+    /// Un personaje guardado con su lista antes de que una misión pasara a ser de cada jugador (la del capitán pirata,
+    /// 11/12) no la tiene en su lista: se toma la del mundo, terminada si el personaje ya recibió lo que da y, si no, como
+    /// mucho aceptada (la terminó un compañero).
+    /// </summary>
+    public static JArray WithMissing(JArray own, JToken worldQuests, JObject playerJson) {
+        var have = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in own) {
+            if (NameOf(entry) is { } name) {
+                have.Add(name);
+            }
+        }
+
+        foreach (var pair in Abilities) {
+            if (have.Contains(pair.Key)) {
+                continue;
+            }
+
+            var gotIt = playerJson?[pair.Value]?.Type == JTokenType.Boolean && (bool) playerJson[pair.Value];
+            JToken fromWorld = null;
+            if (worldQuests?["savedData"] is JArray list) {
+                foreach (var entry in list) {
+                    if (NameOf(entry) == pair.Key) {
+                        fromWorld = entry;
+                    }
+                }
+            }
+
+            if (Clean(fromWorld != null ? new JArray(fromWorld.DeepClone()) : null) is { Count: 1 } cleaned) {
+                // Lo que dice el mundo es de quien lo guardó: manda lo que recibió este personaje
+                var data = (JObject) cleaned[0]["Data"];
+                if (gotIt) {
+                    data["HasBeenSeen"] = true;
+                    data["IsAccepted"] = true;
+                    data["IsCompleted"] = true;
+                    data["WasEverCompleted"] = true;
+                } else if ((bool) data["IsCompleted"]) {
+                    data["IsCompleted"] = false;
+                    data["IsAccepted"] = true;
+                }
+
+                own.Add(cleaned[0]);
+            } else if (gotIt) {
+                own.Add(Completed(pair.Key));
+            }
+        }
+
+        return own;
     }
 
     private static JObject Completed(string name) => new() {

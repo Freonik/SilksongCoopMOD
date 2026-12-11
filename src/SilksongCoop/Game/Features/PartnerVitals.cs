@@ -61,6 +61,32 @@ internal sealed class PartnerVitals {
     private float _nextCheck;
     private float _nextResend;
     private bool _hasSent;
+    private static float _nextBenchLook;
+    private static bool _onBench;
+
+    private static readonly HarmonyLib.AccessTools.FieldRef<RestBenchHelper, bool> HeroOnBench =
+        HarmonyLib.AccessTools.FieldRefAccess<RestBenchHelper, bool>("heroOnBench");
+
+    /// <summary>
+    /// Si algún banco de la sala tiene a la heroína sentada. Solo se busca cuando atBench y la falta de mando lo
+    /// sugieren, y como mucho una vez por segundo.
+    /// </summary>
+    private static bool SittingOnBench() {
+        if (Time.unscaledTime < _nextBenchLook) {
+            return _onBench;
+        }
+
+        _nextBenchLook = Time.unscaledTime + 1f;
+        _onBench = false;
+        foreach (var bench in Object.FindObjectsByType<RestBenchHelper>(FindObjectsSortMode.None)) {
+            if (bench != null && HeroOnBench(bench)) {
+                _onBench = true;
+                break;
+            }
+        }
+
+        return _onBench;
+    }
 
     static PartnerVitals() {
         MessageRoutes.Register(Message, Route.Everyone, reliable: true);
@@ -160,8 +186,9 @@ internal sealed class PartnerVitals {
         }
 
         // atBench solo no basta: el juego lo deja puesto al salir del banco sin levantarse (la secuencia de la maldición,
-        // un viaje) y los demás veían «en un banco» mientras peleaba. Sentada de verdad es atBench y sin mando
-        if (pd.atBench && hero != null && hero.controlReqlinquished) {
+        // un viaje, cargar la partida) y los demás veían «en un banco» mientras peleaba o hablaba (una charla también
+        // quita el mando). Sentada de verdad es atBench, sin mando y con un banco de la sala que la tiene sentada
+        if (pd.atBench && hero != null && hero.controlReqlinquished && SittingOnBench()) {
             flags |= FlagAtBench;
         }
 
