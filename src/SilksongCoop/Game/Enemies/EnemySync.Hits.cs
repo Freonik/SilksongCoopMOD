@@ -335,6 +335,7 @@ internal sealed partial class EnemySync {
             Magnitude = Mathf.Clamp(hit.MagnitudeMultiplier, 0f, 100f),
             StunDamage = Mathf.Clamp(hit.StunDamage, 0f, EnemyFrame.MaxDamage),
             IgnoreInvulnerable = hit.IgnoreInvulnerable,
+            IgnoreBlock = hit.IgnoreBlock,
             NonLethal = hit.NonLethal
         };
         frame.Write(_session.Begin(HitMessage));
@@ -524,6 +525,7 @@ internal sealed partial class EnemySync {
         target.Magnitude = source.Magnitude;
         target.StunDamage = source.StunDamage;
         target.IgnoreInvulnerable = source.IgnoreInvulnerable;
+        target.IgnoreBlock = source.IgnoreBlock;
         target.NonLethal = source.NonLethal;
         target.Blocked = source.Blocked;
         target.Kind = source.Kind;
@@ -567,6 +569,7 @@ internal sealed partial class EnemySync {
             Multiplier = 1f,
             StunDamage = _readHit.StunDamage,
             IgnoreInvulnerable = _readHit.IgnoreInvulnerable,
+            IgnoreBlock = _readHit.IgnoreBlock,
             NonLethal = _readHit.NonLethal,
             IsFirstHit = true
         };

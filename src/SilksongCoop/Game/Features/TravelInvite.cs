@@ -11,7 +11,7 @@ using UnityEngine;
 namespace SilksongCoop.Game.Features;
 
 /// <summary>
-/// Viajar juntos en campana o en tubo, siempre aceptándolo (el anfitrión puede apagarlo con «Viajar juntos»: cada uno viaja solo). Quien llama a la bestia o al tubo elige el destino; a los que
+/// Viajar juntos en campana, en tubo o en el submarino de Sea of Sorrow, siempre aceptándolo (el anfitrión puede apagarlo con «Viajar juntos»: cada uno viaja solo). Quien llama a la bestia o al tubo elige el destino; a los que
 /// están en su sala les sale un aviso y, en la pausa («Compañeros»), su botón pasa a «Viajar también»: si lo pulsan, van
 /// al mismo destino y llegan por la misma puerta que el juego (<c>door_fastTravelExit</c> o <c>door_tubeEnter</c>). Los de
 /// otra sala solo reciben un aviso. Nunca se viaja sin aceptarlo.
@@ -38,6 +38,12 @@ internal sealed class TravelInvite {
 
     /// <summary>Quien habló se queda: en la sala, la caravana se va sin nadie.</summary>
     private const byte CaravanLeave = 3;
+
+    /// <summary>
+    /// El submarino de Sea of Sorrow (1.1.33339): se elige el destino en su mapa, dentro de Bay_Submersible, y el juego
+    /// llega por <c>door_fastTravelExit</c>, como la campana (<c>FastTravelCutscene</c>).
+    /// </summary>
+    private const byte Sub = 4;
 
     private const string BellGate = "door_fastTravelExit";
     private const string TubeGate = "door_tubeEnter";
@@ -89,6 +95,12 @@ internal sealed class TravelInvite {
 
         harmony.Patch(bell, postfix: new HarmonyMethod(typeof(TravelInvite), nameof(BellConfirmed)));
         harmony.Patch(tube, postfix: new HarmonyMethod(typeof(TravelInvite), nameof(TubeConfirmed)));
+        var sub = AccessTools.Method(typeof(FastTravelMapBase<BaySubTravelLocations>), "ConfirmLocation");
+        if (sub != null) {
+            harmony.Patch(sub, postfix: new HarmonyMethod(typeof(TravelInvite), nameof(SubConfirmed)));
+        } else {
+            Log.Warn("Viajar juntos: no se encontró ConfirmLocation del mapa del submarino; ese viaje no invitará");
+        }
     }
 
     public void Attach(GameSession session) {
@@ -136,6 +148,16 @@ internal sealed class TravelInvite {
             }
         } catch (Exception e) {
             Log.Warn($"Viajar juntos: no se pudo avisar del viaje en tubo ({e.GetType().Name}: {e.Message})");
+        }
+    }
+
+    private static void SubConfirmed(FastTravelMapBase<BaySubTravelLocations> __instance, BaySubTravelLocations location) {
+        try {
+            if (location != BaySubTravelLocations.None && location != __instance.AutoSelectLocation) {
+                _instance?.LocalDeparted(Sub, FastTravelScenes.GetSceneName(location), LabelOf(__instance, location));
+            }
+        } catch (Exception e) {
+            Log.Warn($"Viajar juntos: no se pudo avisar del viaje en submarino ({e.GetType().Name}: {e.Message})");
         }
     }
 
@@ -276,7 +298,7 @@ internal sealed class TravelInvite {
             "{0} is travelling to {1}. To go too: pause → Partners → \"Travel too\"", traveler.Name, place), 8f);
     }
 
-    /// <summary>Solo las salas a las que lleva de verdad la campana o el tubo (o el viaje de la caravana).</summary>
+    /// <summary>Solo las salas a las que lleva de verdad la campana, el tubo o el submarino (o el viaje de la caravana).</summary>
     private static bool IsDestination(byte kind, string scene) {
         if (string.IsNullOrEmpty(scene)) {
             return false;
@@ -296,6 +318,12 @@ internal sealed class TravelInvite {
             } else if (kind == Tube) {
                 foreach (TubeTravelLocations location in Enum.GetValues(typeof(TubeTravelLocations))) {
                     if (location != TubeTravelLocations.None && FastTravelScenes.GetSceneName(location) == scene) {
+                        return true;
+                    }
+                }
+            } else if (kind == Sub) {
+                foreach (BaySubTravelLocations location in Enum.GetValues(typeof(BaySubTravelLocations))) {
+                    if (location != BaySubTravelLocations.None && FastTravelScenes.GetSceneName(location) == scene) {
                         return true;
                     }
                 }
@@ -389,7 +417,7 @@ internal sealed class TravelInvite {
             gm.SaveLevelState();
             gm.BeginSceneTransition(new GameManager.SceneLoadInfo {
                 SceneName = scene,
-                EntryGateName = kind == Bell ? BellGate : kind == Tube ? TubeGate : string.Empty,
+                EntryGateName = kind is Bell or Sub ? BellGate : kind == Tube ? TubeGate : string.Empty,
                 EntryDelay = 0f,
                 Visualization = GameManager.SceneLoadVisualizations.Default,
                 PreventCameraFadeOut = true,
@@ -412,6 +440,7 @@ internal sealed class TravelInvite {
     private static string KindText(byte kind) => kind switch {
         Bell => "viaja en campana",
         Tube => "viaja en tubo",
+        Sub => "viaja en submarino",
         CaravanTravel => "se va con la caravana",
         _ => "despide a la caravana"
     };

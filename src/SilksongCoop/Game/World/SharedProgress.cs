@@ -94,7 +94,11 @@ internal sealed partial class SharedProgress {
         "CorrectMazeDoorsEntered", "IncorrectMazeDoorsEntered", "MazeEntranceDoor", "MazeEntranceInitialDoor",
         "MazeEntranceInitialScene", "MazeEntranceScene", "PreviousMazeDoor", "PreviousMazeScene", "PreviousMazeTargetDoor",
         // Hacia dónde pasea un personaje: cada PC mueve su copia y lo apunta (rebotaría entre los dos sin cambiar nada)
-        "FisherWalkerDirection"
+        "FisherWalkerDirection",
+        // Sea of Sorrow: solo en memoria ([NonSerialized]). El último punto de reaparición es un componente de la sala de
+        // cada uno, los líquidos de herramientas «prestados» los pone el juego un momento y la puntuación del juego de
+        // pesca del bote es la de quien está jugando
+        "lastMarker", "ToolLiquidsOverride", "BoatbugGameScore"
     };
 
     /// <summary>
@@ -104,7 +108,9 @@ internal sealed partial class SharedProgress {
     private static readonly HashSet<string> Counters = new() {
         "BlueAssistantBloodCount", "GrubFarmerSilkGrubsSold", "HalfwayDrinksPurchased", "bonetownPilgrimHornedCount",
         "bonetownPilgrimRoundCount", "druidMossBerriesSold", "garmondEncounters_act3", "pilbyFriendship",
-        "pinGalleriesCompleted", "songChevalierEncounters", "vampireGnatDeaths", "PinGalleryWallet"
+        "pinGalleriesCompleted", "songChevalierEncounters", "vampireGnatDeaths", "PinGalleryWallet",
+        // Sea of Sorrow: los viajes en la lancha (la FSM lo incrementa en cada viaje y el saludo cambia si hay más de uno)
+        "BoatbugTrips"
     };
 
     /// <summary>
@@ -120,7 +126,10 @@ internal sealed partial class SharedProgress {
     /// compartirlos, en el PC que no movía al jefe el cadáver o la espada salían en 0 (fuera de la sala). Gana el último.
     /// </summary>
     private static readonly HashSet<string> SharedFloats = new(StringComparer.Ordinal) {
-        "laceCorpsePosX", "laceCorpseScaleX", "greyWarriorDeathX", "CaravanSpiderTravelDirection"
+        "laceCorpsePosX", "laceCorpseScaleX", "greyWarriorDeathX", "CaravanSpiderTravelDirection",
+        // Sea of Sorrow: dónde quedó el jefe pirata vencido y el atajo de la plataforma del cañón de Bay_Fort_06 (de 0 a 1;
+        // con 1 está bajado para todos)
+        "bayPirateBossDefeated_posX", "Bay_Fort_06_shortcut_progress"
     };
 
     private static readonly FieldInfo[] BoolFields;

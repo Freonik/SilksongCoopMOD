@@ -4,9 +4,9 @@
 
 ## Unreleased (0.59.0)
 
-- **Sea of Sorrow.** The mod works with the game's new version, 1.1.33339, and still works with 1.0.30000. The update
-  changed how Hornet dies (it added death by salt), and without this fix nobody could go down or be revived. The new
-  areas haven't been played in co-op yet: if something there doesn't sync, please report it.
+- **Sea of Sorrow.** The mod is now for the game's new version, 1.1.33339; with 1.0.30000 it turns itself off (update
+  the game on Steam). The update changed how Hornet dies (it added death by salt), and without this fix nobody could go
+  down or be revived.
 
 ## Unreleased (0.58.0)
 

@@ -506,6 +506,10 @@ internal static class EnemyFrame {
         public float Magnitude;
         public float StunDamage;
         public bool IgnoreInvulnerable;
+
+        /// <summary>El golpe atraviesa el bloqueo por dirección del enemigo (<c>HitInstance.IgnoreBlock</c>, 1.1.33339).</summary>
+        public bool IgnoreBlock;
+
         public bool NonLethal;
 
         /// <summary>En la marioneta el golpe no hizo daño (lo paró su invencibilidad); el dueño decide igual.</summary>
@@ -519,6 +523,7 @@ internal static class EnemyFrame {
         private const byte IgnoreInvulnerableBit = 1;
         private const byte NonLethalBit = 2;
         private const byte BlockedBit = 4;
+        private const byte IgnoreBlockBit = 8;
 
         public void Write(PacketWriter writer) {
             writer.WriteUShort(SceneHash);
@@ -532,7 +537,7 @@ internal static class EnemyFrame {
             writer.WriteFloat(Magnitude);
             writer.WriteFloat(StunDamage);
             writer.WriteByte((byte) ((IgnoreInvulnerable ? IgnoreInvulnerableBit : 0) | (NonLethal ? NonLethalBit : 0) |
-                                     (Blocked ? BlockedBit : 0)));
+                                     (Blocked ? BlockedBit : 0) | (IgnoreBlock ? IgnoreBlockBit : 0)));
             writer.WriteByte((byte) Kind);
             writer.WriteByte(Part);
         }
@@ -553,6 +558,7 @@ internal static class EnemyFrame {
             IgnoreInvulnerable = (flags & IgnoreInvulnerableBit) != 0;
             NonLethal = (flags & NonLethalBit) != 0;
             Blocked = (flags & BlockedBit) != 0;
+            IgnoreBlock = (flags & IgnoreBlockBit) != 0;
             Kind = (HitKind) reader.ReadByte();
             Part = reader.ReadByte();
             return (Kind is HitKind.Hit or HitKind.Extra or HitKind.Parried or HitKind.Effect) && Damage >= 0 && Damage <= MaxDamage &&

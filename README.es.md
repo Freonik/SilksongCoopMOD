@@ -120,7 +120,7 @@ los mismos enemigos y jefes. Hasta 4 jugadores, sobre [BepInEx](https://github.c
 ## Instalar
 
 > [!NOTE]
-> Necesitas **Hollow Knight: Silksong 1.1.33339** (Sea of Sorrow) o la 1.0.30000 (Windows, macOS o Linux). Con
+> Necesitas **Hollow Knight: Silksong 1.1.33339** (Sea of Sorrow; Windows, macOS o Linux). Con
 > cualquier otra versión del juego el mod se apaga solo y el juego funciona normal. Todos los jugadores tienen que tener **la misma versión** de SilksongCoop.
 
 ### Windows
@@ -233,7 +233,7 @@ Si ya tienes Patchwork instalado (`BepInEx\plugins\Patchwork`), sus hojas salen 
 
 | Qué pasa | Qué hacer |
 |---|---|
-| No sale **Multijugador** en el menú | Comprueba que el juego es la versión 1.1.33339 o la 1.0.30000 y vuelve a instalar. En macOS y Linux, revisa las opciones de lanzamiento de Steam (`./run_bepinex.sh %command%`). Si sigue sin salir, avísalo en Discord con tu `SilksongCoop.log`. |
+| No sale **Multijugador** en el menú | Comprueba que el juego es la versión 1.1.33339 y vuelve a instalar. En macOS y Linux, revisa las opciones de lanzamiento de Steam (`./run_bepinex.sh %command%`). Si sigue sin salir, avísalo en Discord con tu `SilksongCoop.log`. |
 | El invitado no puede unirse | Los dos con **la misma versión** del mod. Por IP: dirección, puerto y código bien escritos y, por internet, los dos en el mismo programa de red local virtual (o Steam, que no necesita nada). |
 | Se corta la conexión | Las VPN y el Wi-Fi débil cortan a menudo; prueben por cable o por Steam. El registro de los dos dice cuándo dejó de llegar la conexión y por qué. |
 | Algo distinto en cada PC (un enemigo, una puerta, un objeto) | El mod compara las partidas cada pocos segundos y corrige con lo del host. Si se repite, manda el registro de los dos. |

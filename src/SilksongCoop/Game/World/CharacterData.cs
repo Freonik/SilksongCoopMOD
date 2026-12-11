@@ -31,7 +31,9 @@ internal static class CharacterData {
         "respawnScene", "mapZone", "extraRestZone", "respawnMarkerName", "respawnType", "tempRespawnScene",
         "tempRespawnMarker", "tempRespawnType", "nonLethalRespawnScene", "nonLethalRespawnMarker", "nonLethalRespawnType",
         "hazardRespawnLocation", "hazardRespawnFacing", "nextScene", "currentArea", "environmentType", "previousDarkness",
-        "dreamReturnScene", "bossReturnEntryGate", "PreMemoryState", "HasStoredMemoryState"
+        "dreamReturnScene", "bossReturnEntryGate", "PreMemoryState", "HasStoredMemoryState",
+        // Sea of Sorrow: el viaje en submarino o en lancha que está haciendo cada uno (de dónde salió y adónde va)
+        "BaySubEnteredFromScene", "BayBoatbugTargetScene", "BayBoatbugTravelDirection"
     };
 
     private static readonly string[] CocoonFields = {
@@ -54,7 +56,7 @@ internal static class CharacterData {
         "HasSeenNeedolinDown", "HasSeenHarpoon", "HasSeenEvaHeal", "HasSeenSilkHearts", "SeenBindPrompt",
         "SeenToolGetPrompt", "SeenToolWeaponGetPrompt", "SeenToolEquipPrompt", "SeenToolUsePrompt", "HasSeenGeo",
         "HasSeenGeoMid", "HasSeenGeoBig", "HasSeenShellShards", "HasSeenRation", "seenMateriumMsg", "seenJournalMsg",
-        "seenJournalQuestUpdateMsg"
+        "seenJournalQuestUpdateMsg", "seenReelbugMsg", "HasSeenGeoBigSmooth"
     };
 
     private static readonly string[] CrestAndToolFields = {
@@ -62,7 +64,9 @@ internal static class CharacterData {
         "ToolPouchUpgrades", "ToolKitUpgrades", "LightningToolToggle", "ToolPaneHasNew", "InvNailHasNew",
         "JournalPaneHasNew", "UnlockedExtraBlueSlot", "UnlockedExtraYellowSlot", "completedMemory_reaper",
         "completedMemory_wanderer", "completedMemory_beast", "completedMemory_witch", "completedMemory_toolmaster",
-        "completedMemory_shaman"
+        "completedMemory_shaman",
+        // Sea of Sorrow: el blasón del marinero (su recuerdo y su mejora) y la caña con sus cebos
+        "completedMemory_seafarer", "upgradedSeafarerCrest", "LinecasterToolState", "hasLavaLure", "HasLocketLure"
     };
 
     // collectedWardBossKey no va aquí: solo decide si Ward_02 carga la pelea del Conductor (WillLoadWardBoss) y la sala
@@ -84,7 +88,8 @@ internal static class CharacterData {
         "PurchasedBelltownSpoolSegment", "purchasedGrindleSpoolPiece", "MerchantEnclaveSpoolPiece",
         "PurchasedBonebottomFaithToken", "PurchasedPilgrimsRestMemoryLocket", "PurchasedBelltownShellFragment",
         "PurchasedBelltownMemoryLocket", "purchasedGrindleSimpleKey", "purchasedGrindleMemoryLocket",
-        "PurchasedArchitectKey", "MerchantEnclaveWardKey", "MerchantEnclaveSimpleKey", "MerchantEnclaveToolMetal"
+        "PurchasedArchitectKey", "MerchantEnclaveWardKey", "MerchantEnclaveSimpleKey", "MerchantEnclaveToolMetal",
+        "PurchasedBayMemoryLocket", "PurchasedBaySimpleKey", "PurchasedBayTreasureTracker"
     };
 
     /// <summary>
@@ -94,7 +99,9 @@ internal static class CharacterData {
     private static readonly string[] MapFields = {
         "hasPinBench", "hasPinCocoon", "hasPinShop", "hasPinSpa", "hasPinStag", "hasPinTube", "hasPinFleaMarrowlands",
         "hasPinFleaMidlands", "hasPinFleaBlastedlands", "hasPinFleaCitadel", "hasPinFleaPeaklands", "hasPinFleaMucklands",
-        "hasMarker", "hasMarker_a", "hasMarker_b", "hasMarker_c", "hasMarker_d", "hasMarker_e", "placedMarkers"
+        "hasMarker", "hasMarker_a", "hasMarker_b", "hasMarker_c", "hasMarker_d", "hasMarker_e", "placedMarkers",
+        // Sea of Sorrow: los marcadores puestos en los mapas aparte de las islas
+        "PlacedMarkersIsolatedSceneGroups"
     };
 
     /// <summary>
@@ -104,7 +111,9 @@ internal static class CharacterData {
     /// </summary>
     private static readonly string[] MinigameFields = {
         "dicePilgrimBank", "dicePilgrimDefeated", "fleaGames_bouncing_highscore", "fleaGames_dodging_highscore",
-        "fleaGames_juggling_highscore"
+        "fleaGames_juggling_highscore",
+        // Sea of Sorrow: la banca de cada uno en los dados de la taberna
+        "TavernDiceGameBank"
     };
 
     /// <summary>
@@ -474,7 +483,8 @@ internal static class CharacterData {
             "CurrentCrestID", "PreviousCrestID", "ToolEquips", "ExtraToolEquips", "Tools", "ToolLiquids",
             "ToolPouchUpgrades", "ToolKitUpgrades", "LightningToolToggle", "UnlockedExtraBlueSlot",
             "UnlockedExtraYellowSlot", "completedMemory_reaper", "completedMemory_wanderer", "completedMemory_beast",
-            "completedMemory_witch", "completedMemory_toolmaster", "completedMemory_shaman"
+            "completedMemory_witch", "completedMemory_toolmaster", "completedMemory_shaman", "completedMemory_seafarer",
+            "upgradedSeafarerCrest", "LinecasterToolState", "hasLavaLure", "HasLocketLure"
         }).ToArray();
 
     private static IEnumerable<string> StateLevelFields() =>

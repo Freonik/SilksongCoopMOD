@@ -280,7 +280,8 @@ internal sealed partial class Revive {
     private static void TakeDamagePrefix(HazardType hazardType, int damageAmount, object[] __args) {
         try {
             var source = __args != null && __args.Length > 0 ? __args[0] as GameObject : null;
-            var flags = __args != null && __args.Length > 0 ? __args[__args.Length - 1] : null;
+            // Las marcas del golpe se buscan por tipo: en la 1.1.33339 detrás de ellas va playWoundAudio
+            var flags = __args?.FirstOrDefault(arg => arg is DamagePropertyFlags);
             _lastDamage = $"{(source != null ? source.name : "?")} ({hazardType}, {damageAmount}, {flags})";
         } catch (Exception) {
             _lastDamage = string.Empty;
@@ -524,13 +525,21 @@ internal sealed partial class Revive {
         // tendida encima de ellos, donde nadie podría levantarla
         var hazard = Time.unscaledTime - _lastHazardAt < 1f && _lastHazard != HazardType.NON_HAZARD &&
                      _lastHazard != HazardType.ENEMY && _lastHazard != HazardType.EXPLOSION;
-        if ((hazard || OverVoid(hero)) && pd.hazardRespawnLocation != Vector3.zero) {
+        // La sal de Sea of Sorrow (aguas y cascadas saladas) mata sin pasar por TakeDamage. Tendida dentro, la sal le
+        // seguía llenando la pantalla y quien la levantara tenía que meterse en ella: también va al suelo seguro, sin sal
+        var salt = hero.cState.inSaltWater || hero.cState.isSalted;
+        if ((hazard || salt || OverVoid(hero)) && pd.hazardRespawnLocation != Vector3.zero) {
             SceneTravel.PlaceHere(hero, (Vector2) pd.hazardRespawnLocation);
+        }
+
+        if (salt) {
+            hero.ResetSaltEffect();
         }
 
         hero.AnimCtrl.PlayClipForced("Prostrate");
         var position = hero.transform.position;
-        Log.Info($"Cae en {scene} ({position.x:0.0}, {position.y:0.0}), por {(hazard ? _lastHazard.ToString() : "daño")}; último golpe: {_lastDamage}");
+        var cause = hazard ? _lastHazard.ToString() : salt ? "sal" : "daño";
+        Log.Info($"Cae en {scene} ({position.x:0.0}, {position.y:0.0}), por {cause}; último golpe: {_lastDamage}");
         var writer = _session.Begin(Downed);
         ReviveFrame.WriteDowned(writer, scene, position.x, position.y);
         _session.End();

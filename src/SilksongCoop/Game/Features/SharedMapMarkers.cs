@@ -93,6 +93,12 @@ internal sealed class SharedMapMarkers {
 
     private static void SetupPostfix(GameMap __instance) {
         try {
+            // Los mapas aparte de las islas de Sea of Sorrow guardan sus marcas en otra lista, con otras coordenadas
+            // (PlayerData.GetPlacedMarkers del grupo): las del mapa principal de un compañero saldrían en cualquier sitio
+            if (__instance.IsOnIslandMap()) {
+                return;
+            }
+
             _active?.AddPartnerMarkers(__instance);
         } catch (Exception e) {
             Log.Error("Marcas del mapa: poniendo las de los compañeros", e);

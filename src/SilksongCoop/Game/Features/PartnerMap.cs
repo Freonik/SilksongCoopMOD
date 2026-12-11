@@ -118,6 +118,9 @@ internal sealed class PartnerMap {
         }
     }
 
+    /// <summary>El interior del submarino de Sea of Sorrow: en el mapa no es una sala propia.</summary>
+    private const string SubmarineScene = "Bay_Submersible";
+
     private static byte ReadLocal(out string scene, out float x, out float y) {
         scene = CoopRunner.CurrentScene();
         x = y = 0f;
@@ -130,6 +133,20 @@ internal sealed class PartnerMap {
 
         if (!HostSettings.PartnersOnMapWithoutCompass && !CompassEquipped()) {
             return PartnerMapCodec.StateHidden;
+        }
+
+        if (scene == SubmarineScene) {
+            // Dentro del submarino de Sea of Sorrow el mapa del juego usa «<sala donde entró>_sub» (GameMap.GetSceneName);
+            // solo este PC sabe por dónde entró
+            var pd = gm.playerData;
+            var entered = pd?.BaySubEnteredFromScene;
+            if (string.IsNullOrEmpty(entered) && pd != null) {
+                entered = FastTravelScenes.GetSceneName(pd.BaySubmersibleLocation);
+            }
+
+            if (!string.IsNullOrEmpty(entered)) {
+                scene = entered + "_sub";
+            }
         }
 
         var position = hero.transform.position;

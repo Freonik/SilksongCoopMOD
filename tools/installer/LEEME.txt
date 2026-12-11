@@ -6,8 +6,8 @@ puertos) o con la dirección del host y el código de la partida: comparten el m
 real y pelean juntos contra los mismos enemigos y jefes. Hasta 4 jugadores. Es un plugin de BepInEx 5.
 
 Necesitas:
-  - Hollow Knight: Silksong 1.1.33339 (Sea of Sorrow) o 1.0.30000 en Windows (las versiones
-    comprobadas). Con otra versión del juego el mod se apaga solo y el juego va normal, sin
+  - Hollow Knight: Silksong 1.1.33339 (Sea of Sorrow) en Windows (la versión
+    comprobada). Con otra versión del juego el mod se apaga solo y el juego va normal, sin
     errores.
     No hace falta abrir el juego desde Steam.
     Para macOS y Linux hay paquetes propios (los zip que acaban en -macOS.zip y -Linux.zip). En
@@ -182,7 +182,7 @@ Archivos instalados > Verificar integridad de los archivos del juego.
 
   - El instalador no se abre: haz clic derecho en "SilksongCoop Setup.exe" > "Ejecutar como
     administrador", o instala a mano (punto 2).
-  - No aparece "Multijugador" en el menú: comprueba que el juego es la versión 1.1.33339 o 1.0.30000 y vuelve a
+  - No aparece "Multijugador" en el menú: comprueba que el juego es la versión 1.1.33339 y vuelve a
     instalar. El registro del mod dice si se apagó por la versión del juego.
   - El invitado no conecta: comprueben la dirección, el puerto y el código; que los dos tienen la
     misma versión del mod; y, por internet, que los dos están en la misma red virtual (punto 5)

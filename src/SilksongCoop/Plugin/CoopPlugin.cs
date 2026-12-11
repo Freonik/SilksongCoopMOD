@@ -23,7 +23,7 @@ public sealed class CoopPlugin : BaseUnityPlugin {
     /// <summary>Si el mod está activo (versión del juego comprobada y sin errores al arrancar).</summary>
     public static bool Active { get; private set; }
 
-    /// <summary>Versión comprobada del juego en este PC (p. ej. «1.0.30000»), o null si el mod está apagado.</summary>
+    /// <summary>Versión comprobada del juego en este PC (p. ej. «1.1.33339»), o null si el mod está apagado.</summary>
     public static string GameLabel { get; private set; }
 
     /// <summary>
