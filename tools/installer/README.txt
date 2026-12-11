@@ -6,8 +6,9 @@ open) or with the host's address and the game code: you share the world, see eac
 time and fight the same enemies and bosses together. Up to 4 players. It is a BepInEx 5 plugin.
 
 You need:
-  - Hollow Knight: Silksong 1.0.30000 on Windows (the verified version). With any other game
-    version the mod turns itself off and the game runs normally, without errors.
+  - Hollow Knight: Silksong 1.1.33339 (Sea of Sorrow) or 1.0.30000 on Windows (the verified
+    versions). With any other game version the mod turns itself off and the game runs normally,
+    without errors.
     You don't have to launch the game from Steam.
     macOS and Linux have their own packages (the zips ending in -macOS.zip and -Linux.zip). On
     Linux with Proton (Steam Play) use this one, installed by hand (section 2), with the Steam launch
@@ -181,7 +182,7 @@ Installed Files > Verify integrity of game files.
 
   - The installer doesn't open: right-click "SilksongCoop Setup.exe" > "Run as administrator", or
     install by hand (section 2).
-  - "Multiplayer" doesn't appear in the menu: check the game is version 1.0.30000 and install
+  - "Multiplayer" doesn't appear in the menu: check the game is version 1.1.33339 or 1.0.30000 and install
     again. The mod's log says whether it turned itself off because of the game version.
   - The guest can't connect: check the address, port and code; that both have the same mod
     version; and, over the internet, that both are on the same virtual LAN (section 5) or join

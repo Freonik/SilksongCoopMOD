@@ -36,7 +36,7 @@ internal static class PauseKeepsRunning {
             Log.Warn("No se encontró HeroController.FixedUpdate: con la pausa abierta Hornet puede seguir deslizándose");
         }
 
-        var die = AccessTools.Method(typeof(HeroController), "Die", new[] { typeof(bool), typeof(bool) });
+        var die = Revive.FindHeroDie();
         if (die != null) {
             harmony.Patch(die, prefix: new HarmonyMethod(typeof(PauseKeepsRunning), nameof(DiePrefix)));
         } else {

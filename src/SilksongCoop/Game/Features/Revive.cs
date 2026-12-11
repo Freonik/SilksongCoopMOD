@@ -117,6 +117,32 @@ internal sealed partial class Revive {
     private static MethodInfo _dieMethod;
     private static MethodInfo _startInvulnerable;
 
+    /// <summary>
+    /// La corrutina de muerte de Hornet. Cambió entre versiones: <c>Die(bool nonLethal, bool frostDeath)</c> en la
+    /// 1.0.30000 y <c>Die(bool nonLethal, DeathTypes)</c> en la 1.1.33339, que suma la muerte por sal. Se busca por
+    /// nombre y forma (corrutina con dos parámetros y el primero <c>nonLethal</c>) para que sirva con las dos; los
+    /// parches solo leen <c>nonLethal</c>.
+    /// </summary>
+    internal static MethodInfo FindHeroDie() =>
+        AccessTools.GetDeclaredMethods(typeof(HeroController)).FirstOrDefault(m => {
+            if (m.Name != "Die" || m.ReturnType != typeof(IEnumerator)) {
+                return false;
+            }
+
+            var parameters = m.GetParameters();
+            return parameters.Length == 2 && parameters[0].ParameterType == typeof(bool) &&
+                   parameters[0].Name == "nonLethal";
+        });
+
+    /// <summary>
+    /// Argumentos de una muerte normal para <see cref="FindHeroDie"/>: no evitable y ni por hielo ni por sal (el valor 0
+    /// del segundo parámetro, sea <c>false</c> o <c>DeathTypes.Normal</c>).
+    /// </summary>
+    private static object[] NormalDeathArgs(MethodInfo die) {
+        var kind = die.GetParameters()[1].ParameterType;
+        return new[] { false, kind.IsEnum ? Enum.ToObject(kind, 0) : Activator.CreateInstance(kind) };
+    }
+
     /// <summary>Fuente de invulnerabilidad del mod mientras se está caída.</summary>
     private static readonly object InvulnerabilitySource = new();
 
@@ -208,7 +234,7 @@ internal sealed partial class Revive {
 
         _installed = true;
         Application.quitting += () => _quitting = true;
-        _dieMethod = AccessTools.Method(typeof(HeroController), "Die", new[] { typeof(bool), typeof(bool) });
+        _dieMethod = FindHeroDie();
         _startInvulnerable = AccessTools.Method(typeof(HeroController), "StartInvulnerable", new[] { typeof(float) });
         if (_dieMethod == null) {
             Log.Error("No se encontró HeroController.Die: no se podrá caer ni revivir (se muere como siempre)");
@@ -1352,7 +1378,7 @@ internal sealed partial class Revive {
             hero.StartAnimationControl();
             pd.health = 0;
             _allowRealDeath = true;
-            hero.StartCoroutine((IEnumerator) _dieMethod.Invoke(hero, new object[] { false, false }));
+            hero.StartCoroutine((IEnumerator) _dieMethod.Invoke(hero, NormalDeathArgs(_dieMethod)));
         } catch (Exception e) {
             Log.Error("Al morir de verdad estando caída", e);
         } finally {

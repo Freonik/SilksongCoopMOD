@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.59.0)
+
+- **Sea of Sorrow.** El mod funciona con la versión nueva del juego, la 1.1.33339, y sigue funcionando con la 1.0.30000.
+  La actualización cambió cómo muere Hornet (añadió la muerte por sal) y, sin este arreglo, nadie podía caer ni ser
+  levantado. Las zonas nuevas todavía no se han jugado en coop: si algo de ellas no se sincroniza, avísalo.
+
 ## Sin publicar (0.58.0)
 
 - **Levantar desde el agua.** Nadando, el juego no deja hacer bind, así que un compañero caído que se hundió en un

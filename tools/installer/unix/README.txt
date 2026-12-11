@@ -7,8 +7,9 @@ and fight the same enemies and bosses together. Up to 4 players. It is a BepInEx
 Windows, macOS and Linux players can play together.
 
 You need:
-  - Hollow Knight: Silksong 1.0.30000 (the tested version), the native macOS or Linux version. With
-    another game version the mod turns itself off and the game runs normally, without errors.
+  - Hollow Knight: Silksong 1.1.33339 (Sea of Sorrow) or 1.0.30000 (the tested versions), the
+    native macOS or Linux version. With another game version the mod turns itself off and the
+    game runs normally, without errors.
     The mod is built and tested on Windows; nobody has tested it on macOS or Linux yet: if
     something goes wrong, please report it (section 9).
   - Every player must have the SAME version of SilksongCoop installed.
@@ -180,7 +181,7 @@ Installed Files > Verify integrity of game files.
 --------------------------
 
   - "Multiplayer" does not appear in the menu: check the Steam launch options
-    (./run_bepinex.sh %command%), that the game is version 1.0.30000, and install again. If
+    (./run_bepinex.sh %command%), that the game is version 1.1.33339 or 1.0.30000, and install again. If
     <game folder>/BepInEx/LogOutput.log exists, BepInEx started; if not, it did not.
   - The guest cannot connect: check the address, the port and the code; that both have the same
     mod version; and, over the internet, that both are in the same virtual network (section 5) or
