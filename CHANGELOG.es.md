@@ -34,6 +34,8 @@
   todas las pantallas (cada PC elegía los suyos al azar).
 - **Capitán pirata:** acercarse a él en plena pelea ya no lo pasa a tu PC como si quisieras hablarle (lleva dentro sus
   charlas del final, apagadas), lo que cortaba su ataque.
+- **Final del asalto pirata:** cuando un jugador habla con el capitán vencido, en las otras pantallas también se levanta,
+  salta lejos y la batalla termina. Antes se quedaba de rodillas para siempre en las demás y la sala seguía en pelea.
 
 ## Sin publicar (0.58.0)
 

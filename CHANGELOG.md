@@ -33,6 +33,8 @@
   place and at the same moment on every screen (each PC picked its own at random).
 - **Pirate captain:** walking up to him mid-fight no longer passes him to your PC as if you wanted to talk to him (his
   end-of-fight conversations are inside him, switched off), which cut his attack short.
+- **End of the pirate assault:** when one player talks to the defeated captain, he also gets up and leaps away on the other
+  screens, and the battle ends. Before, he stayed kneeling forever there and the room stayed in battle.
 
 ## Unreleased (0.58.0)
 
