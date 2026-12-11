@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using GlobalEnums;
 using HarmonyLib;
+using HutongGames.PlayMaker;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
 using SilksongCoop.UI;
@@ -11,7 +12,7 @@ using UnityEngine;
 namespace SilksongCoop.Game.Features;
 
 /// <summary>
-/// Viajar juntos en campana, en tubo o en el submarino de Sea of Sorrow, siempre aceptándolo (el anfitrión puede apagarlo con «Viajar juntos»: cada uno viaja solo). Quien llama a la bestia o al tubo elige el destino; a los que
+/// Viajar juntos en campana, en tubo o en el submarino y la lancha del barquero de Sea of Sorrow, siempre aceptándolo (el anfitrión puede apagarlo con «Viajar juntos»: cada uno viaja solo). Quien llama a la bestia o al tubo elige el destino; a los que
 /// están en su sala les sale un aviso y, en la pausa («Compañeros»), su botón pasa a «Viajar también»: si lo pulsan, van
 /// al mismo destino y llegan por la misma puerta que el juego (<c>door_fastTravelExit</c> o <c>door_tubeEnter</c>). Los de
 /// otra sala solo reciben un aviso. Nunca se viaja sin aceptarlo.
@@ -45,6 +46,25 @@ internal sealed class TravelInvite {
     /// </summary>
     private const byte Sub = 4;
 
+    /// <summary>
+    /// La lancha del barquero de Sea of Sorrow (Bay_01 y las islas): se paga el viaje en su tienda, o se acepta la vuelta en
+    /// la isla, y su FSM «Control» carga la sala en su estado «Load Scene» con el destino y la puerta de llegada en sus
+    /// variables. Quien acepta va gratis (lo pagó quien eligió) y llega por la misma puerta, con su escena de llegada.
+    /// </summary>
+    private const byte Boat = 5;
+
+    private const string BoatFsm = "Control";
+    private const string BoatLoadState = "Load Scene";
+
+    /// <summary>Las salas a las que lleva la lancha (las que tienen su puerta de llegada en bote).</summary>
+    private static readonly string[] BoatStops = {
+        "Bay_01", "Bay_Fort_01", "Bay_Island", "Bay_Island_Clam", "Bay_Island_Pillars", "Bay_Island_Tavern", "Bay_Island_Twins",
+        "Bay_Mansion", "Bay_Raft", "Bay_Treasure_Island"
+    };
+
+    /// <summary>Las puertas por las que llega la lancha.</summary>
+    private static readonly string[] BoatGates = { "door_arriveByBoat", "door_arriveAtBay", "door_arriveAtBay_BlueIslandReady" };
+
     private const string BellGate = "door_fastTravelExit";
     private const string TubeGate = "door_tubeEnter";
 
@@ -68,6 +88,7 @@ internal sealed class TravelInvite {
     private byte _kind;
     private string _scene;
     private string _label;
+    private string _gate;
     private float _until;
     private bool _accepted;
 
@@ -101,6 +122,13 @@ internal sealed class TravelInvite {
         } else {
             Log.Warn("Viajar juntos: no se encontró ConfirmLocation del mapa del submarino; ese viaje no invitará");
         }
+
+        var enter = AccessTools.Method(typeof(Fsm), "EnterState", new[] { typeof(FsmState) });
+        if (enter != null) {
+            harmony.Patch(enter, postfix: new HarmonyMethod(typeof(TravelInvite), nameof(BoatEnterStatePostfix)));
+        } else {
+            Log.Warn("Viajar juntos: no se encontró Fsm.EnterState; la lancha del barquero no invitará");
+        }
     }
 
     public void Attach(GameSession session) {
@@ -124,6 +152,7 @@ internal sealed class TravelInvite {
     private void Clear() {
         _inviter = 0;
         _scene = null;
+        _gate = null;
         _accepted = false;
     }
 
@@ -161,6 +190,30 @@ internal sealed class TravelInvite {
         }
     }
 
+    /// <summary>La lancha del barquero sale: su FSM acaba de entrar en «Load Scene», con el destino y la puerta ya puestos.</summary>
+    private static void BoatEnterStatePostfix(Fsm __instance, FsmState __0) {
+        try {
+            if (_instance == null || __0 == null || __0.Name != BoatLoadState || __instance?.Name != BoatFsm) {
+                return;
+            }
+
+            var owner = __instance.GameObject;
+            if (owner == null || owner.name.IndexOf("Boatbug", StringComparison.Ordinal) < 0) {
+                return;
+            }
+
+            var scene = __instance.Variables.GetFsmString("Travel Scene")?.Value;
+            if (string.IsNullOrEmpty(scene)) {
+                scene = PlayerData.instance?.BayBoatbugTargetScene;
+            }
+
+            var gate = __instance.Variables.GetFsmString("Door Name")?.Value;
+            _instance.LocalDeparted(Boat, scene, scene, gate);
+        } catch (Exception e) {
+            Log.Warn($"Viajar juntos: no se pudo avisar del viaje en lancha ({e.GetType().Name}: {e.Message})");
+        }
+    }
+
     /// <summary>
     /// El nombre del destino tal como lo muestra el mapa a quien viaja (el texto de su botón), o el del destino si no se
     /// encuentra.
@@ -186,7 +239,7 @@ internal sealed class TravelInvite {
         return location.ToString();
     }
 
-    private void LocalDeparted(byte kind, string scene, string label) {
+    private void LocalDeparted(byte kind, string scene, string label, string gate = null) {
         if (_session == null || !_session.CanSend || string.IsNullOrEmpty(scene)) {
             return;
         }
@@ -200,35 +253,36 @@ internal sealed class TravelInvite {
         var from = CoopRunner.CurrentScene();
         Log.Info($"Viajar juntos: este jugador {KindText(kind)} de {from} ({label})");
         if (_session.IsHost) {
-            Relay(_session.LocalId, kind, scene, label, from, null);
+            Relay(_session.LocalId, kind, scene, label, from, gate, null);
             return;
         }
 
         var writer = _session.Begin(Departed);
-        Write(writer, _session.LocalId, kind, scene, label, from);
+        Write(writer, _session.LocalId, kind, scene, label, from, gate);
         _session.End();
     }
 
-    private static void Write(PacketWriter writer, ushort origin, byte kind, string scene, string label, string from) {
+    private static void Write(PacketWriter writer, ushort origin, byte kind, string scene, string label, string from, string gate) {
         writer.WriteUShort(origin);
         writer.WriteByte(kind);
         writer.WriteString(Cut(scene, 64));
         writer.WriteString(Cut(label, 32));
         writer.WriteString(Cut(from, 128));
+        writer.WriteString(Cut(gate, 48));
     }
 
     /// <summary>Lo que se lee al otro lado tiene un largo máximo (en bytes; 32 letras caben en 128): se corta antes de enviarlo.</summary>
     private static string Cut(string text, int max) =>
         string.IsNullOrEmpty(text) ? string.Empty : text.Length <= max ? text : text.Substring(0, max);
 
-    private void Relay(ushort origin, byte kind, string scene, string label, string from, SessionPlayer except) {
+    private void Relay(ushort origin, byte kind, string scene, string label, string from, string gate, SessionPlayer except) {
         foreach (var player in _session.Players) {
             if (player.IsLocal || player == except) {
                 continue;
             }
 
             var writer = _session.BeginTo(player, Departed);
-            Write(writer, origin, kind, scene, label, from);
+            Write(writer, origin, kind, scene, label, from, gate);
             _session.EndTo();
         }
     }
@@ -247,24 +301,26 @@ internal sealed class TravelInvite {
         var scene = reader.ReadString(64);
         var label = reader.ReadString(128);
         var fromScene = reader.ReadString(128);
+        var gate = reader.ReadString(48);
         if (_session.IsHost) {
             origin = from.Id;
-            Relay(origin, kind, scene, label, fromScene, from);
+            Relay(origin, kind, scene, label, fromScene, gate, from);
         } else if (from.Id != GameSession.HostPlayerId) {
             return;
         }
 
-        Receive(origin, kind, scene, label, fromScene);
+        Receive(origin, kind, scene, label, fromScene, gate);
     }
 
-    private void Receive(ushort origin, byte kind, string scene, string label, string fromScene) {
+    private void Receive(ushort origin, byte kind, string scene, string label, string fromScene, string gate) {
         // Con «Viajar juntos» en No no hay invitaciones ni avisos de viaje (pero la caravana se va igual)
         if (!HostSettings.TravelTogether && !IsCaravan(kind)) {
             return;
         }
 
-        if (origin == _session.LocalId || !_session.TryGetPlayer(origin, out var traveler) || !IsDestination(kind, scene)) {
-            Log.Warn($"Viajar juntos: aviso de viaje no válido de {origin} ({kind}, {scene})");
+        if (origin == _session.LocalId || !_session.TryGetPlayer(origin, out var traveler) || !IsDestination(kind, scene) ||
+            kind == Boat && Array.IndexOf(BoatGates, gate) < 0) {
+            Log.Warn($"Viajar juntos: aviso de viaje no válido de {origin} ({kind}, {scene}, {gate})");
             return;
         }
 
@@ -291,6 +347,7 @@ internal sealed class TravelInvite {
         _kind = kind;
         _scene = scene;
         _label = place;
+        _gate = kind == Boat ? gate : null;
         _until = Time.unscaledTime + InviteSeconds;
         _accepted = false;
         Log.Info($"Viajar juntos: {traveler.Name} viaja a {scene} desde esta sala; invitación abierta {InviteSeconds:0} s");
@@ -298,7 +355,7 @@ internal sealed class TravelInvite {
             "{0} is travelling to {1}. To go too: pause → Partners → \"Travel too\"", traveler.Name, place), 8f);
     }
 
-    /// <summary>Solo las salas a las que lleva de verdad la campana, el tubo o el submarino (o el viaje de la caravana).</summary>
+    /// <summary>Solo las salas a las que lleva de verdad la campana, el tubo, el submarino o la lancha (o el viaje de la caravana).</summary>
     private static bool IsDestination(byte kind, string scene) {
         if (string.IsNullOrEmpty(scene)) {
             return false;
@@ -306,6 +363,10 @@ internal sealed class TravelInvite {
 
         if (IsCaravan(kind)) {
             return scene == CaravanTravelScene;
+        }
+
+        if (kind == Boat) {
+            return Array.IndexOf(BoatStops, scene) >= 0;
         }
 
         try {
@@ -394,6 +455,7 @@ internal sealed class TravelInvite {
         var scene = _scene;
         var kind = _kind;
         var label = _label;
+        var gate = _gate;
         Clear();
         var busy = PartnerTravel.LocalBusy();
         if (busy != null) {
@@ -417,7 +479,7 @@ internal sealed class TravelInvite {
             gm.SaveLevelState();
             gm.BeginSceneTransition(new GameManager.SceneLoadInfo {
                 SceneName = scene,
-                EntryGateName = kind is Bell or Sub ? BellGate : kind == Tube ? TubeGate : string.Empty,
+                EntryGateName = kind is Bell or Sub ? BellGate : kind == Tube ? TubeGate : kind == Boat ? gate : string.Empty,
                 EntryDelay = 0f,
                 Visualization = GameManager.SceneLoadVisualizations.Default,
                 PreventCameraFadeOut = true,
@@ -441,6 +503,7 @@ internal sealed class TravelInvite {
         Bell => "viaja en campana",
         Tube => "viaja en tubo",
         Sub => "viaja en submarino",
+        Boat => "viaja en la lancha del barquero",
         CaravanTravel => "se va con la caravana",
         _ => "despide a la caravana"
     };

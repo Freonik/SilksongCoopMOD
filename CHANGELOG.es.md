@@ -16,6 +16,17 @@
   la bahía se comparte.
 - En los mapas aparte de las islas ya no salen en cualquier sitio las marcas del mapa principal de los compañeros, y
   dentro del submarino el compañero se ve donde el juego pone el submarino en el mapa.
+- **Viajar juntos en la lancha del barquero.** Cuando un compañero paga un viaje en lancha desde tu sala (o acepta la
+  vuelta a la bahía), te llega la invitación para ir también, gratis y por la misma llegada en bote.
+- **Las partículas de la sala salen en el mismo sitio en todas las pantallas:** burbujas, polvo, esporas y gotas del
+  ambiente, y también los efectos de un solo disparo de la sala y de los enemigos. Antes cada PC las sacaba a su aire
+  (las burbujas grandes de las cuevas de la bahía salían en sitios distintos).
+- **Kelp (Bay_Cave_11):** su explosión de sal se ve también en el PC que no lo mueve, en el mismo sitio y a la vez. Lo
+  mismo vale para cualquier jefe que suelte un efecto aparte y lo encienda un instante después.
+- **Ángel Azul (Bay_Cave_10):** su lente persigue en todas las pantallas al jugador al que apunta el jefe. Antes iba en
+  cada PC a por su propia Hornet y atrapaba a todos a la vez, aunque estuvieran lejos.
+- Los dados de la taberna avisan a los demás de la sala de cada ronda, como los del peregrino.
+- Una palanca que acciona un compañero queda girada hacia el lado en que la golpeó (la actualización guarda ese lado).
 
 ## Sin publicar (0.58.0)
 

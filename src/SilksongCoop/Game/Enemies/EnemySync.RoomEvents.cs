@@ -44,9 +44,13 @@ internal sealed partial class EnemySync {
     /// <summary>Acciones de la FSM de un jefe que se repiten con su marioneta (por el nombre de su clase).</summary>
     /// <c>SetDarknessLevel</c>: la oscuridad que pone el jefe en la sala (la Reina Astilla en Shellwood_18, «Roar 4»); su
     /// FSM solo corre en el PC que lo mueve y el resto seguía con la sala clara.
+    /// <c>ActivateGameObjectDelay</c> y <c>SetPositionToObject2D</c>: los efectos sueltos que el jefe coloca junto a él y
+    /// enciende un instante después (la explosión de sal del Kelp de Sea of Sorrow, «Salt Bomb Blast», que su FSM suelta al
+    /// empezar); en el PC que no lo mueve no salían.
     private static readonly string[] MirroredActions = {
         "DisplayBossTitle", "StartRoarEmitter", "StopRoarEmitter", "ApplyMusicCue", "TransitionToAudioSnapshot",
-        "ActivateGameObject", "ActivateAllChildren", "AnimatorPlay", "Tk2dPlayAnimationChildren", "SetDarknessLevel"
+        "ActivateGameObject", "ActivateAllChildren", "AnimatorPlay", "Tk2dPlayAnimationChildren", "SetDarknessLevel",
+        "ActivateGameObjectDelay", "SetPositionToObject2D"
     };
 
     /// <summary>
@@ -57,8 +61,17 @@ internal sealed partial class EnemySync {
     /// <c>ActivateAllChildren</c>: las campanas del suelo de la Viuda («Ground Bells»), que la jefa enciende al correr por
     /// el suelo; sin repetirla no salían en el PC que no la mueve.
     private static readonly string[] SceneActions = {
-        "ActivateGameObject", "ActivateAllChildren", "AnimatorPlay", "Tk2dPlayAnimationChildren"
+        "ActivateGameObject", "ActivateAllChildren", "AnimatorPlay", "Tk2dPlayAnimationChildren", "ActivateGameObjectDelay",
+        "SetPositionToObject2D"
     };
+
+    /// <summary>
+    /// Si la acción coloca algo junto a una Hornet: eso es de cada PC (en el otro sería su Hornet), no se repite.
+    /// </summary>
+    private static bool PlacesAtHero(FsmStateAction action) =>
+        action is HutongGames.PlayMaker.Actions.SetPositionToObject2D place &&
+        (place.targetObject?.Value == null || HeroOwnership.IsOwned(place.targetObject.Value.transform) ||
+         place.targetObject.Value.GetComponentInParent<HeroController>(true) != null);
 
     private static readonly Dictionary<Type, System.Reflection.FieldInfo> TargetFields = new();
 
@@ -247,7 +260,8 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        if (Array.IndexOf(SceneActions, __instance.GetType().Name) >= 0 && !sync.ChangesRoom(__instance, enemy, kind)) {
+        if (Array.IndexOf(SceneActions, __instance.GetType().Name) >= 0 && !sync.ChangesRoom(__instance, enemy, kind) ||
+            PlacesAtHero(__instance)) {
             return;
         }
 
@@ -431,6 +445,7 @@ internal sealed partial class EnemySync {
     private void ScanRoomFsms() {
         _roomEventRate.Clear();
         _roomFsms.Clear();
+        ClearRoomTargets();
         _roomPlacements.Clear();
         _pendingPlacements.Clear();
         _roomFsmIds.Clear();
@@ -603,6 +618,10 @@ internal sealed partial class EnemySync {
             // (ya muerto no: su cadáver corre en cada PC y hace lo suyo en cada uno)
             var fromMyEnemy = _context != null && !_context.Puppet && !_context.Dead &&
                               (_context.CalmStates != null || sync._bossRoom);
+            if (fromMyEnemy && sync._followTargets.Count > 0) {
+                sync.RestoreFollow(__instance);
+            }
+
             var name = fsmEvent.Name ?? string.Empty;
             var mirrored = sync._mirroredFsms.TryGetValue(__instance, out var mirroredEvents) &&
                            Array.IndexOf(mirroredEvents, name) >= 0;
@@ -746,7 +765,18 @@ internal sealed partial class EnemySync {
                 BossTitleKey = received.Text;
             }
 
-            if (exit) {
+            if (!exit && PlacesAtHero(action)) {
+                return;
+            }
+
+            if (!exit && action is HutongGames.PlayMaker.Actions.ActivateGameObjectDelay delayed) {
+                // Su retraso corre en OnUpdate, y la FSM de la marioneta está apagada: se hace ya (el aviso llega con un
+                // retraso parecido)
+                var target = fsm.Fsm.GetOwnerDefaultTarget(delayed.gameObject);
+                if (target != null) {
+                    target.SetActive(delayed.activate.Value);
+                }
+            } else if (exit) {
                 action.OnExit();
             } else {
                 action.OnEnter();
@@ -881,6 +911,7 @@ internal sealed partial class EnemySync {
                 return;
             }
 
+            FollowSender(fsm.Fsm, from.Id);
             fsm.SendEvent(name);
             if (_sceneItemFsms.Contains(fsm.Fsm)) {
                 NoteLiveItemEvent(fsm.Fsm);

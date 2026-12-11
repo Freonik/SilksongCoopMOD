@@ -15,6 +15,17 @@
   dice are each player's own, like the rest of their gear. The rest of the bay's progress is shared.
 - On the separate island maps, partners' markers from the main map no longer show up in the wrong place, and inside the
   submarine your partner shows up where the game puts the submarine on the map.
+- **Travel together on the boatman's boat.** When a partner pays for a boat trip from the room you're in (or accepts the
+  ride back to the bay), you get the invitation to go too, for free and arriving by boat the same way.
+- **The room's particles show up in the same place on every screen:** ambient bubbles, dust, spores and drips, and also
+  the one-shot effects of the room and its enemies. Before, each PC made its own (the big bubbles in the bay's caves
+  were in different places).
+- **Kelp (Bay_Cave_11):** its salt blast now also shows on the PC that does not run it, in the same place and at the
+  same time. The same goes for any boss that sets off a separate effect a moment later.
+- **Blue Angel (Bay_Cave_10):** its lens chases, on every screen, the player the boss is targeting. Before, on each PC
+  it went after that PC's own Hornet and grabbed everyone at once, even far apart.
+- The tavern dice tell the rest of the room about each round, like the pilgrim's dice.
+- A lever a partner pulls stays turned toward the side they hit it from (the update saves that side).
 
 ## Unreleased (0.58.0)
 

@@ -97,6 +97,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public RingRideSync RingRides { get; } = new();
     public CurveLoopSync CurveLoops { get; } = new();
     public LoopPhaseSync Loops { get; } = new();
+    public AmbientParticlesSync AmbientParticles { get; } = new();
     public SemiPersistentSync SemiPersistent { get; } = new();
     public QuestRewardSync QuestRewards { get; } = new();
     public FarLootSync FarLoot { get; } = new();
@@ -892,6 +893,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         RingRides.Detach();
         CurveLoops.Detach();
         Loops.Detach();
+        AmbientParticles.Detach();
         SemiPersistent.Detach();
         QuestRewards.Detach();
         FarLoot.Detach();
@@ -979,6 +981,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         RingRides.Attach(session);
         CurveLoops.Attach(session);
         Loops.Attach(session);
+        AmbientParticles.Attach(session);
         SemiPersistent.Attach(session);
         QuestRewards.Attach(session);
         FarLoot.Attach(session, World);
@@ -1497,6 +1500,9 @@ internal sealed class CoopRunner : MonoBehaviour {
             var probe26 = FrameCost.Now;
             CurveLoops.Update(scene);
             FrameCost.Probe("CurveLoops.Update", probe26);
+            var probeAmbient = FrameCost.Now;
+            AmbientParticles.Update(scene);
+            FrameCost.Probe("AmbientParticles.Update", probeAmbient);
         } catch (Exception e) {
             Log.Error("Los aros con cadena", e);
         }

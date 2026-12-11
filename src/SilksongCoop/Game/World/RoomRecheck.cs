@@ -491,13 +491,16 @@ internal sealed partial class RoomRecheck {
 
             LeverActivated.SetValue(lever, true);
             lever.HitBlocked = true;
+            // El lado del golpe (Sea of Sorrow lo guarda en la sala): si ya llegó el del compañero, se ve hacia su lado
+            var direction = LeverHitDirection?.GetValue(lever) is int side && side != 0 ? side : 1;
+            LeverHitDirection?.SetValue(lever, direction);
             if (LeverAnimator?.GetValue(lever) is Animator animator && animator != null) {
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
                 foreach (var parameter in animator.parameters) {
                     if (parameter.name == "Hit" && parameter.type == AnimatorControllerParameterType.Trigger) {
                         animator.SetTrigger("Hit");
                     } else if (parameter.name == "Hit Direction" && parameter.type == AnimatorControllerParameterType.Float) {
-                        animator.SetFloat("Hit Direction", 1f);
+                        animator.SetFloat("Hit Direction", direction);
                     } else if (parameter.name == "Retracted" && parameter.type == AnimatorControllerParameterType.Bool &&
                                LeverRetract?.GetValue(lever) is true) {
                         animator.SetBool("Retracted", true);
@@ -565,6 +568,7 @@ internal sealed partial class RoomRecheck {
 
     private static readonly FieldInfo LeverPlayerDataBool = AccessTools.Field(typeof(Lever), "playerDataBool");
     private static readonly FieldInfo LeverActivated = AccessTools.Field(typeof(Lever), "activated");
+    private static readonly FieldInfo LeverHitDirection = AccessTools.Field(typeof(Lever), "hitDirection");
     private static readonly FieldInfo LeverDoesNotActivate = AccessTools.Field(typeof(Lever), "doesNotActivate");
     private static readonly FieldInfo LeverRetract = AccessTools.Field(typeof(Lever), "retractAfterHit");
     private static readonly FieldInfo LeverAnimator = AccessTools.Field(typeof(Lever), "animator");
