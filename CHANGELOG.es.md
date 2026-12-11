@@ -7,6 +7,15 @@
 - **Sea of Sorrow.** El mod es ahora para la versión nueva del juego, la 1.1.33339; con la 1.0.30000 se apaga solo
   (actualiza el juego en Steam). La actualización cambió cómo muere Hornet (añadió la muerte por sal) y, sin este
   arreglo, nadie podía caer ni ser levantado.
+- **Sal.** Quien cae por la sal (aguas y cascadas saladas) queda tendido en suelo seguro, fuera de la sal, y su
+  compañero puede levantarlo sin meterse en ella.
+- **Viajar juntos en submarino.** Cuando un compañero toma el submarino desde tu sala, te llega la invitación para ir
+  también, como con la bestia campana y el tubo.
+- El blasón del marinero, la caña (Linecaster) y sus cebos, las compras de la tienda de la bahía, los marcadores de los
+  mapas de las islas y los dados de la taberna son de cada jugador, como el resto de su equipo. El resto del progreso de
+  la bahía se comparte.
+- En los mapas aparte de las islas ya no salen en cualquier sitio las marcas del mapa principal de los compañeros, y
+  dentro del submarino el compañero se ve donde el juego pone el submarino en el mapa.
 
 ## Sin publicar (0.58.0)
 

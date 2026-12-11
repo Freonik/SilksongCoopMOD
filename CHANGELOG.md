@@ -7,6 +7,14 @@
 - **Sea of Sorrow.** The mod is now for the game's new version, 1.1.33339; with 1.0.30000 it turns itself off (update
   the game on Steam). The update changed how Hornet dies (it added death by salt), and without this fix nobody could go
   down or be revived.
+- **Salt.** Whoever goes down from salt (salt water and salt waterfalls) lies on safe ground, out of the salt, so their
+  partner can revive them without going in.
+- **Travel together by submarine.** When a partner takes the submarine from the room you're in, you get the invitation
+  to go too, as with the bell beast and the tube.
+- The new seafarer crest, the Linecaster and its lures, the bay shop purchases, the island maps' markers and the tavern
+  dice are each player's own, like the rest of their gear. The rest of the bay's progress is shared.
+- On the separate island maps, partners' markers from the main map no longer show up in the wrong place, and inside the
+  submarine your partner shows up where the game puts the submarine on the map.
 
 ## Unreleased (0.58.0)
 
