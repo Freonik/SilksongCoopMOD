@@ -125,7 +125,7 @@ internal sealed class TravelInvite {
 
         var enter = AccessTools.Method(typeof(Fsm), "EnterState", new[] { typeof(FsmState) });
         if (enter != null) {
-            harmony.Patch(enter, postfix: new HarmonyMethod(typeof(TravelInvite), nameof(BoatEnterStatePostfix)));
+            harmony.Patch(enter, prefix: new HarmonyMethod(typeof(TravelInvite), nameof(BoatEnterStatePrefix)));
         } else {
             Log.Warn("Viajar juntos: no se encontró Fsm.EnterState; la lancha del barquero no invitará");
         }
@@ -190,8 +190,11 @@ internal sealed class TravelInvite {
         }
     }
 
-    /// <summary>La lancha del barquero sale: su FSM acaba de entrar en «Load Scene», con el destino y la puerta ya puestos.</summary>
-    private static void BoatEnterStatePostfix(Fsm __instance, FsmState __0) {
+    /// <summary>
+    /// La lancha del barquero sale: su FSM va a entrar en «Load Scene». Antes de sus acciones, que ya cambian de sala (y
+    /// la sala de origen se perdía): el destino está en PlayerData y la puerta, en su variable.
+    /// </summary>
+    private static void BoatEnterStatePrefix(Fsm __instance, FsmState __0) {
         try {
             if (_instance == null || __0 == null || __0.Name != BoatLoadState || __instance?.Name != BoatFsm) {
                 return;
@@ -202,10 +205,7 @@ internal sealed class TravelInvite {
                 return;
             }
 
-            var scene = __instance.Variables.GetFsmString("Travel Scene")?.Value;
-            if (string.IsNullOrEmpty(scene)) {
-                scene = PlayerData.instance?.BayBoatbugTargetScene;
-            }
+            var scene = PlayerData.instance?.BayBoatbugTargetScene;
 
             var gate = __instance.Variables.GetFsmString("Door Name")?.Value;
             _instance.LocalDeparted(Boat, scene, scene, gate);
