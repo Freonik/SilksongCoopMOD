@@ -63,7 +63,7 @@ internal sealed class ScanSchedule {
 
         _lastFrame = frame;
         var now = Time.unscaledTime;
-        if (now < _next) {
+        if (now < _next || !RoomWork.TryClaim()) {
             return false;
         }
 

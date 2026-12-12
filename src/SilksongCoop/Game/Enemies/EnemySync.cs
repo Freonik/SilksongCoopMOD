@@ -593,9 +593,12 @@ internal sealed partial class EnemySync {
         if (_scanAt >= 0f && now >= _scanAt && ShouldWaitForOwner(now)) {
             // Sin dueño y con compañía: se espera al reparto para no registrar todo como propio
         } else if (_scanAt >= 0f && now >= _scanAt) {
-            _scanAt = -1f;
-            Scan(true);
-            _nextRescan = now + RescanInterval;
+            // Si otra búsqueda grande de la sala corrió en este frame, esta va en el siguiente
+            if (RoomWork.TryClaim()) {
+                _scanAt = -1f;
+                Scan(true);
+                _nextRescan = now + RescanInterval;
+            }
         } else if (_scanned && now >= _nextRescan) {
             _nextRescan = now + RescanInterval;
             Scan(false);

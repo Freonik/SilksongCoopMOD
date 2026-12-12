@@ -148,7 +148,8 @@ internal sealed class PartnerGrass {
     /// <summary>La marioneta de un jugador se dibujó en <paramref name="position"/>: empuja el pasto en el que entra.</summary>
     public void Touch(ushort playerId, Vector3 position) {
         var now = Time.unscaledTime;
-        if (_scanAt >= 0f && now >= _scanAt) {
+        // Una búsqueda grande de la sala por frame (Util.RoomWork): al llegar la marioneta coincidía con las demás
+        if (_scanAt >= 0f && now >= _scanAt && Util.RoomWork.TryClaim()) {
             Scan();
         }
 

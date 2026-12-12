@@ -115,8 +115,9 @@ internal sealed class BossBar {
 
         _tracked.RemoveAll(t => !t.Seen || t.Health == null);
 
-        // El título que mostró el juego al empezar la pelea es para el jefe más fuerte de la sala
-        var title = TitleName();
+        // El título que mostró el juego al empezar la pelea es para el jefe más fuerte de la sala. Sin jefes no se busca:
+        // buscarlo recorre todos los objetos de la sala (también los apagados) y en cada sala nueva eran 40 ms de tirón
+        var title = _tracked.Count > 0 ? TitleName() : null;
         if (title != null) {
             Tracked strongest = null;
             foreach (var tracked in _tracked) {

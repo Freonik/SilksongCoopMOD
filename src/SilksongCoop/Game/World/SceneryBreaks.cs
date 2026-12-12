@@ -908,7 +908,8 @@ internal sealed class SceneryBreaks {
             return;
         }
 
-        if (_mapStale) {
+        // Un trozo del índice por frame, y no en el mismo que otra búsqueda grande de la sala (RoomWork)
+        if (_mapStale && RoomWork.TryClaim()) {
             IndexStep();
         }
 

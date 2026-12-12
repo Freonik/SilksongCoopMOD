@@ -68,6 +68,12 @@ internal static class FrameCost {
     private const double SlowCallMs = 5.0;
 
     private const float SlowCallInterval = 120f;
+
+    /// <summary>Una llamada que entra en el desglose del aviso de tirón de su frame.</summary>
+    private const double FrameCallMs = 2.0;
+
+    /// <summary>Las llamadas de este frame que pasaron de <see cref="FrameCallMs"/> (el aviso de tirón dice cuáles).</summary>
+    private static readonly StringBuilder FrameCalls = new();
     private static readonly System.Collections.Generic.Dictionary<string, float> NextSlowCall = new();
 
     /// <summary>Marca para <see cref="Probe"/>.</summary>
@@ -79,6 +85,10 @@ internal static class FrameCost {
     /// </summary>
     public static void Probe(string name, long since) {
         var ms = (Stopwatch.GetTimestamp() - since) * MsPerTick;
+        if (ms >= FrameCallMs) {
+            FrameCalls.Append(FrameCalls.Length > 0 ? ", " : string.Empty).Append($"{name} {ms:0.0}");
+        }
+
         if (ms < SlowCallMs) {
             return;
         }
@@ -124,9 +134,12 @@ internal static class FrameCost {
             if (UnityEngine.Time.unscaledTime >= _nextSlowWarn) {
                 _nextSlowWarn = UnityEngine.Time.unscaledTime + SlowWarnInterval;
                 Log.Warn($"El mod tardó {sum * MsPerTick:0} ms en un frame: {Breakdown(Frame, 1)}" +
+                         (FrameCalls.Length > 0 ? $" ({FrameCalls})" : string.Empty) +
                          (collected ? " (con una recolección de basura en este frame)" : string.Empty));
             }
         }
+
+        FrameCalls.Clear();
 
         _worstFrame = Math.Max(_worstFrame, sum);
         for (var i = 0; i < Parts; i++) {

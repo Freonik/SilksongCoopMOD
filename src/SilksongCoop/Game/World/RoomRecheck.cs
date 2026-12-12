@@ -121,7 +121,8 @@ internal sealed partial class RoomRecheck {
             }
         }
 
-        if (_scene.Length == 0 || !_toggles.ContainsKey(field) && !_startReaders.ContainsKey(field)) {
+        // Mientras se recorre la sala las listas están a medias: el cambio espera en la cola igual
+        if (_scene.Length == 0 || _scanStage == 0 && !_toggles.ContainsKey(field) && !_startReaders.ContainsKey(field)) {
             return;
         }
 
@@ -147,10 +148,15 @@ internal sealed partial class RoomRecheck {
         if (scene != _scene) {
             Clear();
             _scene = scene;
-            if (scene.Length > 0) {
-                Scan();
-            }
+            _scanStage = scene.Length > 0 ? 1 : 0;
+            _toggleStep = 0;
+            _scanFsms = null;
+            return;
+        }
 
+        // El recorrido de la sala va repartido en varios frames; lo que llegue mientras, espera en la cola
+        if (_scanStage != 0) {
+            ContinueScan();
             return;
         }
 
@@ -760,18 +766,68 @@ internal sealed partial class RoomRecheck {
     // Al cargar la sala
     // =====================================================================================================
 
-    private void Scan() {
-        try {
-            ScanToggles();
-        } catch (Exception e) {
-            Log.Warn($"Sala {_scene}: no se pudieron buscar los objetos que dependen del mundo: {e.GetType().Name}: {e.Message}");
+    /// <summary>
+    /// En qué va el recorrido de la sala: 0 hecho, 1 los objetos que dependen del mundo, 2 las FSM. Hecho todo en el frame
+    /// de entrar eran 25 ms de tirón en cada sala; repartido, son unos frames de pocos ms.
+    /// </summary>
+    private int _scanStage;
+
+    private PlayMakerFSM[] _scanFsms;
+    private int _scanIndex;
+    private int _toggleStep;
+
+    /// <summary>FSM revisadas por frame.</summary>
+    private const int FsmsPerFrame = 40;
+
+    private void ContinueScan() {
+        // Buscar recorre la sala entera: una búsqueda grande por frame (RoomWork); las tandas de FSM son ligeras
+        if ((_scanStage == 1 || _scanFsms == null) && !RoomWork.TryClaim()) {
+            return;
+        }
+
+        if (_scanStage == 1) {
+            var probeToggles = FrameCost.Now;
+            try {
+                if (ScanTogglesStep()) {
+                    _scanStage = 2;
+                }
+
+                FrameCost.Probe("Rooms.ScanToggles", probeToggles);
+            } catch (Exception e) {
+                Log.Warn($"Sala {_scene}: no se pudieron buscar los objetos que dependen del mundo: {e.GetType().Name}: {e.Message}");
+            }
+
+            return;
         }
 
         try {
-            ScanFsms();
+            if (_scanFsms == null) {
+                var probeFind = FrameCost.Now;
+                _scanFsms = All<PlayMakerFSM>();
+                _scanIndex = 0;
+                FrameCost.Probe("Rooms.FindFsms", probeFind);
+                return;
+            }
+
+            var probeBatch = FrameCost.Now;
+            var hero = HeroController.instance;
+            var reads = new List<string>();
+            var end = Math.Min(_scanFsms.Length, _scanIndex + FsmsPerFrame);
+            for (; _scanIndex < end; _scanIndex++) {
+                ScanFsm(_scanFsms[_scanIndex], hero, reads);
+            }
+
+            FrameCost.Probe("Rooms.ScanFsms", probeBatch);
+
+            if (_scanIndex < _scanFsms.Length) {
+                return;
+            }
         } catch (Exception e) {
             Log.Warn($"Sala {_scene}: no se pudieron buscar las FSM que dependen del mundo: {e.GetType().Name}: {e.Message}");
         }
+
+        _scanStage = 0;
+        _scanFsms = null;
     }
 
     private static T[] All<T>() where T : UnityEngine.Object =>
@@ -791,82 +847,106 @@ internal sealed partial class RoomRecheck {
                !Coop.IsMirrorCopy(component.transform);
     }
 
-    private void ScanToggles() {
+    /// <summary>
+    /// Un tipo de componente por frame: cada búsqueda recorre todos los objetos de la sala (también los apagados) y las
+    /// ocho juntas eran 20 ms de tirón al entrar en una sala.
+    /// </summary>
+    /// <returns>true cuando ya se buscaron todos.</returns>
+    private bool ScanTogglesStep() {
         var data = PlayerData.instance;
         if (data == null) {
-            return;
+            return true;
         }
 
-        foreach (var c in All<DeactivateIfPlayerdataTrue>()) {
-            var field = Get<string>(c, "boolName");
-            var target = Or(Get<GameObject>(c, "objectToDeactivate"), c.gameObject);
-            AddBoolToggle(c, field, target, value => !value);
-        }
-
-        foreach (var c in All<DeactivateIfPlayerdataFalse>()) {
-            var field = Get<string>(c, "boolName");
-            var target = Or(Get<GameObject>(c, "objectToDeactivate"), c.gameObject);
-            AddBoolToggle(c, field, target, value => value);
-        }
-
-        foreach (var c in All<DeactivateIfPlayerdataFalseDelayed>()) {
-            AddBoolToggle(c, Get<string>(c, "boolName"), c.gameObject, value => value);
-        }
-
-        foreach (var c in All<ActivateIfPlayerdataTrue>()) {
-            var field = Get<string>(c, "boolName");
-            var other = Get<GameObject>(c, "objectToActivate");
-            var component = c;
-            if (!InGameScene(c) || !IsWorldField(field)) {
-                continue;
+        switch (_toggleStep++) {
+            case 0: {
+                foreach (var c in All<DeactivateIfPlayerdataTrue>()) {
+                    var field = Get<string>(c, "boolName");
+                    var target = Or(Get<GameObject>(c, "objectToDeactivate"), c.gameObject);
+                    AddBoolToggle(c, field, target, value => !value);
+                }
+                return false;
             }
-
-            // Solo enciende: con el dato a no, no hace nada (como el juego)
-            Add(field, new Toggle {
-                Component = c, Kind = nameof(ActivateIfPlayerdataTrue), Target = c.gameObject,
-                Want = () => PlayerData.instance.GetBool(field),
-                Wanted = data.GetBool(field),
-                Apply = want => {
-                    if (!want) {
-                        return;
-                    }
-
-                    component.gameObject.SetActive(true);
-                    if (other != null) {
-                        other.SetActive(true);
-                    }
+            case 1: {
+                foreach (var c in All<DeactivateIfPlayerdataFalse>()) {
+                    var field = Get<string>(c, "boolName");
+                    var target = Or(Get<GameObject>(c, "objectToDeactivate"), c.gameObject);
+                    AddBoolToggle(c, field, target, value => value);
                 }
-            });
-        }
-
-        foreach (var c in All<DeactivatePlayerDataTest>()) {
-            var test = Get<PlayerDataTest>(c, "test");
-            var go = c.gameObject;
-            AddTestToggle(c, test, null, go, () => !test.IsFulfilled, want => go.SetActive(want));
-        }
-
-        foreach (var c in All<TestGameObjectActivator>()) {
-            var test = Get<PlayerDataTest>(c, "playerDataTest");
-            var quests = Get<QuestTest[]>(c, "questTests");
-            var component = c;
-            AddTestToggle(c, test, quests, Or(Get<GameObject>(c, "activateGameObject"), Get<GameObject>(c, "deactivateGameObject")),
-                () => (test == null || test.IsFulfilled) && AllFulfilled(quests),
-                _ => {
-                    // Su propia evaluación (mira también la puerta de entrada y lo equipado); necesita el objeto encendido
-                    if (component.isActiveAndEnabled) {
-                        component.DoEvaluate();
-                    }
-                });
-        }
-
-        foreach (var c in All<PlayerDataTestResponse>()) {
-            var test = Get<PlayerDataTest>(c, "test");
-            var component = c;
-            AddTestToggle(c, test, null, c.gameObject, () => test.IsFulfilled, _ => {
-                if (component.isActiveAndEnabled) {
-                    ResponseEvaluate?.Invoke(component, null);
+                return false;
+            }
+            case 2: {
+                foreach (var c in All<DeactivateIfPlayerdataFalseDelayed>()) {
+                    AddBoolToggle(c, Get<string>(c, "boolName"), c.gameObject, value => value);
                 }
-            });
+                return false;
+            }
+            case 3: {
+                foreach (var c in All<ActivateIfPlayerdataTrue>()) {
+                    var field = Get<string>(c, "boolName");
+                    var other = Get<GameObject>(c, "objectToActivate");
+                    var component = c;
+                    if (!InGameScene(c) || !IsWorldField(field)) {
+                        continue;
+                    }
+
+                    // Solo enciende: con el dato a no, no hace nada (como el juego)
+                    Add(field, new Toggle {
+                        Component = c, Kind = nameof(ActivateIfPlayerdataTrue), Target = c.gameObject,
+                        Want = () => PlayerData.instance.GetBool(field),
+                        Wanted = data.GetBool(field),
+                        Apply = want => {
+                            if (!want) {
+                                return;
+                            }
+
+                            component.gameObject.SetActive(true);
+                            if (other != null) {
+                                other.SetActive(true);
+                            }
+                        }
+                    });
+                }
+                return false;
+            }
+            case 4: {
+                foreach (var c in All<DeactivatePlayerDataTest>()) {
+                    var test = Get<PlayerDataTest>(c, "test");
+                    var go = c.gameObject;
+                    AddTestToggle(c, test, null, go, () => !test.IsFulfilled, want => go.SetActive(want));
+                }
+                return false;
+            }
+            case 5: {
+                foreach (var c in All<TestGameObjectActivator>()) {
+                    var test = Get<PlayerDataTest>(c, "playerDataTest");
+                    var quests = Get<QuestTest[]>(c, "questTests");
+                    var component = c;
+                    AddTestToggle(c, test, quests, Or(Get<GameObject>(c, "activateGameObject"), Get<GameObject>(c, "deactivateGameObject")),
+                        () => (test == null || test.IsFulfilled) && AllFulfilled(quests),
+                        _ => {
+                            // Su propia evaluación (mira también la puerta de entrada y lo equipado); necesita el objeto encendido
+                            if (component.isActiveAndEnabled) {
+                                component.DoEvaluate();
+                            }
+                        });
+                }
+                return false;
+            }
+            case 6: {
+                foreach (var c in All<PlayerDataTestResponse>()) {
+                    var test = Get<PlayerDataTest>(c, "test");
+                    var component = c;
+                    AddTestToggle(c, test, null, c.gameObject, () => test.IsFulfilled, _ => {
+                        if (component.isActiveAndEnabled) {
+                            ResponseEvaluate?.Invoke(component, null);
+                        }
+                    });
+                }
+                return true;
+            }
+            default:
+                return true;
         }
     }
 
@@ -986,33 +1066,30 @@ internal sealed partial class RoomRecheck {
         "Talk", "Convo", "Prompt", "Achievement", "Award", "Give", "Take"
     };
 
-    private void ScanFsms() {
-        var hero = HeroController.instance;
-        var reads = new List<string>();
-        foreach (var fsm in All<PlayMakerFSM>()) {
-            if (fsm.Fsm == null || !InGameScene(fsm) || hero != null && fsm.transform.IsChildOf(hero.transform) ||
-                fsm.GetComponentInParent<HealthManager>(true) != null) {
-                // Los enemigos y lo suyo van por la sincronía de enemigos
+    private void ScanFsm(PlayMakerFSM fsm, HeroController hero, List<string> reads) {
+        // Entre frames la FSM puede haberse destruido
+        if (fsm == null || fsm.Fsm == null || !InGameScene(fsm) || hero != null && fsm.transform.IsChildOf(hero.transform) ||
+            fsm.GetComponentInParent<HealthManager>(true) != null) {
+            // Los enemigos y lo suyo van por la sincronía de enemigos
+            return;
+        }
+
+        reads.Clear();
+        if (!ReadStart(fsm, reads) && !ReadTollMachine(fsm, reads)) {
+            return;
+        }
+
+        foreach (var field in reads) {
+            if (!IsWorldField(field)) {
                 continue;
             }
 
-            reads.Clear();
-            if (!ReadStart(fsm, reads) && !ReadTollMachine(fsm, reads)) {
-                continue;
+            if (!_startReaders.TryGetValue(field, out var list)) {
+                _startReaders[field] = list = new List<PlayMakerFSM>();
             }
 
-            foreach (var field in reads) {
-                if (!IsWorldField(field)) {
-                    continue;
-                }
-
-                if (!_startReaders.TryGetValue(field, out var list)) {
-                    _startReaders[field] = list = new List<PlayMakerFSM>();
-                }
-
-                if (!list.Contains(fsm)) {
-                    list.Add(fsm);
-                }
+            if (!list.Contains(fsm)) {
+                list.Add(fsm);
             }
         }
     }

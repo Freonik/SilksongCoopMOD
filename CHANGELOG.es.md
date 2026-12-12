@@ -24,6 +24,10 @@
   dicho «Sí» a otra cosa, podía cobrarte.
 - **Caer al agua.** Quien caía nadando quedaba atrapado en la superficie del agua, con el juego devolviéndolo una y
   otra vez; ahora queda tendido en suelo seguro, como en la sal, y vuelve a nadar normal en cuanto lo levantan.
+- **Menos tirones al entrar en una sala.** Medio segundo después de cargar una sala, varias funciones del coop la
+  revisaban a la vez (enemigos, charlas, cerraduras, escenas, pasto, plataformas, escenario) y, con un compañero en la
+  sala, eran tirones de 35 a 70 ms. Ahora se turnan, una por cuadro, y el peor cuadro queda por debajo de 20 ms. La
+  barra de jefe ya no revisa la sala cuando no hay jefe (eran 40 ms en cada sala).
 
 ## Sin publicar (0.60.0)
 

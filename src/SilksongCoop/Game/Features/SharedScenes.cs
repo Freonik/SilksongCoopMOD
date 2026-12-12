@@ -408,7 +408,7 @@ internal sealed class SharedScenes {
 
         var gm = GameManager.instance;
         if (_scanned != _scene && _scene.Length > 0 && gm != null && HeroController.instance != null &&
-            !gm.IsInSceneTransition && gm.GameState == GlobalEnums.GameState.PLAYING) {
+            !gm.IsInSceneTransition && gm.GameState == GlobalEnums.GameState.PLAYING && RoomWork.TryClaim()) {
             _scanned = _scene;
             try {
                 Scan();

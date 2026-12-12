@@ -131,7 +131,7 @@ internal sealed class KeyDoors {
             _watchAt = scene.Length > 0 ? Time.unscaledTime + WatchDelay : float.MaxValue;
         }
 
-        if (Time.unscaledTime >= _watchAt) {
+        if (Time.unscaledTime >= _watchAt && RoomWork.TryClaim()) {
             _watchAt = float.MaxValue;
             Watch();
         }

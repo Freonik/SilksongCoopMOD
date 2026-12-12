@@ -24,6 +24,10 @@
   said "Yes" to something earlier, could charge you.
 - **Falling in the water.** Whoever went down while swimming was stuck on the water's surface, with the game pulling
   them back again and again; now they lie on safe ground, as in salt, and swim normally again once revived.
+- **Fewer hitches when entering a room.** Half a second after a room loaded, several coop features searched it at once
+  (enemies, conversations, locks, scenes, grass, platforms, scenery), and with a partner in the room that was a 35-70 ms
+  hitch. Now they take turns, one per frame, and the worst frame stays under 20 ms. The boss bar no longer searches the
+  room when there's no boss (40 ms in every room).
 
 ## Unreleased (0.60.0)
 

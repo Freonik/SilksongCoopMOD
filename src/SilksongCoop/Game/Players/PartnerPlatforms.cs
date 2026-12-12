@@ -108,7 +108,8 @@ internal sealed class PartnerPlatforms {
     /// <summary>La marioneta de un jugador está en <paramref name="root"/>: se mira si pisa o deja una plataforma.</summary>
     public void Touch(ushort playerId, Transform root) {
         var now = Time.unscaledTime;
-        if (_scanAt >= 0f && now >= _scanAt) {
+        // Una búsqueda grande de la sala por frame (Util.RoomWork): al llegar la marioneta coincidía con las demás
+        if (_scanAt >= 0f && now >= _scanAt && Util.RoomWork.TryClaim()) {
             Scan();
         }
 
