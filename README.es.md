@@ -25,7 +25,7 @@ Cherry.</sub>
 
 > [!WARNING]
 > **Versión beta.** Cada parte se ha probado en el juego, desde el host y desde el invitado, pero todavía
-> no se ha jugado entre PCs de verdad por internet ni con más de dos jugadores (ver
+> no se ha jugado entre PCs de verdad por internet ni con cuatro jugadores (ver
 > [Estado de las pruebas](#estado-de-las-pruebas)). **Puede tener errores.** Haz una copia de tus partidas antes de
 > jugar y, si algo falla, cuéntalo en el [servidor de Discord](https://discord.gg/xAa9xr9P8h) (*Multijugador ›
 > Reportar un problema* te guía).
@@ -99,8 +99,10 @@ los mismos enemigos y jefes. Hasta 4 jugadores, sobre [BepInEx](https://github.c
 - 37 jefes de todo el juego, entre ellos Madre Musgosa, Bestia Campana, Lace, el Fantasma, Trobbio y el Último Juez.
 - Revivir, memorias, despertar del acto 3, escenas y finales juntos, misiones, minijuegos, duelos de las NPC,
   ascensores, cerraduras, mapa, skins, ajustes del host y el mod en los 11 idiomas.
-- 3 jugadores en la misma partida (HUD, revivir, la invitación a viajar y un jefe) y resoluciones de pantalla de 4:3
-  a 21:9.
+- *Sea of Sorrow*: el comienzo, los enemigos y jefes nuevos, el asalto y la pelea final del capitán pirata, los
+  dirigibles, el submarino, la lancha, la pesca del insecto del bote y el mar que sube.
+- 3 jugadores en la misma partida (HUD, revivir, la invitación a viajar, un jefe y los enemigos que solo tiene un PC) y
+  resoluciones de pantalla de 4:3 a 21:9.
 - Las pruebas de red sin el juego (`tests/NetTests`).
 
 **Aún sin confirmar:**
@@ -116,8 +118,8 @@ los mismos enemigos y jefes. Hasta 4 jugadores, sobre [BepInEx](https://github.c
 
 - El jefe ataca al jugador cuyo PC lo mueve. Cambia de jugador por turnos, solo entre dos ataques.
 - El compañero y los enemigos que mueve otro PC se dibujan unas centésimas en el pasado para que se muevan suaves.
-- El DLC gratuito *Sea of Sorrow* (11 de diciembre de 2026) cambiará el juego: hasta que salga una versión del mod para él, el mod
-  se apagará solo y el juego funcionará normal.
+- El mod es para Silksong 1.1.33339 (la de *Sea of Sorrow*). Cuando Steam actualiza el juego, el mod se apaga solo y el
+  juego funciona normal hasta que sale una versión del mod para la nueva.
 
 ---
 

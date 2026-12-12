@@ -26,7 +26,7 @@ belongs to Team Cherry.</sub>
 
 > [!WARNING]
 > **Beta version.** Every part has been tested in the game, from the host and from the guest, but it hasn't
-> been played between real PCs over the internet or with more than two players yet (see
+> been played between real PCs over the internet or with four players yet (see
 > [Testing status](#testing-status)). **It may have bugs.** Back up your saves before playing and, if something goes
 > wrong, tell us on the [Discord server](https://discord.gg/xAa9xr9P8h) (*Multiplayer › Report a problem* guides you).
 
@@ -99,7 +99,10 @@ enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.
 - 37 bosses from the whole game, including Moss Mother, Bell Beast, Lace, Phantom, Trobbio and the Last Judge.
 - Revive, memories, the act 3 awakening, cutscenes and endings together, quests, minigames, NPC duels, lifts, locks,
   the map, skins, host settings and the mod in all 11 languages.
-- 3 players in the same game (HUD, revive, the travel invite and a boss) and screen resolutions from 4:3 to 21:9.
+- *Sea of Sorrow*: the opening, the new enemies and bosses, the pirate raid and the pirate captain's final fight, the
+  airships, the submarine, the boat, the boatbug's fishing game and the rising sea.
+- 3 players in the same game (HUD, revive, the travel invite, a boss and enemies only one PC has) and screen
+  resolutions from 4:3 to 21:9.
 - The network tests without the game (`tests/NetTests`).
 
 **Not confirmed yet:**
@@ -116,8 +119,8 @@ enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.
 - A boss attacks the player whose PC moves it. It switches player by turns, only between two attacks.
 - Your partner and the enemies another PC moves are drawn a few hundredths of a second in the past so they move
   smoothly.
-- The free DLC *Sea of Sorrow* (December 11, 2026) will change the game: until there's a mod version for it, the mod will turn
-  itself off and the game will run normally.
+- The mod is for Silksong 1.1.33339 (the *Sea of Sorrow* one). When Steam updates the game, the mod turns itself off
+  and the game runs normally until there's a mod version for the new one.
 
 ---
 
