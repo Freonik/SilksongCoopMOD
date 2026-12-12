@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using HarmonyLib;
 using SilksongCoop.Util;
 using UnityEngine;
@@ -10,12 +11,22 @@ namespace SilksongCoop.Game.Enemies;
 /// semilla común). Casi siempre es decoración, pero en Coral_38 elige entre «Pattern A» y «Pattern B», dos grupos de
 /// Conch Drillers: cada PC encendía uno y los enemigos que movía el otro PC quedaban en el grupo apagado. Si alguno de
 /// sus hijos lleva enemigos, va por las elecciones de la sala (<see cref="ApplyRoomChoice"/>): manda la del dueño, y
-/// aquí solo se cambia qué hijo está encendido.
+/// aquí solo se cambia qué hijo está encendido. Lo mismo con la decoración que cambia mucho la vista, como el tiempo
+/// de la pesca del insecto del bote (lluvia, viento o mar en calma, con rocas o sin ellas): ver
+/// <see cref="SharedRandomScenery"/>.
 /// </summary>
 internal sealed partial class EnemySync {
     private static AccessTools.FieldRef<ActivateRandomChild, Transform[]> _arcChildren;
     private static AccessTools.FieldRef<ActivateRandomChild, bool> _arcGetChildren;
     private static AccessTools.FieldRef<ActivateRandomChild, bool> _arcDisableOthers;
+
+    /// <summary>
+    /// Decoración elegida al azar que se ve distinta en cada PC si cada uno tira sus dados: va como los grupos con
+    /// enemigos, con la elección del dueño de la sala.
+    /// </summary>
+    private static readonly HashSet<string> SharedRandomScenery = new(StringComparer.Ordinal) {
+        "Catching Game weather sets"
+    };
 
     private static void InstallRandomChild(Harmony harmony) {
         var method = AccessTools.Method(typeof(ActivateRandomChild), nameof(ActivateRandomChild.DoActivateRandomChildren));
@@ -67,7 +78,7 @@ internal sealed partial class EnemySync {
             }
         }
 
-        if (!enemies) {
+        if (!enemies && !SharedRandomScenery.Contains(component.name)) {
             return false;
         }
 

@@ -4,7 +4,7 @@
 
 **Mod cooperativo para Hollow Knight: Silksong: juega el mundo entero con tus amigos, en red local o por internet.**
 
-![Versión](https://img.shields.io/badge/versión-0.59.0-7fb2ff)
+![Versión](https://img.shields.io/badge/versión-0.60.0-7fb2ff)
 ![Estado](https://img.shields.io/badge/estado-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.1.33339-e8ecf3)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%20%7C%20macOS%20%7C%20Linux-2f5fb3)
@@ -74,8 +74,8 @@ los mismos enemigos y jefes. Hasta 4 jugadores, sobre [BepInEx](https://github.c
   recompensa. El diario del cazador cuenta para todos.
 - **Caer no es el final**: quien cae queda tendido y un compañero lo levanta usando **Enlazar** a su lado. Si caen
   todos, se reaparece en el banco.
-- **Minijuegos y retos juntos**: dados, juegos de las pulgas con marcador, carreras, galería, laberinto, desafíos y
-  duelos que ofrecen las NPC (Garmond, Shakra, Pinstress). Needolin a dúo: lo que reacciona a tu Needolin también
+- **Minijuegos y retos juntos**: dados, juegos de las pulgas con marcador, la pesca del insecto del bote en
+  competencia, carreras, galería, laberinto, desafíos y duelos que ofrecen las NPC (Garmond, Shakra, Pinstress). Needolin a dúo: lo que reacciona a tu Needolin también
   reacciona al de tu compañero.
 - **Nadie se mueve sin pedirlo**: viajar o entrar en una escena con el grupo siempre es una invitación.
 - **En la pausa, *Multijugador***: la vida y la zona de cada compañero, dar rosarios, ir a su lado, un duelo amistoso,

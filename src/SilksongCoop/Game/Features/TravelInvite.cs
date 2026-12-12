@@ -56,6 +56,18 @@ internal sealed class TravelInvite {
     private const string BoatFsm = "Control";
     private const string BoatLoadState = "Load Scene";
 
+    /// <summary>
+    /// La pesca del insecto del bote (Bay_01 → Bay_Open_Sea): quien acepta jugar invita a los de la sala, que llegan por la
+    /// misma puerta (<c>door_startGame</c>) y compiten en el mismo mar (<see cref="CatchingGameSync"/>). La invitación dura
+    /// lo que se les espera allí.
+    /// </summary>
+    private const byte Catching = 6;
+
+    private const string CatchingFsm = "Dialogue";
+    private const string CatchingLoadState = "Load Next Scene";
+    private const string CatchingObject = "Bay Boatbug Game Pre";
+    private const string CatchingGate = "door_startGame";
+
     /// <summary>Las salas a las que lleva la lancha (las que tienen su puerta de llegada en bote).</summary>
     private static readonly string[] BoatStops = {
         "Bay_01", "Bay_Fort_01", "Bay_Island", "Bay_Island_Clam", "Bay_Island_Pillars", "Bay_Island_Tavern", "Bay_Island_Twins",
@@ -196,6 +208,13 @@ internal sealed class TravelInvite {
     /// </summary>
     private static void BoatEnterStatePrefix(Fsm __instance, FsmState __0) {
         try {
+            if (_instance != null && __0 != null && __0.Name == CatchingLoadState && __instance?.Name == CatchingFsm &&
+                __instance.GameObject != null && __instance.GameObject.name == CatchingObject) {
+                // El insecto del bote lleva a la pesca
+                _instance.LocalDeparted(Catching, CatchingGameSync.Room, CatchingGameSync.Room, CatchingGate);
+                return;
+            }
+
             if (_instance == null || __0 == null || __0.Name != BoatLoadState || __instance?.Name != BoatFsm) {
                 return;
             }
@@ -319,7 +338,7 @@ internal sealed class TravelInvite {
         }
 
         if (origin == _session.LocalId || !_session.TryGetPlayer(origin, out var traveler) || !IsDestination(kind, scene) ||
-            kind == Boat && Array.IndexOf(BoatGates, gate) < 0) {
+            kind == Boat && Array.IndexOf(BoatGates, gate) < 0 || kind == Catching && gate != CatchingGate) {
             Log.Warn($"Viajar juntos: aviso de viaje no válido de {origin} ({kind}, {scene}, {gate})");
             return;
         }
@@ -337,20 +356,33 @@ internal sealed class TravelInvite {
             }
         }
 
+        if (kind == Catching) {
+            place = Lang.T("la pesca del insecto del bote", "the boatbug's fishing game");
+        }
+
         if (fromScene != CoopRunner.CurrentScene()) {
             Log.Info($"Viajar juntos: {traveler.Name} viaja a {scene} desde otra sala");
-            Notice.Info(Lang.F("{0} viajó a {1}", "{0} travelled to {1}", traveler.Name, place));
+            Notice.Info(kind == Catching
+                ? Lang.F("{0} se fue a pescar con el insecto del bote", "{0} went fishing with the boatbug", traveler.Name)
+                : Lang.F("{0} viajó a {1}", "{0} travelled to {1}", traveler.Name, place));
             return;
         }
 
+        var seconds = kind == Catching ? CatchingGameSync.InviteSeconds : InviteSeconds;
         _inviter = origin;
         _kind = kind;
         _scene = scene;
         _label = place;
-        _gate = kind == Boat ? gate : null;
-        _until = Time.unscaledTime + InviteSeconds;
+        _gate = kind is Boat or Catching ? gate : null;
+        _until = Time.unscaledTime + seconds;
         _accepted = false;
-        Log.Info($"Viajar juntos: {traveler.Name} viaja a {scene} desde esta sala; invitación abierta {InviteSeconds:0} s");
+        Log.Info($"Viajar juntos: {traveler.Name} viaja a {scene} desde esta sala; invitación abierta {seconds:0} s");
+        if (kind == Catching) {
+            Notice.Show(Lang.F("{0} va a pescar con el insecto del bote. Para competir: pausa → Compañeros → «Viajar también»",
+                "{0} is going fishing with the boatbug. To compete: pause → Partners → \"Travel too\"", traveler.Name), 8f);
+            return;
+        }
+
         Notice.Show(Lang.F("{0} viaja a {1}. Para ir también: pausa → Compañeros → «Viajar también»",
             "{0} is travelling to {1}. To go too: pause → Partners → \"Travel too\"", traveler.Name, place), 8f);
     }
@@ -367,6 +399,10 @@ internal sealed class TravelInvite {
 
         if (kind == Boat) {
             return Array.IndexOf(BoatStops, scene) >= 0;
+        }
+
+        if (kind == Catching) {
+            return scene == CatchingGameSync.Room;
         }
 
         try {
@@ -479,7 +515,7 @@ internal sealed class TravelInvite {
             gm.SaveLevelState();
             gm.BeginSceneTransition(new GameManager.SceneLoadInfo {
                 SceneName = scene,
-                EntryGateName = kind is Bell or Sub ? BellGate : kind == Tube ? TubeGate : kind == Boat ? gate : string.Empty,
+                EntryGateName = kind is Bell or Sub ? BellGate : kind == Tube ? TubeGate : kind is Boat or Catching ? gate : string.Empty,
                 EntryDelay = 0f,
                 Visualization = GameManager.SceneLoadVisualizations.Default,
                 PreventCameraFadeOut = true,
@@ -504,6 +540,7 @@ internal sealed class TravelInvite {
         Tube => "viaja en tubo",
         Sub => "viaja en submarino",
         Boat => "viaja en la lancha del barquero",
+        Catching => "se va a pescar con el insecto del bote",
         CaravanTravel => "se va con la caravana",
         _ => "despide a la caravana"
     };

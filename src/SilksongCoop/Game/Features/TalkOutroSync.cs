@@ -56,7 +56,8 @@ internal sealed class TalkOutroSync {
     private readonly List<Tracked> _tracked = new();
     private GameSession _session;
     private string _scene = string.Empty;
-    private float _nextScan;
+    /// <summary>Búsquedas de las NPC con final: las primeras pronto y luego cada vez menos (ver <see cref="ScanSchedule"/>).</summary>
+    private readonly ScanSchedule _scans = new(0f);
 
     private string _pendingName;
     private string _pendingState;
@@ -94,12 +95,11 @@ internal sealed class TalkOutroSync {
             _tracked.Clear();
             _pendingName = null;
             _scene = scene;
-            _nextScan = Time.unscaledTime + 0.5f;
+            _scans.Restart();
         }
 
         try {
-            if (Time.unscaledTime >= _nextScan) {
-                _nextScan = Time.unscaledTime + 2f;
+            if (_scans.Due()) {
                 Scan();
             }
 
@@ -109,6 +109,8 @@ internal sealed class TalkOutroSync {
 
             foreach (var tracked in _tracked) {
                 if (tracked.Fsm == null) {
+                    // Se descargó o se volvió a cargar: se busca otra vez ya
+                    _scans.Soon();
                     continue;
                 }
 

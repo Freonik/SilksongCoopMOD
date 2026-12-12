@@ -45,6 +45,9 @@ internal static class FrameCost {
     private static int _slowFrames;
     private static float _nextSlowWarn;
 
+    /// <summary>Recolecciones de basura contadas al cerrar el frame anterior (para decir si un tirón fue una).</summary>
+    private static int _lastCollections;
+
     /// <summary>Lo que tardó el mod en el último cuadro medido (para la línea de «Tirón» del registro).</summary>
     public static double LastFrameMs { get; private set; }
 
@@ -111,11 +114,17 @@ internal static class FrameCost {
         }
 
         LastWorstPart = Names[worstPart];
+        // Una recolección de basura para el juego entero y cae en la parte del mod que estaba corriendo: se dice, porque
+        // entonces el tirón no es de esa parte sino de lo que reserva memoria
+        var collections = GC.CollectionCount(0);
+        var collected = collections != _lastCollections;
+        _lastCollections = collections;
         if (sum * MsPerTick > SlowFrameMs) {
             _slowFrames++;
             if (UnityEngine.Time.unscaledTime >= _nextSlowWarn) {
                 _nextSlowWarn = UnityEngine.Time.unscaledTime + SlowWarnInterval;
-                Log.Warn($"El mod tardó {sum * MsPerTick:0} ms en un frame: {Breakdown(Frame, 1)}");
+                Log.Warn($"El mod tardó {sum * MsPerTick:0} ms en un frame: {Breakdown(Frame, 1)}" +
+                         (collected ? " (con una recolección de basura en este frame)" : string.Empty));
             }
         }
 

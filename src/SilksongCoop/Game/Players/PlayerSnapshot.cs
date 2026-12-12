@@ -20,6 +20,12 @@ internal struct PlayerSnapshot {
     public bool FacingRight;
     public bool Visible;
 
+    /// <summary>
+    /// Sin el sprite principal, Hornet se ve con otro suyo: el «Tool Hornet» de las herramientas (la caña, el cañón de
+    /// rosarios…), que el espejo copia. Sirve para no esconder su nombre mientras tanto.
+    /// </summary>
+    public bool BodyShown;
+
     /// <summary>Invulnerable tras un golpe o al revivir: su sprite parpadea (como <see cref="InvulnerablePulse"/>).</summary>
     public bool Invulnerable;
 
@@ -52,6 +58,7 @@ internal struct PlayerSnapshot {
     private const byte PerformingFlag = 4;
     private const byte InvulnerableFlag = 8;
     private const byte AtBenchFlag = 16;
+    private const byte BodyShownFlag = 32;
 
     /// <summary>Tamaño en bytes.</summary>
     public const int Size = 4 + 2 + 4 + 4 + 1 + 4 + 2;
@@ -63,7 +70,8 @@ internal struct PlayerSnapshot {
         writer.WriteFloat(Y);
         writer.WriteByte((byte) ((FacingRight ? FacingRightFlag : 0) | (Visible ? VisibleFlag : 0) |
                                  (Invulnerable ? InvulnerableFlag : 0) |
-                                 (AtBench ? AtBenchFlag : 0) | (Performing ? PerformingFlag : 0)));
+                                 (AtBench ? AtBenchFlag : 0) | (Performing ? PerformingFlag : 0) |
+                                 (BodyShown ? BodyShownFlag : 0)));
         writer.WriteUInt(Collection);
         writer.WriteUShort(SpriteId);
     }
@@ -80,6 +88,7 @@ internal struct PlayerSnapshot {
         Invulnerable = (flags & InvulnerableFlag) != 0;
         AtBench = (flags & AtBenchFlag) != 0;
         Performing = (flags & PerformingFlag) != 0;
+        BodyShown = (flags & BodyShownFlag) != 0;
         Collection = reader.ReadUInt();
         SpriteId = reader.ReadUShort();
         return Finite(X) && Finite(Y);
@@ -92,6 +101,7 @@ internal struct PlayerSnapshot {
     public bool SameLook(in PlayerSnapshot other) =>
         X == other.X && Y == other.Y && FacingRight == other.FacingRight && Visible == other.Visible &&
         Invulnerable == other.Invulnerable && AtBench == other.AtBench && Performing == other.Performing &&
+        BodyShown == other.BodyShown &&
         Collection == other.Collection && SpriteId == other.SpriteId && SceneHash == other.SceneHash;
 
     /// <summary>Huella de 16 bits del nombre de una sala (FNV-1a).</summary>

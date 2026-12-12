@@ -42,7 +42,11 @@ internal sealed class AmbientParticlesSync {
 
     private GameSession _session;
     private string _scene = string.Empty;
-    private float _nextScan;
+    /// <summary>Búsquedas de sistemas por sembrar: las primeras pronto y luego cada vez menos (ver <see cref="ScanSchedule"/>).</summary>
+    private readonly ScanSchedule _scans = new(0.6f);
+
+    /// <summary>Cuándo mirar otra vez si entró alguien (barato: no recorre la sala).</summary>
+    private float _nextPartnerCheck;
     private int _partnersSeen = -1;
     private readonly HashSet<ParticleSystem> _seeded = new();
     private int _restarts;
@@ -77,17 +81,25 @@ internal sealed class AmbientParticlesSync {
             _scene = scene;
             _seeded.Clear();
             _partnersSeen = -1;
-            _nextScan = Time.unscaledTime + 0.5f;
+            _scans.Restart();
+            _nextPartnerCheck = Time.unscaledTime + 0.5f;
         }
 
         var gm = GameManager.instance;
-        if (gm == null || gm.GameState != GlobalEnums.GameState.PLAYING || Time.unscaledTime < _nextScan) {
+        if (gm == null || gm.GameState != GlobalEnums.GameState.PLAYING) {
             return;
         }
 
-        _nextScan = Time.unscaledTime + 2f;
         try {
-            SeedWaiting();
+            if (_scans.Due()) {
+                SeedWaiting();
+            }
+
+            if (Time.unscaledTime < _nextPartnerCheck) {
+                return;
+            }
+
+            _nextPartnerCheck = Time.unscaledTime + 0.5f;
             var partners = PartnersHere();
             if (partners != _partnersSeen) {
                 var grew = partners > _partnersSeen && partners > 0;

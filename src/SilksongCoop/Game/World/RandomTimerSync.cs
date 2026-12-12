@@ -54,7 +54,8 @@ internal sealed class RandomTimerSync {
     private readonly List<ushort> _turnedOn = new();
     private GameSession _session;
     private string _scene = string.Empty;
-    private float _nextScan;
+    /// <summary>Búsquedas de temporizadores: las primeras pronto y luego cada vez menos (ver <see cref="ScanSchedule"/>).</summary>
+    private readonly ScanSchedule _scans = new(0.3f);
     private bool _holding;
     private int _sent;
     private int _applied;
@@ -123,7 +124,7 @@ internal sealed class RandomTimerSync {
             _byId.Clear();
             _holding = false;
             _scene = scene;
-            _nextScan = Time.unscaledTime + 0.5f;
+            _scans.Restart();
         }
 
         var gm = GameManager.instance;
@@ -132,8 +133,7 @@ internal sealed class RandomTimerSync {
         }
 
         try {
-            if (Time.unscaledTime >= _nextScan) {
-                _nextScan = Time.unscaledTime + 2f;
+            if (_scans.Due()) {
                 Scan();
             }
 

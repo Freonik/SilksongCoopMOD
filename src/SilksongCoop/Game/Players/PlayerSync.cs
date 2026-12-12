@@ -68,6 +68,10 @@ internal sealed partial class PlayerSync {
     private HeroController _hero;
     private tk2dSprite _heroSprite;
     private MeshRenderer _heroRenderer;
+
+    /// <summary>Los sprites con que el juego dibuja a Hornet al usar herramientas (con el principal apagado).</summary>
+    private readonly List<MeshRenderer> _toolBodies = new();
+
     private uint _tick;
     private PlayerSnapshot _lastSent;
     private uint _lastSentTick;
@@ -220,6 +224,7 @@ internal sealed partial class PlayerSync {
             Y = position.y,
             FacingRight = _hero.transform.localScale.x < 0f,
             Visible = drawn != null,
+            BodyShown = drawn == null && ToolBodyShown(),
             Invulnerable = _hero.cState.invulnerable,
             AtBench = World.BenchSeat.LocalSitting(),
             Performing = HeroPerformanceRegion.IsPerforming,
@@ -268,9 +273,30 @@ internal sealed partial class PlayerSync {
             _hero = hero;
             _heroSprite = hero.GetComponent<tk2dSprite>();
             _heroRenderer = hero.GetComponent<MeshRenderer>();
+            _toolBodies.Clear();
+            foreach (var path in ToolBodyPaths) {
+                var body = hero.transform.Find(path);
+                var renderer = body != null ? body.GetComponent<MeshRenderer>() : null;
+                if (renderer != null) {
+                    _toolBodies.Add(renderer);
+                }
+            }
         }
 
         return _heroSprite != null;
+    }
+
+    /// <summary>Hijos de Hornet que la dibujan entera al usar herramientas (la FSM «Tool Attacks» los enciende).</summary>
+    private static readonly string[] ToolBodyPaths = { "Tool Effects/Tool Hornet", "Tool Effects/Tool Hornet Poison Screw Attack" };
+
+    private bool ToolBodyShown() {
+        foreach (var body in _toolBodies) {
+            if (body != null && body.enabled && body.gameObject.activeInHierarchy) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Nombre del dibujo que pone en su lugar quien esconde a Hornet (la baba de las moscas de la Losa).</summary>
@@ -473,7 +499,7 @@ internal sealed partial class PlayerSync {
                 remote.MeasureCreateMs = (Stopwatch.GetTimestamp() - start) * MsPerTick;
             }
 
-            remote.Avatar.SetNameVisible(state.Visible && !paused && Features.HostSettings.ShowNames);
+            remote.Avatar.SetNameVisible((state.Visible || state.BodyShown) && !paused && Features.HostSettings.ShowNames);
             remote.Avatar.Apply(state, z);
             var mirrorStart = measuring ? Stopwatch.GetTimestamp() : 0L;
             if (remote.Mirror != null) {

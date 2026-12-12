@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.60.0)
+
+- **La pesca del insecto del bote es una competencia.** Quien acepta jugar en el muelle de la bahía invita a los
+  compañeros de la sala (pausa → Compañeros → «Viajar también»). Todos pescan en el mismo mar, con los mismos peces en
+  todas las pantallas y el mismo tiempo (lluvia, viento o calma), y cada pez cuenta para quien lo mata. Arriba se ven
+  los puntos de cada uno, y al volver al muelle, quién ganó. El juego espera a los invitados que van llegando; si alguien sigue en el muelle sin aceptar, espera 20 segundos y
+  empieza sin él (aún puede entrar a mitad, con el tiempo que quede). También se puede jugar solo, como siempre. El
+  premio y las entradas del diario son de cada personaje, con sus puntos.
+- **El nombre del compañero ya no desaparece** mientras usa herramientas como la caña: la pose, el anzuelo y el sedal ya
+  se veían, pero el nombre se ocultaba.
+- **Menos tirones en salas grandes.** Tres funciones del coop volvían a revisar la sala entera cada 2 segundos, en el
+  mismo frame; en el muelle de la bahía eso daba un pequeño tirón cada 2 segundos. Ahora revisan al entrar y luego
+  casi nunca, cada una en un frame distinto.
+
 ## Sin publicar (0.59.0)
 
 - **Sea of Sorrow.** El mod es ahora para la versión nueva del juego, la 1.1.33339; con la 1.0.30000 se apaga solo
@@ -59,8 +73,6 @@
 - **Los dirigibles se mueven igual en todas las pantallas** (Bay_Armada y los demás): siguen el reloj de la partida. Un
   compañero de pie en una cubierta se queda en ella en vez de ir a saltitos. Antes cada PC movía los suyos, que se
   paraban fuera de la pantalla, y se iban separando.
-- **El minijuego de pesca del insecto barquero se juega solo.** «Ir con el compañero» avisa de que está en un minijuego
-  y de que hay que esperar, y el final del juego ya no espera al otro jugador.
 - **El mar que sube en la isla del capitán es el mismo para todos.** Empieza cuando todos llegaron a la franja donde
   arranca (antes empezaba con un compañero aún en el submarino, que se ahogaba). Sube a la misma altura en todas las
   pantallas, solo corre cuando todos están arriba a la izquierda, y si alguien se ahoga vuelve a bajar para todos, como

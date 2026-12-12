@@ -44,13 +44,14 @@ internal sealed class PartnerTravel {
     private const byte PartnerMinigame = 7;
 
     /// <summary>
-    /// Salas de un minijuego que se entra por su propia puerta y solo se sale al terminarlo (el de la red en la lancha):
-    /// quien llegara con «Ir con» quedaría en el mar sin partida propia y sin salida.
+    /// Salas de un minijuego que se entra por su propia puerta y solo se sale al terminarlo (la pesca en la lancha):
+    /// quien llegara con «Ir con» quedaría en el mar sin partida propia y sin salida. A la pesca se entra con la invitación
+    /// de quien la empieza (<see cref="TravelInvite"/>), por la puerta del juego.
     /// </summary>
-    private static readonly HashSet<string> MinigameScenes = new(StringComparer.Ordinal) { "Bay_Open_Sea" };
+    private static readonly HashSet<string> MinigameScenes = new(StringComparer.Ordinal) { CatchingGameSync.Room };
 
-    /// <summary>Si es la sala de un minijuego de un solo jugador (ver <see cref="MinigameScenes"/>).</summary>
-    public static bool IsSoloMinigame(string scene) => scene != null && MinigameScenes.Contains(scene);
+    /// <summary>Si es la sala de un minijuego con su propia entrada (ver <see cref="MinigameScenes"/>).</summary>
+    public static bool IsMinigameRoom(string scene) => scene != null && MinigameScenes.Contains(scene);
 
     private GameSession _session;
     private ushort _waitingFor;

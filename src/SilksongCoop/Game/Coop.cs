@@ -234,6 +234,8 @@ public static class Coop {
 
     public static string ScenesDescribe() => CoopRunner.Instance?.StoryScenes.Describe() ?? "sin coop";
 
+    public static string CatchingDescribe() => CoopRunner.Instance?.Catching.Describe() ?? "sin coop";
+
     public static string RoomRecheckDescribe() => CoopRunner.Instance?.Rooms.Describe() ?? "sin coop";
 
     /// <summary>El JSON de un dato con clase del mundo (diagnóstico).</summary>

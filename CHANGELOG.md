@@ -2,6 +2,21 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.60.0)
+
+- **The boatbug's fishing game is a competition.** Whoever accepts the game at the bay's dock invites the partners in
+  the room (pause → Partners → "Travel too"). Everyone fishes in the same sea, with the same fish on every screen, and
+  the same weather (rain, wind or calm), and each fish counts for whoever kills it. Everyone's points show at the top,
+  and back at the dock, who won. The game waits for
+  the invited players on their way; if someone is still at the dock without accepting, it waits 20 seconds and starts
+  without them (they can still join halfway, with the time left). You can also play alone, as always. The reward and
+  journal entries belong to each character, with their own points.
+- **Your partner's name no longer disappears** while they use tools such as the Linecaster: the pose, lure and line
+  already showed, but the name was hidden.
+- **Fewer hitches in big rooms.** Three coop features scanned the whole room every 2 seconds, on the same frame; at the
+  bay's dock that caused a small hitch every 2 seconds. Now they scan on entering and then rarely, each on a different
+  frame.
+
 ## Unreleased (0.59.0)
 
 - **Sea of Sorrow.** The mod is now for the game's new version, 1.1.33339; with 1.0.30000 it turns itself off (update
@@ -58,8 +73,6 @@
 - **Airships move the same on every screen** (Bay_Armada and the others): they follow the session clock. A partner
   standing on a deck stays on it instead of hopping around. Before, each PC moved its own ships, which stopped while off
   screen, so they drifted apart.
-- **The boatbug catching game is played alone.** "Go to partner" tells you your partner is in a minigame and to wait,
-  and the end of the game no longer waits for the other player.
 - **The rising sea on the captain's island is the same for everyone.** It starts once everyone has reached the strip
   where it begins (it used to start with a partner still in the submarine, who drowned). It rises at the same height on
   every screen, only speeds up when everyone is high up on the left, and if anyone drowns it goes back down for

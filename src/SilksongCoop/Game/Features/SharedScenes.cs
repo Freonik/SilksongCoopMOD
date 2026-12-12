@@ -453,9 +453,10 @@ internal sealed class SharedScenes {
     }
 
     private void Scan() {
-        if (PartnerTravel.IsSoloMinigame(_scene)) {
-            // Un minijuego de un solo jugador (nadie más puede entrar): sus diálogos no esperan a nadie
-            Log.Info($"Escenas juntos: {_scene} es un minijuego de uno; no se espera a nadie");
+        if (PartnerTravel.IsMinigameRoom(_scene)) {
+            // Un minijuego con su propia entrada: sus diálogos no esperan a nadie (la pesca espera a los suyos en
+            // CatchingGameSync)
+            Log.Info($"Escenas juntos: {_scene} es un minijuego; sus escenas no esperan a nadie");
             return;
         }
 

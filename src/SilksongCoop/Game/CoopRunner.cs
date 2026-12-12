@@ -57,6 +57,7 @@ internal sealed class CoopRunner : MonoBehaviour {
     public FleaScoreboard Fleas { get; } = new();
     public RunnerMirror Runner { get; } = new();
     public LavaSync Lava { get; } = new();
+    public CatchingGameSync Catching { get; } = new();
     public DiceNotices Dice { get; } = new();
     public SessionSummary Summary { get; } = new();
     public PartyChat Talk { get; } = new();
@@ -230,6 +231,12 @@ internal sealed class CoopRunner : MonoBehaviour {
             LavaSync.Install(harmony);
         } catch (Exception e) {
             Log.Error("Una sola lava (las caídas de los compañeros no pararán la lava)", e);
+        }
+
+        try {
+            CatchingGameSync.Install(harmony);
+        } catch (Exception e) {
+            Log.Error("La pesca en coop (cada uno pescará solo)", e);
         }
 
         try {
@@ -880,6 +887,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Fleas.Detach();
         Runner.Detach();
         Lava.Detach();
+        Catching.Detach();
         Dice.Detach();
         Summary.Detach();
         Talk.Detach();
@@ -971,6 +979,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Fleas.Attach(session);
         Runner.Attach(session);
         Lava.Attach(session, Players, Revive);
+        Catching.Attach(session);
         Dice.Attach(session);
         Summary.Attach(session);
         Talk.Attach(session);
@@ -1409,6 +1418,14 @@ internal sealed class CoopRunner : MonoBehaviour {
             FrameCost.Probe("Lava.Update", probe10);
         } catch (Exception e) {
             Log.Error("La lava compartida", e);
+        }
+
+        try {
+            var probeCatching = FrameCost.Now;
+            Catching.Update(scene);
+            FrameCost.Probe("Catching.Update", probeCatching);
+        } catch (Exception e) {
+            Log.Error("La pesca en coop", e);
         }
 
         try {

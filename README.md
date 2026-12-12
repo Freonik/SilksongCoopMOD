@@ -5,7 +5,7 @@
 **Co-op mod for Hollow Knight: Silksong: play the whole world with your friends, on your local network or over the
 internet.**
 
-![Version](https://img.shields.io/badge/version-0.59.0-7fb2ff)
+![Version](https://img.shields.io/badge/version-0.60.0-7fb2ff)
 ![Status](https://img.shields.io/badge/status-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.1.33339-e8ecf3)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-2f5fb3)
@@ -74,9 +74,9 @@ enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.
   hunter's journal counts for everyone.
 - **Falling isn't the end**: a fallen player lies down and a partner gets them up by **binding** next to them. If
   everyone falls, you respawn at the bench.
-- **Minigames and challenges together**: dice, flea games with a scoreboard, races, the gallery, the maze, challenges
-  and duels offered by NPCs (Garmond, Shakra, Pinstress). Needolin duet: whatever reacts to your Needolin also reacts
-  to your partner's.
+- **Minigames and challenges together**: dice, flea games with a scoreboard, the boatbug's fishing game as a
+  competition, races, the gallery, the maze, challenges and duels offered by NPCs (Garmond, Shakra, Pinstress).
+  Needolin duet: whatever reacts to your Needolin also reacts to your partner's.
 - **Nobody gets moved without asking**: travelling or entering a cutscene with the group is always an invitation.
 - **In the pause menu, *Multiplayer***: each partner's health and area, give rosaries, go to them, a friendly duel,
   unstuck, match the host's level from a bench, the game settings and report a problem.
