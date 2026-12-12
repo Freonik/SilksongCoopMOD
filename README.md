@@ -130,6 +130,17 @@ enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.
 > You need **Hollow Knight: Silksong 1.1.33339** (Sea of Sorrow; Windows, macOS or Linux). With any
 > other game version the mod turns itself off and the game runs normally. Every player needs **the same version** of SilksongCoop.
 
+**Which file to download:** on the [*Releases*](../../releases) page, under *Assets*, download **only one zip**:
+
+| System | File |
+|---|---|
+| Windows | `SilksongCoop-<version>.zip` (for example `SilksongCoop-0.61.0.zip`) |
+| macOS | `SilksongCoop-<version>-macOS.zip` |
+| Linux and Steam Deck | `SilksongCoop-<version>-Linux.zip` |
+
+Ignore the other files (`SilksongCoop-update-…`, `SilksongCoop-windows.dll`, `SilksongCoop-bepinex-….bin`,
+`BouncyCastle…`, the `.sig` files): they're for the in-game **Update** button, which downloads them by itself.
+
 ### Windows
 
 1. Download `SilksongCoop-<version>.zip` from the [*Releases*](../../releases) page.
