@@ -158,6 +158,12 @@ internal sealed class SharedScenes {
         /// límite hacia arriba: quien ya subió por encima de una franja que hay que cruzar trepando también la pasó.
         /// </summary>
         public bool ZoneUpward;
+
+        /// <summary>
+        /// No se retiene: empieza aquí en el acto y los que están en la sala la siguen. El estado manda otro evento justo
+        /// después (las estatuas del ascensor: retenido UNLOCK READY, llegaba CANCEL y la escena se perdía).
+        /// </summary>
+        public bool NoHold;
     }
 
     private static readonly KnownStart[] KnownStarts = {
@@ -197,6 +203,36 @@ internal sealed class SharedScenes {
             Object = "Start Range", FsmName = "Control", State = "Idle", Event = "ENTER", ToState = "Rumble Start",
             After = new[] { "Rumble Start", "End" }, Label = "mar que sube (isla del tesoro)", KeepControl = true,
             ZoneUpward = true
+        },
+        // La melodía del Arquitecto (Cog_09): con los cilindros completos sube una placa; quien la pisa empieza el coro y
+        // el Needolin. La placa es de cada PC y solo la pisa su Hornet: sin esto, el compañero seguía con la placa subida
+        // y el coro no sonaba en su sala. Ahora empieza a la vez en todos y cada uno toca su Needolin y recibe la melodía.
+        // La FSM bloquea y devuelve el mando ella misma (rugido y luego «Needolin Prompt»)
+        new() {
+            Object = "puzzle cylinders", FsmName = "Cylinder States", State = "Pressure Plate Raise",
+            Event = "PLATE DROPPED", ToState = "Start Lock",
+            After = new[] {
+                "Start Lock", "Singing", "Singing End 2", "Needolin Prompt", "Needolin Play", "Needolin Cancel",
+                "Needolin End", "Singing 2", "BG Choir On", "Show Prompt", "Singing End", "BG Choir Off", "Has Melody",
+                "Has Melody Idle", "Has Melody Sing", "Stop Choir"
+            },
+            Label = "melodía del Arquitecto", KeepControl = true, HoldAnywhere = true
+        },
+        // El ascensor de las melodías (Cog_Dancers): con las tres melodías, quien habla con el atril toca el Needolin, las
+        // estatuas cantan y se abre el ascensor. Sin esto el compañero seguía viendo el ascensor cerrado hasta volver a
+        // entrar. «NPC Talks End» manda CANCEL justo después de UNLOCK READY: no se retiene (NoHold), empieza en el acto y
+        // la siguen los de la sala, cada uno con su Needolin
+        new() {
+            Object = "Boss Scene", FsmName = "Sequence", State = "NPC Talks End", Event = "UNLOCK READY",
+            ToState = "Needolin Prompted Full",
+            After = new[] {
+                "Needolin Prompted Full", "Statues Start Singing", "Needolin End", "All Statues Singing",
+                "Statues End Singing", "All Talk A 2", "All Talk A End 2", "Return Control", "Break Lock Pt1",
+                "Raise Shortcut", "Break Lock Pt2", "Idle Unlocked", "Get In Lift Start", "Get In Lift Move", "In Lift",
+                "Lift Start", "Lift Moving", "Fade Down", "Travel Instant", "Wait for hero pos", "Door Entry",
+                "Move Down Start", "Hero Pos", "Move Down", "Hero Exit", "Hero Exited", "Gates Opened"
+            },
+            Label = "ascensor de las melodías", KeepControl = true, NoHold = true
         }
     };
 
@@ -1031,6 +1067,14 @@ internal sealed class SharedScenes {
         var hero = HeroController.instance;
         var origin = hero != null ? (Vector2) hero.transform.position : Vector2.zero;
         var missing = Missing(start, origin);
+        if (missing.Count > 0 && start.Known is { NoHold: true }) {
+            _started++;
+            Log.Info($"Escenas juntos: {start.Label} empieza en {_scene} sin esperar a {string.Join(", ", missing.Select(NameOf))} " +
+                     "(no se puede retener); la siguen los que estén en la sala");
+            SendStart(start);
+            return true;
+        }
+
         if (missing.Count > 0) {
             _pending = new Pending { Start = start, Since = Time.unscaledTime, Origin = origin };
             _held++;

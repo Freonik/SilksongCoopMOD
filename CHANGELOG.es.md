@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md)
 
+## Sin publicar (0.61.0)
+
+- **Las melodías de la Ciudadela, juntos.** En el puzle de los cilindros del Arquitecto, quien pisa la placa ya no
+  empieza solo el coro: espera a que estén todos y empieza a la vez en todas las pantallas, y cada uno toca su Needolin
+  y aprende la melodía. Lo mismo al abrir el ascensor con las tres melodías: las estatuas cantan para todos los de la
+  sala y el ascensor se abre en todas las pantallas, sin tener que volver a entrar. La melodía del Director y la de la
+  Bibliotecaria (el cilindro es de cada personaje) llegan a todos en cuanto alguien las aprende.
+
 ## Sin publicar (0.60.0)
 
 - **La pesca del insecto del bote es una competencia.** Quien acepta jugar en el muelle de la bahía invita a los

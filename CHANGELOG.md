@@ -2,6 +2,14 @@
 
 [Español](CHANGELOG.es.md)
 
+## Unreleased (0.61.0)
+
+- **The Citadel melodies, together.** In the Architect's cylinder puzzle, whoever steps on the plate no longer starts
+  the choir alone: it waits for everyone and starts on every screen at once, and each player plays their own Needolin
+  and learns the melody. The same when opening the lift with the three melodies: the statues sing for everyone in the
+  room and the lift opens on every screen, without having to re-enter. The Conductor's and the Librarian's melodies (the
+  cylinder belongs to each character) reach everyone as soon as someone learns them.
+
 ## Unreleased (0.60.0)
 
 - **The boatbug's fishing game is a competition.** Whoever accepts the game at the bay's dock invites the partners in
