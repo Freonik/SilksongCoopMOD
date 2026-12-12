@@ -134,7 +134,9 @@ internal sealed partial class Revive {
                 break;
             }
 
-            if (player.IsLocal || player.Scene != scene || _vitals?.Get(player.Id) is not { Dead: true }) {
+            // Con revivir apagado, quien está en el suelo muere de verdad: nada que hacer junto a su cuerpo
+            if (player.IsLocal || player.Scene != scene || !HostSettings.ReviveEnabled ||
+                _vitals?.Get(player.Id) is not { Dead: true }) {
                 continue;
             }
 

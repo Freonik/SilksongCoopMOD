@@ -28,6 +28,11 @@
   (enemies, conversations, locks, scenes, grass, platforms, scenery), and with a partner in the room that was a 35-70 ms
   hitch. Now they take turns, one per frame, and the worst frame stays under 20 ms. The boss bar no longer searches the
   room when there's no boss (40 ms in every room).
+- **The end of a revive is heard with the volume raised.** With "Revive volume" above 100 %, the sound of finishing a
+  revive was cut off at once and only the game's own played.
+- **A partner's death no longer darkens your screen.** With "Revive fallen players" off, when a partner died you also
+  saw their death's fade to black, and "You need silk" showed over their body as if you could revive them. Now you see
+  their body fall and keep playing, and they come back next to you.
 
 ## Unreleased (0.60.0)
 

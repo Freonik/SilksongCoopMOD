@@ -784,7 +784,9 @@ internal sealed partial class Revive {
         distance = float.MaxValue;
         ushort best = 0;
         var scene = CoopRunner.CurrentScene();
-        if (scene.Length == 0 || _session == null) {
+        // Con revivir apagado no hay a quién levantar: quien está en el suelo está muriendo de verdad (sin «Necesitas
+        // seda» ni bind de revivir junto a él)
+        if (scene.Length == 0 || _session == null || !HostSettings.ReviveEnabled) {
             return best;
         }
 

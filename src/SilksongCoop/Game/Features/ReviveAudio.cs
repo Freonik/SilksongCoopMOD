@@ -38,6 +38,12 @@ internal static class ReviveAudio {
     /// <summary>Si la carga debe sonar ahora (lo que se pidió en la última llamada a <see cref="Set"/>).</summary>
     private static bool _wanted;
 
+    /// <summary>
+    /// Hasta cuándo suena el final: mientras, no vuelve la carga. Quien levantó sigue un momento en el bind junto a un
+    /// compañero que aquí aún figura caído, y la carga reemplazaba al final en las mismas fuentes en el mismo cuadro.
+    /// </summary>
+    private static float _endUntil = -1f;
+
     private static float _fade = 1f;
     private static float _lastActive = -100f;
 
@@ -77,7 +83,7 @@ internal static class ReviveAudio {
     /// actúa al cambiar.
     /// </summary>
     public static void Set(bool wanted) {
-        if (wanted == _wanted) {
+        if (wanted == _wanted || wanted && Time.unscaledTime < _endUntil) {
             return;
         }
 
@@ -156,6 +162,7 @@ internal static class ReviveAudio {
             Stop(true);
             if (wasActive) {
                 PlayEnd();
+                _endUntil = Time.unscaledTime + (_end != null ? _end.length : 1f);
             }
         } catch (Exception e) {
             Log.Error("Al terminar el sonido de revivir", e);

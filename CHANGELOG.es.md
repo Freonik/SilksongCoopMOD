@@ -28,6 +28,11 @@
   revisaban a la vez (enemigos, charlas, cerraduras, escenas, pasto, plataformas, escenario) y, con un compañero en la
   sala, eran tirones de 35 a 70 ms. Ahora se turnan, una por cuadro, y el peor cuadro queda por debajo de 20 ms. La
   barra de jefe ya no revisa la sala cuando no hay jefe (eran 40 ms en cada sala).
+- **El final de revivir se oye con el volumen subido.** Con «Volumen de revivir» por encima del 100 %, el sonido de
+  terminar de levantar a alguien se cortaba al instante y solo sonaba el del juego.
+- **La muerte de un compañero ya no oscurece tu pantalla.** Con «Revivir a los caídos» apagado, cuando moría un
+  compañero tú también veías el fundido a negro de su muerte, y sobre su cuerpo salía «Necesitas seda» como si
+  pudieras levantarlo. Ahora ves caer su cuerpo y sigues jugando, y él vuelve a tu lado.
 
 ## Sin publicar (0.60.0)
 

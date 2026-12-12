@@ -31,7 +31,12 @@ internal sealed class LocalVisuals {
     private const int IdleFullListEvery = 30;
 
     /// <summary>Lo que solo tiene sentido en la pantalla del jugador local (la viñeta oscura alrededor de Hornet).</summary>
-    private static readonly string[] ExcludedSegments = { "Vignette" };
+    private static readonly string[] ExcludedSegments = {
+        "Vignette",
+        // Lo que tapa la pantalla al morir («Hero Death» y sus variantes): la pantalla negra es solo de quien muere; el
+        // compañero ve caer su cuerpo y sigue jugando
+        "Black Wipe", "Death Flash", "Hero Death Mist Effect", "radial_uv", "blanker", "credits vignette", "Darkening waves"
+    };
 
     /// <summary>Cada cuántos ticks se releen las palabras clave de un material (leerlas crea memoria).</summary>
     private const int KeywordRefreshTicks = 30;
