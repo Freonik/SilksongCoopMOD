@@ -626,6 +626,12 @@ internal sealed class PartnerTravel {
 
     private LocalAction _pendingLocal;
 
+    /// <summary>Desde cuándo se juega sin pausa (para las ayudas locales).</summary>
+    private float _playingSince = -1f;
+
+    /// <summary>Lo que se espera tras quitar la pausa antes de hacer una ayuda local.</summary>
+    private const float ResumeSettle = 0.4f;
+
     /// <summary>Las ayudas locales se hacen al volver a jugar.</summary>
     private void UpdateLocal() {
         if (_pendingLocal == LocalAction.None) {
@@ -634,6 +640,17 @@ internal sealed class PartnerTravel {
 
         var gm = GameManager.instance;
         if (gm == null || gm.isPaused || gm.GameState != GlobalEnums.GameState.PLAYING) {
+            _playingSince = -1f;
+            return;
+        }
+
+        // Al quitar la pausa el juego tarda unos frames en devolver el mando: sin esperar, «Desatascar» lo tomaba por
+        // Hornet sin mando
+        if (_playingSince < 0f) {
+            _playingSince = Time.unscaledTime;
+        }
+
+        if (Time.unscaledTime - _playingSince < ResumeSettle) {
             return;
         }
 
@@ -645,6 +662,12 @@ internal sealed class PartnerTravel {
         }
 
         if (action == LocalAction.Unstuck) {
+            // Primero lo que se quedó abierto (una charla, un sí/no, un título, Hornet sin mando): se cierra sin moverla. Si no
+            // había nada, al último sitio seguro (si además estaba metida en el suelo, se pulsa otra vez)
+            if (StuckRescue.Release("Desatascar")) {
+                return;
+            }
+
             Log.Info("Desatascar: al último sitio seguro");
             gm.HazardRespawn();
             return;

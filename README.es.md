@@ -59,9 +59,13 @@ los mismos enemigos y jefes. Hasta 4 jugadores, sobre [BepInEx](https://github.c
   invitados) o por **IP** (red local o internet) con un código de partida. Todo va cifrado y directo entre los PCs, sin
   servidores propios. *Partidas recientes* guarda las últimas para volver con un clic. Si a un invitado se le corta la
   conexión, el juego vuelve a conectar solo.
-- **Buscar actualizaciones**: al abrir el juego, el mod le pide a GitHub la lista pública de versiones para avisarte si
-  hay una nueva (solo avisa, nunca descarga nada y no envía nada tuyo). Para apagarlo: *Multijugador › Buscar
-  actualizaciones: No*, o `CheckForUpdates` en `false` en `<carpeta del juego>\BepInEx\SilksongCoop.settings.json`.
+- **Avisos de versión y actualizar desde el juego**: el menú principal avisa cuando hay una versión nueva y cuando el mod
+  se acaba de actualizar. Con una nueva, *Multijugador › Actualizar* baja de las releases de GitHub solo los archivos que
+  cambiaron (los del mod y, si la versión nueva trae otra, los de BepInEx), comprueba la firma y el hash de cada uno antes
+  de tocar nada y la nueva se usa al volver a abrir el juego (*Cerrar el juego* lo cierra ahí mismo). Si la versión
+  nueva es para otra versión de Silksong (Steam actualizó el juego), pide el instalador. Es una consulta a la lista
+  pública de versiones de GitHub al abrir el juego, sin nada tuyo; se apaga en *Multijugador › Buscar actualizaciones:
+  No*, o con `CheckForUpdates` en `false` en `<carpeta del juego>\BepInEx\SilksongCoop.settings.json`.
 - **Cada uno con su Hornet**: sus herramientas, blasones, habilidades de seda, rosarios, máscaras y carretes. Ves y
   oyes a tu compañero tal como en su pantalla: cada animación, efecto y sonido.
 - **El mundo del anfitrión es el de todos**: palancas, puertas, atajos, ascensores, bancos, cerraduras (cada uno paga
@@ -239,7 +243,7 @@ Si ya tienes Patchwork instalado (`BepInEx\plugins\Patchwork`), sus hojas salen 
 | Algo distinto en cada PC (un enemigo, una puerta, un objeto) | El mod compara las partidas cada pocos segundos y corrige con lo del host. Si se repite, manda el registro de los dos. |
 | Lag o tirones | Casi siempre es el Wi-Fi o la VPN: prueben por cable o por Steam. Cierra lo que gaste mucha CPU o tarjeta gráfica (otros juegos, grabar, un navegador con vídeo). `SilksongCoop.log` apunta el ping y los tirones («El juego estuvo parado…», «El mod tardó … ms»): mándalo si se repite. |
 | Hay otro mod coop (SSMP, SilklessCoop) en la misma carpeta | Pueden chocar con este. Quítalo de `BepInEx\plugins` (el instalador avisa si encuentra uno) o deja un solo mod coop instalado. |
-| Te quedas atascado | *Pausa › Multijugador › Desatascar* (o *Ir a su lado* para ir con un compañero). |
+| Te quedas atascado | *Pausa › Multijugador › Desatascar* (o *Ir a su lado* para ir con un compañero). Primero cierra una charla, una pregunta de sí/no o un nombre que se quedó en pantalla y te devuelve el mando; si no había nada abierto, te lleva al último suelo seguro. Si una charla no te deja pausar, mantén la pausa 3 segundos. |
 | Steam actualizó el juego | Con otra versión del juego el mod se apaga solo y el juego va normal. Espera a la versión del mod para la nueva. |
 | El antivirus borra el instalador | Es un falso positivo: el instalador es de código abierto y cada release trae el SHA-256 para comprobar el zip. |
 
@@ -302,7 +306,10 @@ Hace falta el SDK de .NET y el juego instalado.
 4. Pruebas de red (sin el juego): `dotnet run --project tests/NetTests -c Release`.
 5. Paquete para jugadores: `bash tools/package.sh <zip de BepInEx>` deja `out/package/SilksongCoop-<versión>.zip` y
    su SHA-256. Con las releases de BepInEx de Linux y macOS (`bash tools/package.sh <zip de Windows> <zip de Linux>
-   <zip de macOS>`, también fijadas en `tools/bepinex.json`) deja además `-Linux.zip` y `-macOS.zip`.
+   <zip de macOS>`, también fijadas en `tools/bepinex.json`) deja además `-Linux.zip` y `-macOS.zip`. Los archivos del
+   botón *Actualizar* del juego (`tools/make-update.py`, un manifiesto por sistema) quedan en
+   `out/package/SilksongCoop-<versión>-update`; cada manifiesto se firma con la clave de las releases, que no está en
+   este repositorio, y el mod solo lo acepta firmado.
 
 ## Créditos
 

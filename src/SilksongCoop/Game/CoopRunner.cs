@@ -1286,6 +1286,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         // Una sola consulta de versiones por sesión (si el jugador no la apagó); sin red o con el repositorio privado, solo el registro
         try {
             UpdateCheck.Begin(this);
+            UpdateCheck.Update();
         } catch (Exception e) {
             Log.Error("La búsqueda de actualizaciones", e);
         }
@@ -1663,6 +1664,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             FrameCost.Probe("Map.Update", probe41);
             var probe42 = FrameCost.Now;
             Travel.Update();
+            StuckRescue.Update();
             FrameCost.Probe("Travel.Update", probe42);
             var probe43 = FrameCost.Now;
             Invites.Update();

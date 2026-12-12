@@ -9,6 +9,21 @@
   and learns the melody. The same when opening the lift with the three melodies: the statues sing for everyone in the
   room and the lift opens on every screen, without having to re-enter. The Conductor's and the Librarian's melodies (the
   cylinder belongs to each character) reach everyone as soon as someone learns them.
+- **Updating from the game.** With a new version, *Multiplayer › Update* installs it without leaving the game: it
+  fetches from GitHub only the files that changed, BepInEx's too if the new version ships a different one, checks the
+  signature and every file before changing anything, and *Close the game* closes it so the new one opens right away. If
+  it is cut off halfway, the game puts back what was there when it starts. If the new version is for a different
+  Silksong version, it asks for the installer. The main menu tells you, in large text, when a new version is out and
+  when the mod was just updated (with what's new). Whatever BepInEx files the update adds, "Uninstall" removes too.
+- **"Unstuck" also closes conversations.** If a conversation, a yes/no question or a character's name stays on screen,
+  or Hornet is left without control, "Unstuck" closes it all as the game does (the question, as a "No") and gives
+  control back without moving her; if nothing was left open, it takes her to the last safe ground as before. A stuck
+  conversation keeps the game from pausing: holding pause for 3 seconds does the same.
+- **A yes/no question can no longer charge you on its own.** When a partner opens the same lock or pays for the same
+  thing while you have the question open, it closes as a "No"; the game used to take your last answer and, if you had
+  said "Yes" to something earlier, could charge you.
+- **Falling in the water.** Whoever went down while swimming was stuck on the water's surface, with the game pulling
+  them back again and again; now they lie on safe ground, as in salt, and swim normally again once revived.
 
 ## Unreleased (0.60.0)
 

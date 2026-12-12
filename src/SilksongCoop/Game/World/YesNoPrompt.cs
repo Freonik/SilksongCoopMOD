@@ -25,17 +25,26 @@ internal static class YesNoPrompt {
         }
     }
 
-    /// <summary>Lo cierra como un «No»: el juego llama a lo que haría al cancelar.</summary>
-    public static void CloseAsNo(string what) {
+    /// <summary>
+    /// Lo cierra como un «No»: el juego llama a lo que haría al cancelar. Con <c>SelectNo</c> y no con
+    /// <c>DialogueYesNoBox.ForceClose</c>: ese cierra con la última respuesta elegida, que no se borra al abrir otra
+    /// pregunta, así que tras un «Sí» anterior pagaría o aceptaría. Devuelve si lo cerró.
+    /// </summary>
+    public static bool CloseAsNo(string what) {
         if (!IsOpen()) {
-            return;
+            return false;
         }
 
-        Log.Info($"{what}: lo acaba de hacer un compañero; el cuadro de sí/no de aquí se cierra sin cobrar");
+        Log.Info($"{what}: el cuadro de sí/no de aquí se cierra como un «No», sin cobrar");
         try {
-            DialogueYesNoBox.ForceClose();
+            if (InstanceField?.GetValue(null) is DialogueYesNoBox box && box != null) {
+                box.SelectNo();
+                return true;
+            }
         } catch (Exception e) {
             Log.Warn($"{what}: no se pudo cerrar el cuadro de sí/no: {e.GetType().Name}: {e.Message}");
         }
+
+        return false;
     }
 }

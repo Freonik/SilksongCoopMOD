@@ -231,6 +231,10 @@ internal static class PatchAudit {
         "ZapGrassCluster.Start",
         "ZapGrassCluster.StopZapping",
         "tk2dSprite.UpdateMaterial",
+        // La pesca del bicho del barco, la nave voladora y las salas cuyo estado sale del personaje (isla del pirata)
+        "AirshipControl.MoveRoutine",
+        "CatchingGameCatcher.OnTriggerEntered",
+        "TestGameObjectActivator.Evaluate",
     };
 
     /// <summary>Nombre corto del tipo: los genéricos con sus argumentos por nombre, sin ensamblado ni versión.</summary>

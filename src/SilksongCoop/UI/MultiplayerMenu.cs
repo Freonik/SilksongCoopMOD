@@ -221,12 +221,13 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
             }
         });
         AddSpace(start, 10);
-        // Si hay una versión nueva en GitHub: el aviso y su página (nunca se descarga nada). Con el repositorio privado o sin
-        // red la consulta falla en silencio y aquí solo sale la versión instalada
-        _updateText = AddText(start, string.Empty, 28);
-        _updateButton = AddButton(start, string.Empty, OpenUpdatePage, 34);
+        // Si hay una versión nueva en GitHub: el aviso, «Actualizar» (si trae los archivos firmados para este sistema) o su
+        // página. Con el repositorio privado o sin red la consulta falla en silencio y aquí solo sale la versión instalada
+        _updateText = AddText(start, string.Empty, InfoSize);
+        _updateButton = AddButton(start, string.Empty, PressUpdate, 34);
         _checkUpdatesButton = AddButton(start, CheckUpdatesLabel(), ToggleCheckUpdates, 30, 900);
         UpdateCheck.Changed += RefreshUpdate;
+        Updater.Changed += RefreshUpdate;
         RefreshUpdate();
         _startStatus = AddText(start, string.Empty, 36);
         // El código del host: oculto por defecto, con su botón para mostrarlo y otro para copiarlo
@@ -791,11 +792,40 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         var current = Plugin.CoopPlugin.ModVersion;
         string button = null;
         _updateUrl = null;
-        if (UpdateCheck.NewerAvailable) {
+        _updateAction = UpdateAction.OpenPage;
+        var target = Updater.TargetVersion ?? UpdateCheck.Latest;
+        if (Updater.Current == Updater.Stage.Downloading) {
+            _updateText.text = Lang.F("Actualizando a la {0}... {1} %", "Updating to {0}... {1}%", target,
+                Mathf.RoundToInt(Updater.Progress * 100f));
+        } else if (Updater.Current == Updater.Stage.Ready) {
+            _updateText.text = Lang.F("La {0} quedó instalada: cierra el juego y ábrelo otra vez para usarla.",
+                "Version {0} is installed: close the game and open it again to use it.", target);
+            button = Lang.T("Cerrar el juego", "Close the game");
+            _updateAction = UpdateAction.Quit;
+        } else if (Updater.Current == Updater.Stage.NeedsInstaller) {
+            _updateText.text = Lang.F("La {0} es para otra versión del juego: instálala con el instalador de su paquete.",
+                "Version {0} is for another version of the game: install it with its package's installer.", target);
+            button = Lang.F("Ver la {0} en GitHub", "See {0} on GitHub", target);
+            _updateUrl = UpdateCheck.LatestUrl;
+        } else if (Updater.Current == Updater.Stage.Failed) {
+            _updateText.text = Lang.F("No se pudo actualizar ({0}). Puedes descargarla a mano.",
+                "Couldn't update ({0}). You can download it manually.", Updater.Error);
+            button = Lang.F("Ver la {0} en GitHub", "See {0} on GitHub", target);
+            _updateUrl = UpdateCheck.LatestUrl;
+        } else if (UpdateCheck.NewerAvailable && Updater.Available) {
+            _updateText.text = Lang.F("Hay una versión nueva: la {0} (tienes la {1}). Para jugar juntos, todos necesitan la misma.",
+                "A new version is out: {0} (you have {1}). To play together, everyone needs the same one.", UpdateCheck.Latest, current);
+            button = Lang.F("Actualizar a la {0}", "Update to {0}", UpdateCheck.Latest);
+            _updateAction = UpdateAction.Install;
+        } else if (UpdateCheck.NewerAvailable) {
             _updateText.text = Lang.F("Hay una versión nueva: la {0} (tienes la {1}). Para jugar juntos, todos necesitan la misma.",
                 "A new version is out: {0} (you have {1}). To play together, everyone needs the same one.", UpdateCheck.Latest, current);
             button = Lang.F("Ver la {0} en GitHub", "See {0} on GitHub", UpdateCheck.Latest);
             _updateUrl = UpdateCheck.LatestUrl;
+        } else if (UpdateCheck.JustUpdated) {
+            _updateText.text = Lang.F("Actualizado a la {0}.", "Updated to {0}.", current);
+            button = Lang.F("Novedades de la {0}", "What's new in {0}", current);
+            _updateUrl = UpdateCheck.CurrentNotesUrl;
         } else if (UpdateCheck.Latest != null) {
             _updateText.text = Lang.F("Tienes la versión más nueva ({0}).", "You have the newest version ({0}).", current);
         } else {
@@ -811,7 +841,29 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         }
     }
 
-    private void OpenUpdatePage() {
+    /// <summary>Qué hace el botón de la versión: instalarla desde el juego, cerrar el juego cuando ya quedó instalada o abrir
+    /// una página.</summary>
+    private UpdateAction _updateAction;
+
+    private enum UpdateAction {
+        OpenPage,
+        Install,
+        Quit
+    }
+
+    private void PressUpdate() {
+        if (_updateAction == UpdateAction.Install) {
+            Updater.Begin(UIManager.instance);
+            return;
+        }
+
+        if (_updateAction == UpdateAction.Quit) {
+            // Desde el menú principal no hay partida abierta: nada que guardar ni jugadores que avisar
+            Log.Info("Actualizar: se cierra el juego para usar la versión nueva");
+            Application.Quit();
+            return;
+        }
+
         if (!string.IsNullOrEmpty(_updateUrl)) {
             Log.Info($"Abriendo {_updateUrl}");
             Application.OpenURL(_updateUrl);

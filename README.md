@@ -59,9 +59,13 @@ enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.
   only invited players) or by **IP** (local network or internet) with a game code. Everything is encrypted and goes
   directly between the PCs, with no servers of our own. *Recent games* keeps the last ones to rejoin in one click. If a guest's connection drops, the game
   reconnects on its own.
-- **Update check**: when the game opens, the mod asks GitHub for the list of public releases to tell you if there is a
-  newer version (it only notifies, it never downloads anything, and it sends nothing about you). To turn it off:
-  *Multiplayer › Check for updates: No*, or `CheckForUpdates` set to `false` in
+- **Version notices and updating from the game**: the main menu tells you when a new version is out and when the mod
+  was just updated. With a new version, *Multiplayer › Update* fetches from GitHub's releases only the files that
+  changed (the mod's and, if the new version ships a different one, BepInEx's); it checks the signature and each file's
+  hash before changing anything, and the new version is used the next time the game opens (*Close the game* closes it
+  right there). If the new version is for a different Silksong version (Steam updated the game), it asks for the
+  installer instead. It is one request to GitHub's public release list when the game starts, with nothing about you;
+  turn it off in *Multiplayer › Check for updates: No*, or with `CheckForUpdates` set to `false` in
   `<game folder>\BepInEx\SilksongCoop.settings.json`.
 - **Everyone has their own Hornet**: their tools, crests, silk skills, rosaries, masks and spools. You see and hear
   your partner exactly as on their screen: every animation, effect and sound.
@@ -237,7 +241,7 @@ If you already have Patchwork installed (`BepInEx\plugins\Patchwork`), its sheet
 | Something differs between PCs (an enemy, a door, an item) | The mod compares the games every few seconds and corrects them with the host's. If it keeps happening, send both logs. |
 | Lag or stutter | Wi-Fi and VPNs are the usual cause: try a cable, or Steam. Close whatever uses a lot of CPU or graphics card (other games, recording, a browser playing video). `SilksongCoop.log` notes the ping and the stutters ("The game was stopped…", "The mod took … ms"): send it if it keeps happening. |
 | Another co-op mod (SSMP, SilklessCoop) is in the same folder | They can clash with this one. Remove it from `BepInEx\plugins` (the installer warns you if it finds one), or keep only one co-op mod installed. |
-| You're stuck | *Pause › Multiplayer › Unstuck* (or *Go to them* to go to a partner). |
+| You're stuck | *Pause › Multiplayer › Unstuck* (or *Go to them* to go to a partner). It first closes a conversation, a yes/no question or a name left on screen and gives you back control; if nothing was left open, it takes you to the last safe ground. If a conversation won't let you pause, hold pause for 3 seconds. |
 | Steam updated the game | With another game version the mod turns itself off and the game runs normally. Wait for the mod version for the new one. |
 | The antivirus deletes the installer | It's a false positive: the installer is open source and each release comes with the SHA-256 to check the zip. |
 
@@ -299,7 +303,9 @@ You need the .NET SDK and the game installed.
 4. Network tests (without the game): `dotnet run --project tests/NetTests -c Release`.
 5. Player package: `bash tools/package.sh <BepInEx zip>` leaves `out/package/SilksongCoop-<version>.zip` and its
    SHA-256. With the Linux and macOS BepInEx releases as well (`bash tools/package.sh <Windows zip> <Linux zip>
-   <macOS zip>`, also pinned in `tools/bepinex.json`) it also leaves `-Linux.zip` and `-macOS.zip`.
+   <macOS zip>`, also pinned in `tools/bepinex.json`) it also leaves `-Linux.zip` and `-macOS.zip`. The files for the
+   in-game *Update* button (`tools/make-update.py`, one manifest per system) go to `out/package/SilksongCoop-<version>-update`;
+   each manifest is signed with the release key, which is not in this repository, and the mod only accepts it signed.
 
 ## Credits
 

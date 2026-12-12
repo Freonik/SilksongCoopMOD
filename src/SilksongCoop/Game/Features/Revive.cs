@@ -518,6 +518,9 @@ internal sealed partial class Revive {
             body.linearVelocity = Vector2.zero;
         }
 
+        // Antes de quitarle el mando: al salir del agua el juego se lo devuelve
+        var salt = hero.cState.inSaltWater || hero.cState.isSalted;
+        var swimming = LeaveWater(hero);
         hero.RelinquishControl();
         hero.StopAnimationControl();
 
@@ -527,8 +530,8 @@ internal sealed partial class Revive {
                      _lastHazard != HazardType.ENEMY && _lastHazard != HazardType.EXPLOSION;
         // La sal de Sea of Sorrow (aguas y cascadas saladas) mata sin pasar por TakeDamage. Tendida dentro, la sal le
         // seguía llenando la pantalla y quien la levantara tenía que meterse en ella: también va al suelo seguro, sin sal
-        var salt = hero.cState.inSaltWater || hero.cState.isSalted;
-        if ((hazard || salt || OverVoid(hero)) && pd.hazardRespawnLocation != Vector3.zero) {
+        // Lo mismo si cayó nadando: tendida en el agua, el agua la mecía y nadie podía llegar a ella
+        if ((hazard || salt || swimming || OverVoid(hero)) && pd.hazardRespawnLocation != Vector3.zero) {
             SceneTravel.PlaceHere(hero, (Vector2) pd.hazardRespawnLocation);
         }
 
@@ -538,7 +541,7 @@ internal sealed partial class Revive {
 
         hero.AnimCtrl.PlayClipForced("Prostrate");
         var position = hero.transform.position;
-        var cause = hazard ? _lastHazard.ToString() : salt ? "sal" : "daño";
+        var cause = hazard ? _lastHazard.ToString() : salt ? "sal" : swimming ? "daño nadando" : "daño";
         Log.Info($"Cae en {scene} ({position.x:0.0}, {position.y:0.0}), por {cause}; último golpe: {_lastDamage}");
         var writer = _session.Begin(Downed);
         ReviveFrame.WriteDowned(writer, scene, position.x, position.y);
@@ -589,6 +592,10 @@ internal sealed partial class Revive {
         var pd = PlayerData.instance;
         var gm = GameManager.instance;
         var now = Time.unscaledTime;
+        if (_waterPaused && !LocalDowned) {
+            // Se levantó, murió o la caída se canceló: el agua vuelve a funcionar
+            ResumeWater(hero);
+        }
 
         // Anfitrión: con el ajuste apagado, los caídos mueren
         var on = HostSettings.ReviveEnabled;
@@ -1343,6 +1350,55 @@ internal sealed partial class Revive {
             }
         } catch (Exception e) {
             Log.Warn($"Al mantener tendida a la caída: {e.Message}");
+        }
+    }
+
+    /// <summary>Si el control del agua de Hornet está pausado mientras está caída.</summary>
+    private static bool _waterPaused;
+
+    /// <summary>
+    /// Saca a Hornet del agua al caer (devuelve si estaba nadando). El control del agua la ponía en la superficie en cada
+    /// paso de física aunque el mod la llevara al último suelo seguro, y la sal seguía contando porque la región no sabe que
+    /// salió (solo se entera con el trigger, y tendida está en la capa 2). Se sale como al caminar fuera del agua (sin
+    /// voltereta), se la quita de la sal y el control del agua se pausa hasta que se levante (si no, a los 0,5 s del golpe
+    /// la volvía a meter en el agua).
+    /// </summary>
+    private static bool LeaveWater(HeroController hero) {
+        var swimming = hero.cState.swimming;
+        try {
+            var water = hero.WaterCtrl;
+            if (water != null) {
+                water.ExitWaterRegionIfInside();
+                water.enabled = false;
+                _waterPaused = true;
+            }
+
+            foreach (var salt in UnityEngine.Object.FindObjectsByType<SaltWater>(FindObjectsSortMode.None)) {
+                salt.ForceNotInside(hero.gameObject);
+            }
+
+            hero.cState.inSaltWater = false;
+            hero.cState.isSalted = false;
+        } catch (Exception e) {
+            Log.Warn($"Al sacar a la caída del agua: {e.Message}");
+        }
+
+        if (swimming) {
+            Log.Info("Caída: estaba nadando; sale del agua");
+        }
+
+        return swimming;
+    }
+
+    /// <summary>Lo contrario de la pausa de <see cref="LeaveWater"/>: el agua vuelve a funcionar para Hornet.</summary>
+    private static void ResumeWater(HeroController hero) {
+        _waterPaused = false;
+        try {
+            if (hero != null && hero.WaterCtrl != null) {
+                hero.WaterCtrl.enabled = true;
+            }
+        } catch (Exception e) {
+            Log.Warn($"Al devolver el agua a Hornet: {e.Message}");
         }
     }
 

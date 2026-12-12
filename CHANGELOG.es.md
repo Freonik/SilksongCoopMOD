@@ -9,6 +9,21 @@
   y aprende la melodía. Lo mismo al abrir el ascensor con las tres melodías: las estatuas cantan para todos los de la
   sala y el ascensor se abre en todas las pantallas, sin tener que volver a entrar. La melodía del Director y la de la
   Bibliotecaria (el cilindro es de cada personaje) llegan a todos en cuanto alguien las aprende.
+- **Actualizar desde el juego.** Con una versión nueva, *Multijugador › Actualizar* la instala sin salir del juego:
+  baja de GitHub solo los archivos que cambiaron, también los de BepInEx si la versión nueva trae otro, comprueba la
+  firma y cada archivo antes de tocar nada, y *Cerrar el juego* lo cierra para abrir ya la nueva. Si se corta a mitad,
+  el juego vuelve a dejar lo que estaba al abrirse. Si la versión nueva es para otra versión de Silksong, pide el
+  instalador. El menú principal avisa, con letra grande, cuando hay una versión nueva y cuando el mod se acaba de
+  actualizar (con sus novedades). Lo que la actualización añade de BepInEx también lo quita «Desinstalar».
+- **«Desatascar» también cierra charlas.** Si una charla, una pregunta de sí/no o el nombre de un personaje se quedan en
+  pantalla, o Hornet se queda sin mando, «Desatascar» lo cierra todo como el juego (la pregunta, como un «No») y
+  devuelve el mando sin moverla; si no había nada abierto, la lleva al último suelo seguro como antes. Con una charla
+  pegada el juego no deja abrir la pausa: mantener la pausa 3 segundos hace lo mismo.
+- **Una pregunta de sí/no ya no puede cobrar sola.** Cuando un compañero abre la misma cerradura o paga lo mismo mientras
+  tú tienes la pregunta abierta, se cierra como un «No»; antes el juego usaba tu última respuesta y, si antes habías
+  dicho «Sí» a otra cosa, podía cobrarte.
+- **Caer al agua.** Quien caía nadando quedaba atrapado en la superficie del agua, con el juego devolviéndolo una y
+  otra vez; ahora queda tendido en suelo seguro, como en la sal, y vuelve a nadar normal en cuanto lo levantan.
 
 ## Sin publicar (0.60.0)
 

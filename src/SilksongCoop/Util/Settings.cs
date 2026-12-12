@@ -42,6 +42,15 @@ internal sealed class Settings {
     /// <summary>Si al abrir el juego se mira en GitHub si hay una versión nueva del mod (solo avisa; no descarga nada).</summary>
     public bool CheckForUpdates = true;
 
+    /// <summary>
+    /// Lista de versiones en otro sitio (vacía = la de GitHub). Solo para probar el botón «Actualizar» sin publicar: se
+    /// acepta https, o http a 127.0.0.1.
+    /// </summary>
+    public string ReleasesFeed = string.Empty;
+
+    /// <summary>La versión del mod de la última vez que se abrió el juego (para avisar una vez de que se actualizó).</summary>
+    public string LastRunVersion = string.Empty;
+
     /// <summary>Skin de Hornet de este PC (nombre de su carpeta; vacío = la normal). Ver <see cref="Game.Features.Skins"/>.</summary>
     public string SkinName = string.Empty;
 

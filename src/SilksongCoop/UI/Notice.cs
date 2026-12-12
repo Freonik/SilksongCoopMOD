@@ -52,7 +52,16 @@ internal sealed class Notice : MonoBehaviour {
     /// </summary>
     public static void Show(string text, float seconds = 4f) => Show(text, seconds, info: false);
 
-    private static void Show(string text, float seconds, bool info) {
+    /// <summary>
+    /// Un aviso importante con letra más grande, para el menú principal (la versión nueva del mod): ahí no hay partida que
+    /// tapar y se lee desde el sofá.
+    /// </summary>
+    public static void ShowLarge(string text, float seconds) => Show(text, seconds, info: false, LargeFontSize);
+
+    private const int FontSize = 36;
+    private const int LargeFontSize = 48;
+
+    private static void Show(string text, float seconds, bool info, int fontSize = FontSize) {
         if (string.IsNullOrEmpty(text)) {
             return;
         }
@@ -63,6 +72,7 @@ internal sealed class Notice : MonoBehaviour {
         }
 
         _instance._text.text = text;
+        _instance._text.fontSize = fontSize;
         _instance._shownAt = Time.unscaledTime;
         _instance._until = Time.unscaledTime + seconds;
         _instance._info = info;
@@ -155,7 +165,7 @@ internal sealed class Notice : MonoBehaviour {
         var text = textObject.GetComponent<Text>();
         text.font = Resources.FindObjectsOfTypeAll<Font>().FirstOrDefault(f => f.name.Contains("Perpetua")) ??
                     Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        text.fontSize = 36;
+        text.fontSize = FontSize;
         text.alignment = TextAnchor.LowerRight;
         text.horizontalOverflow = HorizontalWrapMode.Wrap;
         text.color = new Color(1f, 1f, 1f, 0.95f);

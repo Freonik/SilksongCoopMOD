@@ -234,6 +234,9 @@ public static class Coop {
 
     public static string ScenesDescribe() => CoopRunner.Instance?.StoryScenes.Describe() ?? "sin coop";
 
+    /// <summary>Lo de «Desatascar» que cierra charlas y sí/no y devuelve el mando, sin mover a Hornet (pruebas).</summary>
+    public static bool ReleaseStuck(string why) => Features.StuckRescue.Release(why);
+
     public static string CatchingDescribe() => CoopRunner.Instance?.Catching.Describe() ?? "sin coop";
 
     public static string RoomRecheckDescribe() => CoopRunner.Instance?.Rooms.Describe() ?? "sin coop";

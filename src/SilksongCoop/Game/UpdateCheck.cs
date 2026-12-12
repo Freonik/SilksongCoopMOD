@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SilksongCoop.Plugin;
@@ -11,8 +12,8 @@ namespace SilksongCoop.Game;
 
 /// <summary>
 /// Versiones del mod: al abrir el juego se mira en GitHub cuál es la más nueva publicada y, si es más nueva que la
-/// instalada, el menú Multijugador del título lo dice y ofrece abrir su página (todos tienen que llevar la misma versión
-/// para jugar juntos). Nunca descarga nada: solo abre la página en el navegador cuando el jugador lo pide.
+/// instalada, el menú Multijugador del título lo dice y ofrece actualizar desde el juego (<see cref="Updater"/>, solo con
+/// el botón) o abrir su página (todos tienen que llevar la misma versión para jugar juntos).
 /// <para>
 /// Una sola consulta por sesión, sin datos del jugador (solo la lista pública de versiones). Se puede apagar en
 /// Multijugador (<see cref="Settings.CheckForUpdates"/>). Si la consulta falla (sin red, o el repositorio aún es privado y
@@ -28,10 +29,22 @@ internal static class UpdateCheck {
 
     private const int TimeoutSeconds = 10;
 
+    /// <summary>Tope de la lista de versiones (20 releases con sus notas ocupan unos 100 KB).</summary>
+    private const int MaxListBytes = 4 * 1024 * 1024;
+
     private static string _latest;
     private static bool _newerAvailable;
     private static bool _begun;
     private static bool _checking;
+    private static bool _announcedUpdate;
+    private static bool _announcedNewer;
+    private static float _atMenuSince = -1f;
+
+    /// <summary>Tras llegar al menú principal, lo que se espera para avisar (el título aún está apareciendo).</summary>
+    private const float AnnounceDelay = 2f;
+
+    /// <summary>Si es la primera vez que se abre esta versión (se acaba de instalar o actualizar).</summary>
+    public static bool JustUpdated { get; private set; }
 
     /// <summary>La versión publicada más nueva (sin la "v"), o null si no se sabe (sin consultar, sin red, repositorio privado...).</summary>
     public static string Latest {
@@ -46,11 +59,33 @@ internal static class UpdateCheck {
     /// <summary>La página de esa versión.</summary>
     public static string LatestUrl { get; private set; } = ReleasesPage;
 
+    /// <summary>Las novedades de la versión instalada (su página en GitHub).</summary>
+    public static string CurrentNotesUrl => $"{ReleasesPage}/tag/v{CoopPlugin.ModVersion}";
+
     /// <summary>Si hay una versión publicada más nueva que la instalada.</summary>
     public static bool NewerAvailable => _newerAvailable;
 
     /// <summary>Cambió algo de lo de arriba (llegó la respuesta).</summary>
     public static event Action Changed;
+
+    /// <summary>Archivos publicados con la versión más nueva (nombre → dirección de descarga), para <see cref="Updater"/>.</summary>
+    public static IReadOnlyDictionary<string, string> LatestAssets { get; private set; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// La lista de versiones: la de GitHub o la de <see cref="Settings.ReleasesFeed"/> si es válida (https, o http solo en
+    /// este PC, para probar sin publicar).
+    /// </summary>
+    private static string Feed {
+        get {
+            var custom = Settings.Current.ReleasesFeed?.Trim();
+            return !string.IsNullOrEmpty(custom) && IsAllowedUrl(custom) ? custom : ReleasesApi;
+        }
+    }
+
+    /// <summary>Dirección que se puede descargar: https, o http a este mismo PC.</summary>
+    public static bool IsAllowedUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp && uri.Host == "127.0.0.1");
 
     /// <summary>Al cargar el mod: si está activado, consulta GitHub (una vez por sesión).</summary>
     public static void Begin(MonoBehaviour host) {
@@ -59,6 +94,21 @@ internal static class UpdateCheck {
         }
 
         _begun = true;
+        Updater.CleanUp();
+        var previous = Settings.Current.LastRunVersion ?? string.Empty;
+        if (previous != CoopPlugin.ModVersion) {
+            // Sin versión apuntada es la primera vez con esto (instalación nueva o de una versión que no la apuntaba): sin aviso.
+            // Volver a una anterior a mano tampoco es «se actualizó»
+            JustUpdated = previous.Length > 0 && IsNewer(CoopPlugin.ModVersion, previous);
+            Settings.Current.LastRunVersion = CoopPlugin.ModVersion;
+            Settings.Save();
+            if (JustUpdated) {
+                Log.Info($"SilksongCoop actualizado a {CoopPlugin.ModVersion} (antes {previous})");
+            } else if (previous.Length > 0) {
+                Log.Info($"SilksongCoop {CoopPlugin.ModVersion}: antes estaba la {previous}");
+            }
+        }
+
         if (Settings.Current.CheckForUpdates) {
             host.StartCoroutine(Fetch());
         }
@@ -73,7 +123,7 @@ internal static class UpdateCheck {
 
     private static IEnumerator Fetch() {
         _checking = true;
-        using var request = UnityWebRequest.Get(ReleasesApi);
+        using var request = UnityWebRequest.Get(Feed);
         request.SetRequestHeader("User-Agent", "SilksongCoop/" + CoopPlugin.ModVersion);
         request.SetRequestHeader("Accept", "application/vnd.github+json");
         request.timeout = TimeoutSeconds;
@@ -86,9 +136,15 @@ internal static class UpdateCheck {
             yield break;
         }
 
+        if (request.downloadHandler.data == null || request.downloadHandler.data.Length > MaxListBytes) {
+            Log.Info("No se pudo buscar actualizaciones: respuesta vacía o demasiado grande");
+            yield break;
+        }
+
         try {
             string best = null;
             string bestUrl = null;
+            JToken bestRelease = null;
             foreach (var release in JArray.Parse(request.downloadHandler.text)) {
                 if (release["draft"]?.Value<bool>() == true) {
                     continue;
@@ -98,9 +154,22 @@ internal static class UpdateCheck {
                 if (tag != null && Version.TryParse(tag, out _) && (best == null || IsNewer(tag, best))) {
                     best = tag;
                     bestUrl = release["html_url"]?.Value<string>();
+                    bestRelease = release;
                 }
             }
 
+            var assets = new Dictionary<string, string>();
+            if (bestRelease?["assets"] is JArray list) {
+                foreach (var asset in list) {
+                    var name = asset["name"]?.Value<string>();
+                    var url = asset["browser_download_url"]?.Value<string>();
+                    if (!string.IsNullOrEmpty(name) && url != null && IsAllowedUrl(url)) {
+                        assets[name] = url;
+                    }
+                }
+            }
+
+            LatestAssets = assets;
             Latest = best;
             // Solo se abre una página de GitHub de este repositorio, nunca lo que diga la respuesta
             LatestUrl = !string.IsNullOrEmpty(bestUrl) && bestUrl.StartsWith(ReleasesPage + "/", StringComparison.Ordinal)
@@ -114,6 +183,49 @@ internal static class UpdateCheck {
         }
 
         Changed?.Invoke();
+    }
+
+    /// <summary>Cada frame: en el menú principal, avisa de la actualización recién hecha o de la versión nueva.</summary>
+    public static void Update() {
+        if (_announcedUpdate && (_announcedNewer || !NewerAvailable)) {
+            return;
+        }
+
+        var gm = GameManager.instance;
+        var ui = UIManager.instance;
+        var atMenu = gm != null && gm.GameState == GlobalEnums.GameState.MAIN_MENU && HeroController.instance == null &&
+                     ui != null && ui.menuState == GlobalEnums.MainMenuState.MAIN_MENU;
+        if (!atMenu) {
+            _atMenuSince = -1f;
+            return;
+        }
+
+        if (_atMenuSince < 0f) {
+            _atMenuSince = Time.unscaledTime;
+        }
+
+        if (Time.unscaledTime - _atMenuSince < AnnounceDelay) {
+            return;
+        }
+
+        if (!_announcedUpdate) {
+            _announcedUpdate = true;
+            if (JustUpdated) {
+                UI.Notice.ShowLarge(UI.Lang.F("SilksongCoop se actualizó a la {0}.", "SilksongCoop was updated to {0}.", CoopPlugin.ModVersion), 8f);
+                // El de la versión nueva, si lo hay, cuando acabe este
+                _atMenuSince = Time.unscaledTime + 8f;
+                return;
+            }
+        }
+
+        if (!_announcedNewer && NewerAvailable) {
+            _announcedNewer = true;
+            UI.Notice.ShowLarge(Updater.Available
+                ? UI.Lang.F("Hay una versión nueva de SilksongCoop: la {0} (tienes la {1}). Actualízala desde Multijugador.",
+                    "A new SilksongCoop version is out: {0} (you have {1}). Update it from Multiplayer.", Latest, CoopPlugin.ModVersion)
+                : UI.Lang.F("Hay una versión nueva de SilksongCoop: la {0} (tienes la {1}). Descárgala desde Multijugador.",
+                    "A new SilksongCoop version is out: {0} (you have {1}). Get it from Multiplayer.", Latest, CoopPlugin.ModVersion), 10f);
+        }
     }
 
     /// <summary>Si la versión <paramref name="a"/> es más nueva que <paramref name="b"/> ("0.25.0" &gt; "0.24.1").</summary>
