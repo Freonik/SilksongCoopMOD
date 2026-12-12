@@ -143,10 +143,29 @@ internal sealed class RumbleSync {
     }
 
     private static FieldInfo _source;
+    private static PropertyInfo _activeSoundSource;
+    private static bool _activeLooked;
 
-    /// <summary>El sonido del temblor que suena (para comparar los PC en el registro).</summary>
+    /// <summary>
+    /// El sonido del temblor que suena (para comparar los PC en el registro). Desde la 1.1.33339 suena por
+    /// <c>ActiveSoundSource.audioSource</c> (con fundido entre fuentes); antes, por <c>source</c>.
+    /// </summary>
     private static string Clip(Component manager) {
         try {
+            if (!_activeLooked) {
+                _activeLooked = true;
+                _activeSoundSource = AccessTools.Property(manager.GetType(), "ActiveSoundSource");
+            }
+
+            var active = _activeSoundSource?.GetValue(manager);
+            if (active != null) {
+                var audio = Traverse.Create(active).Field("audioSource").GetValue() ??
+                            Traverse.Create(active).Property("audioSource").GetValue();
+                if (audio is AudioSource { clip: { } activeClip }) {
+                    return activeClip.name;
+                }
+            }
+
             _source ??= AccessTools.Field(manager.GetType(), "source");
             return _source?.GetValue(manager) is AudioSource { clip: { } clip } ? clip.name : "(sin sonido)";
         } catch (Exception) {
