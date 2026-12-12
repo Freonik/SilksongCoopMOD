@@ -317,6 +317,7 @@
  "Cloak color: {0}": "マントの色：{0}",
  "Hornet tone: {0}": "ホーネットの色調：{0}",
  "Skin: {0}": "スキン：{0}",
+ "Skin: {0} (couldn't be read)": "スキン：{0}（読み込めませんでした）",
  "Others' skins: Yes": "他人のスキン：オン",
  "Others' skins: No": "他人のスキン：オフ",
  "Revive volume: {0} %": "復活の音量：{0} %",

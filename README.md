@@ -5,7 +5,7 @@
 **Co-op mod for Hollow Knight: Silksong: play the whole world with your friends, on your local network or over the
 internet.**
 
-![Version](https://img.shields.io/badge/version-0.61.0-7fb2ff)
+![Version](https://img.shields.io/badge/version-0.62.0-7fb2ff)
 ![Status](https://img.shields.io/badge/status-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.1.33339-e8ecf3)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-2f5fb3)
@@ -231,8 +231,10 @@ see it as it was made. *Cloak: back to the original color* goes back to red at o
    Skins\MySkin\Knight\atlas0.png ... atlas5.png
    ```
 
-   A pack that comes with a `Spritesheets` folder works as it is too: `Skins\MySkin\Spritesheets\Knight\atlas0.png`.
-   Only the sheets you add change; the rest stays as in the game.
+   Copy every folder the pack comes with: `Knight` (most of Hornet), the crest weapons (`Hornet CrestWeapon …`) and
+   `HUD Cln` (the masks and silk). A pack that comes with a `Spritesheets` folder works as it is too
+   (`Skins\MySkin\Spritesheets\Knight\atlas0.png`), even inside its own folders
+   (`Skins\MySkin\plugins\Patchwork\Spritesheets\…`). Only the sheets you add change; the rest stays as in the game.
 4. Press *Skin* until yours shows up.
 
 If you already have Patchwork installed (`BepInEx\plugins\Patchwork`), its sheets show up as one more skin, called
@@ -240,8 +242,10 @@ If you already have Patchwork installed (`BepInEx\plugins\Patchwork`), its sheet
 
 - **Others don't need to have your skin.** The mod sends it once when joining, and each PC keeps it for next time.
 - If you'd rather see everyone as the normal Hornet, set *Others' skins* to *No*. It only changes what you see.
-- Limits: up to 120 MB of images per skin (a full Hornet with the crest weapons weighs about 61) and each image up to
-  4096×4096. HUD sheets are not sent.
+- **Only you see your skinned HUD**: it isn't sent to the others.
+- Size: up to 120 MB of images are sent to the others (`Knight` first, then the weapons); a full Hornet with the weapons
+  weighs about 61. If your skin is bigger, you see all of it (up to 384 MB) and they see what fits. Each image up to
+  4096×4096. If the button says *(couldn't be read)*, the reason is in `SilksongCoop.log`.
 
 ---
 

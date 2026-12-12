@@ -2,6 +2,16 @@
 
 [English](CHANGELOG.md)
 
+## 0.62.0 (sin publicar todavía)
+
+- **Skins grandes.** Una skin de más de 120 MB ya no se queda sin cargar: tú la ves entera (hasta 384 MB) y a tus
+  compañeros les llega lo que cabe, con `Knight` (casi toda Hornet) primero. Si una skin no se puede leer, el botón
+  *Skin* lo dice y el motivo queda en `SilksongCoop.log`.
+- **El HUD también lleva la skin.** Las hojas `HUD Cln` del pack cambian tus máscaras y tu seda. Solo lo ves tú: no se
+  envía a los demás.
+- **Packs copiados con sus carpetas.** Una skin con sus hojas dentro de `plugins\Patchwork\Spritesheets` (o de la
+  carpeta del pack) ya sale en la lista.
+
 ## 0.61.0 (12/12/2026)
 
 - **Las melodías de la Ciudadela, juntos.** En el puzle de los cilindros del Arquitecto, quien pisa la placa ya no

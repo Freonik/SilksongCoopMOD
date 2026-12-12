@@ -21,8 +21,14 @@ namespace SilksongCoop.Game.Features;
 /// sprites (tk2d), <c>&lt;skin&gt;/Spritesheets/&lt;colección&gt;/atlas&lt;N&gt;.png</c> (también vale sin el nivel
 /// <c>Spritesheets</c>). <c>N</c> es el índice del material de la colección (de 0 a 15); lo que la skin no trae se ve normal.
 /// Se buscan en <c>BepInEx/plugins/SilksongCoop/Skins</c> y, si existen, en las carpetas de Patchwork (cuentan como una skin
-/// llamada «Patchwork»; solo se leen sus <c>Spritesheets</c>). Las colecciones <c>HUD*</c> no se leen: el HUD no es de la
-/// marioneta. Cada PC elige la suya en Pausa › Multijugador › Compañeros y los demás la ven aunque no la tengan.
+/// llamada «Patchwork»; solo se leen sus <c>Spritesheets</c>). Un pack copiado entero, con su <c>Spritesheets</c> unas
+/// carpetas más abajo (<c>plugins/Patchwork/Spritesheets</c>), también vale. Cada PC elige la suya en Pausa › Multijugador ›
+/// Compañeros y los demás la ven aunque no la tengan.
+/// <para>
+/// HUD: las colecciones <c>HUD*</c> de la skin propia se ven solo en este PC (el HUD no es de la marioneta): se cambia la
+/// textura del material de la colección, que solo usa el HUD propio, y se vuelve a la original al quitar la skin o al salir
+/// de la partida. Nunca se envían ni se aceptan de otro PC.
+/// </para>
 /// <para>
 /// Red: cada jugador anuncia su skin al host (<see cref="SkinInfo"/>: nombre y huella de sus hojas) y el host la reparte.
 /// Las hojas van por la red del propio mod (cifrada, sin abrir otro puerto) como transferencia grande de baja prioridad
@@ -76,6 +82,19 @@ internal sealed class Skins {
     /// </summary>
     private const long MaxSessionPixels = 400L * 1024 * 1024;
 
+    /// <summary>
+    /// Tamaño máximo de las hojas que la skin propia lleva solo en este PC: el HUD y lo que no cabe en lo que se envía
+    /// (<see cref="MaxSkinBytes"/>). Hay packs de 180 a 270 MB: a los demás les llega Hornet con lo que cabe, y quien la
+    /// lleva la ve entera.
+    /// </summary>
+    private const int MaxLocalBytes = 384 * 1024 * 1024;
+
+    /// <summary>
+    /// Píxeles máximos de esas hojas solo de este PC. En BC7 es un byte por píxel de memoria de vídeo (unos 512 MB como
+    /// mucho); sin BC7, cuatro.
+    /// </summary>
+    private const long MaxLocalPixels = 512L * 1024 * 1024;
+
     /// <summary>Hojas máximas por skin.</summary>
     private const int MaxSheets = 256;
 
@@ -127,6 +146,9 @@ internal sealed class Skins {
         public Texture2D Texture;
         public bool Failed;
 
+        /// <summary>Leída de las carpetas de este PC (las del HUD, aunque su skin sea la misma que una recibida).</summary>
+        public bool FromDisk;
+
         /// <summary>Estado del trabajo de fondo (<see cref="PrepPending"/>, <see cref="PrepRaw"/>, <see cref="PrepLegacy"/>); lo escribe el hilo de fondo al final.</summary>
         public volatile int Prep;
 
@@ -154,6 +176,21 @@ internal sealed class Skins {
         public string Name;
         public string Hash;
         public Dictionary<SheetKey, Sheet> Sheets;
+
+        /// <summary>
+        /// Hojas solo de este PC, de la skin propia: las del HUD (<c>HUD*</c>, los demás no ven el HUD de nadie) y las de
+        /// Hornet que no cabían en lo que se envía. Nunca entran en el paquete ni en la huella.
+        /// </summary>
+        public Dictionary<SheetKey, Sheet> LocalSheets = new();
+
+        /// <summary>Huella de <see cref="LocalSheets"/> (vacía sin ellas), para saber si cambiaron al volver a leer la carpeta.</summary>
+        public string LocalHash = string.Empty;
+
+        /// <summary>Si alguna de <see cref="LocalSheets"/> es de Hornet (no del HUD).</summary>
+        public bool LocalBody;
+
+        /// <summary>Si ya se pusieron en cola las texturas de <see cref="LocalSheets"/>.</summary>
+        public bool LocalQueued;
 
         /// <summary>Paquete para enviarlo (en el host y en el dueño).</summary>
         public byte[] Package;
@@ -477,6 +514,7 @@ internal sealed class Skins {
 
         // Sin partida nadie lleva skin: lo que la tenía vuelve a lo normal antes de soltar las texturas
         Reapply();
+        RestoreHud();
         Registry.Clear();
         _worn.Clear();
         _recent.Clear();
@@ -630,6 +668,9 @@ internal sealed class Skins {
                 Log.Warn($"No se pudo leer la skin {_loadingFor}: {_loading.Exception?.GetBaseException().Message}");
             }
 
+            // El botón de la skin lo dice: si no, quien la eligió solo ve que no cambia nada
+            LoadFailed = loaded == null && _loadingFor == name;
+
             _loading = null;
             if (_loadingFor == name) {
                 SetLocal(loaded);
@@ -642,6 +683,7 @@ internal sealed class Skins {
         }
 
         _localFor = name;
+        LoadFailed = false;
         if (name.Length == 0) {
             SetLocal(null);
             return;
@@ -650,6 +692,7 @@ internal sealed class Skins {
         RefreshList();
         if (!_folders.TryGetValue(name, out var found)) {
             Log.Warn($"La skin elegida ({name}) no está en las carpetas de skins: se usa la normal");
+            LoadFailed = true;
             SetLocal(null);
             return;
         }
@@ -660,50 +703,84 @@ internal sealed class Skins {
 
     private void SetLocal(Skin skin) {
         var previous = _local;
-        if (skin != null && _skins.TryGetValue(skin.Hash, out var known)) {
-            known.Name = skin.Name;
-            known.Package ??= skin.Package;
-            skin = known;
-        }
-
-        _local = skin;
-        _reapply = true;
-        _nextRegistry = 0f;
         if (skin != null) {
             foreach (var warning in skin.Warnings) {
                 Log.Warn(warning);
             }
 
             skin.Warnings.Clear();
-            _skins[skin.Hash] = skin;
-            Log.Info($"Skin propia lista: {skin.Name} ({skin.Hash}, {skin.Sheets.Count} hojas, {skin.Package.Length / 1048576f:0.0} MB)");
         }
 
-        if (previous != null && previous != skin && !InUse(previous.Hash)) {
-            Forget(previous.Hash);
+        if (skin != null && _skins.TryGetValue(skin.Hash, out var known) && known != skin) {
+            known.Name = skin.Name;
+            known.Package ??= skin.Package;
+            // Lo que se envía es igual (o no hay nada), pero lo de solo este PC es de esta carpeta
+            if (known.LocalHash != skin.LocalHash) {
+                DropLocal(known);
+                known.LocalSheets = skin.LocalSheets;
+                known.LocalHash = skin.LocalHash;
+                known.LocalBody = skin.LocalBody;
+            }
+
+            skin = known;
+        }
+
+        _local = skin;
+        _reapply = true;
+        _hudDirty = true;
+        _nextRegistry = 0f;
+        if (skin != null) {
+            _skins[skin.Hash] = skin;
+            Log.Info($"Skin propia lista: {skin.Name} ({skin.Hash}, {skin.Sheets.Count} hojas para todos, " +
+                     $"{skin.LocalSheets.Count} solo aquí, {skin.Package.Length / 1048576f:0.0} MB enviados)");
+        }
+
+        if (previous != null && previous != skin) {
+            if (!InUse(previous.Hash)) {
+                Forget(previous.Hash);
+            } else {
+                // La sigue llevando un compañero: solo se suelta lo de solo este PC
+                DropLocal(previous);
+            }
         }
     }
 
-    /// <summary>Lee una carpeta de skin, la comprueba y la empaqueta (en otro hilo).</summary>
+    /// <summary>
+    /// Lee una carpeta de skin, la comprueba y la empaqueta (en otro hilo). Nunca se rechaza entera por grande: las hojas van
+    /// en orden (<c>Knight</c>, que es casi toda Hornet, primero) a lo que se envía hasta <see cref="MaxSkinBytes"/>; las que ya
+    /// no caben, y todo el HUD, quedan solo para este PC hasta <see cref="MaxLocalBytes"/>; lo que pasa de ahí se ve normal,
+    /// con un aviso en el registro. Antes, una skin de más de 120 MB no se cargaba nada.
+    /// </summary>
     private static Skin ReadFolder(string name, string folder, bool patchwork) {
         var sheets = new Dictionary<SheetKey, Sheet>();
+        var local = new Dictionary<SheetKey, Sheet>();
         var warnings = new List<string>();
-        long totalBytes = 0;
-        long totalPixels = 0;
+        long sentBytes = 0;
+        long sentPixels = 0;
+        long localBytes = 0;
+        long localPixels = 0;
+        var localBody = false;
+        var onlyHere = new List<string>();
+        var skipped = new List<string>();
         foreach (var (collection, atlas, path) in FindSheets(folder, patchwork)) {
             var label = $"{collection}/atlas{atlas}.png";
-            if (sheets.Count >= MaxSheets) {
+            var key = new SheetKey(collection, atlas);
+            var isHud = IsHudCollection(collection);
+            if (sheets.Count + local.Count >= MaxSheets) {
                 warnings.Add($"La skin {name} trae más de {MaxSheets} hojas: se ignoran las demás");
                 break;
             }
 
-            if (sheets.ContainsKey(new SheetKey(collection, atlas))) {
+            if (sheets.ContainsKey(key) || local.ContainsKey(key)) {
                 warnings.Add($"{label} está repetida (distinto uso de mayúsculas): se ignora");
                 continue;
             }
 
-            if (new FileInfo(path).Length > MaxSkinBytes) {
-                warnings.Add($"{label} pesa demasiado: se ignora");
+            // Sin leerla si ya no cabe en ningún lado: no se carga en memoria lo que se va a descartar
+            var length = new FileInfo(path).Length;
+            var mayBeSent = !isHud && sentBytes + length <= MaxSkinBytes;
+            if (!mayBeSent && localBytes + length > MaxLocalBytes) {
+                skipped.Add(label);
                 continue;
             }
 
@@ -713,62 +790,144 @@ internal sealed class Skins {
                 continue;
             }
 
-            if (totalBytes + bytes.Length > MaxSkinBytes || totalPixels + pixels > MaxTotalPixels) {
-                throw new IOException(
-                    $"pesa más de {MaxSkinBytes / 1048576} MB o de {MaxTotalPixels / 1000000} millones de píxeles");
-            }
+            var sheet = new Sheet { Collection = collection, Atlas = atlas, Png = bytes, FromDisk = true };
+            if (mayBeSent && sentBytes + bytes.Length <= MaxSkinBytes && sentPixels + pixels <= MaxTotalPixels) {
+                if (!IsPortablePng(bytes)) {
+                    // Aquí se ve (por el camino de Unity), pero en los demás PCs se queda la hoja del juego
+                    warnings.Add($"{label} no es un PNG de 8 bits sin entrelazado (RGB, RGBA o paleta): tus compañeros " +
+                                 "verán la hoja del juego. Guárdala en ese formato");
+                }
 
-            if (!IsPortablePng(bytes)) {
-                // Aquí se ve (por el camino de Unity), pero en los demás PCs se queda la hoja del juego
-                warnings.Add($"{label} no es un PNG de 8 bits sin entrelazado (RGB, RGBA o paleta): tus compañeros verán " +
-                             "la hoja del juego. Guárdala en ese formato");
+                sentBytes += bytes.Length;
+                sentPixels += pixels;
+                sheets[key] = sheet;
+            } else if (localBytes + bytes.Length <= MaxLocalBytes && localPixels + pixels <= MaxLocalPixels) {
+                localBytes += bytes.Length;
+                localPixels += pixels;
+                local[key] = sheet;
+                if (!isHud) {
+                    localBody = true;
+                    onlyHere.Add(label);
+                }
+            } else {
+                skipped.Add(label);
             }
-
-            totalBytes += bytes.Length;
-            totalPixels += pixels;
-            sheets[new SheetKey(collection, atlas)] = new Sheet { Collection = collection, Atlas = atlas, Png = bytes };
         }
 
-        if (sheets.Count == 0) {
-            throw new IOException("sin hojas válidas");
+        if (onlyHere.Count > 0) {
+            warnings.Add($"La skin {name} pasa de {MaxSkinBytes / 1048576} MB o de {MaxTotalPixels / 1000000} millones de " +
+                         $"píxeles: tú la ves entera, pero tus compañeros ven sin skin {string.Join(", ", onlyHere)}");
         }
 
-        var skin = new Skin { Name = name, Hash = HashOf(sheets), Sheets = sheets };
+        if (skipped.Count > 0) {
+            warnings.Add($"La skin {name} pasa también de {MaxLocalBytes / 1048576} MB o de {MaxLocalPixels / 1000000} " +
+                         $"millones de píxeles: se ven sin skin {string.Join(", ", skipped)}");
+        }
+
+        if (sheets.Count == 0 && local.Count == 0) {
+            // Los avisos van en el error: sin skin no se registran en otro sitio
+            throw new IOException("sin hojas válidas" + (warnings.Count > 0 ? $" ({string.Join("; ", warnings.Take(3))})" : string.Empty));
+        }
+
+        var skin = new Skin {
+            Name = name,
+            Hash = HashOf(sheets),
+            Sheets = sheets,
+            LocalSheets = local,
+            LocalHash = local.Count > 0 ? HashOf(local) : string.Empty,
+            LocalBody = localBody
+        };
         skin.Package = Pack(name, sheets);
         skin.Warnings.AddRange(warnings);
         return skin;
     }
 
+    private static bool IsHudCollection(string collection) =>
+        collection.StartsWith("HUD", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Hojas de una carpeta de skin: <c>Spritesheets/&lt;colección&gt;/atlas&lt;N&gt;.png</c>, o sin el nivel
-    /// <c>Spritesheets</c> (salvo con <paramref name="needsSpritesheets"/>, que es lo de Patchwork). Se salta el HUD, los
-    /// nombres no válidos y los índices fuera de 0 a 15.
+    /// <c>Spritesheets</c> (salvo con <paramref name="needsSpritesheets"/>, que es lo de Patchwork), o un pack copiado
+    /// entero con esas carpetas unos niveles más abajo. Primero las de <c>Knight</c>, después las demás por nombre y el HUD al
+    /// final. Se saltan los nombres no válidos y los índices fuera de 0 a 15.
     /// </summary>
     private static IEnumerable<(string Collection, int Atlas, string Path)> FindSheets(string folder, bool needsSpritesheets) {
-        var root = Path.Combine(folder, "Spritesheets");
-        if (!Directory.Exists(root)) {
-            if (needsSpritesheets) {
-                yield break;
-            }
-
-            root = folder;
+        var root = FindSheetsRoot(folder, needsSpritesheets);
+        if (root == null) {
+            yield break;
         }
 
-        foreach (var dir in Directory.GetDirectories(root)) {
-            var collection = Path.GetFileName(dir);
-            if (!IsValidName(collection) || collection.StartsWith("HUD", StringComparison.OrdinalIgnoreCase)) {
-                continue;
-            }
-
-            foreach (var file in Directory.GetFiles(dir, "atlas*.png")) {
-                var fileName = Path.GetFileNameWithoutExtension(file);
-                if (fileName.Length > 5 && int.TryParse(fileName.Substring(5), System.Globalization.NumberStyles.None,
-                        System.Globalization.CultureInfo.InvariantCulture, out var atlas) && atlas <= MaxAtlas) {
-                    yield return (collection, atlas, file);
-                }
+        var dirs = Directory.GetDirectories(root)
+            .Select(dir => (Dir: dir, Collection: Path.GetFileName(dir)))
+            .Where(d => IsValidName(d.Collection))
+            .OrderBy(d => string.Equals(d.Collection, "Knight", StringComparison.OrdinalIgnoreCase) ? 0 : IsHudCollection(d.Collection) ? 2 : 1)
+            .ThenBy(d => d.Collection, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        foreach (var (dir, collection) in dirs) {
+            foreach (var (file, atlas) in AtlasFiles(dir).OrderBy(a => a.Atlas)) {
+                yield return (collection, atlas, file);
             }
         }
     }
+
+    /// <summary>Los <c>atlas&lt;N&gt;.png</c> de una carpeta de colección, con N de 0 a 15.</summary>
+    private static IEnumerable<(string File, int Atlas)> AtlasFiles(string dir) {
+        foreach (var file in Directory.GetFiles(dir, "atlas*.png")) {
+            var fileName = Path.GetFileNameWithoutExtension(file);
+            if (fileName.Length > 5 && int.TryParse(fileName.Substring(5), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var atlas) && atlas <= MaxAtlas) {
+                yield return (file, atlas);
+            }
+        }
+    }
+
+    /// <summary>Niveles de carpetas que se bajan buscando las hojas de un pack copiado entero.</summary>
+    private const int MaxSheetsDepth = 3;
+
+    /// <summary>
+    /// Carpeta con las colecciones de una skin. Un pack de Thunderstore copiado tal cual trae las hojas en
+    /// <c>plugins/Patchwork/Spritesheets</c> (o en la carpeta del pack): antes no se encontraban y la skin no salía en la lista.
+    /// Se baja como mucho <see cref="MaxSheetsDepth"/> niveles y se mira poco en cada uno, porque se hace al leer la lista.
+    /// </summary>
+    private static string FindSheetsRoot(string folder, bool needsSpritesheets) {
+        var direct = Path.Combine(folder, "Spritesheets");
+        if (Directory.Exists(direct)) {
+            return direct;
+        }
+
+        if (needsSpritesheets) {
+            return null;
+        }
+
+        if (HasAtlasFolders(folder)) {
+            return folder;
+        }
+
+        var level = new List<string> { folder };
+        for (var depth = 0; depth < MaxSheetsDepth && level.Count > 0; depth++) {
+            var next = new List<string>();
+            foreach (var dir in level) {
+                foreach (var child in Directory.GetDirectories(dir)) {
+                    if (string.Equals(Path.GetFileName(child), "Spritesheets", StringComparison.OrdinalIgnoreCase) ||
+                        HasAtlasFolders(child)) {
+                        return child;
+                    }
+
+                    if (next.Count < 32) {
+                        next.Add(child);
+                    }
+                }
+            }
+
+            level = next;
+        }
+
+        return null;
+    }
+
+    /// <summary>Si alguna subcarpeta tiene un <c>atlas&lt;N&gt;.png</c>.</summary>
+    private static bool HasAtlasFolders(string folder) =>
+        Directory.GetDirectories(folder).Any(dir => IsValidName(Path.GetFileName(dir)) && AtlasFiles(dir).Any());
 
     // =====================================================================================================
     // Paquete, huella y comprobaciones
@@ -976,7 +1135,8 @@ internal sealed class Skins {
             return;
         }
 
-        var hash = _local?.Hash ?? string.Empty;
+        // Una skin solo de HUD no se anuncia: para los demás es la Hornet normal
+        var hash = _local != null && _local.Sheets.Count > 0 ? _local.Hash : string.Empty;
         if (_loading == null && _announced != hash) {
             _announced = hash;
             var writer = _session.Begin(SkinInfo);
@@ -1423,6 +1583,7 @@ internal sealed class Skins {
         skin.Dead = true;
         // Primero los sprites vuelven a la textura original; después se destruyen las de la skin
         Reapply();
+        DropLocal(skin);
         foreach (var sheet in skin.Sheets.Values) {
             if (sheet.Texture != null) {
                 UnityEngine.Object.Destroy(sheet.Texture);
@@ -1444,13 +1605,30 @@ internal sealed class Skins {
         }
 
         if (owner == _session.LocalId) {
-            return _local;
+            return _local != null && (_local.Sheets.Count > 0 || _local.LocalBody) ? _local : null;
         }
 
         return ShowOthers && _worn.TryGetValue(owner, out var worn) && worn.Hash.Length > 0 &&
                _skins.TryGetValue(worn.Hash, out var skin)
             ? skin
             : null;
+    }
+
+    /// <summary>
+    /// La hoja de una skin para un sprite de Hornet o de una marioneta: la que se envía o, en la propia Hornet, también la
+    /// de solo este PC. Nunca las del HUD (van por <see cref="UpdateHud"/>). Se mira el dueño y no la skin: un compañero
+    /// con la misma skin no lleva lo que solo tiene este PC.
+    /// </summary>
+    private static Sheet SheetFor(Skin skin, SheetKey key, bool own) {
+        if (skin == null || IsHudCollection(key.Collection)) {
+            return null;
+        }
+
+        if (skin.Sheets.TryGetValue(key, out var sheet)) {
+            return sheet;
+        }
+
+        return own && skin.LocalBody && skin.LocalSheets.TryGetValue(key, out sheet) ? sheet : null;
     }
 
     private static string NameOf(tk2dSpriteCollectionData collection) =>
@@ -1490,8 +1668,8 @@ internal sealed class Skins {
         }
 
         Texture target = null;
-        var skin = SkinOf(entry.Owner);
-        if (skin != null && skin.Sheets.TryGetValue(key, out var sheet) && !key.Collection.StartsWith("HUD", StringComparison.OrdinalIgnoreCase)) {
+        var sheet = SheetFor(SkinOf(entry.Owner), key, entry.Owner == _session?.LocalId);
+        if (sheet != null) {
             target = sheet.Texture;
         }
 
@@ -1534,6 +1712,8 @@ internal sealed class Skins {
         if (_reapply) {
             Reapply();
         }
+
+        UpdateHud();
     }
 
     /// <summary>
@@ -1541,6 +1721,18 @@ internal sealed class Skins {
     /// una en una: crearlas cuesta y todas a la vez darían un tirón.
     /// </summary>
     private void QueueVisibleSkins() {
+        // El HUD de la skin propia (con su Hornet o sin ella)
+        if (_local != null && !_local.Dead && !_local.LocalQueued && _local.LocalSheets.Count > 0) {
+            _local.LocalQueued = true;
+            _bc7 ??= SystemInfo.SupportsTextureFormat(TextureFormat.BC7);
+            foreach (var sheet in Ordered(_local.LocalSheets)) {
+                _pending.Enqueue((_local, sheet));
+                _work.Enqueue((_local, sheet));
+            }
+
+            StartWorker();
+        }
+
         foreach (var skin in _skins.Values) {
             if (skin.Queued || skin.Dead) {
                 continue;
@@ -1670,7 +1862,7 @@ internal sealed class Skins {
                     // Sin copia legible: libera la RAM
                     texture.Apply(false, true);
                     loaded = true;
-                } else if (sheet.Png != null && skin.Remote) {
+                } else if (sheet.Png != null && skin.Remote && !sheet.FromDisk) {
                     // De otro PC: lo que el decodificador propio no admite no se le da al de Unity
                     Log.Warn($"La hoja {sheet.Collection}/atlas{sheet.Atlas}.png de la skin {skin.Name} no es un PNG de 8 bits " +
                              "sin entrelazado: se queda la del juego");
@@ -1718,6 +1910,7 @@ internal sealed class Skins {
 
             sheet.Texture = texture;
             _reapply = true;
+            _hudDirty = true;
             // Una textura por frame
             break;
         }
@@ -1822,6 +2015,202 @@ internal sealed class Skins {
     }
 
     // =====================================================================================================
+    // HUD propio
+    // =====================================================================================================
+
+    /// <summary>Texturas originales de los materiales del HUD que llevan ahora la hoja de la skin propia.</summary>
+    private readonly Dictionary<Material, Texture> _hudOriginals = new();
+
+    /// <summary>Colecciones del HUD ya iniciadas (las que el juego está usando).</summary>
+    private readonly List<tk2dSpriteCollectionData> _hudCollections = new();
+
+    private bool _hudDirty;
+    private float _nextHudScan;
+
+    /// <summary>
+    /// Pone en los materiales de las colecciones del HUD las hojas del HUD de la skin propia (o las originales sin ella).
+    /// Solo hace algo al cambiar la skin o al crearse una textura; sin HUD en la skin no recorre nada.
+    /// </summary>
+    private void UpdateHud() {
+        var skin = _local != null && !_local.Dead && _local.LocalSheets.Count > 0 ? _local : null;
+        if (skin == null) {
+            if (_hudOriginals.Count > 0) {
+                RestoreHud();
+            }
+
+            return;
+        }
+
+        if (!HudCollectionsAlive()) {
+            if (Time.unscaledTime < _nextHudScan) {
+                return;
+            }
+
+            // Buscar crea memoria: como mucho cada pocos segundos, y solo hasta encontrarlas
+            _nextHudScan = Time.unscaledTime + 5f;
+            FindHudCollections();
+            if (_hudCollections.Count == 0) {
+                return;
+            }
+
+            _hudDirty = true;
+        }
+
+        if (!_hudDirty) {
+            return;
+        }
+
+        _hudDirty = false;
+        var changed = false;
+        foreach (var collection in _hudCollections) {
+            var materials = collection.materialInsts;
+            var name = NameOf(collection);
+            for (var i = 0; i < materials.Length && i <= MaxAtlas; i++) {
+                var material = materials[i];
+                if (material == null) {
+                    continue;
+                }
+
+                Texture target = null;
+                if (skin.LocalSheets.TryGetValue(new SheetKey(name, i), out var sheet) && sheet.Texture != null) {
+                    target = sheet.Texture;
+                    if (!_hudOriginals.ContainsKey(material)) {
+                        _hudOriginals[material] = material.mainTexture;
+                    }
+                } else if (_hudOriginals.TryGetValue(material, out var original)) {
+                    target = original;
+                    _hudOriginals.Remove(material);
+                } else {
+                    continue;
+                }
+
+                if (target != null && material.mainTexture != target) {
+                    material.mainTexture = target;
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed) {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            SyncHudCopies();
+            Log.Info($"HUD de la skin {skin.Name}: {_hudOriginals.Count} hojas puestas (copias en {watch.Elapsed.TotalMilliseconds:0.0} ms)");
+        }
+    }
+
+    /// <summary>Si las colecciones del HUD ya encontradas siguen existiendo.</summary>
+    private bool HudCollectionsAlive() {
+        if (_hudCollections.Count == 0) {
+            return false;
+        }
+
+        foreach (var collection in _hudCollections) {
+            if (collection == null || collection.materialInsts == null) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Las colecciones <c>HUD*</c> cargadas y ya iniciadas. Se cambia <c>materialInsts</c>, que es lo que dibujan sus sprites:
+    /// <c>materials</c> no se toca, porque si el juego la iniciara después copiaría la hoja de la skin y no se podría deshacer.
+    /// </summary>
+    private void FindHudCollections() {
+        _hudCollections.Clear();
+        foreach (var collection in Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>()) {
+            if (collection != null && collection.materialInsts != null && collection.materialInsts.Length > 0 &&
+                IsHudCollection(NameOf(collection))) {
+                _hudCollections.Add(collection);
+            }
+        }
+
+        if (_hudCollections.Count > 0) {
+            Log.Info($"Colecciones del HUD: {string.Join(", ", _hudCollections.Select(NameOf))}");
+        }
+    }
+
+    /// <summary>Vuelve a poner las texturas originales del HUD.</summary>
+    private void RestoreHud() {
+        var changed = false;
+        foreach (var pair in _hudOriginals) {
+            if (pair.Key != null && pair.Value != null && pair.Key.mainTexture != pair.Value) {
+                pair.Key.mainTexture = pair.Value;
+                changed = true;
+            }
+        }
+
+        _hudOriginals.Clear();
+        _hudDirty = true;
+        if (changed) {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            SyncHudCopies();
+            Log.Info($"HUD: vuelve el del juego (copias en {watch.Elapsed.TotalMilliseconds:0.0} ms)");
+        }
+    }
+
+    /// <summary>
+    /// Los sprites del HUD con copia propia del material (los que tienen palabras clave o valores propios) copiaron la
+    /// textura al crearla: se les pone la que tiene ahora el material de su colección. Solo al cambiar el HUD.
+    /// </summary>
+    private void SyncHudCopies() {
+        if (_hudCollections.Count == 0) {
+            return;
+        }
+
+        foreach (var sprite in UnityEngine.Object.FindObjectsByType<tk2dBaseSprite>(FindObjectsInactive.Include,
+                     FindObjectsSortMode.None)) {
+            var collection = sprite != null ? sprite.Collection : null;
+            if (collection == null || !_hudCollections.Contains(collection)) {
+                continue;
+            }
+
+            var definitions = collection.spriteDefinitions;
+            var id = sprite.spriteId;
+            var renderer = sprite.GetComponent<MeshRenderer>();
+            if (definitions == null || id < 0 || id >= definitions.Length || renderer == null) {
+                continue;
+            }
+
+            var source = definitions[id]?.materialInst;
+            var shared = renderer.sharedMaterial;
+            if (source != null && shared != null && shared != source && shared.mainTexture != source.mainTexture) {
+                shared.mainTexture = source.mainTexture;
+            }
+        }
+    }
+
+    /// <summary>Suelta lo de solo este PC de una skin (HUD y hojas que no se envían): vuelve lo del juego y se destruyen sus texturas.</summary>
+    private void DropLocal(Skin skin) {
+        if (skin.LocalSheets.Count == 0) {
+            return;
+        }
+
+        RestoreHud();
+        foreach (var sheet in skin.LocalSheets.Values) {
+            // Las que siguen en cola ya no se crean
+            sheet.Failed = true;
+            sheet.Png = null;
+            sheet.Raw = null;
+            if (sheet.Texture != null) {
+                UnityEngine.Object.Destroy(sheet.Texture);
+                sheet.Texture = null;
+            }
+        }
+
+        skin.LocalSheets = new Dictionary<SheetKey, Sheet>();
+        skin.LocalHash = string.Empty;
+        skin.LocalBody = false;
+        skin.LocalQueued = false;
+        // Los sprites de Hornet que llevaban una hoja de solo este PC vuelven a la que toca
+        _reapply = true;
+    }
+
+    /// <summary>Si la skin propia elegida no se pudo leer (lo dice el botón del menú).</summary>
+    public static bool LoadFailed { get; private set; }
+
+    // =====================================================================================================
     // Diagnóstico
     // =====================================================================================================
 
@@ -1900,7 +2289,8 @@ internal sealed class Skins {
 
             var definition = definitions[id];
             var key = new SheetKey(NameOf(collection), definition.materialId);
-            if (!skin.Sheets.TryGetValue(key, out var sheet) || sheet.Texture == null) {
+            var sheet = SheetFor(skin, key, owner == _session.LocalId);
+            if (sheet == null || sheet.Texture == null) {
                 // Lo que la skin no trae se ve normal: se apunta una vez por hoja
                 if (sheet == null && WatchMissing.Add(key)) {
                     _watchLines++;
@@ -1935,7 +2325,8 @@ internal sealed class Skins {
         }
 
         return $"skins[propia={(LocalSkinName.Length == 0 ? "-" : LocalSkinName)} otros={(ShowOthers ? "si" : "no")} " +
-               $"conocidas={_skins.Count} sprites={Registry.Count}/{forced} texturas_pendientes={_pending.Count}]";
+               $"conocidas={_skins.Count} solo_aqui={_local?.LocalSheets.Count ?? 0} hud={_hudOriginals.Count} " +
+               $"sprites={Registry.Count}/{forced} texturas_pendientes={_pending.Count}]";
     }
 
     /// <summary>La skin de cada jugador, su huella y cómo va su transferencia (para las órdenes de diagnóstico).</summary>

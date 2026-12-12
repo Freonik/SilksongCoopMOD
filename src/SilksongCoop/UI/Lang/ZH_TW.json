@@ -317,6 +317,7 @@
   "Cloak color: {0}": "披風顏色：{0}",
   "Hornet tone: {0}": "Hornet 色調：{0}",
   "Skin: {0}": "外觀：{0}",
+  "Skin: {0} (couldn't be read)": "外觀：{0}（無法讀取）",
   "Others' skins: Yes": "他人外觀：是",
   "Others' skins: No": "他人外觀：否",
   "Revive volume: {0} %": "復活音量：{0} %",

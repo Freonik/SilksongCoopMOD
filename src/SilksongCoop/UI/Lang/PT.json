@@ -317,6 +317,7 @@
  "Cloak color: {0}": "Cor da capa: {0}",
  "Hornet tone: {0}": "Tom da Hornet: {0}",
  "Skin: {0}": "Skin: {0}",
+ "Skin: {0} (couldn't be read)": "Skin: {0} (não foi possível ler)",
  "Others' skins: Yes": "Skins dos outros: Sim",
  "Others' skins: No": "Skins dos outros: Não",
  "Revive volume: {0} %": "Volume do reviver: {0} %",

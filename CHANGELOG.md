@@ -2,6 +2,16 @@
 
 [Español](CHANGELOG.es.md)
 
+## 0.62.0 (not released yet)
+
+- **Big skins.** A skin over 120 MB no longer fails to load: you see all of it (up to 384 MB) and your partners get
+  what fits, `Knight` (most of Hornet) first. If a skin can't be read, the *Skin* button says so and the reason is in
+  `SilksongCoop.log`.
+- **The HUD gets the skin too.** The pack's `HUD Cln` sheets change your masks and silk. Only you see it: it isn't sent
+  to the others.
+- **Packs copied with their folders.** A skin with its sheets inside `plugins\Patchwork\Spritesheets` (or the pack's
+  folder) now shows up in the list.
+
 ## 0.61.0 (2026-12-12)
 
 - **The Citadel melodies, together.** In the Architect's cylinder puzzle, whoever steps on the plate no longer starts

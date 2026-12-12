@@ -317,6 +317,7 @@
   "Cloak color: {0}": "망토 색: {0}",
   "Hornet tone: {0}": "Hornet 색조: {0}",
   "Skin: {0}": "스킨: {0}",
+  "Skin: {0} (couldn't be read)": "스킨: {0} (읽을 수 없음)",
   "Others' skins: Yes": "다른 사람 스킨: 예",
   "Others' skins: No": "다른 사람 스킨: 아니요",
   "Revive volume: {0} %": "부활 볼륨: {0} %",

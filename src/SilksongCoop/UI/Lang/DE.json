@@ -317,6 +317,7 @@
  "Cloak color: {0}": "Umhangfarbe: {0}",
  "Hornet tone: {0}": "Hornets Farbton: {0}",
  "Skin: {0}": "Skin: {0}",
+ "Skin: {0} (couldn't be read)": "Skin: {0} (konnte nicht gelesen werden)",
  "Others' skins: Yes": "Skins der anderen: Ja",
  "Others' skins: No": "Skins der anderen: Nein",
  "Revive volume: {0} %": "Wiederbelebungs-Lautstärke: {0} %",

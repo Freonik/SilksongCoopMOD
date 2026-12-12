@@ -317,6 +317,7 @@
  "Cloak color: {0}": "Couleur de la cape : {0}",
  "Hornet tone: {0}": "Teinte de Hornet : {0}",
  "Skin: {0}": "Skin : {0}",
+ "Skin: {0} (couldn't be read)": "Skin : {0} (illisible)",
  "Others' skins: Yes": "Skins des autres : Oui",
  "Others' skins: No": "Skins des autres : Non",
  "Revive volume: {0} %": "Volume de réanimation : {0} %",

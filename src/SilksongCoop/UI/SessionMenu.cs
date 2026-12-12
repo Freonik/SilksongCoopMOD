@@ -1041,7 +1041,9 @@ internal sealed class SessionMenu : GameStyledMenu {
     private void RefreshHornet() {
         SetButtonText(_capeButton, Lang.F("Color de la capa: {0}", "Cloak color: {0}", CapeColor.Name(CapeColor.Current)));
         SetButtonText(_toneButton, Lang.F("Tono de Hornet: {0}", "Hornet tone: {0}", CapeColor.ToneName(CapeColor.CurrentTone)));
-        SetButtonText(_skinButton, Lang.F("Skin: {0}", "Skin: {0}", Skins.LocalSkinLabel));
+        SetButtonText(_skinButton, Skins.LoadFailed && Skins.LocalSkinName.Length > 0
+            ? Lang.F("Skin: {0} (no se pudo leer)", "Skin: {0} (couldn't be read)", Skins.LocalSkinLabel)
+            : Lang.F("Skin: {0}", "Skin: {0}", Skins.LocalSkinLabel));
         SetButtonText(_othersSkinsButton, Skins.ShowOthers ? Lang.T("Skins de los demás: Sí", "Others' skins: Yes")
             : Lang.T("Skins de los demás: No", "Others' skins: No"));
         SetButtonText(_reviveVolumeButton, Lang.F("Volumen de revivir: {0} %", "Revive volume: {0} %", Settings.Current.ReviveVolume));
