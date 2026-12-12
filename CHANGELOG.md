@@ -2,7 +2,7 @@
 
 [Español](CHANGELOG.es.md)
 
-## Unreleased (0.61.0)
+## 0.61.0 (2026-12-12)
 
 - **The Citadel melodies, together.** In the Architect's cylinder puzzle, whoever steps on the plate no longer starts
   the choir alone: it waits for everyone and starts on every screen at once, and each player plays their own Needolin
@@ -35,7 +35,7 @@
   their body fall and keep playing, and they come back next to you. The partners' panel no longer says "down" for
   them either.
 
-## Unreleased (0.60.0)
+## 0.60.0 (not released on its own, included in 0.61.0)
 
 - **The boatbug's fishing game is a competition.** Whoever accepts the game at the bay's dock invites the partners in
   the room (pause → Partners → "Travel too"). Everyone fishes in the same sea, with the same fish on every screen, and
@@ -50,7 +50,7 @@
   bay's dock that caused a small hitch every 2 seconds. Now they scan on entering and then rarely, each on a different
   frame.
 
-## Unreleased (0.59.0)
+## 0.59.0 (not released on its own, included in 0.61.0)
 
 - **Sea of Sorrow.** The mod is now for the game's new version, 1.1.33339; with 1.0.30000 it turns itself off (update
   the game on Steam). The update changed how Hornet dies (it added death by salt), and without this fix nobody could go
@@ -112,7 +112,7 @@
   everyone, as in single player. If it reached the top before the fight while someone was still below, it goes back
   down so they can climb.
 
-## Unreleased (0.58.0)
+## 0.58.0 (not released on its own, included in 0.61.0)
 
 - **Reviving from the water.** Swimming, the game does not let Hornet bind, so a downed partner who sank in a pond
   could only get up at a bench. Holding bind while swimming next to them now revives them, with the same time and silk
@@ -173,7 +173,7 @@
 - Internal fixes: partners' sounds are cleaned up when leaving the session, the copies that draw a partner are no
   longer mistaken for the real Hornet, and looking up what enemies create no longer stutters mid-fight.
 
-## Unreleased (0.56.0)
+## 0.56.0 (not released on its own, included in 0.61.0)
 
 - **No more stutter every 2 seconds.** Four co-op features looked for objects across the whole room at the same moment
   every 2 s (20–30 ms in a single frame, a dropped frame at 60 fps). The game itself now tells the mod when those
@@ -190,7 +190,7 @@
 - The log's once-a-minute network line also says how many packets were lost on the way in and how many messages had to
   be resent, so a report of lag shows whether the connection was dropping packets.
 
-## Unreleased (0.55.0)
+## 0.55.0 (not released on its own, included in 0.61.0)
 
 - Cancelling the reconnection with the controller's or keyboard's "back" no longer also opens "Quit Game?", and the
   title screen has a selected button again so the controller keeps working.
@@ -202,7 +202,7 @@
 - The guest's Steam presence no longer shows "0/4" before entering the world.
 - The log says "del host" instead of "de el host", and the startup patch check is up to date.
 
-## Unreleased (0.54.0)
+## 0.54.0 (not released on its own, included in 0.61.0)
 
 - **The first time you pause in a co-op game, a notice says the game doesn't stop**: your Hornet stays in the world. The
   guest's Multiplayer panel also says it at the bottom. If the host turned on "Pause stops the game", neither appears.
@@ -220,7 +220,7 @@
   virtual LAN program. The README explains the update check and how to turn it off, adds "lag" and "other co-op mods" to
   the troubleshooting table, and writes the DLC date unambiguously. The issue template asks for the clean log copy.
 
-## Unreleased (0.53.0)
+## 0.53.0 (not released on its own, included in 0.61.0)
 
 - **Automatic reconnection:** if a guest loses the connection to the host because of a network cut, the game goes back
   to the title and tries to join again on its own, up to 12 times, with a notice ("Reconnecting to the host (attempt N
@@ -231,7 +231,7 @@
 - Through Steam, a guest who joined from the host's lobby can also reconnect even if they aren't friends with the host.
 - Network protocol 29 (everyone needs the same version).
 
-## Unreleased (0.52.0)
+## 0.52.0 (not released on its own, included in 0.61.0)
 
 - **The Steam friends list no longer gives away anything about the game code:** players in the same game are grouped
   with a random id the host makes up, unrelated to the code.
@@ -251,7 +251,7 @@
   written without a dash, and no longer hides BepInEx's and HarmonyX's versions as if they were IP addresses.
 - Network protocol 29 (everyone needs the same version).
 
-## Unreleased (0.51.0)
+## 0.51.0 (not released on its own, included in 0.61.0)
 
 - **"Undo the last restore"** in a world's backups: puts the world back as it was right before the last restore.
 - **"Characters"** in a world's backups, for when someone reinstalled the game and got a new character:
@@ -274,7 +274,7 @@
 - All texts translated into the game's languages.
 - Network protocol 28 (everyone needs the same version).
 
-## Unreleased (0.50.0)
+## 0.50.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: hits that did nothing** when an enemy passed from one player to the other right as someone struck it. The
   hit now counts.
@@ -295,7 +295,7 @@
   the lift from coming to you.
 - **Your partner stops where they stop:** their character no longer slides a little past the spot where they halted.
 
-## Unreleased (0.49.0)
+## 0.49.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: spine floaters showed different spines on each screen** when entering a room (for example six on one and
   four on the other) until their first volley. Now both screens show the same ones from the start.
@@ -305,7 +305,7 @@
   to come close (like the pilgrim that jumps out of the ground near the spine floaters) only came out for whoever was
   controlling them; if the other player walked by, they stayed hidden. Now they come out for either of you.
 
-## Unreleased (0.48.0)
+## 0.48.0 (not released on its own, included in 0.61.0)
 
 - **Rewards for quests handed in without you.** If the group finishes a quest while you're offline, you get its reward
   when you rejoin.
@@ -330,7 +330,7 @@
 - The log says how much of each hitch comes from the mod and which part of the mod is slow, to find lag on each PC.
 - Network protocol 27 (everyone needs the same version).
 
-## Unreleased (0.47.0)
+## 0.47.0 (not released on its own, included in 0.61.0)
 
 - **The Seamstress quest (the cape) is now per player.** Before, if a partner handed it in, it showed as completed for
   you, the Seamstress no longer asked for it and you never got the cape. Now each player accepts it, gathers their own
@@ -344,7 +344,7 @@
   data of that kind (rumours, delivered mementos). They now arrive right away.
 - Network protocol 26 (everyone needs the same version).
 
-## Unreleased (0.46.0)
+## 0.46.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: some hits did no damage, and enemies didn't hurt a partner when walked through.** When an enemy hides,
   evades or comes out of the ground, the game moves it to another physics layer; on a partner's screen it stayed on the
@@ -361,13 +361,13 @@
   single frame; it is now spread over several frames.
 - Network protocol 25 (everyone needs the same version).
 
-## Unreleased (0.45.0)
+## 0.45.0 (not released on its own, included in 0.61.0)
 
 - **Enemies switch to the nearest player sooner.** An enemy now changes target after 1.5 s with someone clearly
   closer (it was 5 s), and for enemies that walk on the ground, height counts double: a player up on a platform no
   longer keeps their attention while their partner is next to them. Bosses keep their own turns.
 
-## Unreleased (0.44.1)
+## 0.44.1 (not released on its own, included in 0.61.0)
 
 - **Fixed: the host stuttered every 30 seconds.** Turning the whole world into text for saving took 50-70 ms on the
   game thread (more on a slow PC) each time a guest's character arrived. It is now done in the background, as the game
@@ -375,7 +375,7 @@
 - The log says whether each stutter came with a memory cleanup or a save.
 - Same network protocol as 0.44.0 (24): 0.44.0 and 0.44.1 can play together.
 
-## Unreleased (0.44.0)
+## 0.44.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: enemies that hide did no damage to a partner.** Skull bugs (and any enemy whose damage turns off while it
   hides or burrows and back on when it comes out) only hurt the player whose PC moves them: on the other screens they
@@ -391,7 +391,7 @@
 - The log marks each stutter of more than 40 ms with its time, and each save says how long it took.
 - Network protocol 24 (everyone needs the same version).
 
-## Unreleased (0.43.0)
+## 0.43.0 (not released on its own, included in 0.61.0)
 
 - **New: waiting room.** From the title menu the host opens a game: choosing a world no longer loads it right away, it
   opens a room where the host sees the code, changes the game options (the same groups as in the pause menu, saved in
@@ -404,7 +404,7 @@
   setting doesn't affect this arrival. Nobody has to stop or go back to the title.
 - Network protocol 23 (everyone needs the same version): messages 127 and 128 for the room.
 
-## Unreleased (0.42.0)
+## 0.42.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: after talking to Shakra, your partner couldn't move.** Her encounter no longer repeats on the other PC, since
   only whoever talks to her gets the conversation. Also, if a scene another player started ends on your PC without
@@ -470,14 +470,14 @@
 - "Boss health" now goes up to **4×**.
 - "Silk to revive" defaults to **6** (it was 9).
 
-## Unreleased (0.41.0)
+## 0.41.0 (not released on its own, included in 0.61.0)
 
 - **Installer: leftovers of an old BepInEx** (`winhttp.dll`, `doorstop_config.ini` and `.doorstop_version` without the
   `BepInEx` folder) no longer stop the install: the installer replaces them with its own BepInEx. Before, it said there
   was "another mod loader" and you had to delete them by hand.
 - When the installer finds another mod loader, it now says what it found: MelonLoader, BepInEx 6 or the exact files.
 
-## Unreleased (0.40.0)
+## 0.40.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: rings that open a gate when you hang from them** now slide down on every screen. Before, on your partner's
   screen the ring just appeared at the bottom with the gate already open; now it slides down at the same time, the
@@ -489,14 +489,14 @@
   are now at the same point on every screen. Before, each one turned at its own pace and your partner hung from a ring
   that was somewhere else on your screen.
 
-## Unreleased (0.39.0)
+## 0.39.0 (not released on its own, included in 0.61.0)
 
 - **Windows installer** (`SilksongCoop Setup.exe`): finds the game folder, adds BepInEx if it's missing, installs or
   updates the mod and uninstalls it leaving the game as it was. The package includes the official, unmodified BepInEx,
   its licenses and the SHA-256 of every file.
 - New README in both languages: installing, how to play, game settings, common problems and testing status.
 
-## Unreleased (0.38.0)
+## 0.38.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: the machine of a lock opened by a partner** (the District lift with its key) stayed raised and lit on your
   screen. It now sinks with its animation, as on the opener's screen.
@@ -511,7 +511,7 @@
 - The boss bar of an NPC that offers a fight (Shakra, Garmond) appears when the fight starts, not as soon as she arrives,
   and with her journal name.
 
-## Unreleased (0.37.0)
+## 0.37.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: a downed player could fall forever through the floor** if something moved them while lying down (a boss's
   roar). They now stay where they fell.
@@ -523,7 +523,7 @@
 - **The mod speaks every language the game does**: besides Spanish and English, French, German, Italian, Brazilian
   Portuguese, Russian, Japanese, Korean and Chinese (Simplified and Traditional). It follows the game's language.
 
-## Unreleased (0.36.0)
+## 0.36.0 (not released on its own, included in 0.61.0)
 
 - **Silk stealing only hits whoever is being drained.** If a Song Handmaiden switches to another player halfway through,
   the first one's spool stops draining (before, it stayed in "draining" mode) and the new one's starts.
@@ -549,7 +549,7 @@
 - **Fixed: enemies already killed came back to life**, standing still, for a player who entered the room later.
 - **Fixed: some world data could differ for a guest** from the moment they joined. The host now corrects it on its own.
 
-## Unreleased (0.35.0)
+## 0.35.0 (not released on its own, included in 0.61.0)
 
 - **Harpoon rings on chains swing on every screen** when someone hangs from them.
 - **Vine and twig walls are cut on every screen**, hit by hit, with their animation and particles (before, they just
@@ -559,7 +559,7 @@
 - **Fixed: a guest could end up with no masks or silk on screen** after joining an act 3 world and leaving their awakening
   with the group. The HUD now comes back on its own.
 
-## Unreleased (0.34.0)
+## 0.34.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: when a flea minigame round ended**, whoever finished first stayed frozen until the other entered their area.
   Each player now finishes their own round.
@@ -567,12 +567,12 @@
   their screen.
 - **The Bell Eater's boss bar** shows its name on both parts of its body.
 
-## Unreleased (0.33.0)
+## 0.33.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: the Clover Dancers** could lose their charges on the PC running the fight.
 - **Fixed: the Bell Beast's bells** looked different on each screen.
 
-## Unreleased (0.32.0)
+## 0.32.0 (not released on its own, included in 0.61.0)
 
 - **Conversations say who you are talking to.** The subtitle your partners see only said "Hornet's conversation"; it now
   names the character too, in each player's language: "Widow (with Hornet)" and "Hornet (with Widow)".
@@ -590,14 +590,14 @@
   playing, the same as on their screen.
 - The host sees a notice when someone tries to join with a different mod version.
 
-## Unreleased (0.31.0)
+## 0.31.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: "Waiting for X for the fight" at the pin gallery.** The gallery's bug was taken for a boss and her greeting
   waited for everyone. NPCs no longer count as bosses.
 - The Grand Forum battle starts at the same time on both, Garmond joins on both and his damage
   counts once; at the pin gallery each player plays their own round at the same time (a competition), without dragging
   the other.
-## Unreleased (0.30.0)
+## 0.30.0 (not released on its own, included in 0.61.0)
 
 - **The bone carriage (manual lift) is shared:** when someone moves it, it moves the same way on everyone's screen and
   carries whoever rides it; whoever enters the room finds it where it is.
@@ -605,7 +605,7 @@
   Before, whoever entered first went down alone and the partner was left above.
 - **The repair automatons' alert (Cog_07) is the same for everyone:** if one player alerts them, the repair fails for
   everyone, like in single player.
-## Unreleased (0.29.0)
+## 0.29.0 (not released on its own, included in 0.61.0)
 
 - **Steam (optional):** if you play with Steam, the host opens a lobby and your friends see it in Multiplayer › Join ›
   **Steam friends** (or join from Steam); in the pause menu, **Invite via Steam**. On the Host page you choose who can
@@ -628,7 +628,7 @@
   - *Map:* **Shared map** (what one player explores shows on everyone's map, or each keeps their own).
   - *Travel* (new group): go to a partner, **Travel together** (bell and tubes) and respawn with the host.
 - **Always on:** stunning enemies like in solo and scenes and bosses waiting for everyone can no longer be turned off.
-## Unreleased (0.28.0)
+## 0.28.0 (not released on its own, included in 0.61.0)
 
 - **Fixed: Esc in the pause menu's Multiplayer panel closed everything** and went back to the game. It now goes back
   one page, like "Back", and from the main page returns to the pause menu.
@@ -638,7 +638,7 @@
 - **The hunter's journal and hunting wishes count for everyone:** an enemy's death counts in the journal of every
   player in the room, whoever lands the blow. Before, it only counted if the last hit was yours and your PC controlled
   the enemy.
-## Unreleased (0.27.0)
+## 0.27.0 (not released on its own, included in 0.61.0)
 
 - **Joining the Lost Lace fight late:** whoever comes back into the room (after dying, or arriving later) while the
   others are already fighting doesn't see Lace's intro again: they drop in through the door, get their HUD and control
@@ -663,7 +663,7 @@
 - **No saving mid-fight:** guests' autosave waits until the fight with a boss or an arena is over, like the game does.
 - **Fixed: "at a bench" in the panel** when that player had already got up and was fighting.
 
-## Unreleased (0.26.0)
+## 0.26.0 (not released on its own, included in 0.61.0)
 
 - **The heart ritual, together:** whoever sits on the shamans' bench waits seated for the others ("Waiting for X for a
   scene"). Once everyone is there the ritual starts on every screen at once, everyone sees the video and they enter the
@@ -682,7 +682,7 @@
 - Both ways: needle, silk storm, Tri Pin, Tack and poison pouch poison deal the same
   on both screens, once.
 
-## Unreleased (0.25.0)
+## 0.25.0 (not released on its own, included in 0.61.0)
 
 - **Scenes together:** story scenes that start when you walk into an area of the room (wounded Hornet fainting, meeting
   the shamans, the Doctor, the Abyss dive, the Cradle challenge…) no longer start while someone is missing, whether
@@ -721,13 +721,13 @@
   screen; players elsewhere get the item-obtained notice. Whoever joins later receives the hearts the world already has
   (as long as the ritual hasn't been done).
 
-## Unreleased (0.24.0)
+## 0.24.0 (not released on its own, included in 0.61.0)
 
 - **Back to the original cloak color:** in Pause › Multiplayer › Your Hornet, a button puts the cloak back to its usual
   red without cycling through every color. Red is now called "Original (red)".
 - **Duel banner higher up:** it now sits near the top edge of the screen so it does not cover the middle of the fight.
 
-## Unreleased (0.23.0)
+## 0.23.0 (not released on its own, included in 0.61.0)
 
 - **More scenery that matches on every screen:** electric grass also crackles when a partner's Hornet walks through it,
   lily pads and loose rubble move out of a partner's way, and dusty platforms shed their dust when a partner jumps into
@@ -736,7 +736,7 @@
 - **Duel banner:** during a friendly duel, a banner at the top center shows who you are dueling and how to end it, until
   it ends (like in the Hollow Knight co-op). Also while a challenge is waiting for an answer, with the seconds left.
 
-## Unreleased (0.22.0)
+## 0.22.0 (not released on its own, included in 0.61.0)
 
 - **Same scenery for everyone (contact):** what a player sets off just by touching it now happens on every screen too:
   bone platforms that crumble when stepped on, moss and lava platforms that sink, floors that collapse, falling rocks and
@@ -747,14 +747,14 @@
 - **Moss and platforms under partners:** the moss on the floor sinks under a partner's Hornet too, not only under
   yours, and the platforms that tilt or dip when stood on do the same under a partner (same angle on every screen).
 
-## Unreleased (0.21.0)
+## 0.21.0 (not released on its own, included in 0.61.0)
 
 - **Skins without stutters and with less memory:** a skin's images are prepared in the background without slowing the
   game: loading each sheet goes from about 80 ms (up to 200, one stutter per sheet) to about 2 ms. They are stored
   compressed like the game's own: a full skin takes about 100 MB of video memory instead of 400, and no longer leaves a
   second copy in RAM.
 
-## Unreleased (0.20.0)
+## 0.20.0 (not released on its own, included in 0.61.0)
 
 - **Full skins:** a skin with all its sheets (Hornet's body and the crest weapons, like MaidHornet, about 60 MB) is no
   longer rejected as too big: the limit goes from 60 to 120 MB per skin. With the full skin, every crest's slash wears
@@ -763,7 +763,7 @@
   it again; picking a third deletes the oldest.
 - Protocol 17: everyone needs 0.20.0.
 
-## Unreleased (0.19.0)
+## 0.19.0 (not released on its own, included in 0.61.0)
 
 - **Centered pause Multiplayer menu:** titles, the code and button rows are centered, and lists (players, partners, Your
   Hornet, game setting groups and settings, the "Report a problem" steps) sit in a centered column with their items
@@ -772,7 +772,7 @@
   the normal look for an instant: whatever appears at that moment wears the skin from the first frame. Note: what the
   skin doesn't include (for example, a crest's weapon) still looks normal.
 
-## Unreleased (0.18.0)
+## 0.18.0 (not released on its own, included in 0.61.0)
 
 - **The scenery breaks the same on every screen:** what a partner cuts, breaks or hits in your room you see happen in
   yours, with the same effect: grass, poles, hanging chains and rags, silk plants, vines and hanging platforms, signs
@@ -783,7 +783,7 @@
   on every screen in the room, with the same sound and the same length. Before, each player shook out of step.
 - Protocol 16: everyone needs 0.18.0.
 
-## Unreleased (0.17.0)
+## 0.17.0 (not released on its own, included in 0.61.0)
 
 - **Stunning with partners:** with more players hitting it, an enemy or boss no longer gets stunned much sooner than in
   single player. New host setting, "Stunning enemies", under "Health and difficulty": "Like solo" (default: it holds
@@ -793,7 +793,7 @@
   mode…). With the Cursed crest that bind costs what fits in your spool.
 - Protocol 15: everyone needs 0.17.0.
 
-## Unreleased (0.16.0)
+## 0.16.0 (not released on its own, included in 0.61.0)
 
 - **Loot drops the same for everyone:** what enemies and bosses, pots and other breakables, rosary rocks, rosary strings
   and chests drop lands in the same place and in the same amount on every screen. Each player picks up their own: what
@@ -806,7 +806,7 @@
   down and keep waiting to be lifted up.
 - Protocol 14: everyone needs 0.16.0.
 
-## Unreleased (0.15.0)
+## 0.15.0 (not released on its own, included in 0.61.0)
 
 - **Hornet skins that everyone sees**, in Patchwork's spritesheet format: a folder in
   `BepInEx/plugins/SilksongCoop/Skins/<name>` with the sheets of each collection (`Knight/atlas0.png`…), or an installed
@@ -819,7 +819,7 @@
   for the downed player.
 - Protocol 13: everyone needs 0.15.0.
 
-## Unreleased (0.14.0)
+## 0.14.0 (not released on its own, included in 0.61.0)
 
 - **Session summary:** when you return to the menu it shows how long you played, the bosses beaten, the rosaries
   earned and how many times you went down or died. It also goes to the log.
@@ -838,7 +838,7 @@
   they deliver it. The package still belongs to whoever carries it: only their hits break it.
 - Protocol 12: everyone needs 0.14.0.
 
-## Unreleased (0.13.0)
+## 0.13.0 (not released on its own, included in 0.61.0)
 
 - **One lava in the lava challenge:** the rising lava is the same for everyone and chases the lowest player still
   standing. If anyone falls in, the lava stops and drops like in single player, for everyone. Before, each player had
@@ -863,7 +863,7 @@
 
 - Protocol 11: everyone needs 0.13.0.
 
-## Unreleased (0.12.0)
+## 0.12.0 (not released on its own, included in 0.61.0)
 
 - **The world is shared live:** whatever anyone does changes everyone's world right away, even alone in another room:
   characters talked to, bosses beaten, quests and rumours, rooms visited and drawn on the map, and each room's objects
@@ -894,7 +894,7 @@
   mid-game (another player reached that ending), everyone gets a notice: it starts when the host loads the world again.
 - Protocol 10: everyone needs 0.12.0.
 
-## Unreleased (0.11.0)
+## 0.11.0 (not released on its own, included in 0.61.0)
 
 - **Partners on the map:** with the map open (the quick map or the inventory map, zoomed into the area), each partner
   shows up as a compass in their color with their name below, in the room and spot where they are, and in red when they
@@ -918,7 +918,7 @@
   everyone apart. Only the cloak changes: the mask and body stay the same.
 - Protocol 9: everyone needs 0.11.0.
 
-## Unreleased (0.10.0)
+## 0.10.0 (not released on its own, included in 0.61.0)
 
 - **Joining a boss fight or an arena late now catches you up:** when you enter the room, the fight's controller moves
   to where it is for everyone else (camera lock, gates and the boss's ending included) and the boss music plays; an
@@ -1039,7 +1039,7 @@
 - **Cleaned-up log:** tidier and easier to share in a report.
 - **The mod's notices show at the bottom right**, clear of the game's HUD and the partner's.
 
-## Unreleased (0.9.0)
+## 0.9.0 (not released on its own, included in 0.61.0)
 
 - **Bug reports go to the Discord server** ([discord.gg/xAa9xr9P8h](https://discord.gg/xAa9xr9P8h), in English):
   "Report a problem" now explains the steps and has a Discord banner, "Report on Discord", that opens the server and the
@@ -1051,7 +1051,7 @@
 - The connection status on the "Multiplayer" screen ("No game", "Connecting to the host...", why the game ended) now
   follows the game's language; before, it was always in Spanish.
 
-## Unreleased (0.8.0)
+## 0.8.0 (not released on its own, included in 0.61.0)
 
 - **Boss fights for everyone:** when a player walks into a boss arena, the fight starts on the screens of everyone in
   the room, and everyone sees the boss title, hears its music and feels its roar. When the boss dies, the fight ends
@@ -1060,7 +1060,7 @@
   an attack, and it takes a little longer to switch than a regular enemy.
 - The network protocol changes (version 7): 0.8.0 doesn't connect with earlier versions.
 
-## Unreleased (0.7.0)
+## 0.7.0 (not released on its own, included in 0.61.0)
 
 - **Group capture** (new host setting, on by default): when the Slab Fly catches a player, everyone in the same room is
   taken to the Slab too, each into their own cage and with what the game does to whoever is caught (rosaries stored
@@ -1075,7 +1075,7 @@
 - "Go to a partner" explains that it can't be done while you're trapped in a cage.
 - The network protocol changes (version 6): 0.7.0 doesn't connect to earlier versions.
 
-## Unreleased (0.6.0)
+## 0.6.0 (not released on its own, included in 0.61.0)
 
 - **Shared enemies**: each enemy is moved by one player's game, the closest one, and everyone else sees it in the same
   place doing the same thing. Before, every player had their own copy of each enemy, which went its own way as soon as
@@ -1099,7 +1099,7 @@
 - Bosses with a special (phased) death really die on every screen.
 - The network protocol changes (version 5): 0.6.0 doesn't connect to earlier versions.
 
-## Unreleased (0.5.0)
+## 0.5.0 (not released on its own, included in 0.61.0)
 
 - **Shared cocoons**: you see your partners' cocoons, with their look (plain, with rosaries or cursed), and they see
   yours. If you break a partner's cocoon, they get their rosaries and silk back even if they're in another room, and
@@ -1120,7 +1120,7 @@
   a bug can be compared.
 - The network protocol changes (version 4): 0.5.0 doesn't connect to earlier versions.
 
-## Unreleased (0.4.0)
+## 0.4.0 (not released on its own, included in 0.61.0)
 
 - **Your partners on the HUD**, top right and with the game's own sprites: their name, masks, silk and whether they
   are down, paused, at a bench or in another area. When their health changes, their masks briefly show above their
@@ -1136,7 +1136,7 @@
   whether a bench revives the fallen.
 - The network protocol changes (version 3): 0.4.0 doesn't connect to earlier versions.
 
-## Unreleased (0.3.0)
+## 0.3.0 (not released on its own, included in 0.61.0)
 
 - **You see everything your partner's Hornet does, exactly as on their screen**: every slash, dash, jump and landing,
   needle effect, light, particle and flash, including what she leaves in the world (dust, sparks on walls, projectiles
@@ -1185,7 +1185,7 @@
 - The log records the network usage every minute, so stutters or drops can be diagnosed from the file alone.
 - The network protocol changes (version 2): 0.3.0 doesn't connect to earlier versions.
 
-## Unreleased (0.2.0)
+## 0.2.0 (not released on its own, included in 0.61.0)
 
 - **Separate coop worlds**, like in HKMultiplayer: multiplayer never touches your four normal saves. The host picks or
   creates a world (up to 4): a new one (classic or Steel Soul) or a copy of one of their saves, which stays as it was.
@@ -1197,7 +1197,7 @@
   PC (and never inside the wall). Whoever is already sitting slides over to make room as soon as someone walks up, and
   back to the middle when left alone; nobody jumps around.
 
-## Unreleased (0.1.0)
+## 0.1.0 (not released on its own, included in 0.61.0)
 
 In development, not playable yet.
 

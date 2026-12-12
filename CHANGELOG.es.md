@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md)
 
-## Sin publicar (0.61.0)
+## 0.61.0 (12/12/2026)
 
 - **Las melodías de la Ciudadela, juntos.** En el puzle de los cilindros del Arquitecto, quien pisa la placa ya no
   empieza solo el coro: espera a que estén todos y empieza a la vez en todas las pantallas, y cada uno toca su Needolin
@@ -35,7 +35,7 @@
   pudieras levantarlo. Ahora ves caer su cuerpo y sigues jugando, y él vuelve a tu lado. El panel de compañeros
   tampoco dice ya «caída».
 
-## Sin publicar (0.60.0)
+## 0.60.0 (no salió sola, va incluida en la 0.61.0)
 
 - **La pesca del insecto del bote es una competencia.** Quien acepta jugar en el muelle de la bahía invita a los
   compañeros de la sala (pausa → Compañeros → «Viajar también»). Todos pescan en el mismo mar, con los mismos peces en
@@ -49,7 +49,7 @@
   mismo frame; en el muelle de la bahía eso daba un pequeño tirón cada 2 segundos. Ahora revisan al entrar y luego
   casi nunca, cada una en un frame distinto.
 
-## Sin publicar (0.59.0)
+## 0.59.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Sea of Sorrow.** El mod es ahora para la versión nueva del juego, la 1.1.33339; con la 1.0.30000 se apaga solo
   (actualiza el juego en Steam). La actualización cambió cómo muere Hornet (añadió la muerte por sal) y, sin este
@@ -111,7 +111,7 @@
   pantallas, solo corre cuando todos están arriba a la izquierda, y si alguien se ahoga vuelve a bajar para todos, como
   jugando solo. Si llegó arriba antes de la pelea con alguien todavía abajo, vuelve a bajar para que pueda subir.
 
-## Sin publicar (0.58.0)
+## 0.58.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Levantar desde el agua.** Nadando, el juego no deja hacer bind, así que un compañero caído que se hundió en un
   estanque solo se levantaba en un banco. Ahora, mantener Enlazar nadando a su lado lo levanta, con el mismo tiempo y la
@@ -175,7 +175,7 @@
   compañero ya no se confunden con la Hornet de verdad, y buscar lo que crean los enemigos ya no da tirones en plena
   pelea.
 
-## Sin publicar (0.56.0)
+## 0.56.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Se acabó el tirón cada 2 segundos.** Cuatro funciones del coop buscaban objetos en toda la sala a la vez cada 2 s
   (20–30 ms en un solo cuadro, un cuadro perdido a 60 fps). Ahora el propio juego le avisa al mod cuando aparecen esos
@@ -193,7 +193,7 @@
 - La línea de red que el registro escribe cada minuto dice también cuántos paquetes se perdieron al recibir y cuántos
   mensajes hubo que reenviar: así un reporte de lag muestra si la conexión perdía paquetes.
 
-## Sin publicar (0.55.0)
+## 0.55.0 (no salió sola, va incluida en la 0.61.0)
 
 - Cancelar la reconexión con «volver» del mando o del teclado ya no abre también «¿Salir del juego?», y el título vuelve
   a tener un botón elegido para seguir con el mando.
@@ -205,7 +205,7 @@
 - La presencia de Steam del invitado ya no muestra «0/4» antes de entrar al mundo.
 - El registro dice «del host» en lugar de «de el host» y la revisión de parches al arrancar está al día.
 
-## Sin publicar (0.54.0)
+## 0.54.0 (no salió sola, va incluida en la 0.61.0)
 
 - **La primera vez que pausas en una partida coop, un aviso dice que el juego no se detiene**: tu Hornet sigue en el
   mundo. El panel Multijugador del invitado también lo dice al pie. Si el anfitrión activó «La pausa para el juego», no
@@ -225,7 +225,7 @@
   El README explica la búsqueda de versiones y cómo apagarla, añade «lag» y «otros mods coop» a la tabla de problemas y
   escribe la fecha del DLC sin ambigüedad. La plantilla de issues pide la copia limpia del registro.
 
-## Sin publicar (0.53.0)
+## 0.53.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Reconexión automática:** si un invitado pierde la conexión con el anfitrión por un corte de red, el juego vuelve al
   título e intenta entrar otra vez solo, hasta 12 veces, con un aviso («Reconectando con el host (intento N de 12)...
@@ -236,7 +236,7 @@
 - Por Steam, un invitado que entró desde la sala del anfitrión también puede volver aunque no sea su amigo.
 - Protocolo de red 29 (todos necesitan la misma versión).
 
-## Sin publicar (0.52.0)
+## 0.52.0 (no salió sola, va incluida en la 0.61.0)
 
 - **La lista de amigos de Steam ya no deja sacar nada del código de partida:** los que juegan juntos se agrupan con un
   identificador al azar que inventa el anfitrión, sin relación con el código.
@@ -257,7 +257,7 @@
   partida también escrito sin guion y ya no tapa las versiones de BepInEx y HarmonyX como si fueran direcciones IP.
 - Protocolo de red 29 (todos necesitan la misma versión).
 
-## Sin publicar (0.51.0)
+## 0.51.0 (no salió sola, va incluida en la 0.61.0)
 
 - **«Deshacer la última restauración»** en las copias de un mundo: deja el mundo como estaba justo antes de la última
   restauración.
@@ -281,7 +281,7 @@
 - Todos los textos traducidos a los idiomas del juego.
 - Protocolo de red 28 (todos necesitan la misma versión).
 
-## Sin publicar (0.50.0)
+## 0.50.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: golpes que no hacían nada** cuando un enemigo pasaba de un jugador al otro justo al pegarle. Ahora el
   golpe cuenta.
@@ -302,7 +302,7 @@
   no impide que el ascensor venga a buscarte.
 - **Tu compañero se para donde se para:** su personaje ya no se desliza un poco más allá del sitio donde se detuvo.
 
-## Sin publicar (0.49.0)
+## 0.49.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: los flotadores de púas mostraban púas distintas en cada pantalla** al entrar en una sala (por ejemplo,
   seis en una y cuatro en la otra) hasta su primera tanda. Ahora las dos pantallas muestran las mismas desde el
@@ -313,7 +313,7 @@
   te acerques (como el peregrino que salta del suelo junto a los flotadores de púas) solo salían por quien los
   controlaba; si pasaba el otro jugador, seguían escondidos. Ahora salen por cualquiera de los dos.
 
-## Sin publicar (0.48.0)
+## 0.48.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Recompensas de las misiones que se entregaron sin ti.** Si el grupo termina una misión mientras no estás conectado,
   al volver a entrar recibes su recompensa.
@@ -338,7 +338,7 @@
 - El registro dice cuánto de cada tirón es del mod y qué parte del mod tarda, para encontrar el lag en cada PC.
 - Protocolo de red 27 (todos necesitan la misma versión).
 
-## Sin publicar (0.47.0)
+## 0.47.0 (no salió sola, va incluida en la 0.61.0)
 
 - **La misión de la Costurera (la capa) es de cada jugador.** Antes, si la entregaba un compañero, a ti te salía
   terminada, la Costurera ya no te la pedía y te quedabas sin capa. Ahora cada uno la acepta, junta sus núcleos y la
@@ -352,7 +352,7 @@
   con otros datos del mundo de ese tipo (rumores, recuerdos entregados). Ahora llegan al momento.
 - Protocolo de red 26 (todos necesitan la misma versión).
 
-## Sin publicar (0.46.0)
+## 0.46.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: golpes que no hacían daño y enemigos que no herían al compañero al atravesarlos.** Cuando un enemigo se
   esconde, esquiva o sale del suelo, el juego lo cambia de capa de física; en la pantalla del compañero se quedaba en la
@@ -370,13 +370,13 @@
   90 ms en un solo cuadro; ahora se reparte en varios.
 - Protocolo de red 25 (todos necesitan la misma versión).
 
-## Sin publicar (0.45.0)
+## 0.45.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Los enemigos cambian antes al jugador más cercano.** Un enemigo cambia de objetivo tras 1,5 s con alguien
   claramente más cerca (eran 5 s), y en los que caminan por el suelo la altura cuenta el doble: quien sube a una
   plataforma ya no se queda con su atención mientras su compañero está al lado. Los jefes siguen con sus turnos.
 
-## Sin publicar (0.44.1)
+## 0.44.1 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: el anfitrión daba un tirón cada 30 segundos.** Convertir el mundo entero en texto para guardarlo tardaba
   50-70 ms en el hilo del juego (más en un PC lento) cada vez que llegaba el personaje de un invitado. Ahora se hace en
@@ -385,7 +385,7 @@
 - El registro dice si cada tirón vino con una limpieza de memoria o con un guardado.
 - Mismo protocolo de red que la 0.44.0 (24): la 0.44.0 y la 0.44.1 pueden jugar juntas.
 
-## Sin publicar (0.44.0)
+## 0.44.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: los enemigos que se esconden no le hacían daño al compañero.** Las calaveras de hueso (y cualquier
   enemigo cuyo daño se apaga al esconderse o enterrarse y se enciende al salir) solo herían al jugador cuyo PC las
@@ -401,7 +401,7 @@
 - El registro marca cada tirón de más de 40 ms con su hora, y cada guardado dice cuánto tardó.
 - Protocolo de red 24 (todos necesitan la misma versión).
 
-## Sin publicar (0.43.0)
+## 0.43.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Nuevo: sala de espera.** Desde el menú del título el anfitrión abre una partida: al elegir un mundo ya no se
   carga de golpe, se abre una sala donde ve el código, cambia las opciones de la partida (los mismos grupos que en la
@@ -415,7 +415,7 @@
   compañero» no afecta a esta llegada. Nadie tiene que parar ni volver al título.
 - Protocolo de red 23 (todos necesitan la misma versión): mensajes 127 y 128 de la sala.
 
-## Sin publicar (0.42.0)
+## 0.42.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: tras hablar con Shakra, el compañero se quedaba sin poder moverse.** Su encuentro ya no se repite en el
   otro PC, porque la charla solo la tiene quien habla con ella. Además, si una escena que empezó otro jugador termina
@@ -480,14 +480,14 @@
 - «Vida de los jefes» admite **4×**.
 - «Seda para revivir» vale **6** por defecto (antes 9).
 
-## Sin publicar (0.41.0)
+## 0.41.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Instalador: restos de un BepInEx viejo** (`winhttp.dll`, `doorstop_config.ini` y `.doorstop_version` sin la carpeta
   `BepInEx`) ya no impiden instalar: el instalador los cambia por su BepInEx. Antes decía que había «otro cargador de
   mods» y había que borrarlos a mano.
 - Cuando el instalador encuentra otro cargador de mods, ahora dice cuál: MelonLoader, BepInEx 6 o los archivos exactos.
 
-## Sin publicar (0.40.0)
+## 0.40.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: los aros que abren una reja al colgarse** se ven bajar en todas las pantallas. Antes, en la del compañero,
   el aro aparecía abajo y la reja abierta de golpe; ahora baja a la vez, tiembla la cámara y la reja se abre con su
@@ -499,7 +499,7 @@
   punto en todas las pantallas. Antes cada una giraba a su ritmo y el compañero colgaba de un aro que aquí estaba en otro
   sitio.
 
-## Sin publicar (0.39.0)
+## 0.39.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Instalador para Windows** (`SilksongCoop Setup.exe`): busca la carpeta del juego, pone BepInEx si falta, instala o
   actualiza el mod y lo desinstala dejando el juego como estaba. El paquete trae BepInEx oficial sin cambios, sus
@@ -507,7 +507,7 @@
 - README nuevo en los dos idiomas: instalar, cómo jugar, ajustes de la partida, problemas frecuentes y estado de las
   pruebas.
 
-## Sin publicar (0.38.0)
+## 0.38.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: la máquina de una cerradura que abre un compañero** (el ascensor del Distrito con la llave) se quedaba
   arriba y encendida en tu pantalla. Ahora se hunde con su animación, como en la de quien la abrió.
@@ -523,7 +523,7 @@
 - La barra de jefe de una NPC que ofrece un combate (Shakra, Garmond) sale al empezar a pelear, no en cuanto llega, y con
   su nombre del diario.
 
-## Sin publicar (0.37.0)
+## 0.37.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: un caído podía caer sin fin a través del suelo** si algo lo movía mientras estaba tendido (el rugido de un
   jefe). Ahora se queda donde cayó.
@@ -536,7 +536,7 @@
 - **El mod habla todos los idiomas del juego**: además de español e inglés, francés, alemán, italiano, portugués de
   Brasil, ruso, japonés, coreano y chino (simplificado y tradicional). Sale en el idioma que tenga el juego.
 
-## Sin publicar (0.36.0)
+## 0.36.0 (no salió sola, va incluida en la 0.61.0)
 
 - **El robo de seda solo afecta a quien lo sufre.** Si una Doncella de la Canción pasa a otro jugador a mitad de la
   succión, el carrete del primero deja de drenar (antes se quedaba así) y empieza el del nuevo.
@@ -564,7 +564,7 @@
 - **Arreglado: algunos datos del mundo podían salir distintos en un invitado** desde que entraba. Ahora el anfitrión los
   corrige solo.
 
-## Sin publicar (0.35.0)
+## 0.35.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Los aros con cadena del arpón se balancean en todas las pantallas** cuando alguien se cuelga de ellos.
 - **Las paredes de enredaderas y de ramas se cortan en todas las pantallas**, golpe a golpe, con su animación y sus
@@ -575,19 +575,19 @@
 - **Arreglado: el invitado podía quedarse sin máscaras ni seda en pantalla** al entrar en un mundo del acto 3 y salir de
   su despertar con el grupo. El HUD vuelve a salir solo.
 
-## Sin publicar (0.34.0)
+## 0.34.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: al terminar una ronda de las pulgas** el que acababa primero se quedaba congelado esperando a que el otro
   entrara en su zona. Cada uno termina su ronda por su cuenta.
 - **Se ve al compañero al despertar del ritual** (y en otras escenas con su propia animación), igual que en su pantalla.
 - **La barra del jefe del Tragacampanas** sale con su nombre en las dos partes del cuerpo.
 
-## Sin publicar (0.33.0)
+## 0.33.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: los Bailarines del Trébol** podían quedarse sin sus cargas en el PC que lleva la pelea.
 - **Arreglado: las campanas de la Bestia Campana** tenían otro aspecto en cada pantalla.
 
-## Sin publicar (0.32.0)
+## 0.32.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Las charlas dicen con quién se habla.** El subtítulo que ven los compañeros ponía solo «Charla de Hornet»; ahora dice
   también el personaje, en el idioma de cada uno: «Viuda (con Hornet)» y «Hornet (con Viuda)».
@@ -605,14 +605,14 @@
   arrodillado jugando, igual que en su pantalla.
 - El anfitrión ve un aviso cuando alguien intenta unirse con otra versión del mod.
 
-## Sin publicar (0.31.0)
+## 0.31.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: «Esperando a X para la pelea» en la galería de pines.** La bicho de la galería se tomaba por un jefe y su
   saludo esperaba a todos. Ahora las NPC no cuentan como jefes.
 - La batalla del Gran Foro empieza a la vez en las dos, Garmond entra en las dos y su daño
   cuenta una sola vez; en la galería de pines cada uno juega su propia ronda a la vez (competencia), sin arrastrar al
   otro.
-## Sin publicar (0.30.0)
+## 0.30.0 (no salió sola, va incluida en la 0.61.0)
 
 - **El carro de huesos (ascensor manual) compartido:** cuando alguien lo mueve, se mueve igual en las pantallas de
   todos y lleva a quien va encima; quien entra en la sala lo encuentra donde está.
@@ -620,7 +620,7 @@
   Antes quien entraba primero bajaba solo y el compañero se quedaba arriba.
 - **La alerta de los autómatas reparadores (Cog_07) es la misma para todos:** si uno los alerta, la reparación falla
   para todos, como en una partida de un jugador.
-## Sin publicar (0.29.0)
+## 0.29.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Steam (opcional):** si juegas con Steam, el host abre una sala y tus amigos lo ven en Multijugador › Unirse ›
   **Amigos de Steam** (o entran desde Steam); en la pausa, **Invitar por Steam**. En la página Hostear eliges quién
@@ -643,7 +643,7 @@
   - *Viajes* (grupo nuevo): ir con un compañero, **Viajar juntos** (campana y tubos) y reaparecer con el host.
 - **Siempre activos:** aturdir a los enemigos como en solitario y las escenas y jefes que esperan a todos ya no se
   pueden apagar.
-## Sin publicar (0.28.0)
+## 0.28.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Arreglado: Esc en el panel Multijugador de la pausa cerraba todo** y volvía al juego. Ahora vuelve atrás una
   página, como «Volver», y desde la principal regresa a la pausa.
@@ -652,7 +652,7 @@
   compañero lo veía flotar en el hueco. Quien entra en la sala lo encuentra en la parada en que está.
 - **El diario del cazador y los deseos de cazar cuentan para todos:** la muerte de un enemigo suma en el diario de cada
   jugador de la sala, la dé quien la dé. Antes solo contaba si el último golpe era tuyo y el enemigo lo movía tu PC.
-## Sin publicar (0.27.0)
+## 0.27.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Entrar tarde a la pelea con Lace perdida:** quien vuelve a la sala (al morir, o porque llegó después) mientras los
   demás ya pelean no ve otra vez la intro de Lace: cae por la puerta, recupera el HUD y el mando, y se une a la pelea en
@@ -678,7 +678,7 @@
   jefe o una arena, como hace el juego.
 - **Arreglado: «en un banco» en el panel** cuando ese jugador ya se había levantado y estaba peleando.
 
-## Sin publicar (0.26.0)
+## 0.26.0 (no salió sola, va incluida en la 0.61.0)
 
 - **El ritual de los corazones, juntos:** quien se sienta en el banco de los chamanes espera sentado a que lleguen los
   demás («Esperando a X para la escena»). Cuando están todos, el ritual empieza a la vez en todas las pantallas, todos
@@ -698,7 +698,7 @@
 - En los dos sentidos: aguja, tormenta de seda, Tri Pin, Tack y el veneno de la
   bolsa de veneno quitan lo mismo en las dos pantallas y una sola vez.
 
-## Sin publicar (0.25.0)
+## 0.25.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Escenas juntos:** las escenas de historia que empiezan al entrar en una zona de la sala (Hornet herida que se
   desmaya, el encuentro con los chamanes, el Doctor, la inmersión del Abismo, el reto de la Cuna…) ya no empiezan si
@@ -738,13 +738,13 @@
   corazón; a quien está en otra, el aviso de objeto conseguido. Quien se une después recibe los corazones que ya tiene el
   mundo (mientras el ritual no se haya hecho).
 
-## Sin publicar (0.24.0)
+## 0.24.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Volver al color original de la capa:** en Pausa › Multijugador › Tu Hornet, un botón deja la capa en su rojo de
   siempre sin dar la vuelta a todos los colores. El rojo se llama ahora «Original (rojo)».
 - **Letrero del duelo más arriba:** sube cerca del borde de arriba de la pantalla para no tapar el centro de la pelea.
 
-## Sin publicar (0.23.0)
+## 0.23.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Más escenario igual en todas las pantallas:** la hierba eléctrica chisporrotea también cuando pasa la Hornet de un
   compañero, los nenúfares y los escombros sueltos se apartan a su paso y las plataformas polvorientas sueltan su polvo
@@ -754,7 +754,7 @@
   terminarlo, hasta que acaba (como en el coop de Hollow Knight). También mientras hay un reto sin contestar, con los
   segundos que le quedan.
 
-## Sin publicar (0.22.0)
+## 0.22.0 (no salió sola, va incluida en la 0.61.0)
 
 - **El mismo escenario para todos (por contacto):** lo que un jugador dispara solo con tocarlo ahora también pasa en
   todas las pantallas: plataformas de hueso que se desmoronan al pisarlas, plataformas de musgo y de lava que se hunden,
@@ -767,13 +767,13 @@
   compañero, no solo bajo la tuya, y las plataformas que se inclinan o se hunden al pisarlas hacen lo mismo bajo un
   compañero (con el mismo ángulo en todas las pantallas).
 
-## Sin publicar (0.21.0)
+## 0.21.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Skins sin tirones y con menos memoria:** las imágenes de una skin se preparan aparte, sin frenar el juego: cargar
   cada hoja pasa de unos 80 ms (hasta 200, un tirón por hoja) a unos 2 ms. Se guardan comprimidas como las del propio
   juego: una skin completa ocupa unos 100 MB de memoria de vídeo en vez de 400, y ya no deja otra copia en la RAM.
 
-## Sin publicar (0.20.0)
+## 0.20.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Skins completas:** una skin con todas sus hojas (el cuerpo de Hornet y las armas de los blasones, como MaidHornet,
   unos 60 MB) ya no se rechazaba entera por pesar demasiado: el máximo pasa de 60 a 120 MB por skin. Con la skin
@@ -782,7 +782,7 @@
   se envía otra vez; si se pone una tercera, la más vieja se borra.
 - Protocolo 17: hace falta que todos tengan la 0.20.0.
 
-## Sin publicar (0.19.0)
+## 0.19.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Menú Multijugador de la pausa centrado:** títulos, código y filas de botones van centrados, y las listas (jugadores,
   compañeros, Tu Hornet, grupos y ajustes de la partida, pasos de «Reportar un problema») van en una columna centrada con
@@ -791,7 +791,7 @@
   se ven un instante con el aspecto normal: lo que aparece en ese momento lleva la skin desde el primer frame. Ojo: lo que
   la skin no trae (por ejemplo, el arma de un blasón) se sigue viendo normal.
 
-## Sin publicar (0.18.0)
+## 0.18.0 (no salió sola, va incluida en la 0.61.0)
 
 - **El escenario se rompe igual en todas las pantallas:** lo que un compañero corta, rompe o golpea en tu sala lo ves
   pasar en la tuya, con el mismo efecto: hierba, postes, cadenas y trapos colgantes, plantas de seda, enredaderas y
@@ -802,7 +802,7 @@
   todas las pantallas de la sala, con el mismo sonido y la misma duración. Antes cada uno temblaba a destiempo.
 - Protocolo 16: hace falta que todos tengan la 0.18.0.
 
-## Sin publicar (0.17.0)
+## 0.17.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Aturdir con compañeros:** con más jugadores pegándole, un enemigo o un jefe ya no se aturde mucho antes que en
   solitario. Ajuste nuevo del anfitrión, «Aturdir a los enemigos», en «Vida y dificultad»: «Como en solitario» (por
@@ -812,7 +812,7 @@
   modo del Segador…). Con el blasón Maldito ese bind cuesta lo que cabe en tu carrete.
 - Protocolo 15: hace falta que todos tengan la 0.17.0.
 
-## Sin publicar (0.16.0)
+## 0.16.0 (no salió sola, va incluida en la 0.61.0)
 
 - **El botín cae igual para todos:** lo que sueltan enemigos y jefes, vasijas y otros rompibles, rocas de rosarios, hilos
   de rosarios y cofres sale en el mismo sitio y en la misma cantidad en todas las pantallas. Cada uno recoge lo suyo: lo
@@ -825,7 +825,7 @@
   esperando a que lo levanten.
 - Protocolo 14: hace falta que todos tengan la 0.16.0.
 
-## Sin publicar (0.15.0)
+## 0.15.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Skins de Hornet que ven todos**, en el formato de hojas de Patchwork: una carpeta en
   `BepInEx/plugins/SilksongCoop/Skins/<nombre>` con las hojas de cada colección (`Knight/atlas0.png`…), o el Patchwork ya
@@ -838,7 +838,7 @@
   revive y para el caído.
 - Protocolo 13: hace falta que todos tengan la 0.15.0.
 
-## Sin publicar (0.14.0)
+## 0.14.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Resumen de la partida:** al volver al menú sale cuánto se jugó, los jefes vencidos, los rosarios conseguidos y las
   veces que caíste o moriste. Queda también en el registro.
@@ -857,7 +857,7 @@
   El paquete sigue siendo de quien lo lleva: solo sus golpes lo rompen.
 - Protocolo 12: hace falta que todos tengan la 0.14.0.
 
-## Sin publicar (0.13.0)
+## 0.13.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Una sola lava en el desafío de lava:** la lava que sube es la misma para todos y persigue al jugador en pie más
   bajo. Si cae cualquiera, la lava se para y baja como cuando juegas solo, para todos. Antes cada uno tenía su propia lava,
@@ -882,7 +882,7 @@
 
 - Protocolo 11: hace falta que todos tengan la 0.13.0.
 
-## Sin publicar (0.12.0)
+## 0.12.0 (no salió sola, va incluida en la 0.61.0)
 
 - **El mundo se comparte en vivo:** lo que hace cualquiera cambia el mundo de todos al momento, aunque esté solo en otra
   sala: personajes con los que se habló, jefes vencidos, misiones y rumores, salas visitadas y dibujadas en el mapa, y
@@ -913,7 +913,7 @@
   (otro jugador llegó a ese final), todos reciben un aviso: empieza cuando el anfitrión vuelve a cargar el mundo.
 - Protocolo 10: hace falta que todos tengan la 0.12.0.
 
-## Sin publicar (0.11.0)
+## 0.11.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Compañeros en el mapa:** con el mapa abierto (el rápido o el del inventario, ampliado en la zona), cada compañero sale
   como una brújula de su color con su nombre debajo, en la sala y el sitio en que está, y en rojo si está caído. Como la
@@ -937,7 +937,7 @@
   distinguir a cada una. Solo cambia la capa: la máscara y el cuerpo quedan igual.
 - Protocolo 9: hace falta que todos tengan la 0.11.0.
 
-## Sin publicar (0.10.0)
+## 0.10.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Quien entra tarde en una pelea de jefe o en una arena se pone al día:** al llegar a la sala, el control de la pelea
   se pone donde va en los demás (bloqueo de cámara, puertas y final del jefe incluidos) y suena la música del jefe; una
@@ -1057,7 +1057,7 @@
 - **Registro depurado:** más limpio y fácil de compartir en un reporte.
 - **Los avisos del mod salen abajo a la derecha**, donde no tapan el HUD del juego ni el del compañero.
 
-## Sin publicar (0.9.0)
+## 0.9.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Los fallos se reportan en el servidor de Discord** ([discord.gg/xAa9xr9P8h](https://discord.gg/xAa9xr9P8h), en
   inglés): «Reportar un problema» explica los pasos y tiene un cartel de Discord, «Reportar en Discord», que abre el
@@ -1070,7 +1070,7 @@
 - El estado de la conexión en la pantalla «Multijugador» («Sin partida», «Conectando con el host...», por qué terminó la
   partida) sale en el idioma del juego; antes salía siempre en español.
 
-## Sin publicar (0.8.0)
+## 0.8.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Peleas de jefe para todos:** cuando un jugador entra en la arena de un jefe, la pelea empieza en las pantallas de
   todos los que están en la sala, y todos ven el título del jefe, oyen su música y sienten su rugido. Cuando el jefe
@@ -1079,7 +1079,7 @@
   un ataque, y tarda algo más que un enemigo normal en cambiar.
 - Cambia el protocolo de red (versión 7): la 0.8.0 no se conecta con versiones anteriores.
 
-## Sin publicar (0.7.0)
+## 0.7.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Captura en grupo** (ajuste nuevo del host, activado por defecto): cuando la Mosca de Losa atrapa a un jugador, los
   que están en la misma sala van también a la Losa, cada uno a su jaula y con lo que el juego le hace al capturado
@@ -1094,7 +1094,7 @@
 - «Ir con un compañero» avisa de que no se puede mientras estás atrapada en una jaula.
 - Cambia el protocolo de red (versión 6): la 0.7.0 no se conecta con versiones anteriores.
 
-## Sin publicar (0.6.0)
+## 0.6.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Enemigos compartidos**: cada enemigo lo mueve el juego de un jugador, el que está más cerca, y los demás lo ven en el
   mismo sitio haciendo lo mismo. Antes cada jugador tenía su propia copia de cada enemigo, que se iba por su lado en
@@ -1118,7 +1118,7 @@
 - Los jefes con una muerte especial (por fases) mueren de verdad en todas las pantallas.
 - Cambia el protocolo de red (versión 5): la 0.6.0 no se conecta con versiones anteriores.
 
-## Sin publicar (0.5.0)
+## 0.5.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Capullos compartidos**: ves el capullo de tus compañeros, con su aspecto (normal, con rosarios o maldito), y el
   tuyo lo ven ellos. Si rompes el de un compañero, él recupera sus rosarios y su seda aunque esté en otra sala, y se
@@ -1138,7 +1138,7 @@
   poder comparar los registros de un fallo.
 - Cambia el protocolo de red (versión 4): la 0.5.0 no se conecta con versiones anteriores.
 
-## Sin publicar (0.4.0)
+## 0.4.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Ves a tus compañeros en el HUD**, arriba a la derecha y con los sprites del juego: su nombre, sus máscaras, su
   seda y si está caída, en pausa, en un banco o en otra zona. Cuando le cambia la vida, sus máscaras salen un momento
@@ -1155,7 +1155,7 @@
   banco levanta a los caídos.
 - Cambia el protocolo de red (versión 3): la 0.4.0 no se conecta con versiones anteriores.
 
-## Sin publicar (0.3.0)
+## 0.3.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Ves todo lo que hace la Hornet de tu compañero, tal como se ve en su pantalla**: cada tajo, dash, salto y aterrizaje,
   los efectos de la aguja, luces, partículas y destellos, también lo que deja en el mundo (polvo, chispas en la pared,
@@ -1203,7 +1203,7 @@
 - El registro apunta cada minuto lo que gastó la red, para diagnosticar tirones o cortes con solo el archivo.
 - Cambia el protocolo de red (versión 2): la 0.3.0 no se conecta con versiones anteriores.
 
-## Sin publicar (0.2.0)
+## 0.2.0 (no salió sola, va incluida en la 0.61.0)
 
 - **Mundos coop aparte**, como en HKMultiplayer: el multijugador nunca toca tus cuatro partidas normales. El host elige
   o crea un mundo (hasta 4): nuevo (clásico o modo Acero) o copia de una de sus partidas, que se queda como estaba. Al
@@ -1215,7 +1215,7 @@
   (y sin meterse en la pared). Quien ya está sentado se desliza para dejar sitio en cuanto otro se acerca, y vuelve al
   centro si se queda solo; nadie salta de golpe.
 
-## Sin publicar (0.1.0)
+## 0.1.0 (no salió sola, va incluida en la 0.61.0)
 
 En desarrollo, todavía no se puede jugar.
 
