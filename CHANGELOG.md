@@ -32,7 +32,8 @@
   revive was cut off at once and only the game's own played.
 - **A partner's death no longer darkens your screen.** With "Revive fallen players" off, when a partner died you also
   saw their death's fade to black, and "You need silk" showed over their body as if you could revive them. Now you see
-  their body fall and keep playing, and they come back next to you.
+  their body fall and keep playing, and they come back next to you. The partners' panel no longer says "down" for
+  them either.
 
 ## Unreleased (0.60.0)
 

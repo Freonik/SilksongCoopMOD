@@ -32,7 +32,8 @@
   terminar de levantar a alguien se cortaba al instante y solo sonaba el del juego.
 - **La muerte de un compañero ya no oscurece tu pantalla.** Con «Revivir a los caídos» apagado, cuando moría un
   compañero tú también veías el fundido a negro de su muerte, y sobre su cuerpo salía «Necesitas seda» como si
-  pudieras levantarlo. Ahora ves caer su cuerpo y sigues jugando, y él vuelve a tu lado.
+  pudieras levantarlo. Ahora ves caer su cuerpo y sigues jugando, y él vuelve a tu lado. El panel de compañeros
+  tampoco dice ya «caída».
 
 ## Sin publicar (0.60.0)
 

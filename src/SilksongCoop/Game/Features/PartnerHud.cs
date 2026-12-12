@@ -314,7 +314,8 @@ internal sealed class PartnerHud {
         var dead = vitals != null && vitals.Dead;
         var elsewhere = member.Scene != scene;
         // En pausa se dice aunque esté en la misma sala: su Hornet se queda quieta y parecía que se había trabado
-        var statusKey = dead ? StatusDown
+        // Con revivir apagado no hay caídos: quien está en el suelo muere de verdad y vuelve en un momento
+        var statusKey = dead ? (HostSettings.ReviveEnabled ? StatusDown : StatusNone)
             : vitals != null && vitals.Paused ? StatusPaused
             : vitals != null && vitals.AtBench ? StatusBench
             // Sin zona (salas de paso como las cinemáticas del juego): nada, no "en None"
