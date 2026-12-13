@@ -36,6 +36,13 @@
       once). Each piece is trimmed once per session, prepared ahead of time (in slices or while the screen is black) even
       with nobody in view, and later rooms copy the trimmed one (before, it was redone in every room, with pieces of up
       to ~7 ms and up to ~13 ms on the partner's first frame).
+    - What your partner draws is looked up among the game's loaded assets only while the screen is black, on every room
+      load. Before, the first time you saw them run or hit something, that lookup cost 11–19 ms at once (the game call
+      alone takes 5–7 ms and can't be split). While you play, everything comes from what was prepared during the load.
+    - What the game creates on the fly inside another piece, like the impact of silk shots, now also shows on your
+      partner's screen.
+    - The templates of what each tool throws (bullets, bombs, saws) are prepared in the main menu, so the first time one
+      shows up on your screen it no longer costs ~8 ms at once.
     - The darkness with a light hole per player costs half as much per frame (from ~1 to ~0.5 ms) and reads a reduced
       copy of the texture (from 11 MB to 0.7 MB of memory).
   - **When someone joins.** The host no longer hitches: the new character is prepared once, during loading. Before, it
@@ -56,6 +63,10 @@
     disk to compare it (only if the new one arrives with less progress, for the rescue backup).
   - **Saving.** Save text is written to disk in the background, and guest copies that are no longer needed are deleted
     there too (before, ~60 ms when a partner came back).
+- **The wheeled lamps in the Factory move the same for everyone.** Before, when a player hit one, it only rolled on
+  their screen and stayed still for everyone else. Now it rolls on every screen from the same spot and at the same speed,
+  stops at the same point (if one PC's physics leaves it slightly further, it slides smoothly there) and, if it falls
+  off an edge, it breaks for everyone. It works the same whoever hits it.
 - **Your saves don't change.** The save format is the same. A world saved with 0.61.0 opens the same way with 0.65.0:
   checked field by field, with the players in the same spot.
 - Network protocol 35, like 0.64.0: everyone needs the same version.

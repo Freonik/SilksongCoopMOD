@@ -879,7 +879,7 @@ internal sealed class SceneryBreaks {
         p.Target = reader.ReadInt();
         if (kind == null && fsmKind == null || from == null || from.IsLocal || p.Scene.Length == 0 || p.Path.Length == 0 || _pending.Count >= MaxPending ||
             !Valid(p.Source.x, 100000f) || !Valid(p.Source.y, 100000f) || !Valid(p.Direction, 1000f) || !Valid(p.Magnitude, 100f) ||
-            p.Damage < 0 || p.Damage > 1000 || p.AttackType > 64 || p.Target < -1 || p.Target > 10000) {
+            p.Damage < 0 || p.Damage > 1000 || p.AttackType > 64 || fsmKind is not { WideTarget: true } && (p.Target < -1 || p.Target > 10000)) {
             return;
         }
 
@@ -899,6 +899,16 @@ internal sealed class SceneryBreaks {
             _indexStep = 0;
             _logged = 0;
             Expected.Clear();
+            _settling.Clear();
+            Slides.Clear();
+        }
+
+        if (_settling.Count > 0) {
+            TickSettling();
+        }
+
+        if (Slides.Count > 0) {
+            TickSlides();
         }
 
         if (_pending.Count == 0 && !_mapStale) {
@@ -1024,6 +1034,15 @@ internal sealed class SceneryBreaks {
 
         /// <summary>Para nombres de FSM comunes («Control»): si esta FSM es de este tipo (por sus estados propios).</summary>
         public Func<Fsm, bool> Matches;
+
+        /// <summary>
+        /// Objetos que ruedan tras un golpe de aquí: cada cuadro, el objetivo que se manda cuando se paran (null: aún se mueven;
+        /// con el segundo argumento a true, ya se acabó la espera y hay que dar uno).
+        /// </summary>
+        public Func<Fsm, bool, int?> Settled;
+
+        /// <summary>El objetivo no es un contador pequeño sino un dato empaquetado: lo valida <see cref="Apply"/>.</summary>
+        public bool WideTarget;
 
         public bool Is(Fsm fsm) => fsm.Name == Fsm && (Matches == null || Matches(fsm));
     }
@@ -1602,6 +1621,81 @@ internal sealed class SceneryBreaks {
                 return true;
             }
         });
+
+        // Lámparas con ruedas (Cog_09, FSM «Tink Response»): cada golpe les da un impulso a un lado («Tink Left/Right») y si
+        // caen por un borde se rompen. El que golpea manda el lado, dónde estaba la lámpara y su velocidad (la del golpe se
+        // suma a la que ya llevaba); cuando se para, dónde quedó, y si se rompe, que se rompió. El otro PC la pone en el mismo
+        // sitio, le da el mismo impulso y al final la desliza hasta donde paró allí. Los rebotes contra la pared («Bounce»)
+        // no se mandan: cada PC los hace con su física y la posición final los corrige.
+        AddFsm(new FsmKind {
+            Fsm = "Tink Response", Short = "lámpara con ruedas", WideTarget = true,
+            Matches = fsm => HasStates(fsm, "Tink Left", "Tink Right", "Bounce Left", "Break"),
+            Watch = (fsm, state) => state.Name is "Tink Left" or "Tink Right" && PreviousName(fsm) is "Idle" or "Tink From Hero Dir" ||
+                                    state.Name == "Break" && PreviousName(fsm) == "Idle",
+            Target = (fsm, state) => {
+                var go = fsm.GameObject;
+                var x = go != null ? go.transform.position.x : 0f;
+                if (state.Name == "Break") {
+                    return PackRoll(x, 0f, true, true);
+                }
+
+                var body = go != null ? go.GetComponent<Rigidbody2D>() : null;
+                return PackRoll(x, body != null ? body.linearVelocity.x : 0f, state.Name == "Tink Right", false);
+            },
+            Settled = (fsm, force) => {
+                var go = fsm.GameObject;
+                var body = go.GetComponent<Rigidbody2D>();
+                var moving = ActiveName(fsm) != "Idle" || body != null && body.linearVelocity.sqrMagnitude > 0.0025f;
+                return moving && !force ? null : PackRoll(go.transform.position.x, 0f, false, true);
+            },
+            Reached = (fsm, _) => ActiveName(fsm) == "Break",
+            Apply = (fsm, target) => {
+                var go = fsm.GameObject;
+                if (ActiveName(fsm) == "Init" || go == null) {
+                    return false;
+                }
+
+                var rest = (target & 2) != 0;
+                var x = RollX(target);
+                var transform = go.transform;
+                var body = go.GetComponent<Rigidbody2D>();
+                // Más lejos que esto no es la misma lámpara en el mismo sitio (otra versión de la sala): solo el golpe
+                var near = Mathf.Abs(transform.position.x - x) < 20f;
+                if (rest) {
+                    if ((target & 1) != 0) {
+                        // Se rompió allí (cayó por el borde): aquí también
+                        StopSlide(fsm);
+                        fsm.Event("LAND");
+                    } else if (near) {
+                        StartSlide(fsm, body, transform, x);
+                    }
+
+                    return true;
+                }
+
+                StopSlide(fsm);
+                if (near) {
+                    // Desde el mismo sitio y con la misma velocidad que en el PC que golpeó
+                    var position = transform.position;
+                    transform.position = new Vector3(x, position.y, position.z);
+                    if (body != null) {
+                        body.position = new Vector2(x, body.position.y);
+                        body.linearVelocity = new Vector2(RollSpeed(target), body.linearVelocity.y);
+                    }
+                }
+
+                var eventName = (target & 1) != 0 ? "TINK RIGHT" : "TINK LEFT";
+                if (Listens(fsm, eventName)) {
+                    fsm.Event(eventName);
+                    // Si el estado no cambió durante el evento, lo hará después: ese cambio no se vuelve a mandar
+                    if (!_applyingEntered) {
+                        Expect(fsm);
+                    }
+                }
+
+                return true;
+            }
+        });
     }
 
     private static bool HasTransition(FsmState state, string eventName) {
@@ -1648,6 +1742,10 @@ internal sealed class SceneryBreaks {
     /// <summary>Una FSM del escenario de este PC entró en un estado: si es un golpe de aquí, se avisa.</summary>
     public static void OnStateEntered(Fsm fsm, FsmState state) {
         var sync = _active;
+        if (_applying && fsm == _applyingFsm) {
+            _applyingEntered = true;
+        }
+
         if (sync == null || fsm == null || state == null || _applying) {
             return;
         }
@@ -1669,6 +1767,10 @@ internal sealed class SceneryBreaks {
             var target = kind.Target(fsm, state);
             var source = kind.Source?.Invoke(fsm);
             sync.SendFsm(kind, go, target, source != null ? source.transform.position : go.transform.position);
+            if (kind.Settled != null) {
+                sync.Track(fsm, kind);
+            }
+
             return;
         }
     }
@@ -1731,12 +1833,20 @@ internal sealed class SceneryBreaks {
         p.Tried = true;
         var done = false;
         _applying = true;
+        _applyingFsm = fsm;
+        _applyingEntered = false;
         var watch = System.Diagnostics.Stopwatch.StartNew();
         try {
             Probe(p.Source, fsm.GameObject != null ? fsm.GameObject.transform.position.z : 0f, null);
             PartnerVibration.Mute(() => done = p.FsmKind.Apply(fsm, p.Target));
         } finally {
             _applying = false;
+            _applyingFsm = null;
+        }
+
+        if (done && p.FsmKind.Settled != null) {
+            // Lo último que llegó del otro PC manda: lo que este seguía de un golpe propio ya no vale
+            Untrack(fsm);
         }
 
         SlowApply(watch, p.FsmKind.Short, p.Scene, p.Path);
@@ -1749,6 +1859,125 @@ internal sealed class SceneryBreaks {
 
         return done;
     }
+
+    // ---------------------------------------------------------------------------------------------------------------------
+    // Objetos que ruedan (lámparas con ruedas)
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>La FSM que se está repitiendo ahora y si ya entró en un estado durante el evento (para no esperar su eco).</summary>
+    private static Fsm _applyingFsm;
+
+    private static bool _applyingEntered;
+
+    /// <summary>Cuánto se espera como mucho a que pare lo que rueda tras un golpe de aquí, antes de mandar dónde está.</summary>
+    private const float SettleSeconds = 6f;
+
+    /// <summary>Lo que rueda puede tener aún la velocidad de antes del golpe en el cuadro en que se golpea: no se mira antes.</summary>
+    private const float SettleMinSeconds = 0.3f;
+
+    private readonly List<(Fsm Fsm, FsmKind Kind, float Since)> _settling = new();
+
+    private void Track(Fsm fsm, FsmKind kind) {
+        Untrack(fsm);
+        _settling.Add((fsm, kind, Time.unscaledTime));
+    }
+
+    private void Untrack(Fsm fsm) {
+        for (var i = _settling.Count - 1; i >= 0; i--) {
+            if (_settling[i].Fsm == fsm) {
+                _settling.RemoveAt(i);
+            }
+        }
+    }
+
+    private void TickSettling() {
+        var now = Time.unscaledTime;
+        for (var i = _settling.Count - 1; i >= 0; i--) {
+            var (fsm, kind, since) = _settling[i];
+            var go = fsm.GameObject;
+            if (go == null || !go.activeInHierarchy || kind.Reached(fsm, 0)) {
+                _settling.RemoveAt(i);
+                continue;
+            }
+
+            var waited = now - since;
+            if (waited < SettleMinSeconds) {
+                continue;
+            }
+
+            var target = kind.Settled(fsm, waited >= SettleSeconds);
+            if (target == null) {
+                continue;
+            }
+
+            _settling.RemoveAt(i);
+            SendFsm(kind, go, target.Value, go.transform.position);
+        }
+    }
+
+    /// <summary>Lo que el otro PC dejó parado en otro sitio: se lleva hasta ahí poco a poco, sin salto.</summary>
+    private struct Slide {
+        public Fsm Fsm;
+        public Rigidbody2D Body;
+        public Transform Transform;
+        public float X;
+        public float Until;
+    }
+
+    private static readonly List<Slide> Slides = new();
+
+    /// <summary>Velocidad del deslizamiento hasta donde quedó en el otro PC (unidades por segundo).</summary>
+    private const float SlideSpeed = 5f;
+
+    private static void StartSlide(Fsm fsm, Rigidbody2D body, Transform transform, float x) {
+        StopSlide(fsm);
+        Slides.Add(new Slide { Fsm = fsm, Body = body, Transform = transform, X = x, Until = Time.unscaledTime + 2f });
+    }
+
+    private static void StopSlide(Fsm fsm) {
+        for (var i = Slides.Count - 1; i >= 0; i--) {
+            if (Slides[i].Fsm == fsm) {
+                Slides.RemoveAt(i);
+            }
+        }
+    }
+
+    private static void TickSlides() {
+        var now = Time.unscaledTime;
+        for (var i = Slides.Count - 1; i >= 0; i--) {
+            var slide = Slides[i];
+            if (slide.Transform == null || now > slide.Until || ActiveName(slide.Fsm) != "Idle") {
+                Slides.RemoveAt(i);
+                continue;
+            }
+
+            var position = slide.Transform.position;
+            var x = Mathf.MoveTowards(position.x, slide.X, SlideSpeed * Time.unscaledDeltaTime);
+            slide.Transform.position = new Vector3(x, position.y, position.z);
+            if (slide.Body != null) {
+                slide.Body.position = new Vector2(x, slide.Body.position.y);
+                slide.Body.linearVelocity = new Vector2(0f, slide.Body.linearVelocity.y);
+            }
+
+            if (Mathf.Abs(x - slide.X) < 0.005f) {
+                Slides.RemoveAt(i);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Golpe a algo que rueda, en un entero: el lado (o «se rompió» si es la posición final) en el bit 0, «posición final» en el
+    /// bit 1, la x en centésimas en los 22 siguientes (con signo) y la velocidad x en décimas en el byte alto (con signo).
+    /// </summary>
+    private static int PackRoll(float x, float speed, bool bit0, bool rest) {
+        var cx = Mathf.Clamp(Mathf.RoundToInt(x * 100f), -(1 << 21), (1 << 21) - 1);
+        var cv = Mathf.Clamp(Mathf.RoundToInt(speed * 10f), -128, 127);
+        return (cv << 24) | ((cx & 0x3FFFFF) << 2) | (rest ? 2 : 0) | (bit0 ? 1 : 0);
+    }
+
+    private static float RollX(int target) => ((target << 8) >> 10) / 100f;
+
+    private static float RollSpeed(int target) => (target >> 24) / 10f;
 
     private static void SlowApply(System.Diagnostics.Stopwatch watch, string what, string scene, string path) {
         var ms = watch.ElapsedMilliseconds;

@@ -255,7 +255,10 @@ internal sealed class LocalVisuals {
 
             AddRemovals(owned.Id);
 
-            Announce(owned.PrefabHash, owned.PrefabName);
+            if (owned.PrefabHash != 0) {
+                // Sin prefab (copia de algo de la sala) no hay nombre que mandar: con él, el otro PC volvería a buscarlo
+                Announce(owned.PrefabHash, owned.PrefabName);
+            }
             Mix(owned.Id);
             // Lo creado se mueve casi siempre: su sitio cuenta como cambio
             _changed = true;

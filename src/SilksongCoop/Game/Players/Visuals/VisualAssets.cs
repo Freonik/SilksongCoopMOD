@@ -13,7 +13,6 @@ namespace SilksongCoop.Game.Players.Visuals;
 /// </summary>
 internal static class VisualAssets {
     /// <summary>Mínimo entre dos recorridos de todos los recursos cargados (cuestan unos milisegundos).</summary>
-    private const float RebuildInterval = 3f;
 
     private static readonly Dictionary<Sprite, uint> SpriteHashes = new();
     private static readonly Dictionary<tk2dSpriteCollectionData, uint> CollectionHashes = new();
@@ -108,15 +107,11 @@ internal static class VisualAssets {
             return sprite;
         }
 
-        if (MissedSprites.Contains(hash) || Time.unscaledTime - _spritesBuilt < RebuildInterval) {
+        if (MissedSprites.Contains(hash) || !CanScan(_spritesBuilt)) {
             return null;
         }
 
-        _spritesBuilt = Time.unscaledTime;
-        foreach (var s in Resources.FindObjectsOfTypeAll<Sprite>()) {
-            HashOf(s);
-        }
-
+        ScanSprites($"el sprite {hash:X8}");
         if (SpritesByHash.TryGetValue(hash, out sprite)) {
             return sprite;
         }
@@ -134,15 +129,11 @@ internal static class VisualAssets {
             return collection;
         }
 
-        if (MissedCollections.Contains(hash) || Time.unscaledTime - _collectionsBuilt < RebuildInterval) {
+        if (MissedCollections.Contains(hash) || !CanScan(_collectionsBuilt)) {
             return null;
         }
 
-        _collectionsBuilt = Time.unscaledTime;
-        foreach (var c in Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>()) {
-            HashOf(c);
-        }
-
+        ScanCollections($"la colección {hash:X8}");
         if (CollectionsByHash.TryGetValue(hash, out collection)) {
             return collection;
         }
@@ -161,23 +152,117 @@ internal static class VisualAssets {
             return material;
         }
 
-        if (MissedMaterials.Contains(hash) || Time.unscaledTime - _materialsBuilt < RebuildInterval) {
+        if (MissedMaterials.Contains(hash) || !CanScan(_materialsBuilt)) {
             return null;
         }
 
-        _materialsBuilt = Time.unscaledTime;
-        foreach (var m in Resources.FindObjectsOfTypeAll<Material>()) {
-            if (m != null && m.GetInstanceID() > 0) {
-                MaterialsByHash[VisualHash.Of(LocalVisuals.BaseName(m.name))] = m;
-            }
-        }
-
+        ScanMaterials($"el material {hash:X8}");
         if (MaterialsByHash.TryGetValue(hash, out material)) {
             return material;
         }
 
         MissedMaterials.Add(hash);
         return Missing<Material>("material", hash);
+    }
+
+    // =====================================================================================================
+    // Recorrer todo lo cargado: solo con la pantalla a negro
+    // =====================================================================================================
+
+    /// <summary>
+    /// Con la pantalla a negro (carga, cambio de sala), cada cuánto se vuelve a recorrer cada tipo de recurso: así la caché
+    /// tiene lo que trajo la sala nueva, también lo que carga al final.
+    /// </summary>
+    private const float HiddenRescanInterval = 1f;
+
+    private static int _hiddenFrame = -1;
+    private static bool _hidden;
+    private static int _scanStep;
+
+    /// <summary>
+    /// Si la pantalla está a negro en este cuadro. Recorrer lo cargado cuesta 5-10 ms solo en la llamada del juego (no se
+    /// puede repartir): jugando, las búsquedas salen de la caché que se hizo durante la carga.
+    /// </summary>
+    private static bool ScreenHidden() {
+        var frame = Time.frameCount;
+        if (frame != _hiddenFrame) {
+            _hiddenFrame = frame;
+            var gm = GameManager.instance;
+            _hidden = gm != null && (gm.IsInSceneTransition || gm.GameState == GlobalEnums.GameState.LOADING);
+        }
+
+        return _hidden;
+    }
+
+    /// <summary>
+    /// Con la pantalla a negro, cada <see cref="HiddenRescanInterval"/>. Jugando, solo si ese tipo nunca se recorrió en esta
+    /// sesión (empezó sin pasar por una carga): mejor un tirón una vez que no ver lo del compañero hasta la siguiente sala.
+    /// </summary>
+    private static bool CanScan(float built) =>
+        built < 0f || ScreenHidden() && Time.unscaledTime - built >= HiddenRescanInterval;
+
+    /// <summary>
+    /// Cada cuadro con partida: con la pantalla a negro, un recorrido por cuadro (prefabs, colecciones, sprites, materiales)
+    /// si el suyo es de hace más de <see cref="HiddenRescanInterval"/>.
+    /// </summary>
+    public static void Tick() {
+        if (!ScreenHidden()) {
+            return;
+        }
+
+        for (var tries = 0; tries < 4; tries++) {
+            var step = _scanStep;
+            _scanStep = (_scanStep + 1) % 4;
+            switch (step) {
+                case 0 when CanScan(_prefabsBuilt):
+                    RebuildPrefabs("(durante la carga)");
+                    return;
+                case 1 when CanScan(_collectionsBuilt):
+                    ScanCollections("(durante la carga)");
+                    return;
+                case 2 when CanScan(_spritesBuilt):
+                    ScanSprites("(durante la carga)");
+                    return;
+                case 3 when CanScan(_materialsBuilt):
+                    ScanMaterials("(durante la carga)");
+                    return;
+            }
+        }
+    }
+
+    private static void ScanSprites(string wanted) {
+        _spritesBuilt = Time.unscaledTime;
+        var since = FrameCost.Now;
+        foreach (var s in Resources.FindObjectsOfTypeAll<Sprite>()) {
+            HashOf(s);
+        }
+
+        FrameCost.Probe("Assets.Sprites", since);
+        NoteScan("sprites", wanted, since);
+    }
+
+    private static void ScanCollections(string wanted) {
+        _collectionsBuilt = Time.unscaledTime;
+        var since = FrameCost.Now;
+        foreach (var c in Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>()) {
+            HashOf(c);
+        }
+
+        FrameCost.Probe("Assets.Collections", since);
+        NoteScan("colecciones", wanted, since);
+    }
+
+    private static void ScanMaterials(string wanted) {
+        _materialsBuilt = Time.unscaledTime;
+        var since = FrameCost.Now;
+        foreach (var m in Resources.FindObjectsOfTypeAll<Material>()) {
+            if (m != null && m.GetInstanceID() > 0) {
+                MaterialsByHash[VisualHash.Of(LocalVisuals.BaseName(m.name))] = m;
+            }
+        }
+
+        FrameCost.Probe("Assets.Materials", since);
+        NoteScan("materiales", wanted, since);
     }
 
     /// <summary>
@@ -199,7 +284,7 @@ internal static class VisualAssets {
             return list;
         }
 
-        if (MissedPrefabNames.Contains(name) || !RebuildPrefabs()) {
+        if (MissedPrefabNames.Contains(name) || !RebuildPrefabs("«" + name + "»")) {
             return null;
         }
 
@@ -221,7 +306,7 @@ internal static class VisualAssets {
             return list;
         }
 
-        if (MissedPrefabHashes.Contains(hash) || !RebuildPrefabs()) {
+        if (MissedPrefabHashes.Contains(hash) || !RebuildPrefabs(hash.ToString("X8"))) {
             return null;
         }
 
@@ -233,12 +318,13 @@ internal static class VisualAssets {
         return null;
     }
 
-    private static bool RebuildPrefabs() {
-        if (Time.unscaledTime - _prefabsBuilt < RebuildInterval) {
+    private static bool RebuildPrefabs(string wanted) {
+        if (!CanScan(_prefabsBuilt)) {
             return false;
         }
 
         _prefabsBuilt = Time.unscaledTime;
+        var since = FrameCost.Now;
         PrefabsByName.Clear();
         PrefabsByHash.Clear();
         PrefabMaps.Clear();
@@ -257,7 +343,29 @@ internal static class VisualAssets {
             entries.Add(go);
         }
 
+        FrameCost.Probe("Assets.Prefabs", since);
+        NoteScan("prefabs", wanted, since);
         return true;
+    }
+
+    private static int _scanNotes;
+
+    /// <summary>
+    /// Para el diagnóstico: los primeros recorridos de la sesión y cualquiera con la pantalla a la vista (no debería haber:
+    /// si lo hay, es un tirón que se ve).
+    /// </summary>
+    private static void NoteScan(string what, string wanted, long since) {
+        if (_scanNotes >= 12 && ScreenHidden()) {
+            return;
+        }
+
+        if (_scanNotes >= 60) {
+            return;
+        }
+
+        _scanNotes++;
+        var ms = (FrameCost.Now - since) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        Log.Info($"Espejo: recorrer {what} cargados {wanted} tardó {ms:0.0} ms{(ScreenHidden() ? " (a negro)" : string.Empty)}");
     }
 
     /// <summary>Nodo de un prefab por la huella de su ruta (la raíz misma si es la ruta vacía).</summary>

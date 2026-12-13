@@ -1311,6 +1311,13 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Error("El menú Multijugador", e);
         }
 
+        // Plantillas del espejo para lo que lanza cada herramienta: en el menú o con la pantalla a negro
+        try {
+            SilksongCoop.Game.Players.Visuals.VisualMirror.WarmToolTemplatesTick();
+        } catch (Exception e) {
+            Log.Error("Las plantillas de las herramientas", e);
+        }
+
         try {
             CoopSaves.Update();
         } catch (Exception e) {

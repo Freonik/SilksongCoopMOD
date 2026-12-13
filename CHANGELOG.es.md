@@ -37,6 +37,13 @@
       Cada pieza se poda una sola vez por partida, preparada de antemano (a trozos o con la pantalla a negro) aunque no
       haya nadie a la vista, y las siguientes salas la copian ya podada (antes se rehacía en cada sala, con piezas de
       hasta ~7 ms y hasta ~13 ms en el primer fotograma del compañero).
+    - Lo que dibuja el compañero se busca entre lo cargado del juego solo con la pantalla a negro, en cada carga de sala.
+      Antes, la primera vez que lo veías correr o golpear algo, esa búsqueda costaba 11–19 ms de golpe (solo la llamada
+      del juego ya tarda 5–7 ms y no se puede repartir). Jugando, todo sale de lo que se preparó en la carga.
+    - Lo que el juego crea en el momento dentro de otra pieza, como el impacto de los disparos de seda, ahora también se
+      ve en la pantalla del compañero.
+    - Los moldes de lo que lanza cada herramienta (balas, bombas, sierras) se preparan en el menú principal, así que la
+      primera vez que aparece en tu pantalla ya no cuesta ~8 ms de golpe.
     - La oscuridad con un agujero de luz por jugador cuesta la mitad en cada cuadro (de ~1 a ~0,5 ms) y lee una copia
       reducida de la textura (de 11 MB a 0,7 MB de memoria).
   - **Cuando entra alguien.** El anfitrión ya no se traba: el personaje nuevo se prepara una vez, durante la carga.
@@ -57,6 +64,10 @@
     lee del disco para compararlo (solo si el nuevo llega con menos progreso, para la copia de rescate).
   - **Guardar.** El texto de los guardados se escribe en el disco en segundo plano, y las copias del invitado que ya no
     hacen falta también se borran allí (antes, ~60 ms al volver un compañero).
+- **Las lámparas con ruedas de la Fábrica se mueven igual para todos.** Antes, si un jugador golpeaba una, solo rodaba en
+  su pantalla y en la de los demás se quedaba quieta. Ahora rueda en todas desde el mismo sitio y con la misma velocidad,
+  queda parada en el mismo punto (si la física de un PC la deja un poco más allá, se desliza suave hasta allí) y, si cae
+  por un borde, se rompe para todos. Funciona igual golpee quien golpee.
 - **Tus partidas no cambian.** El formato del guardado es el mismo. Un mundo guardado con la 0.61.0 se abre igual con la
   0.65.0: se comprobó campo por campo, con los jugadores en el mismo sitio.
 - Protocolo de red 35, como la 0.64.0: todos necesitan la misma versión.

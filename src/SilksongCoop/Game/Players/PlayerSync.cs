@@ -270,6 +270,10 @@ internal sealed partial class PlayerSync {
         var hero = _session != null && _localScene.Length > 0 ? HeroController.instance : null;
         HeroOwnership.SetHero(hero != null ? hero.transform : null);
         HeroOwnership.Tick();
+        if (_session != null) {
+            // Recorrer lo cargado (prefabs, colecciones…) para el espejo, solo con la pantalla a negro
+            VisualAssets.Tick();
+        }
     }
 
     private bool RefreshHero() {

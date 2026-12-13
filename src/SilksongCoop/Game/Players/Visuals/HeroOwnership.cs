@@ -389,6 +389,9 @@ internal static class HeroOwnership {
     /// <summary>Si ya se volvió a mirar a Hornet en este cambio de sala (ver <see cref="Prepare"/>).</summary>
     private static bool _rescanned;
 
+    /// <summary>Lo que lanza cada herramienta (sus prefabs): el espejo prepara sus plantillas con la pantalla a negro.</summary>
+    internal static readonly List<GameObject> ToolPrefabs = new();
+
     /// <summary>
     /// Desde el menú principal, una vez por arranque: pone en cola los tipos de la Hornet del juego (su prefab, el mismo que
     /// el juego instancia al entrar) y los de lo que lanza cada herramienta. Se revisan en otro hilo mientras se está en el
@@ -428,6 +431,10 @@ internal static class HeroOwnership {
                         var prefab = tool != null ? tool.Usage.ThrowPrefab : null;
                         if (prefab != null) {
                             EnqueueTypesOf(prefab);
+                            if (!ToolPrefabs.Contains(prefab)) {
+                                ToolPrefabs.Add(prefab);
+                            }
+
                             tools++;
                         }
                     }
@@ -587,7 +594,7 @@ internal static class HeroOwnership {
     /// <summary>Si la raíz creada cuelga ahora de Hornet (se dibuja con ella, no aparte).</summary>
     public static bool IsDormant(OwnedRoot root) => root.Transform != null && IsUnderHero(root.Transform.parent);
 
-    private static void Register(GameObject go, string prefabName) {
+    private static void Register(GameObject go, string prefabName, bool fromScene = false) {
         if (go == null || _hero == null || Owned.Count >= MaxOwnedRoots) {
             return;
         }
@@ -609,7 +616,7 @@ internal static class HeroOwnership {
             GameObject = go,
             Transform = t,
             PrefabName = name,
-            PrefabHash = VisualHash.Of(name)
+            PrefabHash = fromScene ? 0u : VisualHash.Of(name)
         };
         _nextId = (ushort) (_nextId == ushort.MaxValue ? 1 : _nextId + 1);
         Owned.Add(root);
@@ -781,7 +788,14 @@ internal static class HeroOwnership {
         }
 
         var original = __args is { Length: > 0 } ? __args[0] as Object : null;
-        Register(go, original != null ? original.name : go.name);
+        // Copia de algo de la sala (el polvo de una lámpara al golpearla), no de un prefab: en el otro PC no hay prefab que
+        // buscar, y buscarlo recorría todo lo cargado de golpe (11–19 ms) para acabar copiándolo desde cero igual
+        var fromScene = original switch {
+            GameObject g => g != null && g.scene.IsValid(),
+            Component c => c != null && c.gameObject.scene.IsValid(),
+            _ => false
+        };
+        Register(go, original != null ? original.name : go.name, fromScene);
     }
 
     // =====================================================================================================

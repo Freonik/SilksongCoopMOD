@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using SilksongCoop.Net;
@@ -471,12 +472,11 @@ internal sealed class VisualMirror {
             _templatesAnnounced = false;
         }
 
+        var gm = GameManager.instance;
+        var hidden = gm != null && (gm.IsInSceneTransition || gm.GameState == GlobalEnums.GameState.LOADING);
         if (_templatesAnnounced && BigTemplates.Count == 0) {
             return;
         }
-
-        var gm = GameManager.instance;
-        var hidden = gm != null && (gm.IsInSceneTransition || gm.GameState == GlobalEnums.GameState.LOADING);
         if (_heroRenderersFor != hero) {
             // Buscar las piezas es un recorrido de toda Hornet (una vez): en su propio cuadro
             _heroRenderersFor = hero;
@@ -512,6 +512,76 @@ internal sealed class VisualMirror {
         if (!_templatesAnnounced && _templateIndex >= _heroRenderers.Length && BigTemplates.Count == 0) {
             _templatesAnnounced = true;
             Log.Info($"Espejo: plantillas de {_templatesWarm} piezas de Hornet preparadas (la más lenta, {_worstTemplateMs:0.0} ms)");
+        }
+    }
+
+    private static int _toolPrefabIndex;
+    private static readonly List<Transform> ToolTemplates = new();
+    private static int _toolTemplatesWarm;
+    private static bool _toolTemplatesDone;
+    private static double _worstToolTemplateMs;
+
+    /// <summary>En el menú principal, por cuadro, para las plantillas de las herramientas.</summary>
+    private const double MenuTemplateBudgetMs = 3.0;
+
+    /// <summary>
+    /// Cada cuadro, con o sin partida: las plantillas de lo que lanza cada herramienta (balas, bombas, sierras), en el menú
+    /// principal (en cuanto el juego las carga) o con la pantalla a negro; nunca jugando a la vista. Antes, la primera vez
+    /// que aparecía en la pantalla del compañero, preparar la plantilla de la pieza grande costaba ~8 ms en ese cuadro. Las
+    /// plantillas cuelgan de un objeto que no se destruye al cambiar de escena.
+    /// </summary>
+    public static void WarmToolTemplatesTick() {
+        if (_toolTemplatesDone || HeroOwnership.ToolPrefabs.Count == 0) {
+            return;
+        }
+
+        var gm = GameManager.instance;
+        var hidden = gm != null && (gm.IsInSceneTransition || gm.GameState == GlobalEnums.GameState.LOADING);
+        if (!hidden && HeroController.instance != null) {
+            return;
+        }
+
+        WarmToolTemplates(Stopwatch.StartNew(), hidden ? HiddenTemplateBudgetMs : MenuTemplateBudgetMs);
+    }
+
+    /// <summary>Un prefab se recorre en su propio cuadro; sus piezas, dentro del presupuesto.</summary>
+    private static void WarmToolTemplates(Stopwatch watch, double budget) {
+        var prefabs = HeroOwnership.ToolPrefabs;
+        while (watch.Elapsed.TotalMilliseconds < budget) {
+            if (ToolTemplates.Count > 0) {
+                var source = ToolTemplates[ToolTemplates.Count - 1];
+                ToolTemplates.RemoveAt(ToolTemplates.Count - 1);
+                var start = watch.Elapsed.TotalMilliseconds;
+                if (source != null && VisualCopy.Warm(source)) {
+                    _toolTemplatesWarm++;
+                    _worstToolTemplateMs = Math.Max(_worstToolTemplateMs, watch.Elapsed.TotalMilliseconds - start);
+                }
+
+                continue;
+            }
+
+            if (_toolPrefabIndex >= prefabs.Count) {
+                if (prefabs.Count > 0) {
+                    _toolTemplatesDone = true;
+                    Log.Info($"Espejo: plantillas de {_toolTemplatesWarm} piezas de {prefabs.Count} herramientas preparadas " +
+                             $"(la más lenta, {_worstToolTemplateMs:0.0} ms)");
+                }
+
+                return;
+            }
+
+            var prefab = prefabs[_toolPrefabIndex++];
+            if (prefab == null) {
+                continue;
+            }
+
+            foreach (var renderer in prefab.GetComponentsInChildren<Renderer>(true)) {
+                if (LocalVisuals.KindOf(renderer) != null) {
+                    ToolTemplates.Add(renderer.transform);
+                }
+            }
+
+            return;
         }
     }
 
@@ -563,7 +633,10 @@ internal sealed class VisualMirror {
             return node;
         }
 
+        var since = FrameCost.Now;
         node.Copy = CreateCopy(rootId, record, parent);
+        FrameCost.Probe("Mirror.Copy", since);
+        NoteSlowCopy(rootId, record.Path, since);
         if (node.Copy == null) {
             node.Failed = true;
             node.FailedAt = Time.unscaledTime;
@@ -634,6 +707,11 @@ internal sealed class VisualMirror {
             }
         }
 
+        if (source == null && path != null) {
+            // Creado en tiempo de juego dentro de otra pieza (el impacto de una bala, «…/x(Clone)/…»): de su propio prefab
+            source = FindInSpawnedChild(path);
+        }
+
         if (source != null) {
             return VisualCopy.FromSource(source, parent);
         }
@@ -646,6 +724,56 @@ internal sealed class VisualMirror {
         }
 
         return copy;
+    }
+
+    /// <summary>
+    /// Para una ruta con un tramo «nombre(Clone)» (algo que el juego creó dentro de otra pieza): el nodo dentro del prefab
+    /// de ese tramo, empezando por el más profundo. Solo cuando no se encontró de otra forma (y se reintenta poco).
+    /// </summary>
+    private static Transform FindInSpawnedChild(string path) {
+        var end = path.Length;
+        while (end > 0) {
+            var clone = path.LastIndexOf("(Clone)", end - 1, end, System.StringComparison.Ordinal);
+            if (clone < 0) {
+                return null;
+            }
+
+            var segmentEnd = path.IndexOf('/', clone);
+            var segmentStart = path.LastIndexOf('/', clone) + 1;
+            var segment = path.Substring(segmentStart, (segmentEnd < 0 ? path.Length : segmentEnd) - segmentStart);
+            var name = HeroOwnership.StripClone(StripIndex(segment));
+            var rest = segmentEnd < 0 ? null : path.Substring(segmentEnd + 1);
+            if (name.Length > 0 && name != segment) {
+                var found = FindInPrefabs(name, rest);
+                if (found != null) {
+                    return found;
+                }
+            }
+
+            end = segmentStart > 0 ? segmentStart - 1 : 0;
+        }
+
+        return null;
+    }
+
+    private static int _slowCopyNotes;
+
+    /// <summary>Para el diagnóstico: qué pieza tardó en copiarse con la pantalla a la vista (las primeras de la sesión).</summary>
+    private void NoteSlowCopy(ushort rootId, uint path, long since) {
+        var ms = (FrameCost.Now - since) * 1000.0 / Stopwatch.Frequency;
+        if (ms < 3.0 || _slowCopyNotes >= 20) {
+            return;
+        }
+
+        _slowCopyNotes++;
+        _names.TryGetValue(path, out var name);
+        string prefab = null;
+        if (rootId != 0 && _roots.TryGetValue(rootId, out var root) && !_names.TryGetValue(root.Prefab, out prefab)) {
+            prefab = root.Prefab.ToString("X8");
+        }
+
+        Log.Info($"Espejo: copiar «{name ?? path.ToString("x8")}» de {(rootId == 0 ? "Hornet" : "«" + prefab + "»")} de {_owner} " +
+                 $"tardó {ms:0.0} ms");
     }
 
     private static string StripIndex(string segment) {
@@ -670,7 +798,9 @@ internal sealed class VisualMirror {
 
         _heroMapChildren = children;
         _heroMapBuilt = Time.unscaledTime;
+        var since = FrameCost.Now;
         VisualAssets.MapDescendants(_localHero, _heroMap);
+        FrameCost.Probe("Mirror.HeroMap", since);
         return _heroMap.TryGetValue(path, out found) ? found : null;
     }
 
