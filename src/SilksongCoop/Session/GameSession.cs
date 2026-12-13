@@ -1241,6 +1241,47 @@ public sealed class GameSession : INetListener, IDisposable {
         LargeMessage?.Invoke(connection.UserData as SessionPlayer, kind, data);
     }
 
+    void INetListener.OnLargeShared(NetConnection connection, byte kind, SharedBuffer data) {
+        var handler = LargeShared;
+        if (handler == null) {
+            data.Release();
+            return;
+        }
+
+        handler(connection.UserData as SessionPlayer, kind, data);
+    }
+
+    /// <summary>
+    /// Transferencia grande de un tipo de <see cref="NetConnection.PoolLargeKind"/> (remitente como en
+    /// <see cref="LargeMessage"/>). Quien la atiende suelta el búfer con <see cref="SharedBuffer.Release"/>.
+    /// </summary>
+    public event Action<SessionPlayer, byte, SharedBuffer> LargeShared;
+
+    /// <summary>
+    /// Envía un búfer compartido al host (solo en el cliente): la conexión se queda con un dueño (ya apartado por quien
+    /// llama) y llama a <paramref name="onDone"/> al acabar. Sin conexión lo suelta enseguida.
+    /// </summary>
+    public void SendLargeToHost(byte kind, SharedBuffer buffer, bool lowPriority, Action onDone) {
+        if (_client?.Connection is { State: ConnectionState.Connected } connection) {
+            connection.SendLarge(kind, buffer, lowPriority, onDone);
+            return;
+        }
+
+        buffer.Release();
+        onDone?.Invoke();
+    }
+
+    /// <summary>Como <see cref="SendLargeToHost(byte, SharedBuffer, bool, Action)"/>, a un jugador remoto (en el host).</summary>
+    public void SendLargeTo(SessionPlayer target, byte kind, SharedBuffer buffer, bool lowPriority, Action onDone) {
+        if (target.Connection is { State: ConnectionState.Connected } connection) {
+            connection.SendLarge(kind, buffer, lowPriority, onDone);
+            return;
+        }
+
+        buffer.Release();
+        onDone?.Invoke();
+    }
+
     /// <summary>
     /// Envía datos grandes al host (troceados por el canal fiable). Solo en el cliente. Con
     /// <paramref name="lowPriority"/>, en segundo plano, detrás de las demás (skins). Con <paramref name="shared"/>, el array

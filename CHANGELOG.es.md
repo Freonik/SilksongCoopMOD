@@ -2,6 +2,19 @@
 
 [English](CHANGELOG.md)
 
+## 0.64.0 (sin publicar todavía)
+
+- **Skins de cualquier tamaño.** Ya no hay tope de 512 MB: todos reciben y guardan la skin entera, y cada PC muestra lo
+  que quepa en su tarjeta gráfica, con el cuerpo primero (lo que no cabe se ve allí como la Hornet normal, y el registro
+  lo dice una vez).
+- **Las skins viven en el disco, no en la memoria.** Quien lleva una skin la manda directamente desde sus archivos, y el
+  host reparte cada parte desde su caché: en memoria solo están las dos partes que van de camino, nunca la skin entera.
+  Volver a entrar o volver a ponerse una skin la carga del disco sin mandarla otra vez.
+- **Sin congelones de limpieza de memoria por las skins.** Las partes y las imágenes decodificadas reutilizan los mismos
+  búferes, así que recibir o cargar una skin (800 MB en las pruebas) ya no hace que el juego se congele para limpiar
+  memoria.
+- Protocolo de red 35: todos necesitan la 0.64.0.
+
 ## 0.63.0 (sin publicar todavía)
 
 - **La skin entera llega a los demás.** Una skin de hasta 512 MB se manda ahora completa, por partes: `Knight` (casi

@@ -118,6 +118,8 @@ public static partial class Program {
         public void OnLargeMessage(NetConnection connection, byte kind, byte[] data) {
         }
 
+        public void OnLargeShared(NetConnection connection, byte kind, SharedBuffer data) => data.Release();
+
         public void Log(string message) {
         }
     }

@@ -23,6 +23,12 @@ public interface INetListener {
     /// <summary>Transferencia grande recibida entera.</summary>
     void OnLargeMessage(NetConnection connection, byte kind, byte[] data);
 
+    /// <summary>
+    /// Una transferencia de un tipo de <see cref="NetConnection.PoolLargeKind"/>: los datos son los <c>Length</c> primeros
+    /// bytes del búfer, y quien la recibe llama a <see cref="SharedBuffer.Release"/> al acabar con ella.
+    /// </summary>
+    void OnLargeShared(NetConnection connection, byte kind, SharedBuffer data);
+
     /// <summary>Registro (avisos y errores del transporte).</summary>
     void Log(string message);
 }
@@ -347,6 +353,9 @@ public abstract class NetPeer : IDisposable {
                 case NetEventKind.LargeMessage:
                     DispatchLarge(ev.Connection, ev.LargeKind, ev.Buffer);
                     break;
+                case NetEventKind.LargeShared:
+                    DispatchLargeShared(ev.Connection, ev.LargeKind, ev.Shared);
+                    break;
                 case NetEventKind.Log:
                     try {
                         Listener.Log(ev.Text);
@@ -527,6 +536,33 @@ public abstract class NetPeer : IDisposable {
         DispatchLarge(connection, kind, data);
     }
 
+    internal void DeliverLargeShared(NetConnection connection, byte kind, SharedBuffer data) {
+        if (connection.State != ConnectionState.Connected || IsStraggler) {
+            data.Release();
+            return;
+        }
+
+        if (IsThreaded) {
+            EnqueueEvent(new NetEvent {
+                Kind = NetEventKind.LargeShared,
+                Connection = connection,
+                LargeKind = kind,
+                Shared = data
+            });
+            return;
+        }
+
+        DispatchLargeShared(connection, kind, data);
+    }
+
+    private void DispatchLargeShared(NetConnection connection, byte kind, SharedBuffer data) {
+        try {
+            Listener.OnLargeShared(connection, kind, data);
+        } catch (Exception e) {
+            LogHandlerError($"la transferencia {kind} de {PeerLabel.Of(connection.EndPoint)}", e);
+        }
+    }
+
     private void DispatchLarge(NetConnection connection, byte kind, byte[] data) {
         try {
             Listener.OnLargeMessage(connection, kind, data);
@@ -664,6 +700,7 @@ public abstract class NetPeer : IDisposable {
         Disconnected,
         Message,
         LargeMessage,
+        LargeShared,
         Log
     }
 
@@ -674,6 +711,7 @@ public abstract class NetPeer : IDisposable {
         public byte LargeKind;
         public byte[] Buffer;
         public int Length;
+        public SharedBuffer Shared;
         public string Text;
     }
 }

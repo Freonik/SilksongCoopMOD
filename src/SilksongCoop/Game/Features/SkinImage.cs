@@ -54,13 +54,17 @@ internal static class SkinImage {
     /// </summary>
     /// <param name="offset">Dónde empieza el PNG dentro de <paramref name="png"/> (puede ser un paquete con varias hojas).</param>
     /// <param name="length">Bytes del PNG.</param>
+    /// <param name="rent">
+    /// De dónde sale el array del resultado (puede ser más largo: lo válido son <c>(ancho/4)*(alto/4)*16</c> bytes en BC7 o
+    /// <c>ancho*alto*4</c> en RGBA); sin él, uno nuevo del tamaño justo.
+    /// </param>
     public static byte[] DecodeForTexture(byte[] png, int offset, int length, bool bc7, out int width, out int height,
-        out bool isBc7) {
+        out bool isBc7, Func<int, byte[]> rent = null) {
         width = 0;
         height = 0;
         isBc7 = false;
         try {
-            var sink = new TextureImage(bc7);
+            var sink = new TextureImage(bc7, rent);
             if (png == null || offset < 0 || length < 0 || offset > png.Length - length ||
                 !DecodeRows(png, offset, length, sink)) {
                 return null;
@@ -94,11 +98,16 @@ internal static class SkinImage {
 
     /// <summary>La imagen RGBA8 entera, con la fila de abajo primero.</summary>
     private sealed class FullImage : RowSink {
+        private readonly Func<int, byte[]> _rent;
         public byte[] Rgba;
+
+        public FullImage(Func<int, byte[]> rent = null) {
+            _rent = rent;
+        }
 
         public override void Begin(int width, int height) {
             base.Begin(width, height);
-            Rgba = new byte[width * height * 4];
+            Rgba = _rent != null ? _rent(width * height * 4) : new byte[width * height * 4];
         }
 
         public override void Row(int y, byte[] rgba) =>
@@ -111,25 +120,28 @@ internal static class SkinImage {
     /// </summary>
     private sealed class TextureImage : RowSink {
         private readonly bool _wantBc7;
+        private readonly Func<int, byte[]> _rent;
         private FullImage _full;
         private byte[] _strip;
         private Bc7Work _work;
         public byte[] Result;
         public bool IsBc7;
 
-        public TextureImage(bool bc7) {
+        public TextureImage(bool bc7, Func<int, byte[]> rent) {
             _wantBc7 = bc7;
+            _rent = rent;
         }
 
         public override void Begin(int width, int height) {
             base.Begin(width, height);
             if (_wantBc7 && width >= 4 && height >= 4 && width % 4 == 0 && height % 4 == 0) {
                 IsBc7 = true;
-                Result = new byte[(width / 4) * (height / 4) * 16];
+                var size = (width / 4) * (height / 4) * 16;
+                Result = _rent != null ? _rent(size) : new byte[size];
                 _strip = new byte[width * 4 * 4];
                 _work = new Bc7Work();
             } else {
-                _full = new FullImage();
+                _full = new FullImage(_rent);
                 _full.Begin(width, height);
                 Result = _full.Rgba;
             }

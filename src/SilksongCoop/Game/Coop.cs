@@ -442,6 +442,11 @@ public static class Coop {
             return Features.Skins.Watch(arg == "watch on");
         }
 
+        if (arg.StartsWith("budget", StringComparison.Ordinal) &&
+            int.TryParse(arg.Substring("budget".Length).Trim(), out var budgetMb) && budgetMb >= 0) {
+            return skins.SetVideoBudget(budgetMb);
+        }
+
         if (arg == "none") {
             Features.Skins.SelectLocalSkin(string.Empty);
             return "sin skin";

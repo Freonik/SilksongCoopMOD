@@ -38,6 +38,7 @@ public static partial class Program {
         Run("No fiable: llega lo que no se pierde, sin duplicados", UnreliableArrives);
         Run("Datos grandes: 13 MB íntegros con 5% de pérdida", LargeTransfer);
         Run("Datos grandes de baja prioridad: a su ritmo y sin retrasar los mensajes", LowPriorityLargeTransfer);
+        Run("Datos grandes compartidos: llegan íntegros, sin copias, y los búferes vuelven al grupo", SharedLargeTransfer);
         Run("Paquetes repetidos (reenvío malicioso): se ignoran", ReplayIgnored);
         Run("Desconexión avisada", DisconnectNotified);
         Run("Memoria creada por paquete en régimen estable", SteadyStateAllocations);
@@ -198,6 +199,17 @@ public static partial class Program {
 
         public void OnLargeMessage(NetConnection connection, byte kind, byte[] data) => Large.Add(data);
 
+        /// <summary>Las de búfer compartido: se copian sus bytes válidos, se suelta el búfer y se cuentan aparte.</summary>
+        public void OnLargeShared(NetConnection connection, byte kind, SharedBuffer data) {
+            var copy = new byte[data.Length];
+            Buffer.BlockCopy(data.Data, 0, copy, 0, data.Length);
+            SharedArrays.Add(data.Data);
+            data.Release();
+            Large.Add(copy);
+        }
+
+        public readonly List<byte[]> SharedArrays = new();
+
         public readonly List<string> Logs = new();
 
         public void Log(string message) => Logs.Add(message);
@@ -298,6 +310,58 @@ public static partial class Program {
         using var sha = SHA256.Create();
         Assert(sha.ComputeHash(pair.ServerListener.Large[0]).SequenceEqual(sha.ComputeHash(data)), "datos distintos");
         Console.Write($"[{watch.Elapsed.TotalSeconds:0.0} s, {data.Length / 1048576.0 / watch.Elapsed.TotalSeconds:0.0} MB/s] ");
+    }
+
+    private static void SharedLargeTransfer() {
+        // El tipo de las skins (el único con tope grande); las demás pruebas lo usan sin compartir, así que se deja como estaba
+        const byte kind = 4;
+        NetConnection.PoolLargeKind(kind);
+        try {
+            SharedLargeTransferCore(kind);
+        } finally {
+            NetConnection.PoolLargeKind(kind, false);
+        }
+    }
+
+    private static void SharedLargeTransferCore(byte kind) {
+        var pair = new Pair(loss: 0.02);
+        pair.ConnectOrFail();
+        // Un array del grupo más largo que los datos: solo viajan los válidos
+        var length = 5 * 1024 * 1024 + 123;
+        var array = LargeBuffers.Rent(length);
+        Assert(array.Length > length, "el grupo no redondeó el tamaño");
+        new Random(5).NextBytes(array);
+        var expected = new byte[length];
+        Buffer.BlockCopy(array, 0, expected, 0, length);
+        var shared = new SharedBuffer(array, length);
+        var done = 0;
+        pair.Client.Connection.SendLarge(kind, shared.Share(), true, () => Interlocked.Increment(ref done));
+        shared.Release();
+        Assert(pair.Pump(() => pair.ServerListener.Large.Count == 1, 30), "no llegó entera");
+        Assert(pair.ServerListener.Large[0].SequenceEqual(expected), "datos distintos");
+        Assert(Volatile.Read(ref done) == 1, "no avisó de que acabó (o avisó dos veces)");
+        // Los dos arrays (el del envío, ya suelto, y el del receptor, soltado al copiarlo) están en el grupo
+        var received = pair.ServerListener.SharedArrays[0];
+        Assert(received.Length >= length && !ReferenceEquals(received, array), "el receptor no usó un array del grupo");
+        var again1 = LargeBuffers.Rent(length);
+        var again2 = LargeBuffers.Rent(length);
+        Assert((ReferenceEquals(again1, array) || ReferenceEquals(again1, received)) &&
+               (ReferenceEquals(again2, array) || ReferenceEquals(again2, received)) && !ReferenceEquals(again1, again2),
+            "los búferes no volvieron al grupo");
+        LargeBuffers.Return(again1);
+        LargeBuffers.Return(again2);
+
+        // Si la conexión se cierra con la transferencia a medias, el búfer se suelta igual y se avisa una vez
+        var big = new SharedBuffer(LargeBuffers.Rent(20 * 1024 * 1024), 20 * 1024 * 1024);
+        var dropped = 0;
+        pair.Client.Connection.SendLarge(kind, big.Share(), true, () => Interlocked.Increment(ref dropped));
+        pair.Pump(() => false, 0.2);
+        pair.Client.Connection.Disconnect();
+        Assert(pair.Pump(() => Volatile.Read(ref dropped) == 1, 5), "al cerrar no se soltó la transferencia a medias");
+        big.Release();
+        var reused = LargeBuffers.Rent(20 * 1024 * 1024);
+        Assert(ReferenceEquals(reused, big.Data), "el búfer de la transferencia a medias no volvió al grupo");
+        LargeBuffers.Return(reused);
     }
 
     private static void LowPriorityLargeTransfer() {

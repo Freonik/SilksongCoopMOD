@@ -2,6 +2,18 @@
 
 [Español](CHANGELOG.es.md)
 
+## 0.64.0 (not released yet)
+
+- **Skins of any size.** There's no 512 MB cap anymore: everyone receives and keeps the whole skin, and each PC shows
+  what fits in its graphics card, body first (whatever doesn't fit looks like the normal Hornet there, and the log says
+  so once).
+- **Skins live on disk, not in memory.** Whoever wears a skin sends it straight from its files, and the host passes on
+  each part from its cache: only the two parts on their way are in memory, never the whole skin. Joining again or
+  putting a skin back on loads it from disk without sending it again.
+- **No more memory-cleanup freezes from skins.** Parts and decoded images reuse the same buffers, so receiving or
+  loading a skin (800 MB in the tests) no longer makes the game freeze to clean up memory.
+- Network protocol 35: everyone needs 0.64.0.
+
 ## 0.63.0 (not released yet)
 
 - **The whole skin reaches the others.** A skin up to 512 MB is now sent complete, in parts: `Knight` (most of Hornet)

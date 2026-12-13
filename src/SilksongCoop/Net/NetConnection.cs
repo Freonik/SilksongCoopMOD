@@ -441,9 +441,32 @@ public sealed class NetConnection : ReliableReceiver.ISink {
             copy = new byte[length];
             System.Buffer.BlockCopy(data, 0, copy, 0, length);
         }
+
+        QueueLarge(kind, copy, length, lowPriority, null, null);
+    }
+
+    /// <summary>
+    /// Como <see cref="SendLarge(byte, byte[], int, bool, bool)"/> con un búfer de <see cref="LargeBuffers"/>: esta
+    /// conexión se queda con uno de sus dueños (quien llama ya lo apartó con <see cref="SharedBuffer.Share"/>) y lo suelta
+    /// al encolar el último trozo o si la conexión se cierra antes. <paramref name="onDone"/> se llama entonces (en el hilo
+    /// de red), una sola vez, se haya enviado o no.
+    /// </summary>
+    public void SendLarge(byte kind, SharedBuffer buffer, bool lowPriority, Action onDone) {
+        if (buffer.Length > MaxLargeTransfer || State == ConnectionState.Disconnected) {
+            buffer.Release();
+            onDone?.Invoke();
+            return;
+        }
+
+        QueueLarge(kind, buffer.Data, buffer.Length, lowPriority, buffer, onDone);
+    }
+
+    private void QueueLarge(byte kind, byte[] copy, int length, bool lowPriority, SharedBuffer shared, Action onDone) {
         if (_peer.IsThreaded) {
             lock (_outboundLock) {
                 if (_outboundClosed) {
+                    shared?.Release();
+                    onDone?.Invoke();
                     return;
                 }
 
@@ -452,7 +475,9 @@ public sealed class NetConnection : ReliableReceiver.ISink {
                     LargeKind = kind,
                     Buffer = copy,
                     Length = length,
-                    LowPriority = lowPriority
+                    LowPriority = lowPriority,
+                    Shared = shared,
+                    OnDone = onDone
                 });
                 Interlocked.Add(ref _largePendingBytes, length);
             }
@@ -462,7 +487,9 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         }
 
         Interlocked.Add(ref _largePendingBytes, length);
-        (lowPriority ? _largeLow : _largeOut).Enqueue(new LargeOutgoing { Id = _nextLargeId++, Kind = kind, Data = copy });
+        (lowPriority ? _largeLow : _largeOut).Enqueue(new LargeOutgoing {
+            Id = _nextLargeId++, Kind = kind, Data = copy, Length = length, Shared = shared, OnDone = onDone
+        });
     }
 
     /// <summary>Bytes de transferencias grandes que faltan por enviar (para mostrar progreso).</summary>
@@ -528,7 +555,10 @@ public sealed class NetConnection : ReliableReceiver.ISink {
                     (cmd.LowPriority ? _largeLow : _largeOut).Enqueue(new LargeOutgoing {
                         Id = _nextLargeId++,
                         Kind = cmd.LargeKind,
-                        Data = cmd.Buffer
+                        Data = cmd.Buffer,
+                        Length = cmd.Length,
+                        Shared = cmd.Shared,
+                        OnDone = cmd.OnDone
                     });
                     break;
                 case OutboundKind.Disconnect:
@@ -547,6 +577,31 @@ public sealed class NetConnection : ReliableReceiver.ISink {
     private void ReturnOutboundBuffer(OutboundCommand cmd) {
         if ((cmd.Kind == OutboundKind.Reliable || cmd.Kind == OutboundKind.Unreliable) && cmd.Buffer != null) {
             _messagePool.Return(cmd.Buffer);
+        } else if (cmd.Kind == OutboundKind.Large) {
+            Interlocked.Add(ref _largePendingBytes, -cmd.Length);
+            FinishOutgoing(cmd.Shared, cmd.OnDone);
+        }
+    }
+
+    /// <summary>Suelta el búfer de un envío grande y avisa de que acabó (enviado o descartado).</summary>
+    private void FinishOutgoing(SharedBuffer shared, Action onDone) {
+        shared?.Release();
+        if (onDone == null) {
+            return;
+        }
+
+        try {
+            onDone();
+        } catch (Exception e) {
+            _peer.LogWarning($"Fallo al acabar una transferencia grande: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>Descarta las transferencias grandes por enviar (la conexión se cierra) soltando sus búferes.</summary>
+    private void DropOutgoing(Queue<LargeOutgoing> queue) {
+        while (queue.Count > 0) {
+            var transfer = queue.Dequeue();
+            FinishOutgoing(transfer.Shared, transfer.OnDone);
         }
     }
 
@@ -704,27 +759,30 @@ public sealed class NetConnection : ReliableReceiver.ISink {
             transfer.StartedAt = now;
         }
 
-        var chunk = System.Math.Min(LargeChunkData, transfer.Data.Length - transfer.Offset);
+        var chunk = System.Math.Min(LargeChunkData, transfer.Length - transfer.Offset);
         var buffer = _messagePool.Rent();
         _chunkWriter.Reset(buffer, 0, buffer.Length);
         _chunkWriter.WriteByte(ControlMessage.LargeChunk);
         _chunkWriter.WriteUShort(transfer.Id);
         _chunkWriter.WriteByte(transfer.Kind);
-        _chunkWriter.WriteUInt((uint) transfer.Data.Length);
+        _chunkWriter.WriteUInt((uint) transfer.Length);
         _chunkWriter.WriteUInt((uint) transfer.Offset);
         _chunkWriter.WriteBytes(transfer.Data, transfer.Offset, chunk);
         bulk.Enqueue(buffer, _chunkWriter.Length);
         transfer.Offset += chunk;
         Interlocked.Add(ref _largePendingBytes, -chunk);
-        if (transfer.Offset >= transfer.Data.Length) {
+        if (transfer.Offset >= transfer.Length) {
             queue.Dequeue();
             // Lo que tardó en salir y a qué ritmo, para diagnosticar con el registro una skin o un mundo lento
-            if (transfer.Data.Length >= 1024 * 1024) {
+            if (transfer.Length >= 1024 * 1024) {
                 var seconds = System.Math.Max(0.001, now - transfer.StartedAt);
                 _peer.LogWarning($"Transferencia grande de tipo {transfer.Kind} enviada {_peer.DescribeTo(this)}: " +
-                                 $"{transfer.Data.Length / 1048576.0:0.0} MB en {seconds:0.0} s " +
-                                 $"({transfer.Data.Length / 1048576.0 / seconds:0.0} MB/s, ritmo final {_sendRate / 1048576:0.0} MB/s)");
+                                 $"{transfer.Length / 1048576.0:0.0} MB en {seconds:0.0} s " +
+                                 $"({transfer.Length / 1048576.0 / seconds:0.0} MB/s, ritmo final {_sendRate / 1048576:0.0} MB/s)");
             }
+
+            // Cada trozo ya está copiado en su mensaje: el búfer ya no hace falta
+            FinishOutgoing(transfer.Shared, transfer.OnDone);
         }
 
         return chunk;
@@ -1247,16 +1305,20 @@ public sealed class NetConnection : ReliableReceiver.ISink {
             }
 
             var chunkCount = total == 0 ? 1 : (int) ((total + LargeChunkData - 1) / LargeChunkData);
+            var pooled = Volatile.Read(ref PooledKinds[kind]);
             transfer = new LargeIncoming {
                 Kind = kind,
-                Data = new byte[total],
+                Data = pooled ? LargeBuffers.Rent((int) total) : new byte[total],
+                Total = (int) total,
+                Pooled = pooled,
                 Seen = new bool[chunkCount],
                 Missing = chunkCount
             };
             _largeIn[id] = transfer;
-        } else if (transfer.Data.Length != total || transfer.Kind != kind) {
+        } else if (transfer.Total != (int) total || transfer.Kind != kind) {
             // El mismo id con otro tamaño: el trozo no cabría donde dice
             _peer.LogWarning($"Transferencia grande incoherente de {PeerLabel.Of(EndPoint)}: se abandona");
+            ReturnIncoming(transfer);
             _largeIn.Remove(id);
             return;
         }
@@ -1272,7 +1334,11 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         transfer.Seen[index] = true;
         if (--transfer.Missing == 0) {
             _largeIn.Remove(id);
-            _peer.DeliverLarge(this, transfer.Kind, transfer.Data);
+            if (transfer.Pooled) {
+                _peer.DeliverLargeShared(this, transfer.Kind, new SharedBuffer(transfer.Data, transfer.Total));
+            } else {
+                _peer.DeliverLarge(this, transfer.Kind, transfer.Data);
+            }
         }
     }
 
@@ -1304,8 +1370,12 @@ public sealed class NetConnection : ReliableReceiver.ISink {
             _reliableReceivers[i].Clear();
         }
 
-        _largeOut.Clear();
-        _largeLow.Clear();
+        DropOutgoing(_largeOut);
+        DropOutgoing(_largeLow);
+        foreach (var incoming in _largeIn.Values) {
+            ReturnIncoming(incoming);
+        }
+
         _largeIn.Clear();
         _largeRejected.Clear();
         Volatile.Write(ref _reliablePending, 0);
@@ -1327,19 +1397,33 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         public DisconnectReason DisconnectReason;
         public byte[] Buffer;
         public int Length;
+        public SharedBuffer Shared;
+        public Action OnDone;
     }
 
     private sealed class LargeOutgoing {
         public ushort Id;
         public byte Kind;
         public byte[] Data;
+
+        /// <summary>Bytes a enviar (con un búfer de <see cref="LargeBuffers"/> el array puede ser más largo).</summary>
+        public int Length;
+
         public int Offset;
         public double StartedAt;
+        public SharedBuffer Shared;
+        public Action OnDone;
     }
 
     private sealed class LargeIncoming {
         public byte Kind;
         public byte[] Data;
+
+        /// <summary>Tamaño anunciado (con un array de <see cref="LargeBuffers"/>, más corto que el array).</summary>
+        public int Total;
+
+        /// <summary>Si <see cref="Data"/> es de <see cref="LargeBuffers"/>.</summary>
+        public bool Pooled;
         /// <summary>Qué trozos (por índice) ya llegaron.</summary>
         public bool[] Seen;
         public int Missing;
@@ -1357,9 +1441,28 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         }
 
         foreach (var id in _staleLarge) {
+            ReturnIncoming(_largeIn[id]);
             _largeIn.Remove(id);
         }
     }
+
+    /// <summary>Devuelve al grupo el array de una transferencia recibida que se abandona.</summary>
+    private static void ReturnIncoming(LargeIncoming transfer) {
+        if (transfer.Pooled) {
+            LargeBuffers.Return(transfer.Data);
+        }
+
+        transfer.Data = null;
+    }
+
+    private static readonly bool[] PooledKinds = new bool[256];
+
+    /// <summary>
+    /// Las transferencias recibidas de este tipo se juntan en un array de <see cref="LargeBuffers"/> y se entregan con
+    /// <see cref="INetListener.OnLargeShared"/>: quien las recibe suelta el búfer al acabar. Para las partes de skin, que
+    /// llegan seguidas y de decenas de MB cada una.
+    /// </summary>
+    public static void PoolLargeKind(byte kind, bool pooled = true) => Volatile.Write(ref PooledKinds[kind], pooled);
 }
 
 /// <summary>Mensajes internos del transporte (primer byte del mensaje). Los de las capas superiores van de 16 en adelante.</summary>
