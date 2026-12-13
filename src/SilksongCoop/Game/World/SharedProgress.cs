@@ -418,13 +418,22 @@ internal sealed partial class SharedProgress {
     // Detección
     // =====================================================================================================
 
-    /// <summary>Compara ya, sin esperar (antes de que el invitado guarde o salga): lo último también llega.</summary>
-    public static void FlushNow() {
+    /// <summary>
+    /// Compara ya, sin esperar (antes de que el invitado guarde o salga): lo último también llega. Con
+    /// <paramref name="spread"/> (el guardado automático), los datos con clase empiezan una ronda, uno por cuadro: todos de
+    /// golpe eran ~3 ms dentro del cuadro del guardado.
+    /// </summary>
+    public static void FlushNow(bool spread = false) {
         var progress = _hooked;
         var playerData = PlayerData.instance;
         if (progress != null && progress._active && playerData != null && playerData == progress._snapshotOwner) {
             progress.Diff(playerData);
-            progress.DiffJson(playerData);
+            if (!spread) {
+                progress.DiffJson(playerData);
+            } else if (progress._jsonCursor < 0 && JsonFields.Length > 0) {
+                progress._nextJson = Time.unscaledTime + JsonInterval;
+                progress._jsonCursor = 0;
+            }
         }
     }
 
@@ -473,7 +482,11 @@ internal sealed partial class SharedProgress {
             _jsonCursor = 0;
         }
 
-        if (_jsonCursor >= 0) {
+        // Si el cuadro ya va cargado, el campo espera al siguiente (como mucho unos cuadros: la ronda no se para)
+        if (_jsonCursor >= 0 && FrameCost.SpentMs > FrameCost.DeferrableStartMs && _jsonWaits < MaxJsonWaits) {
+            _jsonWaits++;
+        } else if (_jsonCursor >= 0) {
+            _jsonWaits = 0;
             var start = Stopwatch.GetTimestamp();
             DiffJsonField(playerData, _jsonCursor++);
             if (!_loggedJsonCost) {
@@ -657,6 +670,11 @@ internal sealed partial class SharedProgress {
 
     /// <summary>Campo de datos con clase por el que va la ronda de comparación (-1: ninguna en curso).</summary>
     private int _jsonCursor = -1;
+
+    private int _jsonWaits;
+
+    /// <summary>Cuadros seguidos que un campo puede esperar a uno menos cargado.</summary>
+    private const int MaxJsonWaits = 30;
 
     private double _jsonRoundMs;
     private double _jsonWorstMs;

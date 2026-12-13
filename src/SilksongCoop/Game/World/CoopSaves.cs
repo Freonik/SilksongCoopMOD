@@ -259,12 +259,23 @@ internal static class CoopSaves {
     /// Primera mitad del guardado del invitado: el estado de la sala y la partida preparada como antes de guardar. El
     /// guardado automático la hace un cuadro antes que <see cref="FinishGuestSave"/> (las dos juntas eran ~5 ms).
     /// </summary>
-    public static void PrepareGuestSave(GameManager gm) {
+    public static void PrepareGuestSave(GameManager gm, bool autosave = false) {
         LastSaveFrame = Time.frameCount;
         gm.SaveLevelState();
         PreparePlayerData(gm, gm.playerData);
-        GuestSaving?.Invoke(gm.playerData);
+        Autosaving = autosave;
+        try {
+            GuestSaving?.Invoke(gm.playerData);
+        } finally {
+            Autosaving = false;
+        }
     }
+
+    /// <summary>
+    /// Mientras avisa <see cref="GuestSaving"/> desde el guardado automático (no al salir ni al cerrar): lo que no corre
+    /// prisa puede repartirse en los cuadros siguientes.
+    /// </summary>
+    public static bool Autosaving { get; private set; }
 
     /// <summary>Segunda mitad: leer el personaje y mandarlo al host (o dejar la copia local si no hay con quién).</summary>
     public static void FinishGuestSave(GameManager gm, System.Diagnostics.Stopwatch watch = null) {

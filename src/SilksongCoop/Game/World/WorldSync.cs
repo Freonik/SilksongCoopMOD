@@ -822,7 +822,7 @@ internal sealed class WorldSync {
 
         // En un cuadro tranquilo del mod (como mucho se espera unos segundos): el guardado cuesta ~3–4 ms y, junto a otra
         // parte del mod en el mismo cuadro, pasaba de 5
-        if (FrameCost.LastFrameMs > CalmSaveFrameMs) {
+        if (FrameCost.LastFrameMs > CalmSaveFrameMs || FrameCost.SpentMs > FrameCost.DeferrableStartMs) {
             if (_saveDueSince < 0f) {
                 _saveDueSince = now;
             }
@@ -843,7 +843,7 @@ internal sealed class WorldSync {
         } else if (_session.IsActive && !CoopSaves.IsHostWorld) {
             // El del invitado, en dos cuadros: lo mismo que su SaveGame, repartido
             Log.Info("Guardado automático");
-            CoopSaves.PrepareGuestSave(GameManager.instance);
+            CoopSaves.PrepareGuestSave(GameManager.instance, autosave: true);
             _finishGuestSave = true;
         }
     }

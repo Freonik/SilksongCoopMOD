@@ -62,6 +62,25 @@ internal static class FrameCost {
     /// <summary>La parte que más tardó en el último cuadro medido.</summary>
     public static string LastWorstPart { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Lo que lleva el mod en este cuadro hasta ahora (llamar desde su Update o LateUpdate). Lo que puede esperar sin
+    /// perder nada (comparar un dato, empezar un guardado, un parche) lo mira antes de empezar: dos cosas de 2–3 ms en el
+    /// mismo cuadro pasaban de 5.
+    /// </summary>
+    public static double SpentMs {
+        get {
+            var ticks = Stopwatch.GetTimestamp() - _mark;
+            for (var i = 0; i < Parts; i++) {
+                ticks += Frame[i];
+            }
+
+            return ticks * MsPerTick;
+        }
+    }
+
+    /// <summary>Lo que puede esperar empieza solo si el mod lleva esto o menos en el cuadro.</summary>
+    public const double DeferrableStartMs = 2.0;
+
     /// <summary>Empieza a contar (al principio del Update o del LateUpdate del mod).</summary>
     public static void Start() => _mark = Stopwatch.GetTimestamp();
 

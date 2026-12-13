@@ -190,6 +190,8 @@ internal sealed class LocalVisuals {
         _newInfoDeadline = System.Diagnostics.Stopwatch.GetTimestamp() +
                            (long) (NewInfoBudgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
 
+        var sendStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        var infosBefore = _infos.Count;
         var heroTransform = hero.transform;
         if (heroTransform != _hero) {
             _hero = heroTransform;
@@ -218,6 +220,8 @@ internal sealed class LocalVisuals {
         _heroVisiblePrevious.Clear();
         _heroVisiblePrevious.AddRange(_heroVisible);
         _heroVisible.Clear();
+        var heroDone = System.Diagnostics.Stopwatch.GetTimestamp();
+        var ownedRoots = 0;
 
         // Lo que creó
         foreach (var owned in HeroOwnership.Owned) {
@@ -225,6 +229,7 @@ internal sealed class LocalVisuals {
                 continue;
             }
 
+            ownedRoots++;
             var t = owned.Transform;
             Decompose(t.localToWorldMatrix, out var position, out var angle, out var scaleX, out var scaleY);
             var root = new RootRecord {
@@ -257,7 +262,9 @@ internal sealed class LocalVisuals {
         }
 
         LastNodeCount = _currentVisible.Count;
+        var ownedDone = System.Diagnostics.Stopwatch.GetTimestamp();
         if (!_full && !_changed && _signature == _lastSignature) {
+            NoteSlowSend(sendStart, heroDone, ownedDone, ownedRoots, infosBefore);
             return;
         }
 
@@ -287,6 +294,25 @@ internal sealed class LocalVisuals {
         } else {
             _changedSinceFull = true;
         }
+
+        NoteSlowSend(sendStart, heroDone, ownedDone, ownedRoots, infosBefore);
+    }
+
+    private float _nextSlowSendLog;
+
+    /// <summary>Un envío de 5 ms o más dice en qué se fue (cada 30 s como mucho), para saber qué partir.</summary>
+    private void NoteSlowSend(long start, long heroDone, long ownedDone, int ownedRoots, int infosBefore) {
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var toMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        var total = (now - start) * toMs;
+        if (total < 5.0 || Time.unscaledTime < _nextSlowSendLog) {
+            return;
+        }
+
+        _nextSlowSendLog = Time.unscaledTime + 30f;
+        Util.Log.Info($"Visuales propios: {total:0.0} ms (Hornet {(heroDone - start) * toMs:0.0}, creados " +
+                      $"{(ownedDone - heroDone) * toMs:0.0} en {ownedRoots} raíces, envío {(now - ownedDone) * toMs:0.0}; " +
+                      $"{LastNodeCount} piezas visibles, {_infos.Count - infosBefore} fichas nuevas, lista completa {(_full ? "sí" : "no")})");
     }
 
     private void CollectRoot(Transform root, uint tick) {

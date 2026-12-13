@@ -859,7 +859,7 @@ internal static class HeroOwnership {
         }
 
         // Jugando, solo uno por cuadro: el primero que suela tardar poco; si llevan mucho esperando, también algo mayores
-        var calm = FrameCost.LastFrameMs <= CalmFrameMs;
+        var calm = FrameCost.LastFrameMs <= CalmFrameMs && FrameCost.SpentMs <= FrameCost.DeferrableStartMs;
         for (var i = 0; i < PatchQueue.Count; i++) {
             var patch = PatchQueue[i];
             var waited = patch.QueuedAt >= 0f ? now - patch.QueuedAt : 0f;
