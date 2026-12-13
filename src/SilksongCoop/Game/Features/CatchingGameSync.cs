@@ -204,6 +204,8 @@ internal sealed class CatchingGameSync {
         MessageRoutes.Register(StateMessage, Route.SameScene, reliable: false);
         MessageRoutes.Register(EventMessage, Route.SameScene, reliable: true);
         MessageRoutes.Register(HitMessage, Route.SceneOwner, reliable: true);
+        RoomIndex.Track<PlayMakerFSM>();
+        RoomIndex.Track<CatchingGameCatcher>();
     }
 
     public static void Install(Harmony harmony) {
@@ -334,12 +336,13 @@ internal sealed class CatchingGameSync {
             return true;
         }
 
-        if (Time.unscaledTime < _nextSearch) {
+        // Con la lista de la sala anterior podría tomar el juego de una escena igual que ya se va
+        if (Time.unscaledTime < _nextSearch || !RoomIndex.IsReady<PlayMakerFSM>()) {
             return false;
         }
 
         _nextSearch = Time.unscaledTime + SearchSeconds;
-        foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+        foreach (var fsm in RoomIndex.All<PlayMakerFSM>()) {
             if (fsm == null || fsm.gameObject.name != ControlObject || fsm.gameObject.scene.name != Room) {
                 continue;
             }
@@ -351,7 +354,14 @@ internal sealed class CatchingGameSync {
             }
         }
 
-        _catcher = Object.FindFirstObjectByType<CatchingGameCatcher>(FindObjectsInactive.Include);
+        _catcher = null;
+        foreach (var catcher in RoomIndex.All<CatchingGameCatcher>()) {
+            if (catcher != null) {
+                _catcher = catcher;
+                break;
+            }
+        }
+
         if (_gameFsm == null || _spawnFsm == null) {
             return false;
         }

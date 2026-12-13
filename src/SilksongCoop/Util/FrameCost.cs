@@ -93,6 +93,8 @@ internal static class FrameCost {
             return;
         }
 
+        CountSlow(name, ms);
+
         var now = UnityEngine.Time.unscaledTime;
         if (NextSlowCall.TryGetValue(name, out var next) && now < next) {
             return;
@@ -100,6 +102,50 @@ internal static class FrameCost {
 
         NextSlowCall[name] = now + SlowCallInterval;
         Log.Info($"Lento: {name} tardó {ms:0.0} ms en un cuadro");
+    }
+
+    /// <summary>
+    /// Para el diagnóstico: cuántas veces pasó de <see cref="SlowCallMs"/> cada llamada y su peor vez, sin el límite del
+    /// registro. Con la pantalla a negro (cargando, cambiando de sala) va aparte: ahí un cuadro largo no se ve.
+    /// </summary>
+    /// <summary>Los últimos desgloses de cuadros de red lentos (para «modperf»).</summary>
+    private static readonly System.Collections.Generic.Queue<string> NetworkNotes = new();
+
+    public static void NoteNetwork(string note) {
+        if (Hidden()) {
+            note += " (a negro)";
+        }
+
+        NetworkNotes.Enqueue(note);
+        while (NetworkNotes.Count > 6) {
+            NetworkNotes.Dequeue();
+        }
+    }
+
+    public static void CountSlow(string name, double ms) {
+        var key = Hidden() ? name + " (a negro)" : name;
+        // Una recolección de basura en este cuadro: el tiempo puede ser de ella y no de esta llamada
+        if (GC.CollectionCount(0) != _lastCollections) {
+            key += " (con GC)";
+        }
+
+        SlowCounts.TryGetValue(key, out var seen);
+        SlowCounts[key] = (seen.Count + 1, Math.Max(seen.WorstMs, ms));
+    }
+
+    private static int _hiddenFrame = -1;
+    private static bool _hidden;
+
+    /// <summary>Si la pantalla está a negro en este cuadro (carga o cambio de sala).</summary>
+    private static bool Hidden() {
+        var frame = UnityEngine.Time.frameCount;
+        if (frame != _hiddenFrame) {
+            _hiddenFrame = frame;
+            var gm = GameManager.instance;
+            _hidden = gm != null && (gm.IsInSceneTransition || gm.GameState == GlobalEnums.GameState.LOADING);
+        }
+
+        return _hidden;
     }
 
     /// <summary>Un paso de una cadena de llamadas: <see cref="Probe"/> desde <paramref name="since"/> y la marca del siguiente.</summary>
@@ -163,6 +209,8 @@ internal static class FrameCost {
         return text.Length > 0 ? text.ToString() : "nada que destaque";
     }
 
+    private static readonly System.Collections.Generic.Dictionary<string, (int Count, double WorstMs)> SlowCounts = new();
+
     /// <summary>Media y peor frame de cada parte desde la última vez, y vuelve a empezar (para el diagnóstico).</summary>
     public static string DescribeAndReset() {
         long total = 0;
@@ -175,6 +223,22 @@ internal static class FrameCost {
                     $"tirones del mod(>{SlowFrameMs:0} ms)={_slowFrames} |");
         for (var i = 0; i < Parts; i++) {
             text.Append($" {Names[i]}={Total[i] * MsPerTick / Math.Max(1, _frames):0.00}/{Worst[i] * MsPerTick:0.0}");
+        }
+
+        if (SlowCounts.Count > 0) {
+            text.Append(" | llamadas lentas:");
+            var slow = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, (int Count, double WorstMs)>>(SlowCounts);
+            slow.Sort((a, b) => b.Value.WorstMs.CompareTo(a.Value.WorstMs));
+            foreach (var pair in slow) {
+                text.Append($" {pair.Key} x{pair.Value.Count} máx {pair.Value.WorstMs:0.0};");
+            }
+
+            SlowCounts.Clear();
+        }
+
+        if (NetworkNotes.Count > 0) {
+            text.Append(" | red lenta: ").Append(string.Join("; ", NetworkNotes));
+            NetworkNotes.Clear();
         }
 
         Array.Clear(Total, 0, Parts);

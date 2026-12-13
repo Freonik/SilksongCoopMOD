@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using SilksongCoop.Game.Players.Sounds;
+using SilksongCoop.Util;
 using UnityEngine;
 
 namespace SilksongCoop.Game.Players;
@@ -78,6 +79,16 @@ internal sealed class PartnerGrass {
     private static readonly MethodInfo RagEnter = AccessTools.Method(typeof(Grass), "OnTriggerEnter2D");
     private static readonly MethodInfo MossEnter = AccessTools.Method(typeof(MossClump), "OnTriggerEnter2D");
     private static readonly MethodInfo MossExit = AccessTools.Method(typeof(MossClump), "OnTriggerExit2D");
+
+    static PartnerGrass() {
+        RoomIndex.Track<GrassBehaviour>();
+        RoomIndex.Track<GrassSpriteBehaviour>();
+        RoomIndex.Track<Grass>();
+        RoomIndex.Track<MossClump>();
+        RoomIndex.Track<LilyPad>();
+        RoomIndex.Track<PushableRubble>();
+        RoomIndex.Track<ZapGrassCluster>();
+    }
     private static readonly MethodInfo LilyEnter = AccessTools.Method(typeof(LilyPad), "OnTriggerEnter2D");
     private static readonly MethodInfo RubbleEnter = AccessTools.Method(typeof(PushableRubble), "OnTriggerEnter2D");
     private static readonly FieldInfo ZapInRange = AccessTools.Field(typeof(ZapGrassCluster), "inRange");
@@ -286,6 +297,14 @@ internal sealed class PartnerGrass {
         }
     }
 
+    private readonly List<GrassBehaviour> _behaviourFound = new();
+    private readonly List<GrassSpriteBehaviour> _spriteFound = new();
+    private readonly List<Grass> _grassFound = new();
+    private readonly List<MossClump> _mossFound = new();
+    private readonly List<LilyPad> _lilyFound = new();
+    private readonly List<PushableRubble> _rubbleFound = new();
+    private readonly List<ZapGrassCluster> _zapFound = new();
+
     /// <summary>El pasto de la sala: sus colisiones y en qué capas están (solo esas se miran).</summary>
     private void Scan() {
         _scanAt = -1f;
@@ -298,18 +317,18 @@ internal sealed class PartnerGrass {
         }
 
         var layers = 0;
-        layers |= Add(Object.FindObjectsByType<GrassBehaviour>(FindObjectsSortMode.None), BehaviourEnter, true);
-        layers |= Add(Object.FindObjectsByType<GrassSpriteBehaviour>(FindObjectsSortMode.None), SpriteEnter, false);
-        layers |= Add(Object.FindObjectsByType<Grass>(FindObjectsSortMode.None), RagEnter, false);
+        layers |= Add(RoomIndex.Active(_behaviourFound), BehaviourEnter, true);
+        layers |= Add(RoomIndex.Active(_spriteFound), SpriteEnter, false);
+        layers |= Add(RoomIndex.Active(_grassFound), RagEnter, false);
         if (MossExit != null) {
-            layers |= Add(Object.FindObjectsByType<MossClump>(FindObjectsSortMode.None), MossEnter, false, MossExit, HeroLayer);
+            layers |= Add(RoomIndex.Active(_mossFound), MossEnter, false, MossExit, HeroLayer);
         }
 
         // Nenúfares y escombros: se apartan de quien entra (su velocidad y fuerza salen igual en todos los PC, SceneryRandom)
-        layers |= Add(Object.FindObjectsByType<LilyPad>(FindObjectsSortMode.None), LilyEnter, false, children: true);
-        layers |= Add(Object.FindObjectsByType<PushableRubble>(FindObjectsSortMode.None), RubbleEnter, false, children: true);
+        layers |= Add(RoomIndex.Active(_lilyFound), LilyEnter, false, children: true);
+        layers |= Add(RoomIndex.Active(_rubbleFound), RubbleEnter, false, children: true);
         if (ZapInRange != null && ZapTracker != null) {
-            layers |= Add(Object.FindObjectsByType<ZapGrassCluster>(FindObjectsSortMode.None), null, false, hold: ZapHold);
+            layers |= Add(RoomIndex.Active(_zapFound), null, false, hold: ZapHold);
         }
         _filter = new ContactFilter2D { useTriggers = true, useLayerMask = true, layerMask = layers };
         if (_grass.Count > 0) {
@@ -322,7 +341,7 @@ internal sealed class PartnerGrass {
     /// disparo: la caja de Hornet no lo es, así que lo sólido no la empuja (con lo sólido, la marioneta empujaba un nenúfar
     /// que Hornet solo tocaba de lado).
     /// </param>
-    private int Add<T>(T[] found, MethodInfo enter, bool repeats, MethodInfo exit = null, int probeLayer = -1,
+    private int Add<T>(IReadOnlyList<T> found, MethodInfo enter, bool repeats, MethodInfo exit = null, int probeLayer = -1,
         bool children = false, System.Action<Component, bool> hold = null) where T : Component {
         if (enter == null && hold == null) {
             return 0;

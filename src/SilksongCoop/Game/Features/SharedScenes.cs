@@ -323,8 +323,13 @@ internal sealed class SharedScenes {
     private float _followedAt;
     private float _stuckSince = -1f;
 
+    public SharedScenes() {
+        _sweep = new RoomSweep<PlayMakerFSM>(ScanFsm);
+    }
+
     static SharedScenes() {
         MessageRoutes.Register(Message, Route.Everyone, reliable: true);
+        RoomIndex.Track<PlayMakerFSM>();
     }
 
     public static void Install(Harmony harmony) {
@@ -356,6 +361,7 @@ internal sealed class SharedScenes {
         _byId.Clear();
         _waitingForMe.Clear();
         _scanned = string.Empty;
+        _sweep.Stop();
         _pending = null;
         _lateStart = null;
         session.On(Message, OnMessage);
@@ -401,6 +407,7 @@ internal sealed class SharedScenes {
             _byId.Clear();
             _startedFsms.Clear();
             _scanned = string.Empty;
+            _sweep.Stop();
             _followed = null;
         }
 
@@ -415,8 +422,13 @@ internal sealed class SharedScenes {
             } catch (Exception e) {
                 Log.Error($"Escenas juntos: no se pudieron buscar las escenas de {_scene}", e);
             }
-
-            ApplyLateStart();
+        } else if (_sweep.Running && RoomWork.TryClaim()) {
+            try {
+                StepScan();
+            } catch (Exception e) {
+                _sweep.Stop();
+                Log.Error($"Escenas juntos: no se pudieron buscar las escenas de {_scene}", e);
+            }
         }
 
         UpdatePending();
@@ -488,6 +500,12 @@ internal sealed class SharedScenes {
         }
     }
 
+    /// <summary>Las FSM de la sala se miran a trozos (en un cuadro eran 11–18 ms): ver <see cref="ScanFsm"/>.</summary>
+    private readonly RoomSweep<PlayMakerFSM> _sweep;
+
+    /// <summary>Las ya miradas en este recorrido (si el índice publica otro a mitad, se vuelve a empezar sin repetirlas).</summary>
+    private readonly HashSet<PlayMakerFSM> _sweptFsms = new();
+
     private void Scan() {
         if (PartnerTravel.IsMinigameRoom(_scene)) {
             // Un minijuego con su propia entrada: sus diálogos no esperan a nadie (la pesca espera a los suyos en
@@ -496,94 +514,113 @@ internal sealed class SharedScenes {
             return;
         }
 
-        foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-            if (fsm == null || fsm.Fsm == null || !InRoom(fsm.gameObject.scene.name) || Coop.IsMirrorCopy(fsm.transform) ||
-                SkippedByName(fsm)) {
-                continue;
-            }
+        _sweptFsms.Clear();
+        _sweep.Begin();
+    }
 
-            AddKnownStarts(fsm);
-            var health = fsm.GetComponentInParent<HealthManager>(true);
-            // En un enemigo solo cuenta si la FSM es de jefe (título, arena o rejas) o el coop ya lo tiene por jefe
-            var bossFsm = health == null || LooksLikeBoss(fsm.Fsm) || EnemySync.IsBoss(health) || HolderLooksLikeBoss(health);
-
-            // Una FSM que espera la aguja (memorias del hilo): la entrada no sale del estado de la zona sino de uno
-            // posterior («Burst? Hold.» -TRUE-> «Deep Memory Enter»), mientras Hornet sigue tocando dentro de la zona
-            var needolinZone = (fsm.FsmStates ?? Array.Empty<FsmState>())
-                .Select(s => s != null ? ZoneAction(s) : null)
-                .FirstOrDefault(a => a != null && a.GetType().Name.IndexOf("PerformanceRegion", StringComparison.Ordinal) >= 0);
-
-            // Un disparador de C# que le manda el evento a la FSM sin acción propia (el orbe que cierra las memorias:
-            // «Handle Collect» con TriggerEnterEvent manda TOUCH y la FSM pasa de Idle a Take Control)
-            Collider2D[] triggerZones = null;
-
-            foreach (var state in fsm.FsmStates ?? Array.Empty<FsmState>()) {
-                if (state?.Transitions == null) {
-                    continue;
-                }
-
-                var zoneAction = ZoneAction(state);
-                var afterNeedolin = false;
-                Collider2D[] zones = null;
-                if (zoneAction == null) {
-                    if (needolinZone != null) {
-                        zoneAction = needolinZone;
-                    } else {
-                        triggerZones ??= TriggerComponentZones(fsm);
-                        if (triggerZones.Length == 0) {
-                            continue;
-                        }
-
-                        zones = triggerZones;
-                    }
-
-                    afterNeedolin = true;
-                }
-
-                foreach (var transition in state.Transitions) {
-                    if (transition == null || string.IsNullOrEmpty(transition.EventName) ||
-                        afterNeedolin && transition.EventName == "FINISHED") {
-                        continue;
-                    }
-
-                    // Con el disparador de C# solo cuentan las escenas, nunca un jefe
-                    if (zones != null && (health != null || !TakesControl(fsm.Fsm, transition.ToState, 0))) {
-                        continue;
-                    }
-
-                    // Una escena (le quita el control a Hornet; nunca en un enemigo) o el despertar de un jefe
-                    var scene = health == null && TakesControl(fsm.Fsm, transition.ToState, 0);
-                    // Una NPC (la bicho de la galería de pines despierta con WAKE al acercarse Hornet) no es un jefe: retenerla
-                    // dejaba a la NPC dormida y avisaba de una «pelea» que no hay
-                    var boss = !scene && bossFsm && !IsNpc(fsm) && StartsBoss(fsm.Fsm, transition, 0);
-                    if (!scene && !boss) {
-                        continue;
-                    }
-
-                    var path = LootSeeds.RoomPath(fsm.transform) + "|" + fsm.FsmName + "|" + state.Name + "|" + transition.EventName;
-                    var start = new Start {
-                        Id = LootSeeds.Fnv(path), Fsm = fsm, State = state.Name, Event = transition.EventName,
-                        Label = (boss ? "jefe " : "") +
-                                $"{fsm.gameObject.name}/{fsm.FsmName} {state.Name} -{transition.EventName}-> {transition.ToState}",
-                        Zones = zones ?? ZonesOf(fsm, zoneAction), IsBossStart = boss, ToState = transition.ToState,
-                        ReachBelow = zones != null ? TriggerReachBelow : 0f
-                    };
-                    if (_byId.ContainsKey(start.Id)) {
-                        continue;
-                    }
-
-                    _byId[start.Id] = start;
-                    if (!_starts.TryGetValue(fsm.Fsm, out var list)) {
-                        _starts[fsm.Fsm] = list = new List<Start>();
-                    }
-
-                    list.Add(start);
-                }
-            }
+    /// <summary>Un trozo de la búsqueda; al terminar, el resumen y la escena que ya iba empezada.</summary>
+    private void StepScan() {
+        if (!_sweep.Step()) {
+            return;
         }
+
+        _sweptFsms.Clear();
 
         if (_starts.Count > 0) {
             Log.Info($"Escenas juntos en {_scene}: {_byId.Count} ({string.Join("; ", _byId.Values.Select(s => s.Label))})");
+        }
+
+        ApplyLateStart();
+    }
+
+    /// <summary>Una FSM de la sala: si alguna de sus escenas debe esperar a los demás.</summary>
+    private void ScanFsm(PlayMakerFSM fsm) {
+        if (fsm.Fsm == null || !_sweptFsms.Add(fsm)) {
+            return;
+        }
+
+        if (fsm == null || fsm.Fsm == null || !InRoom(fsm.gameObject.scene.name) || Coop.IsMirrorCopy(fsm.transform) ||
+            SkippedByName(fsm)) {
+            return;
+        }
+
+        AddKnownStarts(fsm);
+        var health = fsm.GetComponentInParent<HealthManager>(true);
+        // En un enemigo solo cuenta si la FSM es de jefe (título, arena o rejas) o el coop ya lo tiene por jefe
+        var bossFsm = health == null || LooksLikeBoss(fsm.Fsm) || EnemySync.IsBoss(health) || HolderLooksLikeBoss(health);
+
+        // Una FSM que espera la aguja (memorias del hilo): la entrada no sale del estado de la zona sino de uno
+        // posterior («Burst? Hold.» -TRUE-> «Deep Memory Enter»), mientras Hornet sigue tocando dentro de la zona
+        var needolinZone = (fsm.FsmStates ?? Array.Empty<FsmState>())
+            .Select(s => s != null ? ZoneAction(s) : null)
+            .FirstOrDefault(a => a != null && a.GetType().Name.IndexOf("PerformanceRegion", StringComparison.Ordinal) >= 0);
+
+        // Un disparador de C# que le manda el evento a la FSM sin acción propia (el orbe que cierra las memorias:
+        // «Handle Collect» con TriggerEnterEvent manda TOUCH y la FSM pasa de Idle a Take Control)
+        Collider2D[] triggerZones = null;
+
+        foreach (var state in fsm.FsmStates ?? Array.Empty<FsmState>()) {
+            if (state?.Transitions == null) {
+                continue;
+            }
+
+            var zoneAction = ZoneAction(state);
+            var afterNeedolin = false;
+            Collider2D[] zones = null;
+            if (zoneAction == null) {
+                if (needolinZone != null) {
+                    zoneAction = needolinZone;
+                } else {
+                    triggerZones ??= TriggerComponentZones(fsm);
+                    if (triggerZones.Length == 0) {
+                        continue;
+                    }
+
+                    zones = triggerZones;
+                }
+
+                afterNeedolin = true;
+            }
+
+            foreach (var transition in state.Transitions) {
+                if (transition == null || string.IsNullOrEmpty(transition.EventName) ||
+                    afterNeedolin && transition.EventName == "FINISHED") {
+                    continue;
+                }
+
+                // Con el disparador de C# solo cuentan las escenas, nunca un jefe
+                if (zones != null && (health != null || !TakesControl(fsm.Fsm, transition.ToState, 0))) {
+                    continue;
+                }
+
+                // Una escena (le quita el control a Hornet; nunca en un enemigo) o el despertar de un jefe
+                var scene = health == null && TakesControl(fsm.Fsm, transition.ToState, 0);
+                // Una NPC (la bicho de la galería de pines despierta con WAKE al acercarse Hornet) no es un jefe: retenerla
+                // dejaba a la NPC dormida y avisaba de una «pelea» que no hay
+                var boss = !scene && bossFsm && !IsNpc(fsm) && StartsBoss(fsm.Fsm, transition, 0);
+                if (!scene && !boss) {
+                    continue;
+                }
+
+                var path = LootSeeds.RoomPath(fsm.transform) + "|" + fsm.FsmName + "|" + state.Name + "|" + transition.EventName;
+                var start = new Start {
+                    Id = LootSeeds.Fnv(path), Fsm = fsm, State = state.Name, Event = transition.EventName,
+                    Label = (boss ? "jefe " : "") +
+                            $"{fsm.gameObject.name}/{fsm.FsmName} {state.Name} -{transition.EventName}-> {transition.ToState}",
+                    Zones = zones ?? ZonesOf(fsm, zoneAction), IsBossStart = boss, ToState = transition.ToState,
+                    ReachBelow = zones != null ? TriggerReachBelow : 0f
+                };
+                if (_byId.ContainsKey(start.Id)) {
+                    continue;
+                }
+
+                _byId[start.Id] = start;
+                if (!_starts.TryGetValue(fsm.Fsm, out var list)) {
+                    _starts[fsm.Fsm] = list = new List<Start>();
+                }
+
+                list.Add(start);
+            }
         }
     }
 

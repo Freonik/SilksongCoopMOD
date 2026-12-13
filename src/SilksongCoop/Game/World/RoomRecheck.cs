@@ -73,6 +73,17 @@ internal sealed partial class RoomRecheck {
     public void Attach(GameSession session, SharedProgress progress) {
         _session = session;
         _progress = progress;
+        RoomIndex.Track<PlayMakerFSM>();
+        RoomIndex.Track<Lever>();
+        RoomIndex.Track<PersistentIntItem>();
+        RoomIndex.Track<PersistentBoolItem>();
+        RoomIndex.Track<DeactivateIfPlayerdataTrue>();
+        RoomIndex.Track<DeactivateIfPlayerdataFalse>();
+        RoomIndex.Track<DeactivateIfPlayerdataFalseDelayed>();
+        RoomIndex.Track<ActivateIfPlayerdataTrue>();
+        RoomIndex.Track<DeactivatePlayerDataTest>();
+        RoomIndex.Track<TestGameObjectActivator>();
+        RoomIndex.Track<PlayerDataTestResponse>();
         progress.RemoteChanged += OnRemoteChange;
         progress.RemoteSceneChanged += OnRemoteSceneChange;
         progress.RemoteSceneIntChanged += OnRemoteSceneIntChange;
@@ -306,7 +317,7 @@ internal sealed partial class RoomRecheck {
     /// </summary>
     private void CloseSoldPrompt() {
         foreach (var fsm in All<PlayMakerFSM>()) {
-            if (fsm == _closedPrompt || fsm.FsmName != "Unlock Behaviour" || fsm.ActiveStateName != "Prompt" || !InGameScene(fsm) ||
+            if (fsm == null || fsm == _closedPrompt || fsm.FsmName != "Unlock Behaviour" || fsm.ActiveStateName != "Prompt" || !InGameScene(fsm) ||
                 fsm.Fsm.GetState("Retract Animation") == null) {
                 continue;
             }
@@ -536,7 +547,7 @@ internal sealed partial class RoomRecheck {
     /// al cargarla, así que la palanca que accionó el compañero seguía sin accionar aquí hasta volver a entrar. Con el dato
     /// ya puesto, reciben su golpe como en <see cref="PlayLever"/>.
     /// </summary>
-    private Lever[] _levers = Array.Empty<Lever>();
+    private readonly List<Lever> _levers = new();
     private int _leversFrame = -1;
 
     private void RecheckLevers(string field) {
@@ -548,7 +559,7 @@ internal sealed partial class RoomRecheck {
         // Las palancas de la sala, buscadas una vez por cuadro: llegan varios campos cambiados juntos
         if (_leversFrame != Time.frameCount) {
             _leversFrame = Time.frameCount;
-            _levers = UnityEngine.Object.FindObjectsByType<Lever>(FindObjectsSortMode.None);
+            RoomIndex.Active(_levers);
         }
 
         foreach (var lever in _levers) {
@@ -772,7 +783,10 @@ internal sealed partial class RoomRecheck {
     /// </summary>
     private int _scanStage;
 
-    private PlayMakerFSM[] _scanFsms;
+    private List<PlayMakerFSM> _scanFsms;
+
+    /// <summary>Copia propia de las FSM de la sala para repartir su revisión en varios cuadros (la lista del índice cambia entera).</summary>
+    private readonly List<PlayMakerFSM> _scanFsmsCopy = new();
     private int _scanIndex;
     private int _toggleStep;
 
@@ -803,7 +817,9 @@ internal sealed partial class RoomRecheck {
         try {
             if (_scanFsms == null) {
                 var probeFind = FrameCost.Now;
-                _scanFsms = All<PlayMakerFSM>();
+                _scanFsmsCopy.Clear();
+                _scanFsmsCopy.AddRange(All<PlayMakerFSM>());
+                _scanFsms = _scanFsmsCopy;
                 _scanIndex = 0;
                 FrameCost.Probe("Rooms.FindFsms", probeFind);
                 return;
@@ -812,14 +828,14 @@ internal sealed partial class RoomRecheck {
             var probeBatch = FrameCost.Now;
             var hero = HeroController.instance;
             var reads = new List<string>();
-            var end = Math.Min(_scanFsms.Length, _scanIndex + FsmsPerFrame);
+            var end = Math.Min(_scanFsms.Count, _scanIndex + FsmsPerFrame);
             for (; _scanIndex < end; _scanIndex++) {
                 ScanFsm(_scanFsms[_scanIndex], hero, reads);
             }
 
             FrameCost.Probe("Rooms.ScanFsms", probeBatch);
 
-            if (_scanIndex < _scanFsms.Length) {
+            if (_scanIndex < _scanFsms.Count) {
                 return;
             }
         } catch (Exception e) {
@@ -830,8 +846,7 @@ internal sealed partial class RoomRecheck {
         _scanFsms = null;
     }
 
-    private static T[] All<T>() where T : UnityEngine.Object =>
-        UnityEngine.Object.FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+    private static IReadOnlyList<T> All<T>() where T : Component => RoomIndex.All<T>();
 
     /// <summary>
     /// De la sala (no de lo que sigue entre salas ni de la copia que dibuja a un compañero). Las salas de Silksong se cargan
@@ -861,6 +876,10 @@ internal sealed partial class RoomRecheck {
         switch (_toggleStep++) {
             case 0: {
                 foreach (var c in All<DeactivateIfPlayerdataTrue>()) {
+                    if (c == null) {
+                        continue;
+                    }
+
                     var field = Get<string>(c, "boolName");
                     var target = Or(Get<GameObject>(c, "objectToDeactivate"), c.gameObject);
                     AddBoolToggle(c, field, target, value => !value);
@@ -869,6 +888,10 @@ internal sealed partial class RoomRecheck {
             }
             case 1: {
                 foreach (var c in All<DeactivateIfPlayerdataFalse>()) {
+                    if (c == null) {
+                        continue;
+                    }
+
                     var field = Get<string>(c, "boolName");
                     var target = Or(Get<GameObject>(c, "objectToDeactivate"), c.gameObject);
                     AddBoolToggle(c, field, target, value => value);
@@ -877,12 +900,20 @@ internal sealed partial class RoomRecheck {
             }
             case 2: {
                 foreach (var c in All<DeactivateIfPlayerdataFalseDelayed>()) {
+                    if (c == null) {
+                        continue;
+                    }
+
                     AddBoolToggle(c, Get<string>(c, "boolName"), c.gameObject, value => value);
                 }
                 return false;
             }
             case 3: {
                 foreach (var c in All<ActivateIfPlayerdataTrue>()) {
+                    if (c == null) {
+                        continue;
+                    }
+
                     var field = Get<string>(c, "boolName");
                     var other = Get<GameObject>(c, "objectToActivate");
                     var component = c;
@@ -911,6 +942,10 @@ internal sealed partial class RoomRecheck {
             }
             case 4: {
                 foreach (var c in All<DeactivatePlayerDataTest>()) {
+                    if (c == null) {
+                        continue;
+                    }
+
                     var test = Get<PlayerDataTest>(c, "test");
                     var go = c.gameObject;
                     AddTestToggle(c, test, null, go, () => !test.IsFulfilled, want => go.SetActive(want));
@@ -919,6 +954,10 @@ internal sealed partial class RoomRecheck {
             }
             case 5: {
                 foreach (var c in All<TestGameObjectActivator>()) {
+                    if (c == null) {
+                        continue;
+                    }
+
                     var test = Get<PlayerDataTest>(c, "playerDataTest");
                     var quests = Get<QuestTest[]>(c, "questTests");
                     var component = c;
@@ -935,6 +974,10 @@ internal sealed partial class RoomRecheck {
             }
             case 6: {
                 foreach (var c in All<PlayerDataTestResponse>()) {
+                    if (c == null) {
+                        continue;
+                    }
+
                     var test = Get<PlayerDataTest>(c, "test");
                     var component = c;
                     AddTestToggle(c, test, null, c.gameObject, () => test.IsFulfilled, _ => {

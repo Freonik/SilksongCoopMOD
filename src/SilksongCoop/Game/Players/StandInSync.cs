@@ -79,6 +79,8 @@ internal sealed class StandInSync {
 
     static StandInSync() {
         MessageRoutes.Register(Message, Route.SameScene, reliable: false);
+        RoomIndex.Track<tk2dSpriteAnimator>();
+        RoomIndex.Track<Animator>();
     }
 
     public void Attach(GameSession session) {
@@ -191,6 +193,9 @@ internal sealed class StandInSync {
         return false;
     }
 
+    private static readonly List<tk2dSpriteAnimator> AnimatorFound = new();
+    private static readonly List<Animator> UnityAnimatorFound = new();
+
     /// <summary>
     /// Un doble activo cerca de Hornet: objeto de la sala con animación (tk2d o <c>Animator</c>), «Hornet» en el nombre y
     /// que se dibuja.
@@ -211,11 +216,11 @@ internal sealed class StandInSync {
             }
         }
 
-        foreach (var animator in UnityEngine.Object.FindObjectsByType<tk2dSpriteAnimator>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var animator in RoomIndex.Active(AnimatorFound)) {
             Consider(animator);
         }
 
-        foreach (var animator in UnityEngine.Object.FindObjectsByType<Animator>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var animator in RoomIndex.Active(UnityAnimatorFound)) {
             Consider(animator);
         }
 

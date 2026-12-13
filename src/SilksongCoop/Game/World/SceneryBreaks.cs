@@ -554,6 +554,7 @@ internal sealed class SceneryBreaks {
         kind.Type = AccessTools.TypeByName(kind.Name);
         if (kind.Type != null) {
             SharedTypes.Add(kind.Type);
+            RoomIndex.Track(kind.Type);
         }
 
         if (kind.Type == null) {
@@ -597,6 +598,7 @@ internal sealed class SceneryBreaks {
     }
 
     public static void Install(Harmony harmony) {
+        RoomIndex.Track<PlayMakerFSM>();
         Define(harmony);
         DefineFsms();
         var names = new List<string>();
@@ -1891,7 +1893,7 @@ internal sealed class SceneryBreaks {
         if (part == 0) {
             what = "FSM";
             if (FsmKinds.Count > 0) {
-                foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+                foreach (var fsm in RoomIndex.All<PlayMakerFSM>()) {
                     if (fsm == null || !FsmNames.Contains(fsm.FsmName) || fsm.Fsm == null || !fsm.gameObject.scene.IsValid() ||
                         Coop.IsMirrorCopy(fsm.transform)) {
                         continue;
@@ -1915,7 +1917,7 @@ internal sealed class SceneryBreaks {
         } else if (part >= 1 && part <= Kinds.Count) {
             var kind = Kinds[part - 1];
             what = kind.Name;
-            foreach (var obj in Object.FindObjectsByType(kind.Type, FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+            foreach (var obj in RoomIndex.All(kind.Type)) {
                 if (obj is not Component c || c == null || !c.gameObject.scene.IsValid() || Coop.IsMirrorCopy(c.transform)) {
                     continue;
                 }

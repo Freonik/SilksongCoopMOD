@@ -94,6 +94,7 @@ internal sealed class KeyDoors {
         MessageRoutes.Register(Opened, Route.Server, reliable: true);
         MessageRoutes.Register(Debt, Route.Server, reliable: true);
         MessageRoutes.Register(Paid, Route.Server, reliable: true);
+        RoomIndex.Track<ItemReceptacle>();
     }
 
     public void Attach(GameSession session, WorldSync world) {
@@ -156,8 +157,11 @@ internal sealed class KeyDoors {
     // =====================================================================================================
 
     private void Watch() {
-        foreach (var receptacle in UnityEngine.Object.FindObjectsByType<ItemReceptacle>(FindObjectsInactive.Include,
-                     FindObjectsSortMode.None)) {
+        foreach (var receptacle in RoomIndex.All<ItemReceptacle>()) {
+            if (receptacle == null) {
+                continue;
+            }
+
             var scene = receptacle.gameObject.scene;
             if (!scene.IsValid() || scene.name == "DontDestroyOnLoad" || Coop.IsMirrorCopy(receptacle.transform)) {
                 continue;

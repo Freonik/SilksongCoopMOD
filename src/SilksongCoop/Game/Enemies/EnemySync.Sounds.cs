@@ -68,6 +68,40 @@ internal sealed partial class EnemySync {
 
     private static readonly List<SoundOut> PendingSounds = new();
 
+    /// <summary>
+    /// Sonidos de marionetas cuyo clip aún se está buscando (a trozos, ver <see cref="RemoteSounds.Tick"/>): se reintentan
+    /// cada cuadro, en orden, durante <see cref="SoundWaitSeconds"/> como mucho.
+    /// </summary>
+    private readonly List<(SoundOut Sound, float Since)> _waitingSounds = new();
+
+    private const float SoundWaitSeconds = 0.5f;
+    private const int MaxWaitingSounds = 64;
+
+    /// <summary>Cada cuadro: los sonidos que esperaban su clip.</summary>
+    private void RetryWaitingSounds(float now) {
+        if (_waitingSounds.Count == 0) {
+            return;
+        }
+
+        var done = 0;
+        foreach (var (sound, since) in _waitingSounds) {
+            if (now - since <= SoundWaitSeconds && _enemies.TryGetValue(sound.Enemy, out var enemy) && enemy.Puppet &&
+                enemy.Root != null) {
+                try {
+                    if (!PlayRemote(enemy, sound)) {
+                        break;
+                    }
+                } catch (Exception e) {
+                    Log.Warn($"Sonido de {enemy.Path}: {e.Message}");
+                }
+            }
+
+            done++;
+        }
+
+        _waitingSounds.RemoveRange(0, done);
+    }
+
     /// <summary>FSM de un enemigo que mueve este PC corriendo ahora (lo que suene suelto es suyo).</summary>
     private static Enemy _context;
 
@@ -361,28 +395,35 @@ internal sealed partial class EnemySync {
             }
 
             try {
-                PlayRemote(enemy, sound);
+                // Detrás de los que ya esperan, para no desordenarlos
+                if (_waitingSounds.Count > 0 || !PlayRemote(enemy, sound)) {
+                    if (_waitingSounds.Count < MaxWaitingSounds) {
+                        _waitingSounds.Add((sound, Time.unscaledTime));
+                    }
+                }
             } catch (Exception e) {
                 Log.Warn($"Sonido de {enemy.Path}: {e.Message}");
             }
         }
     }
 
-    private void PlayRemote(Enemy enemy, in SoundOut sound) {
+    /// <summary>Lo reproduce; false si su clip aún se está buscando (reintentar en el próximo cuadro).</summary>
+    private bool PlayRemote(Enemy enemy, in SoundOut sound) {
         var source = sound.Source < enemy.Sources.Count ? enemy.Sources[sound.Source].Key : null;
         if (sound.Kind == SoundKind.Stop) {
             if (source != null) {
                 source.Stop();
             }
 
-            return;
+            return true;
         }
 
+        var wait = false;
         var clip = source != null && source.clip != null && VisualHash.Of(source.clip.name) == sound.Clip
             ? source.clip
-            : RemoteSounds.FindClip(sound.Clip, "un enemigo");
+            : RemoteSounds.FindClip(sound.Clip, "un enemigo", out wait);
         if (clip == null) {
-            return;
+            return !wait;
         }
 
         _playingRemoteSound = true;
@@ -405,6 +446,8 @@ internal sealed partial class EnemySync {
         } finally {
             _playingRemoteSound = false;
         }
+
+        return true;
     }
 
     /// <summary>Un sonido suelto de la marioneta: en una fuente del mod, colocada igual respecto a ella.</summary>

@@ -67,6 +67,12 @@ internal sealed class WorldSync {
     private GameSession _session;
     private readonly Dictionary<ushort, string> _keys = new();
 
+    /// <summary>
+    /// Resumen del último personaje guardado de cada clave («mundo/clave»), para comparar el que llega sin leer y
+    /// interpretar el archivo cada 30 s. Solo se lee el archivo si el que llega tiene menos (para la copia de rescate).
+    /// </summary>
+    private static readonly Dictionary<string, (CharacterSummary Summary, (int, long) Stamp)> SavedSummaries = new();
+
     /// <summary>Jugadores que ya se identificaron y esperan el mundo porque el host aún no lo tenía abierto.</summary>
     private readonly List<ushort> _waitingForWorld = new();
 
@@ -137,6 +143,8 @@ internal sealed class WorldSync {
     public void Attach(GameSession session) {
         _session = session;
         _keys.Clear();
+        SavedSummaries.Clear();
+        _finishGuestSave = false;
         _waitingForWorld.Clear();
         _awaitingSave.Clear();
         _lastCharacterAt.Clear();
@@ -173,6 +181,8 @@ internal sealed class WorldSync {
         CoopSaves.GuestCharacterSender = null;
         _session = null;
         _keys.Clear();
+        SavedSummaries.Clear();
+        _finishGuestSave = false;
         _waitingForWorld.Clear();
         _awaitingSave.Clear();
         _lastCharacterAt.Clear();
@@ -264,10 +274,59 @@ internal sealed class WorldSync {
             return;
         }
 
-        SaveGameData world;
+        if (_readingWorld) {
+            Log.Warn("Llegó otra vez el mundo del host mientras se leía el anterior: se ignora");
+            return;
+        }
+
+        // Leerlo va en otro hilo: en el del juego eran ~70 ms de tirón en el menú al unirse. Si allí falla, se repite aquí
+        // como antes (nadie se queda sin entrar por leerlo fuera)
+        _readingWorld = true;
+        var session = _session;
+        MainThread.Run("Mundo del host", () => {
+            try {
+                return (World: ReadWorld(data), Error: (Exception) null);
+            } catch (Exception e) {
+                return (World: (SaveGameData) null, Error: e);
+            }
+        }, read => {
+            _readingWorld = false;
+            if (_session != session || session == null) {
+                Log.Info("Mundo del host leído, pero ya no hay partida: se descarta");
+                return;
+            }
+
+            if (read.Error != null) {
+                Log.Info($"Leer el mundo en segundo plano falló ({read.Error.GetType().Name}): se lee en el hilo del juego");
+            }
+
+            EnterWorld(data, read.Error == null ? read.World : null, read.Error != null);
+        });
+    }
+
+    /// <summary>Si se está leyendo en otro hilo el mundo recibido.</summary>
+    private bool _readingWorld;
+
+    /// <summary>Sin nombres de tipo (como el guardado del juego): quien envía no elige qué clase se crea.</summary>
+    private static SaveGameData ReadWorld(byte[] data) =>
+        SaveDataUtility.DeserializeSaveData<SaveGameData>(GzipText.Decompress(data, MaxWorldChars));
+
+    private void EnterWorld(byte[] data, SaveGameData world, bool readHere) {
+        if (CoopSaves.ActiveWorld != null) {
+            Log.Warn("Llegó el mundo del host pero ya se está jugando uno: se ignora");
+            return;
+        }
+
+        if (!CoopSaves.CanStart) {
+            Log.Warn("Llegó el mundo del host pero no estamos en el menú principal: se ignora");
+            Reject(Lang.T("El mundo llegó fuera del menú principal", "The world arrived outside the main menu"));
+            return;
+        }
+
         try {
-            // Sin nombres de tipo (como el guardado del juego): quien envía no elige qué clase se crea
-            world = SaveDataUtility.DeserializeSaveData<SaveGameData>(GzipText.Decompress(data, MaxWorldChars));
+            if (readHere) {
+                world = ReadWorld(data);
+            }
         } catch (Exception e) {
             // También lo que falla al rehacer las colecciones de las salas (TargetInvocationException): sin esto la
             // transferencia lo tragaba y el invitado se quedaba conectado en el título, sin entrar ni salir
@@ -346,19 +405,26 @@ internal sealed class WorldSync {
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var character = CharacterData.Extract(playerData);
+        var extractMs = watch.Elapsed.TotalMilliseconds;
         // Antes de enviar: si el envío sale hacia nadie (el anfitrión se cayó y la sesión aún no lo nota), queda esta copia
         GuestPending.Store(character);
         if (!_session.IsActive) {
             return false;
         }
 
-        var json = character.ToString(Formatting.None);
-        if (!_session.SendLargeToHost(LargeCharacter, GzipText.Compress(json))) {
-            return false;
-        }
+        // El texto y la compresión, en otro hilo (en el del juego eran unos 5 ms cada 30 s); el envío vuelve a este. Nada
+        // cambia el personaje ya extraído, así que leerlo desde allí es seguro
+        var session = _session;
+        MainThread.Run("Personaje para el host", () => GzipText.Compress(character.ToString(Formatting.None)), packed => {
+            if (_session != session || !session.IsActive || !session.SendLargeToHost(LargeCharacter, packed)) {
+                Log.Warn("Guardado del invitado: el personaje no salió hacia el host; se reenviará al reconectar");
+                CoopSaves.GuestSendPending = true;
+                return;
+            }
 
-        CoopSaves.GuestSendPending = false;
-        Log.Info($"Personaje enviado al host ({watch.ElapsedMilliseconds} ms)");
+            CoopSaves.GuestSendPending = false;
+            Log.Info($"Personaje enviado al host ({extractMs:0.0} ms en el juego para leerlo, {packed.Length} bytes)");
+        });
         return true;
     }
 
@@ -507,18 +573,26 @@ internal sealed class WorldSync {
         try {
             CoopSaves.LastSaveFrame = Time.frameCount;
             var watch = System.Diagnostics.Stopwatch.StartNew();
+            var step = FrameCost.Now;
             var character = JObject.Parse(GzipText.Decompress(data, MaxCharacterChars));
+            step = FrameCost.Step("Character.Parse", step);
             // Solo se guardan los campos de personaje conocidos y válidos
             character = CharacterData.Sanitize(character);
             var summary = CharacterSummary.From(character);
+            step = FrameCost.Step("Character.Sanitize", step);
             RescueIfWorse(from, world, key, summary);
+            step = FrameCost.Step("Character.Rescue", step);
             // El nombre lo pone el anfitrión (el que viniera en el personaje ya lo descartó Sanitize)
-            WorldStore.SaveCharacter(world.Id, key, character, from.Name);
+            // El tiempo jugado antes de entregarlo: desde ahí el texto se arma en otro hilo y el objeto ya no se toca aquí
+            var playTime = CharacterData.PlayTimeOf(character);
+            WorldStore.SaveCharacter(world.Id, key, character, from.Name, handOver: true);
+            SavedSummaries[world.Id + "/" + key] = (summary, WorldStore.CharacterStamp(world.Id, key));
+            FrameCost.Probe("Character.Save", step);
             _awaitingSave.Remove(from.Id);
-            Log.Info($"Personaje del jugador {from.Id} guardado en el mundo ({watch.ElapsedMilliseconds} ms: {summary.ToLog()})");
+            Log.Info($"Personaje del jugador {from.Id} guardado en el mundo ({watch.Elapsed.TotalMilliseconds:0.0} ms: {summary.ToLog()})");
             // Confirmación al invitado, con el tiempo jugado guardado: así sabe qué copia local ya no hace falta
             var confirm = _session.BeginTo(from, CharacterSavedMessage);
-            confirm.WriteFloat(CharacterData.PlayTimeOf(character));
+            confirm.WriteFloat(playTime);
             _session.EndTo();
             // El mundo se guarda pronto si hace rato que no: los personajes se guardan cada 30 s y el mundo cada 2 min, y
             // si el host se cerraba de golpe, los invitados conservaban objetos cuyos datos del mundo volvían atrás
@@ -537,6 +611,12 @@ internal sealed class WorldSync {
     /// pierde lo que haga desde ahora.
     /// </summary>
     private static void RescueIfWorse(SessionPlayer from, CoopWorldInfo world, string key, CharacterSummary incoming) {
+        // Con el resumen del último guardado en memoria no hace falta el archivo si no hay pérdidas (lo normal)
+        if (SavedSummaries.TryGetValue(world.Id + "/" + key, out var known) && known.Stamp == WorldStore.CharacterStamp(world.Id, key) &&
+            CharacterSummary.Losses(known.Summary, incoming).Count == 0) {
+            return;
+        }
+
         var saved = WorldStore.LoadCharacter(world.Id, key);
         if (saved == null) {
             return;
@@ -639,6 +719,13 @@ internal sealed class WorldSync {
 
         if (_session.IsHost) {
             SaveDeferredCharacters();
+        } else if (_finishGuestSave) {
+            // Segunda mitad del guardado automático del invitado (la primera fue en el cuadro anterior)
+            _finishGuestSave = false;
+            var gm = GameManager.instance;
+            if (gm != null && gm.playerData != null && HeroController.instance != null && !CoopSaves.IsHostWorld) {
+                CoopSaves.FinishGuestSave(gm);
+            }
         }
 
         // El mundo se envía aunque el host no tenga el control (el principio de una partida nueva espera a que enlace)
@@ -646,6 +733,14 @@ internal sealed class WorldSync {
             SendToWaiting();
         } else if (_waitingForWorld.Count > 0 && _session.IsHost) {
             NoticeWaiting();
+        }
+
+        // La comprobación de la lectura rápida del personaje, con la pantalla a negro y antes del primer guardado del invitado
+        if (!_session.IsHost && CharacterData.FastFieldsUnchecked && HeroController.instance != null) {
+            var gm = GameManager.instance;
+            if (gm != null && gm.playerData != null && (gm.IsInSceneTransition || gm.GameState == GlobalEnums.GameState.LOADING)) {
+                CharacterData.WarmExtract(gm.playerData);
+            }
         }
 
         if (!IsQuietMoment()) {
@@ -672,11 +767,19 @@ internal sealed class WorldSync {
         _saveSoon = false;
         _lastWorldSave = now;
         _nextAutosave = now + (_session.IsHost ? HostAutosaveSeconds : GuestAutosaveSeconds);
-        if (_session.IsHost || _session.IsActive) {
+        if (_session.IsHost) {
             Log.Info("Guardado automático");
             GameManager.instance.SaveGame(null);
+        } else if (_session.IsActive && !CoopSaves.IsHostWorld) {
+            // El del invitado, en dos cuadros: lo mismo que su SaveGame, repartido
+            Log.Info("Guardado automático");
+            CoopSaves.PrepareGuestSave(GameManager.instance);
+            _finishGuestSave = true;
         }
     }
+
+    /// <summary>La segunda mitad del guardado automático del invitado toca en el próximo cuadro.</summary>
+    private bool _finishGuestSave;
 
     /// <summary>Cada cuánto se le recuerda al host que alguien espera para entrar.</summary>
     private const float WaitingNoticeEvery = 60f;

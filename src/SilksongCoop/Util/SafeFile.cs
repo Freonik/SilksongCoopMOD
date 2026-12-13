@@ -83,6 +83,16 @@ internal static class SafeFile {
     /// </summary>
     public static void WriteLater(string path, string text) => WriteLater(path, () => text);
 
+    /// <summary>Marca de «borrar» en la cola (ver <see cref="DeleteLater"/>).</summary>
+    private static readonly Func<string> DeleteMarker = () => null;
+
+    /// <summary>
+    /// Borra el archivo (y su .bak y .tmp) en el mismo hilo, en orden con lo que haya pendiente de él: borrarlo aquí
+    /// obligaba a esperar a que acabara de escribirse (60 ms de tirón en el invitado). Si después llega algo más nuevo
+    /// para ese archivo, lo nuevo gana y no se borra.
+    /// </summary>
+    public static void DeleteLater(string path) => WriteLater(path, DeleteMarker);
+
     /// <summary>
     /// Como el otro, pero el texto también se arma en ese hilo: convertir el mundo entero a texto tardaba 50–70 ms en el
     /// hilo del juego (más en un PC lento), un tirón cada 30 s en el anfitrión. El juego hace lo mismo con sus partidas
@@ -161,6 +171,16 @@ internal static class SafeFile {
             }
 
             try {
+                if (ReferenceEquals(produce, DeleteMarker)) {
+                    foreach (var file in new[] { path, path + ".bak", path + ".tmp" }) {
+                        if (File.Exists(file)) {
+                            File.Delete(file);
+                        }
+                    }
+
+                    continue;
+                }
+
                 var watch = Stopwatch.StartNew();
                 string text;
                 for (var attempt = 1;; attempt++) {

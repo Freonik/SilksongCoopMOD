@@ -88,6 +88,8 @@ internal sealed class RingSlideSync {
 
     static RingSlideSync() {
         MessageRoutes.Register(Message, Route.SameScene, reliable: true);
+        RoomIndex.Track<HarpoonRingSlideLock>();
+        RoomIndex.Track<HarpoonRingSlider>();
     }
 
     public static void Install(Harmony harmony) {
@@ -294,13 +296,15 @@ internal sealed class RingSlideSync {
     /// <param name="item">El objeto guardado que cambió.</param>
     /// <param name="how">Qué se hizo, para el registro.</param>
     /// <returns>True si el objeto es el de un aro que abre una reja (hecho o ya en marcha).</returns>
+    private static readonly List<HarpoonRingSlideLock> LockFound = new();
+
     public static bool ApplySaved(PersistentBoolItem item, out string how) {
         how = null;
         if (!_lockReady || item == null) {
             return false;
         }
 
-        foreach (var slideLock in Object.FindObjectsByType<HarpoonRingSlideLock>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var slideLock in RoomIndex.ActiveNow(LockFound)) {
             if (slideLock == null || !ReferenceEquals(_lockPersistent.GetValue(slideLock), item)) {
                 continue;
             }
@@ -596,8 +600,13 @@ internal sealed class RingSlideSync {
         }
     }
 
+    /// <summary>Una lista por tipo para <see cref="Find{T}"/> (no se comparte con otro sitio).</summary>
+    private static class FindFound<T> where T : Component {
+        public static readonly List<T> List = new();
+    }
+
     private static T Find<T>(string path) where T : Component {
-        foreach (var obj in Object.FindObjectsByType<T>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var obj in RoomIndex.ActiveNow(FindFound<T>.List)) {
             if (obj != null && !Coop.IsMirrorCopy(obj.transform) && LootSeeds.RoomPath(obj.transform) == path) {
                 return obj;
             }

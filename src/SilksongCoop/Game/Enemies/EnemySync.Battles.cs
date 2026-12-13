@@ -57,7 +57,7 @@ internal sealed partial class EnemySync {
     private void ScanBattles() {
         _battles.Clear();
         _battleIds.Clear();
-        foreach (var battle in Object.FindObjectsByType<BattleScene>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+        foreach (var battle in RoomIndex.All<BattleScene>()) {
             if (battle == null || !InRoom(battle.gameObject.scene)) {
                 continue;
             }

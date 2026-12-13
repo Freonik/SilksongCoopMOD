@@ -63,6 +63,7 @@ internal sealed class SharedRoomStates {
 
     static SharedRoomStates() {
         MessageRoutes.Register(Message, Route.Everyone, reliable: true);
+        RoomIndex.Track<TestGameObjectActivator>();
     }
 
     public static void Install(Harmony harmony) {
@@ -97,6 +98,8 @@ internal sealed class SharedRoomStates {
     }
 
     /// <summary>Llamar cada frame con la sala actual.</summary>
+    private readonly List<TestGameObjectActivator> _activatorFound = new();
+
     public void Update(string scene) {
         if (_session == null) {
             return;
@@ -121,8 +124,7 @@ internal sealed class SharedRoomStates {
             }
 
             // Entró alguien que aún no lo tiene: la sala pasa a su estado ya
-            foreach (var activator in Object.FindObjectsByType<TestGameObjectActivator>(FindObjectsInactive.Exclude,
-                         FindObjectsSortMode.None)) {
+            foreach (var activator in RoomIndex.Active(_activatorFound)) {
                 if (activator != null && activator.name == row.ObjectName && activator.gameObject.scene.name == row.Scene) {
                     Log.Info($"Estado de sala compartido en {row.Scene}: {who} aún no tiene {row.PdBool}; la sala pasa a su estado");
                     activator.DoEvaluate();

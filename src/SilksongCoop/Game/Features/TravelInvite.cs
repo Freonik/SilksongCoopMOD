@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using GlobalEnums;
 using HarmonyLib;
@@ -116,6 +117,7 @@ internal sealed class TravelInvite {
 
     static TravelInvite() {
         MessageRoutes.Register(Departed, Route.Server, reliable: true);
+        RoomIndex.Track<PlayMakerFSM>();
     }
 
     public static void Install(Harmony harmony) {
@@ -561,8 +563,9 @@ internal sealed class TravelInvite {
         }
 
         if (_caravan == null) {
+            // Sin el índice de esta sala no se gasta una de las pocas búsquedas
             if (_caravanSearches >= CaravanSearchDelays.Length ||
-                Time.unscaledTime - _caravanEnteredAt < CaravanSearchDelays[_caravanSearches]) {
+                Time.unscaledTime - _caravanEnteredAt < CaravanSearchDelays[_caravanSearches] || !RoomIndex.IsReady<PlayMakerFSM>()) {
                 return;
             }
 
@@ -599,8 +602,10 @@ internal sealed class TravelInvite {
     }
 
     /// <summary>La despedida de la caravana encendida en la sala (si la caravana no está aquí, no hay ninguna).</summary>
+    private static readonly List<PlayMakerFSM> CaravanFound = new();
+
     private static PlayMakerFSM FindCaravan() {
-        foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var fsm in RoomIndex.Active(CaravanFound)) {
             if (fsm != null && fsm.FsmName == CaravanFsm && fsm.gameObject.name == CaravanObject && fsm.Fsm?.GetState(CaravanWaitState) != null) {
                 return fsm;
             }

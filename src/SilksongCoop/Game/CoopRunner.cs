@@ -186,11 +186,19 @@ internal sealed class CoopRunner : MonoBehaviour {
 
         var go = new GameObject("SilksongCoop");
         DontDestroyOnLoad(go);
+        RoomIndex.SetPersistent(go);
+        // Los mensajes lentos entran en la medición del mod, con su tipo
+        SilksongCoop.Session.GameSession.SlowHandler = (type, ms) => FrameCost.CountSlow("mensaje " + type, ms);
+        SilksongCoop.Session.GameSession.SlowFrame = FrameCost.NoteNetwork;
+        SilksongCoop.Session.GameSession.SlowCall = FrameCost.CountSlow;
         Instance = go.AddComponent<CoopRunner>();
         Instance.Install(harmony);
     }
 
     private void Install(Harmony harmony) {
+        // Tipos del índice de sala que piden sistemas estáticos (sin constructor que corra al arrancar)
+        RoomIndex.Track<RestBenchHelper>();
+        RoomIndex.Track<NpcDialogueTitle>();
         // Lo que crea Hornet fuera de su cuerpo, para el espejo
         try {
             global::SilksongCoop.Game.Players.Visuals.HeroOwnership.Install(harmony);
@@ -1276,6 +1284,10 @@ internal sealed class CoopRunner : MonoBehaviour {
     private void UpdateParts() {
         // Lo que terminó en segundo plano (mundo para quien entra, personaje del invitado) vuelve aquí
         MainThread.Drain();
+        // Antes que los sistemas: lo publicado cambia aquí, nunca mientras alguno recorre sus listas
+        var probeIndex = FrameCost.Now;
+        RoomIndex.Update();
+        FrameCost.Probe("RoomIndex.Update", probeIndex);
         NoticeVersionRejections();
         try {
             UpdateReconnect();

@@ -451,6 +451,10 @@ internal sealed partial class EnemySync {
     }
 
     public void Attach(GameSession session, PlayerSync players, PartnerVitals vitals) {
+        // El escaneo completo lee los enemigos del índice de sala: que ya estén en el primer recorrido
+        Util.RoomIndex.Track<HealthManager>();
+        Util.RoomIndex.Track<BattleScene>();
+        Util.RoomIndex.Track<PlayMakerFSM>();
         _session = session;
         _players = players;
         _vitals = vitals;
@@ -519,6 +523,7 @@ internal sealed partial class EnemySync {
 
     private void Clear() {
         _alreadyDeadResends.Clear();
+        _waitingSounds.Clear();
         _joinCatchUpAt = -1f;
         _layoutResends.Clear();
         _savedHandovers.Clear();
@@ -555,6 +560,10 @@ internal sealed partial class EnemySync {
         _localEvents.Clear();
         _forwarded.Clear();
         _scanned = false;
+        _fullStage = -1;
+        _roomFsmsBegun = false;
+        _roomFsmSweep?.Stop();
+        _roomFsmVisited.Clear();
     }
 
     /// <summary>Llamar cada frame, después de la red y de dibujar a los compañeros.</summary>
@@ -588,15 +597,19 @@ internal sealed partial class EnemySync {
             _leavingSent = false;
         }
 
+        RetryWaitingSounds(now);
         var scanStart = FrameCost.Now;
         UpdateOrphanGrab(now);
         if (_scanAt >= 0f && now >= _scanAt && ShouldWaitForOwner(now)) {
             // Sin dueño y con compañía: se espera al reparto para no registrar todo como propio
         } else if (_scanAt >= 0f && now >= _scanAt) {
-            // Si otra búsqueda grande de la sala corrió en este frame, esta va en el siguiente
-            if (RoomWork.TryClaim()) {
+            // Con la sala ya en el índice: el escaneo completo se reparte en varios cuadros (ver StepFullScan)
+            if (Util.RoomIndex.IsReady<HealthManager>()) {
                 _scanAt = -1f;
-                Scan(true);
+                BeginFullScan();
+            }
+        } else if (_fullStage >= 0) {
+            if (StepFullScan()) {
                 _nextRescan = now + RescanInterval;
             }
         } else if (_scanned && now >= _nextRescan) {
@@ -702,73 +715,177 @@ internal sealed partial class EnemySync {
                name.Length > _scene.Length + 1 && name[_scene.Length] == '_' && name.StartsWith(_scene, StringComparison.Ordinal));
     }
 
+    /// <summary>Lo que puede tardar el registro de enemigos del escaneo completo en un cuadro.</summary>
+    private const double FullScanBudgetMs = 1.5;
+
+    /// <summary>Paso del escaneo completo en marcha: -1 ninguno, 0 registrando enemigos, 1 a 4 lo demás de la sala.</summary>
+    private int _fullStage = -1;
+
+    /// <summary>Por dónde va el registro en la lista del índice, y de qué recorrido es esa lista.</summary>
+    private int _fullCursor;
+
+    private int _fullGeneration;
+
+    /// <summary>Si ya empezó a mirar las FSM de la sala en el paso 2.</summary>
+    private bool _roomFsmsBegun;
+    private int _fullFound;
+    private int _fullFrames;
+    private double _fullWorstMs;
+
+    /// <summary>Lo más que tardó cada paso en un cuadro (registro, arenas, FSM de la sala, seguidores, directores).</summary>
+    private readonly double[] _fullStageMs = new double[5];
+
     /// <summary>
-    /// Busca los enemigos de la sala. La primera vez, todos (también los inactivos), con la ruta tal como está al cargar;
-    /// después, solo los activos que aún no estaban.
+    /// Empieza el escaneo completo de la sala: todos los enemigos (también los inactivos), con la ruta tal como está al
+    /// cargar. En un solo cuadro eran 21–34 ms; ahora se registran a trozos de <see cref="FullScanBudgetMs"/> y cada paso
+    /// de después (arenas, peleas de jefe, seguidores, directores) va en su cuadro. Hasta el final no cuenta como
+    /// escaneada, como mientras se esperaba al principio: lo que llega para esta sala espera igual.
     /// </summary>
+    private void BeginFullScan() {
+        _fullStage = 0;
+        _roomFsmsBegun = false;
+        _fullCursor = 0;
+        _fullGeneration = Util.RoomIndex.Generation;
+        _fullFound = 0;
+        _fullFrames = 0;
+        _fullWorstMs = 0;
+        Array.Clear(_fullStageMs, 0, _fullStageMs.Length);
+    }
+
+    /// <summary>Un trozo del escaneo completo; true al terminar.</summary>
+    private bool StepFullScan() {
+        // Cada paso, en un cuadro en el que no corra otra búsqueda grande de la sala
+        if (!RoomWork.TryClaim()) {
+            return false;
+        }
+
+        var start = FrameCost.Now;
+        var done = false;
+        var stage = _fullStage;
+        switch (_fullStage) {
+            case 0:
+                if (RegisterSome(start)) {
+                    _fullStage = 1;
+                }
+
+                break;
+            case 1:
+                // Las FSM que corrieron antes de registrar a su enemigo se apuntaron como «de nadie»
+                _fsmOwners.Clear();
+                try {
+                    ScanBattles();
+                } catch (Exception e) {
+                    Log.Error($"Arenas de {_scene}", e);
+                }
+
+                _fullStage = 2;
+                break;
+            case 2:
+                try {
+                    // Las FSM de la sala, también a trozos; al terminar, la vida máxima y qué es jefe
+                    if (!_roomFsmsBegun) {
+                        _roomFsmsBegun = true;
+                        BeginRoomFsms();
+                    }
+
+                    if (!StepRoomFsms()) {
+                        break;
+                    }
+
+                    _roomFsmsBegun = false;
+                    _roomMaxHp = 0;
+                    foreach (var enemy in _enemies.Values) {
+                        _roomMaxHp = Math.Max(_roomMaxHp, enemy.InitialHp);
+                    }
+
+                    foreach (var enemy in _enemies.Values) {
+                        if (enemy.Root != null) {
+                            ClassifyBoss(enemy);
+                            HideNpcTalk(enemy);
+                        }
+                    }
+                } catch (Exception e) {
+                    _roomFsmsBegun = false;
+                    Log.Error($"Peleas de jefe de {_scene}", e);
+                }
+
+                _fullStage = 3;
+                break;
+            case 3:
+                try {
+                    LinkFollowers();
+                } catch (Exception e) {
+                    Log.Error($"Enemigos que maneja otro en {_scene}", e);
+                }
+
+                _fullStage = 4;
+                break;
+            default:
+                try {
+                    ScanDirectors();
+                } catch (Exception e) {
+                    Log.Error($"Directores de jefe de {_scene}", e);
+                }
+
+                _scanned = true;
+                ScheduleLocalLayouts();
+                try {
+                    RequestFightState();
+                } catch (Exception e) {
+                    Log.Error($"Preguntar cómo va la pelea de {_scene}", e);
+                }
+
+                _fullStage = -1;
+                done = true;
+                break;
+        }
+
+        _fullFrames++;
+        var ms = (FrameCost.Now - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        _fullWorstMs = Math.Max(_fullWorstMs, ms);
+        _fullStageMs[Math.Min(stage, _fullStageMs.Length - 1)] = Math.Max(_fullStageMs[Math.Min(stage, _fullStageMs.Length - 1)], ms);
+        if (done) {
+            Log.Info($"Enemigos de {_scene}: {_fullFound}; los mueve {Describe(OwnerOfScene())} (escaneo en {_fullFrames} cuadros, " +
+                     $"máx. {_fullWorstMs:0.0} ms: registro {_fullStageMs[0]:0.0}, arenas {_fullStageMs[1]:0.0}, FSM {_fullStageMs[2]:0.0}, " +
+                     $"seguidores {_fullStageMs[3]:0.0}, directores {_fullStageMs[4]:0.0})");
+        }
+
+        return done;
+    }
+
+    /// <summary>
+    /// Registra enemigos de la lista del índice hasta gastar el presupuesto del cuadro; true cuando no queda ninguno. El
+    /// orden es el de la sala (escena a escena, raíz a raíz, como GetComponentsInChildren), el mismo en todos los PC: dos
+    /// con la misma ruta reciben la misma identidad en cada uno.
+    /// </summary>
+    private bool RegisterSome(long start) {
+        var all = Util.RoomIndex.All<HealthManager>();
+        if (Util.RoomIndex.Generation != _fullGeneration) {
+            // Terminó otro recorrido a mitad: se sigue en la lista nueva desde el principio (los ya registrados se saltan)
+            _fullGeneration = Util.RoomIndex.Generation;
+            _fullCursor = 0;
+        }
+
+        var limit = start + (long) (FullScanBudgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+        while (_fullCursor < all.Count) {
+            var health = all[_fullCursor++];
+            if (health == null || !InRoom(health.gameObject.scene)) {
+                continue;
+            }
+
+            _fullFound += Register(health) ? 1 : 0;
+            if (FrameCost.Now > limit) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Busca los enemigos activos de la sala que aún no estaban (el escaneo completo es <see cref="BeginFullScan"/>).</summary>
     private void Scan(bool full) {
         var found = 0;
-        if (full) {
-            for (var i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++) {
-                var unityScene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
-                if (!unityScene.isLoaded || !InRoom(unityScene)) {
-                    continue;
-                }
-
-                foreach (var root in unityScene.GetRootGameObjects()) {
-                    foreach (var health in root.GetComponentsInChildren<HealthManager>(true)) {
-                        found += Register(health) ? 1 : 0;
-                    }
-                }
-            }
-
-            _scanned = true;
-            ScheduleLocalLayouts();
-            // Las FSM que corrieron antes de registrar a su enemigo se apuntaron como «de nadie»
-            _fsmOwners.Clear();
-            try {
-                ScanBattles();
-            } catch (Exception e) {
-                Log.Error($"Arenas de {_scene}", e);
-            }
-
-            try {
-                ScanRoomFsms();
-                _roomMaxHp = 0;
-                foreach (var enemy in _enemies.Values) {
-                    _roomMaxHp = Math.Max(_roomMaxHp, enemy.InitialHp);
-                }
-
-                foreach (var enemy in _enemies.Values) {
-                    if (enemy.Root != null) {
-                        ClassifyBoss(enemy);
-                        HideNpcTalk(enemy);
-                    }
-                }
-            } catch (Exception e) {
-                Log.Error($"Peleas de jefe de {_scene}", e);
-            }
-
-            try {
-                LinkFollowers();
-            } catch (Exception e) {
-                Log.Error($"Enemigos que maneja otro en {_scene}", e);
-            }
-
-            try {
-                ScanDirectors();
-            } catch (Exception e) {
-                Log.Error($"Directores de jefe de {_scene}", e);
-            }
-
-            try {
-                RequestFightState();
-            } catch (Exception e) {
-                Log.Error($"Preguntar cómo va la pelea de {_scene}", e);
-            }
-
-            Log.Info($"Enemigos de {_scene}: {found}; los mueve {Describe(OwnerOfScene())}");
-        } else {
+        {
             var registerStart = FrameCost.Now;
             foreach (var health in HealthManager.EnumerateActiveEnemies()) {
                 // Una invocación recién creada la apunta su envío, con la identidad que llevará a los otros PC

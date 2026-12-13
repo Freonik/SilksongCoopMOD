@@ -6,6 +6,7 @@ using SilksongCoop.Net;
 using SilksongCoop.Session;
 using SilksongCoop.Util;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
 namespace SilksongCoop.Game.World;
@@ -45,6 +46,36 @@ internal sealed class AmbientParticlesSync {
     /// <summary>Búsquedas de sistemas por sembrar: las primeras pronto y luego cada vez menos (ver <see cref="ScanSchedule"/>).</summary>
     private readonly ScanSchedule _scans = new(0.6f);
 
+    /// <summary>
+    /// Revisión de los sistemas de la sala, a trozos (de golpe eran 5–12 ms: el nombre de la escena y tres subidas por los
+    /// padres por cada uno). De paso siembra los que esperan y deja la lista de los de ambiente para volver a empezar.
+    /// </summary>
+    private RoomSweep<ParticleSystem> _sweep;
+
+    private readonly HashSet<ParticleSystem> _swept = new();
+    private readonly List<ParticleSystem> _sweptLoopers = new();
+    private int _sweptSeedable;
+
+    /// <summary>Los de ambiente en bucle de la última revisión completa (null: demasiados); se usa al volver a empezar.</summary>
+    private List<ParticleSystem> _loopers;
+
+    private bool _loopersReady;
+
+    /// <summary>Un «volver a empezar» pedido antes de tener la lista: sale al acabar la revisión.</summary>
+    private string _restartWanted;
+
+    /// <summary>
+    /// Cuándo se pidió el «volver a empezar» en curso: lo que tarde en llegar a cada sistema (esperar la lista, el reparto
+    /// en cuadros) se simula de más con pasos fijos, para que quede donde estaría si hubiera empezado al pedirlo.
+    /// </summary>
+    private float _restartAskedAt;
+
+    /// <summary>Lo más que se recupera así (más, y la diferencia ya no se nota en el polvo de ambiente).</summary>
+    private const float MaxCatchUp = 2f;
+
+    private Scene _sceneChecked;
+    private bool _sceneMatches;
+
     /// <summary>Cuándo mirar otra vez si entró alguien (barato: no recorre la sala).</summary>
     private float _nextPartnerCheck;
     private int _partnersSeen = -1;
@@ -52,8 +83,27 @@ internal sealed class AmbientParticlesSync {
     private int _restarts;
     private int _received;
 
+    /// <summary>
+    /// Sistemas que esperan volver a empezar: van a trozos de <see cref="RestartBudgetMs"/> por cuadro (simular hasta 300
+    /// de golpe eran 5–11 ms). Cada uno sale igual que antes (misma semilla y pasos fijos), unos cuadros después. Uno grande
+    /// también se reparte: sus pasos de simulación siguen en el cuadro siguiente (parado entre medias, no avanza solo).
+    /// </summary>
+    private readonly List<ParticleSystem> _restartQueue = new();
+
+    private int _restartIndex;
+
+    /// <summary>El sistema que se está llenando ahora y los pasos que le faltan.</summary>
+    private ParticleSystem _current;
+
+    private bool _hasCurrent;
+    private int _stepsLeft;
+    private int _restarted;
+    private string _restartWhy;
+    private const double RestartBudgetMs = 1.5;
+
     static AmbientParticlesSync() {
         MessageRoutes.Register(Message, Route.SameScene, reliable: true);
+        RoomIndex.Track<ParticleSystem>();
     }
 
     public void Attach(GameSession session) {
@@ -79,7 +129,18 @@ internal sealed class AmbientParticlesSync {
 
         if (scene != _scene) {
             _scene = scene;
+            _restartQueue.Clear();
+            _restartIndex = 0;
+            _hasCurrent = false;
+            _current = null;
             _seeded.Clear();
+            _sweep?.Stop();
+            _swept.Clear();
+            _sweptLoopers.Clear();
+            _loopers = null;
+            _loopersReady = false;
+            _restartWanted = null;
+            _sceneChecked = default;
             _partnersSeen = -1;
             _scans.Restart();
             _nextPartnerCheck = Time.unscaledTime + 0.5f;
@@ -91,8 +152,16 @@ internal sealed class AmbientParticlesSync {
         }
 
         try {
+            if (_restartIndex < _restartQueue.Count || _hasCurrent) {
+                ContinueRestart();
+            }
+
             if (_scans.Due()) {
-                SeedWaiting();
+                BeginSweep();
+            }
+
+            if (_sweep is { Running: true } && RoomWork.TryClaim() && _sweep.Step()) {
+                FinishSweep();
             }
 
             if (Time.unscaledTime < _nextPartnerCheck) {
@@ -124,7 +193,7 @@ internal sealed class AmbientParticlesSync {
 
         _received++;
         try {
-            SeedWaiting();
+            // Los que esperan apagados ya llevan su semilla de la revisión de la sala
             Restart($"aviso del jugador {from.Id}");
         } catch (Exception e) {
             Log.Warn($"Partículas de ambiente: no se pudieron volver a empezar ({e.GetType().Name}: {e.Message})");
@@ -147,99 +216,173 @@ internal sealed class AmbientParticlesSync {
         return count;
     }
 
-    /// <summary>
-    /// Los sistemas de la sala, los de arriba (los hijos van con su padre), también los apagados: los de ambiente en bucle
-    /// o, con <paramref name="seedOnly"/>, todos los que pueden llevar semilla fija.
-    /// </summary>
-    private List<ParticleSystem> Ambient(bool seedOnly = false) {
-        var list = new List<ParticleSystem>();
-        foreach (var system in Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-            // Los que ya llevan su semilla no se vuelven a mirar al buscar los que esperan
-            if (system == null || seedOnly && _seeded.Contains(system) || !IsAmbient(system, seedOnly)) {
-                continue;
-            }
-
-            list.Add(system);
-            if (list.Count > (seedOnly ? MaxSystems * 4 : MaxSystems)) {
-                return null;
-            }
-        }
-
-        return list;
+    private void BeginSweep() {
+        _sweep ??= new RoomSweep<ParticleSystem>(Visit);
+        _swept.Clear();
+        _sweptLoopers.Clear();
+        _sweptSeedable = 0;
+        _sweep.Begin();
     }
 
-    private bool IsAmbient(ParticleSystem system, bool seedOnly) {
+    /// <summary>
+    /// Un sistema de la sala: si es de los de arriba (los hijos van con su padre) y no es de Hornet, de una marioneta ni de
+    /// un enemigo en marcha. Los que esperan apagados reciben ya su semilla fija; los de ambiente en bucle van a la lista.
+    /// </summary>
+    private void Visit(ParticleSystem system) {
+        if (system == null || !_swept.Add(system)) {
+            return;
+        }
+
         var go = system.gameObject;
-        if (!go.scene.IsValid() || !go.scene.name.StartsWith(_scene, StringComparison.Ordinal) || !seedOnly && !system.main.loop) {
-            return false;
+        var scene = go.scene;
+        if (scene != _sceneChecked) {
+            _sceneChecked = scene;
+            _sceneMatches = scene.IsValid() && scene.name.StartsWith(_scene, StringComparison.Ordinal);
+        }
+
+        if (!_sceneMatches) {
+            return;
         }
 
         // Los de Hornet o de una marioneta del mod son de cada uno; los de un enemigo solo llevan semilla (van con él)
         var transform = system.transform;
         if (HeroOwnership.IsOwned(transform) || transform.root.name.StartsWith("SilksongCoop", StringComparison.Ordinal) ||
-            system.GetComponentInParent<HeroController>(true) != null ||
-            !seedOnly && system.GetComponentInParent<HealthManager>(true) != null) {
-            return false;
+            system.GetComponentInParent<HeroController>(true) != null) {
+            return;
         }
 
         // Un hijo de otro sistema va con él
         var parent = transform.parent;
-        return parent == null || parent.GetComponentInParent<ParticleSystem>(true) == null;
-    }
-
-    /// <summary>Semilla fija para los que aún no empezaron: cuando empiecen, saldrán igual en todos los PC.</summary>
-    private void SeedWaiting() {
-        var systems = Ambient(true);
-        if (systems == null) {
+        if (parent != null && parent.GetComponentInParent<ParticleSystem>(true) != null) {
             return;
         }
 
-        foreach (var system in systems) {
-            if (_seeded.Contains(system)) {
-                continue;
-            }
+        // Semilla fija para los que aún no empezaron: cuando empiecen, saldrán igual en todos los PC
+        if (!_seeded.Contains(system) && ++_sweptSeedable <= MaxSystems * 4 && AllStopped(system)) {
+            Seed(system);
+            _seeded.Add(system);
+        }
 
-            if (AllStopped(system)) {
-                Seed(system);
-                _seeded.Add(system);
-            }
+        if (system.main.loop && system.GetComponentInParent<HealthManager>(true) == null) {
+            _sweptLoopers.Add(system);
+        }
+    }
+
+    private void FinishSweep() {
+        _swept.Clear();
+        _loopers = _sweptLoopers.Count > MaxSystems ? null : new List<ParticleSystem>(_sweptLoopers);
+        _loopersReady = true;
+        if (_restartWanted != null) {
+            var why = _restartWanted;
+            var asked = _restartAskedAt;
+            _restartWanted = null;
+            Restart(why);
+            _restartAskedAt = asked;
         }
     }
 
     /// <summary>Todos a la vez, ya llenos: los que están en marcha vuelven a empezar con su semilla.</summary>
     private void Restart(string why) {
-        var systems = Ambient();
+        if (_restartWanted == null) {
+            _restartAskedAt = Time.unscaledTime;
+        }
+
+        if (!_loopersReady) {
+            // Aún sin la lista de esta sala: en cuanto acabe la revisión
+            _restartWanted = why;
+            if (_sweep is not { Running: true }) {
+                BeginSweep();
+            }
+
+            return;
+        }
+
+        var systems = _loopers;
         if (systems == null) {
             Log.Info($"Partículas de ambiente de {_scene}: demasiados sistemas, se dejan como están");
             return;
         }
 
-        var restarted = 0;
-        foreach (var system in systems) {
-            if (!system.gameObject.activeInHierarchy) {
+        // Uno a medio llenar se suelta tal cual: si sigue en marcha, vuelve a empezar con los demás
+        if (_hasCurrent && _current != null) {
+            _current.Play(true);
+        }
+
+        _hasCurrent = false;
+        _current = null;
+        _restartQueue.Clear();
+        _restartQueue.AddRange(systems);
+        _restartIndex = 0;
+        _restarted = 0;
+        _restartWhy = why;
+        ContinueRestart();
+    }
+
+    private void ContinueRestart() {
+        var limit = System.Diagnostics.Stopwatch.GetTimestamp() +
+                    (long) (RestartBudgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+        while (System.Diagnostics.Stopwatch.GetTimestamp() < limit) {
+            if (!_hasCurrent) {
+                if (_restartIndex >= _restartQueue.Count) {
+                    break;
+                }
+
+                var system = _restartQueue[_restartIndex++];
+                if (system != null && system.gameObject.activeInHierarchy) {
+                    BeginOne(system);
+                }
+
                 continue;
             }
 
-            system.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            Seed(system);
-            _seeded.Add(system);
-            var prewarm = Mathf.Min(MaxPrewarm, Lifetime(system));
-            if (prewarm > 0f) {
-                // Paso fijo: el mismo resultado en todos los PC
-                var steps = Mathf.CeilToInt(prewarm / PrewarmStep);
-                system.Simulate(0f, true, true, false);
-                for (var i = 0; i < steps; i++) {
-                    system.Simulate(PrewarmStep, true, false, false);
-                }
+            if (_current == null) {
+                // Destruido a medio llenar
+                _hasCurrent = false;
+                continue;
             }
 
-            system.Play(true);
-            restarted++;
+            // Paso fijo: el mismo resultado en todos los PC, aunque se reparta en varios cuadros
+            while (_stepsLeft > 0 && System.Diagnostics.Stopwatch.GetTimestamp() < limit) {
+                _current.Simulate(PrewarmStep, true, false, false);
+                _stepsLeft--;
+            }
+
+            if (_stepsLeft > 0) {
+                break;
+            }
+
+            _current.Play(true);
+            _restarted++;
+            _hasCurrent = false;
+            _current = null;
         }
 
+        if (_hasCurrent || _restartIndex < _restartQueue.Count) {
+            return;
+        }
+
+        _restartQueue.Clear();
+        _restartIndex = 0;
         _restarts++;
-        Log.Info($"Partículas de ambiente de {_scene}: {restarted} sistemas vuelven a empezar a la vez ({why}; " +
+        Log.Info($"Partículas de ambiente de {_scene}: {_restarted} sistemas vuelven a empezar ({_restartWhy}; " +
                  $"veces {_restarts}, avisos recibidos {_received})");
+    }
+
+    /// <summary>Vacía un sistema y lo siembra; sus pasos de simulación los da <see cref="ContinueRestart"/>.</summary>
+    private void BeginOne(ParticleSystem system) {
+        system.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        Seed(system);
+        _seeded.Add(system);
+        var prewarm = Mathf.Min(MaxPrewarm, Lifetime(system));
+        _stepsLeft = 0;
+        if (prewarm > 0f) {
+            var late = Mathf.Clamp(Time.unscaledTime - _restartAskedAt, 0f, MaxCatchUp);
+            _stepsLeft = Mathf.CeilToInt(prewarm / PrewarmStep) + Mathf.RoundToInt(late / PrewarmStep);
+            system.Simulate(0f, true, true, false);
+        }
+
+        _current = system;
+        _hasCurrent = true;
     }
 
     private static float Lifetime(ParticleSystem system) {

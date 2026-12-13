@@ -108,13 +108,20 @@ internal sealed class RemoteSounds {
                 break;
             }
 
-            consumed = i + 1;
             var late = renderTick - pending.Tick > LateTicks;
+            var done = true;
             try {
-                Play(pending.Event, late, avatarPosition, listener, localHero);
+                done = Play(pending.Event, late, avatarPosition, listener, localHero);
             } catch (System.Exception e) {
                 Log.Warn($"Sonido de {_owner}: {e.Message}");
             }
+
+            if (!done) {
+                // Su clip o su fuente se están buscando (a trozos): espera, y los siguientes detrás, para no desordenarlos
+                break;
+            }
+
+            consumed = i + 1;
         }
 
         if (consumed > 0) {
@@ -124,7 +131,8 @@ internal sealed class RemoteSounds {
         Follow(avatarPosition, listener);
     }
 
-    private void Play(in SoundEvent e, bool late, Vector3 avatar, Vector3 listener, Transform localHero) {
+    /// <summary>Reproduce el sonido; false si hay que esperar a que acabe de buscarse su clip o su fuente.</summary>
+    private bool Play(in SoundEvent e, bool late, Vector3 avatar, Vector3 listener, Transform localHero) {
         switch (e.Kind) {
             case SoundEventKind.Stop:
                 if (_playing.TryGetValue(e.Id, out var stopped)) {
@@ -132,33 +140,39 @@ internal sealed class RemoteSounds {
                     _playing.Remove(e.Id);
                 }
 
-                return;
+                return true;
             case SoundEventKind.Change:
                 if (_playing.TryGetValue(e.Id, out var changed) && changed.Source != null) {
                     changed.Volume = e.Volume;
                     changed.Source.pitch = e.Pitch;
                 }
 
-                return;
+                return true;
         }
 
         if (late) {
-            return;
+            return true;
         }
 
-        var clip = ClipOf(e.Clip);
+        var clip = FindClip(e.Clip, _owner, out var waitClip);
         if (clip == null) {
-            return;
+            return !waitClip;
         }
 
-        var template = TemplateOf(e, localHero);
+        var template = TemplateOf(e, localHero, out var waitTemplate);
+        if (waitTemplate) {
+            return false;
+        }
+
         var fromHero = e.SourceKind == SoundSourceKind.HeroPath;
         var position = avatar + new Vector3(e.OffsetX, e.OffsetY, 0f);
         if (e.Kind == SoundEventKind.Shot) {
             var index = _nextShot;
             _nextShot = (_nextShot + 1) % ShotSources;
+            var step = FrameCost.Now;
             var source = _shots[index] ??= NewSource("suelto");
             Configure(source, template);
+            step = FrameCost.Step("Sounds.Prepare", step);
             source.transform.position = position;
             source.pitch = e.Pitch;
             source.volume = 1f;
@@ -169,9 +183,11 @@ internal sealed class RemoteSounds {
                 SoundCapture.Suppressed = false;
             }
 
+            FrameCost.Probe("Sounds.PlayShot", step);
+
             Heard++;
             Remember(clip, source);
-            return;
+            return true;
         }
 
         // Empieza: una fuente propia para poder pararla o cambiarla
@@ -179,6 +195,7 @@ internal sealed class RemoteSounds {
             Release(previous);
         }
 
+        var startStep = FrameCost.Now;
         var playing = new Playing {
             Source = _free.Count > 0 ? _free.Pop() : NewSource("fuente"),
             FromHero = fromHero,
@@ -195,10 +212,13 @@ internal sealed class RemoteSounds {
         s.pitch = e.Pitch;
         s.volume = e.Volume * Falloff(position, listener, s);
         s.time = Mathf.Clamp(e.Time, 0f, Mathf.Max(0f, clip.length - 0.01f));
+        startStep = FrameCost.Step("Sounds.Prepare", startStep);
         s.Play();
+        FrameCost.Probe("Sounds.Play", startStep);
         _playing[e.Id] = playing;
         Heard++;
         Remember(clip, s);
+        return true;
     }
 
     /// <summary>Las fuentes que suenan siguen a la marioneta y bajan con la distancia; las que acabaron se liberan.</summary>
@@ -325,8 +345,6 @@ internal sealed class RemoteSounds {
     // Lo que hay cargado en este PC
     // =====================================================================================================
 
-    private AudioClip ClipOf(uint hash) => FindClip(hash, _owner);
-
     /// <summary>
     /// Clips y fuentes que no aparecieron ni recorriendo todo lo cargado: no se buscan otra vez hasta cargar otra sala.
     /// Antes se recorría todo cada 3 s mientras faltara uno (tirones de 10–100 ms).
@@ -345,29 +363,120 @@ internal sealed class RemoteSounds {
         UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, _) => {
             MissedClips.Clear();
             MissedTemplates.Clear();
+            // Con la sala nueva cargada (la pantalla aún a negro), se vuelve a recorrer lo cargado a trozos
+            _scanSoon = true;
         };
     }
 
+    // Recorrer todos los clips y fuentes cargados de golpe (con sus nombres) costaba ~6 ms en el cuadro en que faltaba uno.
+    // Ahora se recorren a trozos (ScanBudgetMs por cuadro, desde Tick) y lo que espera un clip aún no encontrado espera
+    private const double ScanBudgetMs = 1.0;
+
+    private static AudioClip[] _clipScan;
+    private static int _clipScanAt;
+    private static AudioSource[] _sourceScan;
+    private static int _sourceScanAt;
+    private static readonly Dictionary<uint, AudioClip> ClipsNext = new();
+    private static readonly Dictionary<uint, AudioSource> TemplatesNext = new();
+    private static bool _scanSoon;
+
+    /// <summary>Una vez por cuadro, con la partida en marcha: avanza los recorridos de clips y fuentes.</summary>
+    public static void Tick() {
+        EnsureMissesHooked();
+        if (_scanSoon) {
+            _scanSoon = false;
+            StartClipScan();
+            StartSourceScan();
+            SilksongCoop.Game.Features.ReviveAudio.WarmClips();
+        }
+
+        if (_clipScan == null && _sourceScan == null) {
+            return;
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (_clipScan != null && watch.Elapsed.TotalMilliseconds < ScanBudgetMs) {
+            if (_clipScanAt >= _clipScan.Length) {
+                Clips.Clear();
+                foreach (var pair in ClipsNext) {
+                    Clips[pair.Key] = pair.Value;
+                }
+
+                ClipsNext.Clear();
+                _clipScan = null;
+                _clipsBuilt = Time.unscaledTime;
+                break;
+            }
+
+            var loaded = _clipScan[_clipScanAt++];
+            if (loaded != null) {
+                ClipsNext[VisualHash.Of(loaded.name)] = loaded;
+            }
+        }
+
+        while (_sourceScan != null && watch.Elapsed.TotalMilliseconds < ScanBudgetMs) {
+            if (_sourceScanAt >= _sourceScan.Length) {
+                Templates.Clear();
+                foreach (var pair in TemplatesNext) {
+                    Templates[pair.Key] = pair.Value;
+                }
+
+                TemplatesNext.Clear();
+                _sourceScan = null;
+                _templatesBuilt = Time.unscaledTime;
+                break;
+            }
+
+            var source = _sourceScan[_sourceScanAt++];
+            if (source != null) {
+                TemplatesNext[VisualHash.Of(HeroOwnership.StripClone(source.name))] = source;
+            }
+        }
+    }
+
+    private static void StartClipScan() {
+        if (_clipScan == null) {
+            _clipScan = Resources.FindObjectsOfTypeAll<AudioClip>();
+            _clipScanAt = 0;
+            ClipsNext.Clear();
+        }
+    }
+
+    private static void StartSourceScan() {
+        if (_sourceScan == null) {
+            _sourceScan = Resources.FindObjectsOfTypeAll<AudioSource>();
+            _sourceScanAt = 0;
+            TemplatesNext.Clear();
+        }
+    }
+
     /// <summary>El clip cargado en este PC con esa huella de nombre (también para los sonidos de los enemigos).</summary>
-    public static AudioClip FindClip(uint hash, string who) {
+    public static AudioClip FindClip(uint hash, string who) => FindClip(hash, who, out _);
+
+    /// <summary>
+    /// Como <see cref="FindClip(uint, string)"/>; <paramref name="wait"/>: no está todavía, pero se está recorriendo lo
+    /// cargado (volver a preguntar en el próximo cuadro).
+    /// </summary>
+    public static AudioClip FindClip(uint hash, string who, out bool wait) {
+        wait = false;
         if (Clips.TryGetValue(hash, out var clip) && clip != null) {
             return clip;
         }
 
         EnsureMissesHooked();
-        if (!MissedClips.Contains(hash) && Time.unscaledTime - _clipsBuilt >= RebuildInterval) {
-            _clipsBuilt = Time.unscaledTime;
-            Clips.Clear();
-            foreach (var loaded in Resources.FindObjectsOfTypeAll<AudioClip>()) {
-                if (loaded != null) {
-                    Clips[VisualHash.Of(loaded.name)] = loaded;
-                }
+        if (!MissedClips.Contains(hash)) {
+            if (_clipScan != null || _scanSoon) {
+                wait = true;
+                return null;
             }
 
-            if (Clips.TryGetValue(hash, out clip) && clip != null) {
-                return clip;
+            if (Time.unscaledTime - _clipsBuilt >= RebuildInterval) {
+                StartClipScan();
+                wait = true;
+                return null;
             }
 
+            // Recién recorrido todo y no estaba
             MissedClips.Add(hash);
         }
 
@@ -378,7 +487,8 @@ internal sealed class RemoteSounds {
         return null;
     }
 
-    private static AudioSource TemplateOf(in SoundEvent e, Transform localHero) {
+    private static AudioSource TemplateOf(in SoundEvent e, Transform localHero, out bool wait) {
+        wait = false;
         if (e.SourceKind == SoundSourceKind.HeroPath) {
             if (localHero != null && _heroSourcesFor != localHero) {
                 _heroSourcesFor = localHero;
@@ -397,19 +507,19 @@ internal sealed class RemoteSounds {
             }
 
             EnsureMissesHooked();
-            if (!MissedTemplates.Contains(e.Source) && Time.unscaledTime - _templatesBuilt >= RebuildInterval) {
-                _templatesBuilt = Time.unscaledTime;
-                Templates.Clear();
-                foreach (var source in Resources.FindObjectsOfTypeAll<AudioSource>()) {
-                    if (source != null) {
-                        Templates[VisualHash.Of(HeroOwnership.StripClone(source.name))] = source;
-                    }
+            if (!MissedTemplates.Contains(e.Source)) {
+                if (_sourceScan != null || _scanSoon) {
+                    wait = true;
+                    return null;
                 }
 
-                if (Templates.TryGetValue(e.Source, out template) && template != null) {
-                    return template;
+                if (Time.unscaledTime - _templatesBuilt >= RebuildInterval) {
+                    StartSourceScan();
+                    wait = true;
+                    return null;
                 }
 
+                // Recién recorrido todo y no estaba
                 MissedTemplates.Add(e.Source);
             }
         }

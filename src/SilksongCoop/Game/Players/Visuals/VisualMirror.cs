@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using SilksongCoop.Net;
+using SilksongCoop.Util;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -25,6 +26,14 @@ internal sealed class VisualMirror {
 
     /// <summary>Tiempo máximo por frame preparando copias de antemano.</summary>
     private const double PrewarmBudgetMs = 1.0;
+
+    /// <summary>
+    /// Al aparecer el compañero, sus cuadros esperan a que se preparen las copias de las piezas de Hornet (a trozos), como
+    /// mucho esto. Antes, el primer cuadro completo creaba de golpe todas las que faltaban: ~6–7 ms al entrar en la sala.
+    /// </summary>
+    private const float MaxPrewarmWait = 0.5f;
+
+    private float _prewarmWaitSince = -1f;
 
     /// <summary>Raíces guardadas para reutilizar: en total y por prefab.</summary>
     private const int MaxPooledRoots = 64;
@@ -182,7 +191,20 @@ internal sealed class VisualMirror {
         _avatar = avatar;
         _body = avatar.Body;
         _localHero = localHero;
+        var step = FrameCost.Now;
         Prewarm();
+        step = FrameCost.Step("Mirror.Prewarm", step);
+        if (_prewarm.Count > 0) {
+            if (_prewarmWaitSince < 0f) {
+                _prewarmWaitSince = Time.unscaledTime;
+            }
+
+            if (Time.unscaledTime - _prewarmWaitSince < MaxPrewarmWait) {
+                return;
+            }
+        }
+
+        var first = !_hasApplied;
         var consumed = 0;
         for (var i = 0; i < _frames.Count; i++) {
             var frame = _frames[i];
@@ -202,6 +224,7 @@ internal sealed class VisualMirror {
             _hasApplied = true;
         }
 
+        FrameCost.Probe(first ? "Mirror.FirstFrames" : "Mirror.Frames", step);
         for (var i = 0; i < consumed; i++) {
             Recycle(_frames[i]);
         }
@@ -351,8 +374,22 @@ internal sealed class VisualMirror {
         if (_prewarmedFor != _localHero) {
             _prewarmedFor = _localHero;
             _prewarm.Clear();
-            foreach (var renderer in _localHero.GetComponentsInChildren<Renderer>(true)) {
-                if (renderer.transform != _localHero) {
+            // Las piezas de la Hornet local se buscan una vez por Hornet (no en cada aparición del compañero), y en un
+            // cuadro aparte de las copias
+            if (_heroRenderersFor != _localHero) {
+                _heroRenderersFor = _localHero;
+                _heroRenderers = _localHero.GetComponentsInChildren<Renderer>(true);
+                foreach (var renderer in _heroRenderers) {
+                    if (renderer.transform != _localHero) {
+                        _prewarm.Enqueue(renderer);
+                    }
+                }
+
+                return;
+            }
+
+            foreach (var renderer in _heroRenderers) {
+                if (renderer != null && renderer.transform != _localHero) {
                     _prewarm.Enqueue(renderer);
                 }
             }
@@ -369,15 +406,31 @@ internal sealed class VisualMirror {
                 continue;
             }
 
+            var itemStart = watch.Elapsed.TotalMilliseconds;
+
             var text = VisualAssets.PathOf(renderer.transform, _localHero);
             var kind = LocalVisuals.KindOf(renderer);
             if (kind == null || LocalVisuals.SkipsPath(text)) {
                 continue;
             }
 
-            NodeFor(0, new NodeRecord { Path = VisualHash.Of(text), Kind = kind.Value }, _body, null);
+            // La ruta ya está calculada: al mapa de la Hornet local, para que la copia no lo rehaga entero (~5 ms la primera)
+            var hash = VisualHash.Of(text);
+            _heroMap[hash] = renderer.transform;
+            NodeFor(0, new NodeRecord { Path = hash, Kind = kind.Value }, _body, null);
+            var itemMs = watch.Elapsed.TotalMilliseconds - itemStart;
+            if (itemMs >= SlowCopyMs && SlowCopies.Add(text)) {
+                Log.Info($"Espejo: copiar {text} ({kind.Value}) tardó {itemMs:0.0} ms");
+            }
         }
     }
+
+    /// <summary>Una copia que tarda esto o más se anota (una vez por pieza), para saber qué pesa al aparecer el compañero.</summary>
+    private const double SlowCopyMs = 2.0;
+
+    private static readonly HashSet<string> SlowCopies = new();
+    private Transform _heroRenderersFor;
+    private Renderer[] _heroRenderers;
 
     private MirrorNode NodeFor(ushort rootId, in NodeRecord record, Transform parent, MirrorRoot root) {
         var key = ((ulong) rootId << 32) | record.Path;
@@ -947,6 +1000,7 @@ internal sealed class VisualMirror {
         _pooledRoots = 0;
         _prewarm.Clear();
         _prewarmedFor = null;
+        _prewarmWaitSince = -1f;
         _nodes.Clear();
         _roots.Clear();
         foreach (var frame in _frames) {

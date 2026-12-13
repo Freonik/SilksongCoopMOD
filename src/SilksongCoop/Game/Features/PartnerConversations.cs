@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
@@ -71,6 +72,8 @@ internal sealed class PartnerConversations {
 
     static PartnerConversations() {
         MessageRoutes.Register(Message, Route.SameScene, reliable: true);
+        RoomIndex.Track<NpcDialogueTitle>();
+        RoomIndex.Track<NPCControlBase>();
     }
 
     public static void Install(Harmony harmony) {
@@ -327,6 +330,8 @@ internal sealed class PartnerConversations {
     /// y, si ninguno coincide, el primero, igual que el juego. Si no se encuentra, vale el que el juego muestre al abrir la
     /// charla (<see cref="TitleShowPostfix"/>, <see cref="DisplayNpcTitlePostfix"/>).
     /// </summary>
+    private static readonly List<NpcDialogueTitle> TitleFound = new();
+
     private static string SpeakerKey(NPCControlBase npc, DialogueBox.DialogueLine line) {
         if (npc == null) {
             return null;
@@ -340,7 +345,7 @@ internal sealed class PartnerConversations {
         var title = npc.GetComponent<NpcDialogueTitle>() ?? npc.GetComponentInParent<NpcDialogueTitle>() ??
                     npc.GetComponentInChildren<NpcDialogueTitle>(true);
         if (title == null && _npcControlsField != null) {
-            foreach (var candidate in UnityEngine.Object.FindObjectsByType<NpcDialogueTitle>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+            foreach (var candidate in RoomIndex.Active(TitleFound)) {
                 if (_npcControlsField.GetValue(candidate) is NPCControlBase[] controls && Array.IndexOf(controls, npc) >= 0) {
                     title = candidate;
                     break;
@@ -435,13 +440,15 @@ internal sealed class PartnerConversations {
     private const float WakeNpcRange = 8f;
 
     /// <summary>La NPC escondida o dormida junto a quien habla pasa a su espera despierta, sin abrir la charla aquí.</summary>
+    private static readonly List<NPCControlBase> WakeFound = new();
+
     private static void WakeHiddenNpc(SessionPlayer from) {
         try {
             if (from == null || !Coop.TryGetPartnerPosition(from.Id, out var partner)) {
                 return;
             }
 
-            foreach (var npc in UnityEngine.Object.FindObjectsByType<NPCControlBase>(FindObjectsSortMode.None)) {
+            foreach (var npc in RoomIndex.ActiveNow(WakeFound)) {
                 if (npc == null || Vector2.Distance(npc.transform.position, partner) > WakeNpcRange) {
                     continue;
                 }

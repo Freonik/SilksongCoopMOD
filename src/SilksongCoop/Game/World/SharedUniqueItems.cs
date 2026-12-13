@@ -57,6 +57,8 @@ internal sealed class SharedUniqueItems {
         Detach();
         _session = session;
         _progress = progress;
+        RoomIndex.Track(HeartScreenType);
+        RoomIndex.Track<CollectableItemPickup>();
         progress.RemoteChanged += OnRemoteChange;
         progress.Loaded += OnLoaded;
         if (UniqueBoolField == null || AddAmount == null) {
@@ -154,12 +156,17 @@ internal sealed class SharedUniqueItems {
         }
     }
 
+    /// <summary>El script que prepara la pantalla del corazón (solo se conoce por su nombre).</summary>
+    private static readonly Type HeartScreenType = AccessTools.TypeByName("PreInstantiateGameObject");
+
     /// <summary>Abre la pantalla del corazón que la sala tiene preparada. False si en esta sala no hay.</summary>
     private static bool ShowHeartScreen(string fsmEvent) {
-        foreach (var behaviour in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include,
-                     FindObjectsSortMode.None)) {
-            if (behaviour == null || behaviour.GetType().Name != "PreInstantiateGameObject" ||
-                behaviour.gameObject.name != HeartScreenObject) {
+        if (HeartScreenType == null) {
+            return false;
+        }
+
+        foreach (var behaviour in RoomIndex.AllNow(HeartScreenType)) {
+            if (behaviour == null || behaviour.gameObject.name != HeartScreenObject) {
                 continue;
             }
 
@@ -177,14 +184,15 @@ internal sealed class SharedUniqueItems {
     }
 
     /// <summary>Apaga en las salas cargadas el objeto del suelo de ese objeto. True si había alguno (misma sala).</summary>
+    private static readonly List<CollectableItemPickup> PickupFound = new();
+
     private bool HidePickups(CollectableItemBasic item) {
         if (PickupItemField == null) {
             return false;
         }
 
         var found = false;
-        foreach (var pickup in UnityEngine.Object.FindObjectsByType<CollectableItemPickup>(FindObjectsInactive.Exclude,
-                     FindObjectsSortMode.None)) {
+        foreach (var pickup in RoomIndex.ActiveNow(PickupFound)) {
             if (pickup == null || !ReferenceEquals(PickupItemField.GetValue(pickup), item)) {
                 continue;
             }

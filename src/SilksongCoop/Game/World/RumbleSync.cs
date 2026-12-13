@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
 using HarmonyLib;
@@ -54,6 +55,7 @@ internal sealed class RumbleSync {
         _doNewRumble = type != null ? AccessTools.Method(type, "DoNewRumble", Type.EmptyTypes) : null;
         _isInScene = type != null ? AccessTools.Field(type, "isInScene") : null;
         _group = type != null ? AccessTools.Field(type, "sceneRumbleGroup") : null;
+        RoomIndex.Track(type);
         if (_doNewRumble == null || _doNewRumble.ReturnType != typeof(float)) {
             Log.Warn("Temblores: no se encontró WorldRumbleManager.DoNewRumble; cada PC temblará por su cuenta");
             _doNewRumble = null;
@@ -225,6 +227,8 @@ internal sealed class RumbleSync {
         }
     }
 
+    private static readonly List<Component> FindFound = new();
+
     private static Behaviour Find(string path) {
         var type = _doNewRumble.DeclaringType;
         if (path == GlobalPath) {
@@ -239,7 +243,7 @@ internal sealed class RumbleSync {
             return null;
         }
 
-        foreach (var obj in Object.FindObjectsByType(type, FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var obj in RoomIndex.ActiveNow(type, FindFound)) {
             if (obj is Behaviour b && b != null && PathOf(b) == path) {
                 return b;
             }

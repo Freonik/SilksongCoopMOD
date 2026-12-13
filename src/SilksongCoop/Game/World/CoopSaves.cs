@@ -228,30 +228,17 @@ internal static class CoopSaves {
         var world = ActiveWorld;
         var watch = System.Diagnostics.Stopwatch.StartNew();
         try {
-            gm.SaveLevelState();
-            var playerData = gm.playerData;
-            PreparePlayerData(gm, playerData);
             if (!IsHostWorld) {
                 // Mundo de otro: el personaje va al host, aquí no se escribe nada
-                GuestSaving?.Invoke(playerData);
-                if (GuestCharacterSender?.Invoke(playerData) == true) {
-                    Log.Info($"Guardado del invitado: {watch.ElapsedMilliseconds} ms en el juego");
-                } else {
-                    // Sin sesión o sin conexión con el host: el personaje no salió. Se avisa y se reenvía al reconectar
-                    Log.Warn("Guardado del invitado: el personaje no se pudo enviar al host (sin conexión)");
-                    if (GuestCharacterSender == null) {
-                        // Sin sesión (ya no hay quien envíe): la copia local la guarda esta rama
-                        GuestPending.Store(CharacterData.Extract(playerData));
-                    }
-
-                    Notice.Show(Lang.T("No se pudo mandar tu personaje al anfitrión; se mandará la próxima vez que entres en su mundo",
-                        "Your character could not be sent to the host; it will be sent the next time you enter their world"), 6f);
-                    GuestSendPending = true;
-                }
-
+                PrepareGuestSave(gm);
+                FinishGuestSave(gm, watch);
                 Complete(callback, true);
                 return;
             }
+
+            gm.SaveLevelState();
+            var playerData = gm.playerData;
+            PreparePlayerData(gm, playerData);
 
             WorldStore.Save(world, new SaveGameData(playerData, gm.sceneData));
             Log.Info($"Mundo coop guardado: {world.Name} ({watch.ElapsedMilliseconds} ms en el juego; el disco, en segundo plano)");
@@ -266,6 +253,39 @@ internal static class CoopSaves {
                 Complete(callback, false);
             }
         }
+    }
+
+    /// <summary>
+    /// Primera mitad del guardado del invitado: el estado de la sala y la partida preparada como antes de guardar. El
+    /// guardado automático la hace un cuadro antes que <see cref="FinishGuestSave"/> (las dos juntas eran ~5 ms).
+    /// </summary>
+    public static void PrepareGuestSave(GameManager gm) {
+        LastSaveFrame = Time.frameCount;
+        gm.SaveLevelState();
+        PreparePlayerData(gm, gm.playerData);
+        GuestSaving?.Invoke(gm.playerData);
+    }
+
+    /// <summary>Segunda mitad: leer el personaje y mandarlo al host (o dejar la copia local si no hay con quién).</summary>
+    public static void FinishGuestSave(GameManager gm, System.Diagnostics.Stopwatch watch = null) {
+        LastSaveFrame = Time.frameCount;
+        watch ??= System.Diagnostics.Stopwatch.StartNew();
+        var playerData = gm.playerData;
+        if (GuestCharacterSender?.Invoke(playerData) == true) {
+            Log.Info($"Guardado del invitado: {watch.ElapsedMilliseconds} ms en el juego");
+            return;
+        }
+
+        // Sin sesión o sin conexión con el host: el personaje no salió. Se avisa y se reenvía al reconectar
+        Log.Warn("Guardado del invitado: el personaje no se pudo enviar al host (sin conexión)");
+        if (GuestCharacterSender == null) {
+            // Sin sesión (ya no hay quien envíe): la copia local la guarda esta rama
+            GuestPending.Store(CharacterData.Extract(playerData));
+        }
+
+        Notice.Show(Lang.T("No se pudo mandar tu personaje al anfitrión; se mandará la próxima vez que entres en su mundo",
+            "Your character could not be sent to the host; it will be sent the next time you enter their world"), 6f);
+        GuestSendPending = true;
     }
 
     /// <summary>
@@ -366,6 +386,8 @@ internal static class CoopSaves {
         _enteredGame = false;
         _worldStartedAt = Time.unscaledTime;
         Log.Info($"Cargando el mundo coop {world.Name}");
+        // Con la pantalla a negro: lo que el anfitrión copia cuando entra alguien con un personaje nuevo
+        CharacterData.WarmNew();
         // La partida se pasa directa: el juego no lee ninguna ranura
         gm.LoadGameFromUI(CoopSlot, data);
         return true;

@@ -321,9 +321,18 @@ public abstract class NetPeer : IDisposable {
     }
 
     /// <summary>Drena en el hilo principal todos los eventos encolados por el hilo de red.</summary>
+    /// <summary>Lo que esperó el último reparto de eventos por el candado del hilo de red (ticks de Stopwatch, para medir).</summary>
+    public long LastDrainWaitTicks { get; private set; }
+
+    /// <summary>Eventos que repartió la última vuelta (para medir).</summary>
+    public int LastDrainCount { get; private set; }
+
     private void DrainEvents() {
         Queue<NetEvent> batch;
+        var waitStart = System.Diagnostics.Stopwatch.GetTimestamp();
         lock (_inboundLock) {
+            LastDrainWaitTicks = System.Diagnostics.Stopwatch.GetTimestamp() - waitStart;
+            LastDrainCount = _inbound.Count;
             if (_inbound.Count == 0) {
                 return;
             }

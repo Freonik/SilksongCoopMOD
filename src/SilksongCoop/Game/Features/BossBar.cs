@@ -54,6 +54,9 @@ internal sealed class BossBar {
         /// <summary>Su nombre es el del objeto, no el del diario (otra parte del jefe, como la cola del ciempiés).</summary>
         public bool Unnamed;
 
+        /// <summary>Alguna de sus FSM aún no había arrancado al buscar su nombre: se vuelve a mirar (ver <see cref="BossName"/>).</summary>
+        public bool NameRetry;
+
         /// <summary>Ya se movió o recibió daño: está peleando (ver <see cref="Engaged"/>).</summary>
         public bool Engaged;
 
@@ -79,6 +82,39 @@ internal sealed class BossBar {
     private bool _visible;
     private float _nextRefresh;
 
+    static BossBar() {
+        RoomIndex.Track<Transform>();
+        RoomIndex.Track<TMPro.TMP_Text>();
+    }
+
+    /// <summary>
+    /// Si el título no está en los textos de la sala, se busca «Title Text» entre todas sus piezas a trozos: leer el nombre
+    /// de las ~23 000 de golpe eran 40–50 ms en un cuadro. Mientras tanto la barra sale sin nombre.
+    /// </summary>
+    private static readonly RoomSweep<Transform> TitleSweep = new(VisitTitleCandidate);
+
+    private static Transform _titleFound;
+
+    /// <summary>La clave del título en las acciones de las FSM de la sala, también a trozos (de golpe eran 30 ms).</summary>
+    private static readonly RoomSweep<PlayMakerFSM> TitleKeySweep = new(VisitTitleKey);
+
+    private static string _titleKeyFound;
+
+    private static void VisitTitleKey(PlayMakerFSM fsm) {
+        var key = EnemySync.BossTitleOf(fsm);
+        if (key != null) {
+            _titleKeyFound = key;
+            TitleKeySweep.Stop();
+        }
+    }
+
+    private static void VisitTitleCandidate(Transform t) {
+        if (t.name == "Title Text" && t.gameObject.scene.IsValid() && UnderBossTitle(t)) {
+            _titleFound = t;
+            TitleSweep.Stop();
+        }
+    }
+
     public void Detach() {
         _tracked.Clear();
         _nextRefresh = 0f;
@@ -87,8 +123,10 @@ internal sealed class BossBar {
 
     /// <summary>Mira qué jefes hay y apunta los nuevos; los que ya no están se olvidan.</summary>
     private void Refresh() {
+        var mark = FrameCost.Now;
         _found.Clear();
         EnemySync.CollectBarTargets(_found, bosses: true);
+        mark = FrameCost.Step("Bosses.Targets", mark);
         foreach (var tracked in _tracked) {
             tracked.Seen = false;
         }
@@ -103,21 +141,27 @@ internal sealed class BossBar {
             var known = _tracked.Find(t => t.Health == health);
             if (known != null) {
                 known.Seen = true;
+                if (known.NameRetry && !known.Titled) {
+                    known.Name = BossName(health, out known.Unnamed, out known.NameRetry);
+                }
+
                 continue;
             }
 
             _tracked.Add(new Tracked {
-                Health = health, Renderer = target.Renderer, MaxHealth = Math.Max(target.InitialHp, health.hp), Name = BossName(health, out var unnamed),
-                Unnamed = unnamed, Npc = health.GetComponentInParent<NPCControlBase>() != null,
-                StartPosition = health.transform.position, Seen = true
+                Health = health, Renderer = target.Renderer, MaxHealth = Math.Max(target.InitialHp, health.hp),
+                Name = BossName(health, out var unnamed, out var retry), Unnamed = unnamed, NameRetry = retry,
+                Npc = health.GetComponentInParent<NPCControlBase>() != null, StartPosition = health.transform.position, Seen = true
             });
         }
 
         _tracked.RemoveAll(t => !t.Seen || t.Health == null);
+        mark = FrameCost.Step("Bosses.Names", mark);
 
         // El título que mostró el juego al empezar la pelea es para el jefe más fuerte de la sala. Sin jefes no se busca:
         // buscarlo recorre todos los objetos de la sala (también los apagados) y en cada sala nueva eran 40 ms de tirón
         var title = _tracked.Count > 0 ? TitleName() : null;
+        FrameCost.Probe("Bosses.Title", mark);
         if (title != null) {
             Tracked strongest = null;
             foreach (var tracked in _tracked) {
@@ -154,12 +198,34 @@ internal sealed class BossBar {
     /// Algunos jefes traen su propio título en la sala en vez de <c>DisplayBossTitle</c>: Lace perdida tiene «Boss
     /// Title», con el texto ya puesto (en el idioma del juego) en su hijo «Title Text». Null si la sala no lo tiene.
     /// </summary>
-    private static string FindTitleText() {
-        foreach (var t in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-            if (t == null || t.name != "Title Text" || !t.gameObject.scene.IsValid() || !UnderBossTitle(t)) {
+    /// <summary>
+    /// El «Boss Title/Title Text» de la sala desde sus textos (unos cientos, no todas las piezas): el texto está en un hijo
+    /// de «Title Text» o en él mismo. Null si no se encuentra así.
+    /// </summary>
+    private static string FindTitleTextFast() {
+        foreach (var label in RoomIndex.All<TMPro.TMP_Text>()) {
+            if (label == null) {
                 continue;
             }
 
+            var t = label.transform;
+            for (var depth = 0; depth < 3 && t != null; depth++, t = t.parent) {
+                if (t.name == "Title Text") {
+                    var title = t.gameObject.scene.IsValid() && UnderBossTitle(t) ? ReadTitle(t) : null;
+                    if (title != null) {
+                        return title;
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string ReadTitle(Transform t) {
+        {
             // El título va en piezas como el del juego: superíndice, principal y subtítulo («Lace» + «Perdida»)
             string super = null, main = null, sub = null;
             foreach (var component in t.GetComponentsInChildren<Component>(true)) {
@@ -210,13 +276,47 @@ internal sealed class BossBar {
             // Sin título mostrado todavía (o la intro corta no lo muestra): el de las FSM de la sala, una vez por sala
             var scene = CoopRunner.CurrentScene();
             if (_searchedScene != scene) {
+                // Hasta que el índice trae la sala nueva vería la anterior y no se volvería a buscar en esta
+                if (!RoomIndex.IsReady<Transform>()) {
+                    return null;
+                }
+
                 _searchedScene = scene;
+                TitleSweep.Stop();
+                _roomTitle = null;
+                _roomTitleText = null;
+                _titleKeyFound = null;
+                TitleKeySweep.Begin();
+            }
+
+            if (TitleKeySweep.Running) {
                 try {
-                    _roomTitle = EnemySync.FindRoomBossTitle();
-                    _roomTitleText = string.IsNullOrEmpty(_roomTitle) ? FindTitleText() : null;
+                    if (TitleKeySweep.Step() || !TitleKeySweep.Running) {
+                        // Sin clave en las FSM: el texto puesto en «Boss Title/Title Text», primero desde los textos
+                        _roomTitle = _titleKeyFound;
+                        var fastMark = FrameCost.Now;
+                        _roomTitleText = string.IsNullOrEmpty(_roomTitle) ? FindTitleTextFast() : null;
+                        FrameCost.Probe("Bosses.TitleTextFast", fastMark);
+                        if (string.IsNullOrEmpty(_roomTitle) && _roomTitleText == null) {
+                            _titleFound = null;
+                            TitleSweep.Begin();
+                        }
+                    }
                 } catch (Exception e) {
-                    _roomTitle = null;
-                    _roomTitleText = null;
+                    TitleKeySweep.Stop();
+                    Log.Warn($"Barra del jefe: no se pudo buscar el título en la sala ({e.Message})");
+                }
+            }
+
+            if (TitleSweep.Running) {
+                try {
+                    if (TitleSweep.Step() || !TitleSweep.Running) {
+                        var readMark = FrameCost.Now;
+                        _roomTitleText = _titleFound != null ? ReadTitle(_titleFound) : null;
+                        FrameCost.Probe("Bosses.ReadTitle", readMark);
+                    }
+                } catch (Exception e) {
+                    TitleSweep.Stop();
                     Log.Warn($"Barra del jefe: no se pudo buscar el título en la sala ({e.Message})");
                 }
             }
@@ -227,6 +327,7 @@ internal sealed class BossBar {
             }
         }
 
+        var mark = FrameCost.Now;
         try {
             foreach (var suffix in new[] { "_MAIN", "_SUB" }) {
                 var text = TeamCherry.Localization.Language.Get(key + suffix, "Titles");
@@ -237,6 +338,8 @@ internal sealed class BossBar {
         } catch (Exception e) {
             Log.Warn($"Barra del jefe: no se pudo leer el título {key} ({e.GetType().Name}: {e.Message})");
             return null;
+        } finally {
+            FrameCost.Probe("Bosses.TitleText", mark);
         }
 
         if (_missingTitle != key) {
@@ -281,9 +384,45 @@ internal sealed class BossBar {
         }
     }
 
+    /// <summary>
+    /// Con la pantalla a negro, la barra se arma y las letras del título se preparan: la primera vez que se dibuja una letra
+    /// a un tamaño, el juego rehace la textura de la letra, y al aparecer el primer jefe eran ~30 ms de golpe.
+    /// </summary>
+    private void Warm() {
+        try {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            Build();
+            var bar = _bars[0];
+            _root.gameObject.SetActive(true);
+            bar.Root.gameObject.SetActive(true);
+            bar.Name.text = Players.PlayerSync.CommonNameLetters;
+            Canvas.ForceUpdateCanvases();
+            // Las hojas de textos de títulos y del diario se cargan al pedir su primer texto (~17 ms al aparecer el primer
+            // jefe), y las expresiones de limpiar el título se preparan la primera vez que se usan
+            EnemySync.PrepareTitleActions();
+            TeamCherry.Localization.Language.Get("SilksongCoopWarm", "Titles");
+            TeamCherry.Localization.Language.Get("SilksongCoopWarm", "Journal");
+            Regex.Replace(Regex.Replace("<b>a</b><br>b", "<[^>]+>", string.Empty), @"\s+", " ");
+            Regex.Replace("a(Clone)(1)", @"\(Clone\)|\(\d+\)|\bNew\b|\d+$", string.Empty);
+            // Se apaga en el mismo cuadro: no llega a dibujarse
+            bar.Name.text = string.Empty;
+            bar.Root.gameObject.SetActive(false);
+            _root.gameObject.SetActive(false);
+            _visible = false;
+            var ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            Log.Info($"Barra de jefe preparada durante la carga: {ms:0.0} ms");
+        } catch (Exception e) {
+            Log.Warn($"Al preparar la barra de jefe: {e.Message}");
+        }
+    }
+
     /// <summary>Llamar en LateUpdate.</summary>
     public void Update(string scene) {
         var gm = GameManager.instance;
+        if (_root == null && gm != null && (gm.IsInSceneTransition || gm.GameState == GameState.LOADING) && HostSettings.ShowBossBar) {
+            Warm();
+        }
+
         var camera = GameCameras.instance != null ? GameCameras.instance.mainCamera : null;
         if (scene.Length == 0 || gm == null || gm.isPaused || camera == null || !HostSettings.ShowBossBar ||
             CoopHudCanvas.GameHudHidden() || gm.GameState != GameState.PLAYING) {
@@ -385,8 +524,9 @@ internal sealed class BossBar {
     /// Nombre del jefe en el idioma del juego mientras no hay título de pelea (ver <see cref="TitleName"/>): el de su entrada
     /// del diario (la que lleva su efecto de muerte); si no tiene, el del objeto limpio.
     /// </summary>
-    private static string BossName(HealthManager health, out bool unnamed) {
+    private static string BossName(HealthManager health, out bool unnamed, out bool retry) {
         unnamed = false;
+        retry = false;
         try {
             var deathEffects = health.GetComponent<EnemyDeathEffects>();
             if (deathEffects != null && JournalRecordField?.GetValue(deathEffects) is EnemyJournalRecord record) {
@@ -396,10 +536,11 @@ internal sealed class BossBar {
                 }
             }
             // Sin efecto de muerte con su entrada (los combates de una NPC): la que apunta su FSM al vencerla
-            var fromFsm = JournalRecordInFsm(health.gameObject);
+            var fromFsm = JournalRecordInFsm(health.gameObject, out retry);
             if (fromFsm != null) {
                 var localized = (string) fromFsm.DisplayName;
                 if (!string.IsNullOrEmpty(localized) && !localized.Contains("#!#")) {
+                    retry = false;
                     return localized.Replace("<br>", " ").Trim();
                 }
             }
@@ -418,8 +559,16 @@ internal sealed class BossBar {
     }
 
     /// <summary>La entrada del diario que guarda alguna acción de las FSM del objeto (como «RecordJournalKill»).</summary>
-    private static EnemyJournalRecord JournalRecordInFsm(GameObject go) {
+    private static EnemyJournalRecord JournalRecordInFsm(GameObject go, out bool skipped) {
+        skipped = false;
         foreach (var fsm in go.GetComponents<PlayMakerFSM>()) {
+            // Las acciones de una FSM que aún no arrancó se leerían ahora todas de golpe (~20 ms con Garmond dormido): se
+            // espera a que arranque, y entonces ya están leídas
+            if (fsm != null && (fsm.Fsm == null || !fsm.Fsm.Initialized)) {
+                skipped = true;
+                continue;
+            }
+
             var states = fsm != null ? fsm.FsmStates : null;
             if (states == null) {
                 continue;

@@ -129,6 +129,9 @@ internal sealed class LootSync {
 
     static LootSync() {
         MessageRoutes.Register(Message, Route.SameScene, reliable: true);
+        RoomIndex.Track<Breakable>();
+        RoomIndex.Track<RosaryCache>();
+        RoomIndex.Track<PlayMakerFSM>();
     }
 
     public void Attach(GameSession session) {
@@ -714,6 +717,12 @@ internal sealed class LootSync {
         _caches.Clear();
         _rocks.Clear();
         _chests.Clear();
+        // Con la lista de la sala anterior los mapas saldrían con objetos que ya no son: se queda por rehacer
+        if (!RoomIndex.Ready) {
+            _mapsStale = true;
+            return;
+        }
+
         foreach (var breakable in AllInRoom<Breakable>()) {
             Add(_breakables, LootSeeds.RoomPath(breakable.transform), breakable);
         }
@@ -739,7 +748,7 @@ internal sealed class LootSync {
     }
 
     private static IEnumerable<T> AllInRoom<T>() where T : Component {
-        foreach (var item in Object.FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+        foreach (var item in RoomIndex.All<T>()) {
             if (item == null) {
                 continue;
             }

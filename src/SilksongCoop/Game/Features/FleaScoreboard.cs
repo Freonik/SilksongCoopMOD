@@ -69,6 +69,7 @@ internal sealed class FleaScoreboard {
 
     static FleaScoreboard() {
         MessageRoutes.Register(Message, Route.Everyone, reliable: true);
+        RoomIndex.Track<PlayMakerFSM>();
     }
 
     public void Attach(GameSession session) {
@@ -162,11 +163,12 @@ internal sealed class FleaScoreboard {
         // El festival se carga después de la sala: mientras no aparezca, se vuelve a buscar cada poco
         var search = _cachedScene != scene || _fsms.Any(entry => entry.Fsm == null) ||
                      (_fsms.Count == 0 && Time.unscaledTime >= _nextSearch);
-        if (search) {
+        // Hasta que el índice trae la sala nueva no se busca (vería la anterior)
+        if (search && RoomIndex.IsReady<PlayMakerFSM>()) {
             _cachedScene = scene;
             _nextSearch = Time.unscaledTime + 2f;
             _fsms.Clear();
-            foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+            foreach (var fsm in RoomIndex.All<PlayMakerFSM>()) {
                 if (fsm == null || fsm.FsmName != FsmName || fsm.gameObject.scene.name != FestivalScene) {
                     continue;
                 }

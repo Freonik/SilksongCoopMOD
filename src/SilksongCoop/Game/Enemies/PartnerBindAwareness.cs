@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using HutongGames.PlayMaker;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
@@ -36,6 +37,7 @@ internal sealed class PartnerBindAwareness {
 
     public void Attach(GameSession session) {
         _session = session;
+        RoomIndex.Track<PlayMakerFSM>();
         _active = this;
         session.On(Message, OnMessage);
     }
@@ -67,13 +69,15 @@ internal sealed class PartnerBindAwareness {
         }
     }
 
+    private readonly List<PlayMakerFSM> _bindFound = new();
+
     private void OnMessage(SessionPlayer from, PacketReader reader) {
         var counts = reader.ReadBool();
         if (from == null || from.IsLocal || !counts) {
             return;
         }
 
-        foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None)) {
+        foreach (var fsm in RoomIndex.ActiveNow(_bindFound)) {
             // Solo las FSM que corren aquí (en una marioneta están apagadas) y esperan el bind en reposo
             if (fsm == null || !fsm.enabled || fsm.ActiveStateName != IdleState || !HasState(fsm.Fsm, ReactState) ||
                 !HasState(fsm.Fsm, CheckState)) {

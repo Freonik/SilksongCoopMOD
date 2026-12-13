@@ -225,12 +225,102 @@ internal static class CharacterData {
         return false;
     }
 
+    /// <summary>
+    /// Si la lectura rápida de los campos simples (ver <see cref="FastToken"/>) da lo mismo que la del serializador: null
+    /// hasta comprobarlo con la primera lectura. La completa costaba 3–5 ms en el hilo del juego en cada guardado del
+    /// invitado (cada 30 s), casi todo en sí/no, números y textos.
+    /// </summary>
+    private static bool? _fastFieldsOk;
+
+    /// <summary>El valor de un campo simple tal cual (sin el serializador); null si no es de esos tipos.</summary>
+    private static JToken FastToken(object value) =>
+        value is bool or int or float or double or long or string ? new JValue(value) : null;
+
     /// <summary>Saca del <see cref="PlayerData"/> los campos del personaje (un valor nulo se guarda como nulo explícito).</summary>
-    public static JObject Extract(PlayerData playerData) {
-        var data = new JObject();
+    /// <summary>Si todavía no se comprobó la lectura rápida ni se hizo la primera lectura (ver <see cref="WarmExtract"/>).</summary>
+    public static bool FastFieldsUnchecked => _fastFieldsOk == null || !_extractWarmed;
+
+    private static bool _extractWarmed;
+
+    /// <summary>
+    /// Con la pantalla a negro: la comprobación de la lectura rápida y una primera lectura completa, que se descarta. La
+    /// primera de verdad, jugando, tardaba 8 ms (las siguientes, 3).
+    /// </summary>
+    public static void WarmExtract(PlayerData playerData) {
+        if (playerData == null) {
+            return;
+        }
+
+        CheckFastFields(playerData);
+        if (!_extractWarmed) {
+            _extractWarmed = true;
+            Extract(playerData);
+        }
+    }
+
+    /// <summary>
+    /// Compara la lectura rápida de los campos simples con la completa, con la pantalla a negro (~15 ms): si se dejaba para
+    /// el primer guardado del invitado, ese cuadro tardaba 20 ms jugando.
+    /// </summary>
+    public static void CheckFastFields(PlayerData playerData) {
+        if (_fastFieldsOk != null || playerData == null) {
+            return;
+        }
+
+        string mismatch = null;
         foreach (var pair in Fields) {
             var value = pair.Value.GetValue(playerData);
-            data[pair.Key] = value == null ? JValue.CreateNull() : JToken.FromObject(value, Serializer);
+            if (value == null || FastToken(value) is not { } fast) {
+                continue;
+            }
+
+            var full = JToken.FromObject(value, Serializer);
+            if (!JToken.DeepEquals(fast, full) || fast.ToString(Formatting.None) != full.ToString(Formatting.None)) {
+                mismatch = $"{pair.Key} ({value.GetType().Name}: {full.ToString(Formatting.None)} / {fast.ToString(Formatting.None)})";
+                break;
+            }
+        }
+
+        _fastFieldsOk = mismatch == null;
+        if (mismatch == null) {
+            Log.Info($"Personaje: la lectura rápida de los campos simples da lo mismo que la completa ({Fields.Count} campos)");
+        } else {
+            Log.Warn($"Personaje: la lectura rápida difiere en {mismatch}; se usa siempre la completa");
+        }
+    }
+
+    public static JObject Extract(PlayerData playerData) {
+        var data = new JObject();
+        var check = _fastFieldsOk == null;
+        string mismatch = null;
+        foreach (var pair in Fields) {
+            var value = pair.Value.GetValue(playerData);
+            if (value == null) {
+                data[pair.Key] = JValue.CreateNull();
+                continue;
+            }
+
+            if (_fastFieldsOk == true) {
+                data[pair.Key] = FastToken(value) ?? JToken.FromObject(value, Serializer);
+                continue;
+            }
+
+            var full = JToken.FromObject(value, Serializer);
+            data[pair.Key] = full;
+            if (check && mismatch == null && FastToken(value) is { } fast &&
+                (!JToken.DeepEquals(fast, full) || fast.ToString(Formatting.None) != full.ToString(Formatting.None))) {
+                mismatch = $"{pair.Key} ({value.GetType().Name}: {full.ToString(Formatting.None)} / {fast.ToString(Formatting.None)})";
+            }
+        }
+
+        if (check) {
+            // La primera vez se lee de las dos maneras y se compara: si algo difiere, siempre la completa
+            _fastFieldsOk = mismatch == null;
+            if (mismatch == null) {
+                Log.Info($"Personaje: la lectura rápida de los campos simples da lo mismo que la completa ({Fields.Count} campos)");
+            } else {
+                Log.Warn($"Personaje: la lectura rápida difiere en {mismatch}; se usa siempre la completa");
+            }
         }
 
         var map = new JObject();
@@ -444,10 +534,39 @@ internal static class CharacterData {
     /// con la vida y la seda llenas y empezando donde reaparece el host.
     /// </summary>
     public static JObject CreateNew(PlayerData host) {
+        WarmNew();
+        var data = (JObject) _freshTemplate.DeepClone();
+        // Lo único del personaje nuevo que cambia con la partida: los objetos individuales recogidos en ella
+        data[ItemsProperty] = new JArray(IndividualItemsTaken().Cast<object>().ToArray());
+        if (host != null) {
+            foreach (var name in FromHostForNew) {
+                if (Fields.TryGetValue(name, out var field)) {
+                    var value = field.GetValue(host);
+                    data[name] = value == null ? JValue.CreateNull() : JToken.FromObject(value, Serializer);
+                }
+            }
+        }
+
+        return data;
+    }
+
+    /// <summary>
+    /// Partida nueva ya leída, para copiarla: armarla costaba unos 14 ms en el hilo del juego, y el anfitrión los pagaba cada
+    /// vez que entraba alguien. Solo depende del juego, así que se arma una vez (con la pantalla a negro, al cargar el mundo).
+    /// </summary>
+    private static JObject _freshTemplate;
+
+    /// <summary>Arma la partida nueva de <see cref="CreateNew"/> si aún no está (mejor llamarlo durante una carga).</summary>
+    public static void WarmNew() {
+        if (_freshTemplate != null) {
+            return;
+        }
+
         // Una instancia aparte: PlayerData.CreateNewSingleton cambiaría el singleton de la partida en marcha
         // Como PlayerData.CreateNewSingleton: leer "{}" deja nulos los campos sin valor por defecto (la lectura del juego
         // rellena lo que falta con el valor por defecto del tipo), así que se vuelve a preparar como partida nueva. Sin esto
         // el invitado nuevo llegaba sin herramientas ni blasones (null) y el juego fallaba al cargar
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         var fresh = SaveDataUtility.DeserializeSaveData<PlayerData>("{}");
         if (SetupNewPlayerData == null) {
             Log.Error("No se encontró PlayerData.SetupNewPlayerData: el personaje nuevo puede llegar incompleto");
@@ -456,20 +575,12 @@ internal static class CharacterData {
         SetupNewPlayerData?.Invoke(fresh, new object[] { false });
         fresh.SetupExistingPlayerData();
         var data = Extract(fresh);
-        if (host != null) {
-            var hostData = Extract(host);
-            foreach (var name in FromHostForNew) {
-                if (hostData[name] != null) {
-                    data[name] = hostData[name];
-                }
-            }
-        }
-
         // Vida y seda llenas (el juego pone la seda a 0 al cargar; la llena cuando se descansa en un banco)
         data["health"] = fresh.maxHealthBase;
         data["maxHealth"] = fresh.maxHealthBase;
         data["silk"] = fresh.silkMax;
-        return data;
+        _freshTemplate = data;
+        Log.Info($"Personaje nuevo preparado: {watch.Elapsed.TotalMilliseconds:0.0} ms");
     }
 
     /// <summary>

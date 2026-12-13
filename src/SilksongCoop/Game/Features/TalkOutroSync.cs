@@ -65,6 +65,7 @@ internal sealed class TalkOutroSync {
 
     static TalkOutroSync() {
         MessageRoutes.Register(Message, Route.SameScene, reliable: true);
+        RoomIndex.Track<PlayMakerFSM>();
     }
 
     public void Attach(GameSession session) {
@@ -145,7 +146,7 @@ internal sealed class TalkOutroSync {
 
     private void Scan() {
         _tracked.RemoveAll(t => t.Fsm == null);
-        foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+        foreach (var fsm in RoomIndex.All<PlayMakerFSM>()) {
             if (fsm == null || !fsm.gameObject.scene.IsValid() || !fsm.gameObject.scene.isLoaded ||
                 !fsm.gameObject.scene.name.StartsWith(_scene, StringComparison.Ordinal)) {
                 continue;

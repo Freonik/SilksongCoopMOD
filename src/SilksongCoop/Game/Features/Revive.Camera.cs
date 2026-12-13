@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using SilksongCoop.Util;
 using UnityEngine;
 
@@ -56,11 +57,13 @@ internal sealed partial class Revive {
     /// La oscuridad que tendría una Hornet en ese punto: la de la zona oscura que lo contiene con más prioridad (como
     /// <c>DarknessRegion.OnInsideStateChanged</c>) o, fuera de todas, la de la sala.
     /// </summary>
+    private static readonly List<DarknessRegion> DarknessFound = new();
+
     private static int DarknessAt(Vector2 point) {
         var gm = GameManager.instance;
         var level = gm != null && gm.sm != null ? gm.sm.darknessLevel : 0;
         var bestPriority = int.MinValue;
-        foreach (var region in UnityEngine.Object.FindObjectsByType<DarknessRegion>(FindObjectsSortMode.None)) {
+        foreach (var region in RoomIndex.Active(DarknessFound)) {
             if (region == null || !region.isActiveAndEnabled) {
                 continue;
             }
@@ -85,7 +88,8 @@ internal sealed partial class Revive {
 
     /// <summary>Pone la oscuridad de la zona del compañero que se mira (solo si cambia).</summary>
     private static void FollowDarkness(Vector3 position) {
-        if (Time.unscaledTime - _darknessCheckedAt < DarknessCheckSeconds) {
+        // Con la lista de la sala anterior se pondría la oscuridad de la sala base un instante
+        if (Time.unscaledTime - _darknessCheckedAt < DarknessCheckSeconds || !RoomIndex.IsReady<DarknessRegion>()) {
             return;
         }
 

@@ -38,6 +38,11 @@ internal static class StuckRescue {
     private static InteractableBase _sweepBlocking;
     private static float _holdSince = -1f;
     private static bool _holdUsed;
+    private static readonly List<NpcDialogueTitle> TitleFound = new();
+
+    static StuckRescue() {
+        RoomIndex.Track<NpcDialogueTitle>();
+    }
 
     /// <summary>
     /// Cierra lo que haya quedado abierto y, poco después, devuelve el mando. Devuelve si había algo que arreglar (si no,
@@ -71,7 +76,7 @@ internal static class StuckRescue {
             }
 
             var titles = 0;
-            foreach (var title in UnityEngine.Object.FindObjectsByType<NpcDialogueTitle>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+            foreach (var title in RoomIndex.Active(TitleFound)) {
                 if (TitleShowingField?.GetValue(title) is true) {
                     title.Hide();
                     titles++;

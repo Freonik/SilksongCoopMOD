@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
+using SilksongCoop.Util;
 using UnityEngine;
 
 namespace SilksongCoop.Game.Players;
@@ -77,6 +78,16 @@ internal sealed class PartnerPlatforms {
     }
 
     private readonly List<Plat> _plats = new();
+    private readonly List<TiltPlat> _tiltFound = new();
+    private readonly List<DustyPlatform> _dustyFound = new();
+    private readonly List<PlayMakerFSM> _fsmFound = new();
+
+    static PartnerPlatforms() {
+        RoomIndex.Track<TiltPlat>();
+        RoomIndex.Track<DustyPlatform>();
+        RoomIndex.Track<PlayMakerFSM>();
+    }
+
     private readonly List<(DustyPlatform Platform, BoxCollider2D Box)> _dusty = new();
     private readonly Dictionary<ushort, float> _lastHead = new();
     private readonly Dictionary<ushort, Plat> _on = new();
@@ -346,7 +357,7 @@ internal sealed class PartnerPlatforms {
         }
 
         if (Ready) {
-            foreach (var tilt in Object.FindObjectsByType<TiltPlat>(FindObjectsSortMode.None)) {
+            foreach (var tilt in RoomIndex.Active(_tiltFound)) {
                 var collider = tilt.GetComponent<Collider2D>();
                 if (collider != null && !Coop.IsMirrorCopy(tilt.transform)) {
                     _plats.Add(new Plat { Tilt = tilt, Collider = collider });
@@ -356,7 +367,7 @@ internal sealed class PartnerPlatforms {
 
         _dusty.Clear();
         if (DustReady) {
-            foreach (var platform in Object.FindObjectsByType<DustyPlatform>(FindObjectsSortMode.None)) {
+            foreach (var platform in RoomIndex.Active(_dustyFound)) {
                 var collider = platform.GetComponent<BoxCollider2D>();
                 if (collider != null && !Coop.IsMirrorCopy(platform.transform)) {
                     _dusty.Add((platform, collider));
@@ -364,7 +375,7 @@ internal sealed class PartnerPlatforms {
             }
         }
 
-        foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None)) {
+        foreach (var fsm in RoomIndex.Active(_fsmFound)) {
             if (fsm.FsmName != TiltFsm || Coop.IsMirrorCopy(fsm.transform)) {
                 continue;
             }

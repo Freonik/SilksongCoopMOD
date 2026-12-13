@@ -3,6 +3,7 @@ using System.Diagnostics;
 using SilksongCoop.Game.Players.Visuals;
 using SilksongCoop.Net;
 using SilksongCoop.Session;
+using SilksongCoop.Util;
 using UnityEngine;
 
 namespace SilksongCoop.Game.Players;
@@ -93,6 +94,7 @@ internal sealed partial class PlayerSync {
     private Font _font;
 
     public PlayerSync() {
+        RoomIndex.Track<tk2dSprite>();
         _onState = OnState;
         _onVisuals = OnVisuals;
         _onVisualNames = OnVisualNames;
@@ -257,6 +259,11 @@ internal sealed partial class PlayerSync {
 
     /// <summary>Cada frame con partida: qué es de Hornet (lo que crea) y los parches pendientes.</summary>
     public void UpdateOwnership() {
+        // Los tipos de Hornet se revisan en cuanto existe, aún cargando: así sus parches entran con la pantalla a negro
+        if (_session != null && HeroController.instance != null) {
+            HeroOwnership.Prepare(HeroController.instance.gameObject);
+        }
+
         var hero = _session != null && _localScene.Length > 0 ? HeroController.instance : null;
         HeroOwnership.SetHero(hero != null ? hero.transform : null);
         HeroOwnership.Tick();
@@ -328,8 +335,10 @@ internal sealed partial class PlayerSync {
         }
 
         _nextStandInSearch = now + StandInSearchSeconds;
-        foreach (var sprite in Object.FindObjectsByType<tk2dSprite>(FindObjectsSortMode.None)) {
-            if (sprite != null && sprite.name == StandInName && IsStandIn(sprite, heroPosition)) {
+        // Primero lo que no crea texto (la distancia), y el nombre solo de los que están junto a Hornet: la sala tiene miles
+        foreach (var sprite in RoomIndex.All<tk2dSprite>()) {
+            if (sprite != null && ((Vector2) sprite.transform.position - (Vector2) heroPosition).sqrMagnitude < StandInRange * StandInRange &&
+                sprite.name == StandInName && IsStandIn(sprite, heroPosition)) {
                 _standIn = sprite;
                 return sprite;
             }
@@ -446,21 +455,28 @@ internal sealed partial class PlayerSync {
         var time = Time.unscaledTimeAsDouble;
         var visible = 0;
         var heroReady = RefreshHero();
+        // Antes de que haya Hornet (al unirse, en el menú: ~50 ms una vez). Con la pantalla a negro, mientras carga la
+        // sala, el mismo trabajo tardó 1,4 s: la textura de la letra espera a la carga
         if (!heroReady) {
             WarmNames();
         }
 
         var z = heroReady ? _hero.transform.position.z : 0f;
         _sampled.Clear();
+        var scanStart = FrameCost.Now;
+        SilksongCoop.Game.Players.Sounds.RemoteSounds.Tick();
+        FrameCost.Probe("Avatars.SoundScan", scanStart);
         PartnerNeedolin.BeginFrame();
         SilksongCoop.Game.World.MinesLiftSync.BeginFrame();
         foreach (var remote in _remotes.Values) {
             var sameScene = heroReady && _localScene.Length > 0 && remote.Player.Scene == _localScene;
             if (!sameScene) {
                 if (remote.Avatar != null) {
+                    var destroyStart = FrameCost.Now;
                     _platforms.Forget(remote.Player.Id, AvatarTransform(remote.Player.Id));
                     DestroyAvatar(remote);
                     remote.Buffer.Clear();
+                    FrameCost.Probe("Avatars.Destroy", destroyStart);
                 }
 
                 continue;
@@ -479,7 +495,9 @@ internal sealed partial class PlayerSync {
             }
         }
 
+        var benchStart = FrameCost.Now;
         ShareBench(_sampled, Time.unscaledDeltaTime);
+        FrameCost.Probe("Avatars.Bench", benchStart);
         // Con la pausa abierta, los nombres (que se dibujan por encima de todo) se ocultan para no tapar el menú
         var gm = GameManager.instance;
         var paused = gm != null && gm.isPaused;
@@ -499,15 +517,19 @@ internal sealed partial class PlayerSync {
                 remote.MeasureCreateMs = (Stopwatch.GetTimestamp() - start) * MsPerTick;
             }
 
+            var applyStart = FrameCost.Now;
             remote.Avatar.SetNameVisible((state.Visible || state.BodyShown) && !paused && Features.HostSettings.ShowNames);
             remote.Avatar.Apply(state, z);
-            var mirrorStart = measuring ? Stopwatch.GetTimestamp() : 0L;
+            FrameCost.Probe("Avatars.Apply", applyStart);
+            var mirrorStart = Stopwatch.GetTimestamp();
             if (remote.Mirror != null) {
                 remote.Mirror.Apply(remote.Buffer.RenderTick, remote.Avatar, _hero.transform);
             }
 
-            var soundsStart = measuring ? Stopwatch.GetTimestamp() : 0L;
+            FrameCost.Probe("Avatars.Mirror", mirrorStart);
+            var soundsStart = Stopwatch.GetTimestamp();
             remote.Sounds?.Update(remote.Buffer.RenderTick, remote.Avatar.Body.position, _hero.transform);
+            FrameCost.Probe("Avatars.Sounds", soundsStart);
             if (measuring) {
                 var end = Stopwatch.GetTimestamp();
                 var frameMs = (end - start) * MsPerTick;
@@ -523,6 +545,7 @@ internal sealed partial class PlayerSync {
                 PartnerNeedolin.AddSource(remote.Avatar.Position);
             }
 
+            var touchStart = FrameCost.Now;
             if (state.Visible) {
                 PartnerNeedolin.AddPresent(remote.Avatar.Position);
                 SilksongCoop.Game.World.MinesLiftSync.AddPartner(remote.Avatar.Position, remote.Player.Id);
@@ -531,15 +554,18 @@ internal sealed partial class PlayerSync {
                 _darknessPartners.Add(remote.Avatar.Position);
             }
 
+            FrameCost.Probe("Avatars.Touch", touchStart);
             visible++;
         }
 
         VisibleCount = visible;
+        var darknessStart = FrameCost.Now;
         _darkness.Update(heroReady ? _hero : null, _darknessPartners);
+        FrameCost.Probe("Avatars.Darkness", darknessStart);
     }
 
     /// <summary>Las letras que más salen en los nombres de los jugadores.</summary>
-    private const string CommonNameLetters =
+    internal const string CommonNameLetters =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _-.'!?ÁÉÍÓÚÑÜáéíóúñüÀÂÇÈÊËÎÏÔÙÛàâçèêëîïôùûÄÖäößÃÕãõ";
 
     /// <summary>Los nombres cuyas letras ya se prepararon (ver <see cref="WarmNames"/>).</summary>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
 using HarmonyLib;
@@ -59,6 +60,8 @@ internal sealed class ManualLiftSync {
             Log.Warn("Ascensor manual: no se encontró ManualLift; cada PC moverá el suyo");
             return;
         }
+
+        RoomIndex.Track(_type);
 
         _updateDirection = AccessTools.Method(_type, "UpdateDirection", new[] { typeof(bool) });
         _stopMoving = AccessTools.Method(_type, "StopMoving", new[] { typeof(bool) });
@@ -174,6 +177,8 @@ internal sealed class ManualLiftSync {
     }
 
     /// <summary>Alguien entra en la sala de este PC: el dueño de la sala le dice dónde está cada ascensor manual y hacia dónde va.</summary>
+    private readonly List<Component> _stateFound = new();
+
     private void OnPlayerSceneChanged(SessionPlayer player) {
         var local = _session?.LocalPlayer;
         if (_type == null || player == null || player.IsLocal || local == null || !_session.CanSend ||
@@ -181,7 +186,13 @@ internal sealed class ManualLiftSync {
             return;
         }
 
-        foreach (var obj in Object.FindObjectsByType(_type, FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        // Hasta que el índice tenga esta sala, se espera a él en vez de buscar en toda la escena (y se vuelve a comprobar)
+        if (!RoomIndex.IsReady(_type)) {
+            RoomIndex.WhenReady(_type, () => OnPlayerSceneChanged(player));
+            return;
+        }
+
+        foreach (var obj in RoomIndex.ActiveNow(_type, _stateFound)) {
             if (obj is Component lift && lift != null) {
                 try {
                     Send(lift, KindState, (sbyte) Mathf.RoundToInt(Target(lift)));
@@ -258,8 +269,10 @@ internal sealed class ManualLiftSync {
         }
     }
 
+    private static readonly List<Component> FindPathFound = new();
+
     private static Component Find(string path) {
-        foreach (var obj in Object.FindObjectsByType(_type, FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var obj in RoomIndex.ActiveNow(_type, FindPathFound)) {
             if (obj is Component c && c != null && LootSeeds.RoomPath(c.transform) == path) {
                 return c;
             }

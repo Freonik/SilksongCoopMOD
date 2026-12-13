@@ -368,9 +368,12 @@ public sealed class GameSession : INetListener, IDisposable {
 
     /// <summary>Procesa la red. Llamar una vez por frame.</summary>
     public void Update() {
+        var start = Stopwatch.GetTimestamp();
         if (_server != null) {
             _server.Update();
+            var pingsStart = Stopwatch.GetTimestamp();
             BroadcastPings();
+            _pingsTicks = Stopwatch.GetTimestamp() - pingsStart;
         } else {
             _client.Update();
             var local = LocalPlayer;
@@ -378,6 +381,59 @@ public sealed class GameSession : INetListener, IDisposable {
                 local.Ping = (int) (_client.Connection.Rtt * 1000);
             }
         }
+
+        var ms = (Stopwatch.GetTimestamp() - start) * MsPerTick;
+        if (ms >= SlowHandlerMs && SlowFrame != null) {
+            SlowFrame(DescribeFrame(ms));
+        }
+
+        if (_typesTouched.Count == 0) {
+            return;
+        }
+
+        foreach (var type in _typesTouched) {
+            _frameTicks[type] = 0;
+            _frameCounts[type] = 0;
+        }
+
+        _typesTouched.Clear();
+    }
+
+    // Lo que costó cada tipo de mensaje en este cuadro (256 = transferencias grandes), para explicar un cuadro de red lento
+    private readonly long[] _frameTicks = new long[257];
+    private readonly int[] _frameCounts = new int[257];
+    private readonly List<int> _typesTouched = new();
+    private long _pingsTicks;
+
+    private void CountFrame(int type, long ticks) {
+        if (_frameCounts[type] == 0) {
+            _typesTouched.Add(type);
+        }
+
+        _frameCounts[type]++;
+        _frameTicks[type] += ticks;
+    }
+
+    /// <summary>Un cuadro de red de <see cref="SlowHandlerMs"/> o más, con los tipos que más tardaron (para medir).</summary>
+    public static Action<string> SlowFrame;
+
+    private string DescribeFrame(double totalMs) {
+        _typesTouched.Sort((a, b) => _frameTicks[b].CompareTo(_frameTicks[a]));
+        var text = new System.Text.StringBuilder();
+        double handled = 0;
+        foreach (var type in _typesTouched) {
+            handled += _frameTicks[type] * MsPerTick;
+        }
+
+        var peer = (NetPeer) _server ?? _client;
+        text.Append($"red {totalMs:0.0} ms, manejadores {handled:0.0}, candado {peer.LastDrainWaitTicks * MsPerTick:0.0}, " +
+                    $"eventos {peer.LastDrainCount}, pings {_pingsTicks * MsPerTick:0.0}:");
+        for (var i = 0; i < _typesTouched.Count && i < 4; i++) {
+            var type = _typesTouched[i];
+            text.Append(type == 256 ? " grandes" : $" {type}").Append($" x{_frameCounts[type]} {_frameTicks[type] * MsPerTick:0.0}");
+        }
+
+        return text.ToString();
     }
 
     private const double PingInterval = 1.0;
@@ -758,7 +814,26 @@ public sealed class GameSession : INetListener, IDisposable {
             UpdateOwner(scene, members);
         }
 
-        PlayerSceneChanged?.Invoke(player);
+        InvokeTimed(PlayerSceneChanged, player, "sala de otro");
+    }
+
+    /// <summary>Una llamada lenta con su nombre (de 2 ms o más), para la medición del mod.</summary>
+    public static Action<string, double> SlowCall;
+
+    /// <summary>Avisa a cada uno por separado y mide cuánto tarda (cada cambio de sala avisa a una decena de partes).</summary>
+    private static void InvokeTimed(Action<SessionPlayer> handlers, SessionPlayer player, string what) {
+        if (handlers == null) {
+            return;
+        }
+
+        foreach (var handler in handlers.GetInvocationList()) {
+            var start = Stopwatch.GetTimestamp();
+            ((Action<SessionPlayer>) handler)(player);
+            var ms = (Stopwatch.GetTimestamp() - start) * MsPerTick;
+            if (ms >= 2.0) {
+                SlowCall?.Invoke($"{what}: {handler.Method.DeclaringType?.Name}.{handler.Method.Name}", ms);
+            }
+        }
     }
 
     private void UpdateOwner(string scene, List<ushort> members) {
@@ -917,7 +992,7 @@ public sealed class GameSession : INetListener, IDisposable {
             });
             _players[player.Id] = player;
             _log($"{player} se unió");
-            PlayerJoined?.Invoke(player);
+            InvokeTimed(PlayerJoined, player, "entró");
             return;
         }
 
@@ -1052,7 +1127,9 @@ public sealed class GameSession : INetListener, IDisposable {
                 if (!IsValidSceneName(scene)) {
                     _log($"{from} mandó un nombre de sala no válido; se ignora");
                 } else if (AcceptSceneChange(from)) {
+                    var moveStart = Stopwatch.GetTimestamp();
                     MoveToScene(from, scene);
+                    CountFrame(type, Stopwatch.GetTimestamp() - moveStart);
                 }
 
                 return;
@@ -1068,12 +1145,16 @@ public sealed class GameSession : INetListener, IDisposable {
                 return;
             }
 
+            var relayStart = Stopwatch.GetTimestamp();
             Relay(from, type, reader.Buffer, reader.Position, reader.Remaining);
+            CountFrame(type, Stopwatch.GetTimestamp() - relayStart);
             return;
         }
 
         if (type < (byte) MessageType.PlayerState) {
+            var sessionStart = Stopwatch.GetTimestamp();
             HandleSessionMessage((MessageType) type, reader);
+            CountFrame(type, Stopwatch.GetTimestamp() - sessionStart);
             return;
         }
 
@@ -1093,11 +1174,17 @@ public sealed class GameSession : INetListener, IDisposable {
 
         var start = Stopwatch.GetTimestamp();
         handler(from, reader);
-        var ms = (Stopwatch.GetTimestamp() - start) * MsPerTick;
+        var elapsed = Stopwatch.GetTimestamp() - start;
+        CountFrame(type, elapsed);
+        var ms = elapsed * MsPerTick;
         if (ms >= SlowHandlerMs) {
             LogSlowHandler(type, ms);
+            SlowHandler?.Invoke(type, ms);
         }
     }
+
+    /// <summary>Cada mensaje que tardó <see cref="SlowHandlerMs"/> o más, sin el límite del registro (para medir).</summary>
+    public static Action<byte, double> SlowHandler;
 
     /// <summary>Un manejador que tarda esto o más en un mensaje queda en el registro (los tirones de «red»).</summary>
     private const double SlowHandlerMs = 5.0;
@@ -1164,7 +1251,7 @@ public sealed class GameSession : INetListener, IDisposable {
                 Connected?.Invoke();
                 foreach (var player in _players.Values) {
                     if (!player.IsLocal) {
-                        PlayerJoined?.Invoke(player);
+                        InvokeTimed(PlayerJoined, player, "entró");
                     }
                 }
 
@@ -1178,7 +1265,7 @@ public sealed class GameSession : INetListener, IDisposable {
             case MessageType.PlayerJoined: {
                 var player = new SessionPlayer { Id = reader.ReadUShort(), Name = CleanName(reader.ReadString(128)) };
                 _players[player.Id] = player;
-                PlayerJoined?.Invoke(player);
+                InvokeTimed(PlayerJoined, player, "entró");
                 break;
             }
             case MessageType.PlayerLeft: {
@@ -1195,7 +1282,7 @@ public sealed class GameSession : INetListener, IDisposable {
                 var scene = reader.ReadString(128);
                 if (_players.TryGetValue(id, out var player) && !player.IsLocal) {
                     player.Scene = scene;
-                    PlayerSceneChanged?.Invoke(player);
+                    InvokeTimed(PlayerSceneChanged, player, "sala de otro");
                 }
 
                 break;
@@ -1238,7 +1325,9 @@ public sealed class GameSession : INetListener, IDisposable {
     private string _pendingScene;
 
     void INetListener.OnLargeMessage(NetConnection connection, byte kind, byte[] data) {
+        var start = Stopwatch.GetTimestamp();
         LargeMessage?.Invoke(connection.UserData as SessionPlayer, kind, data);
+        CountFrame(256, Stopwatch.GetTimestamp() - start);
     }
 
     void INetListener.OnLargeShared(NetConnection connection, byte kind, SharedBuffer data) {
@@ -1248,7 +1337,9 @@ public sealed class GameSession : INetListener, IDisposable {
             return;
         }
 
+        var start = Stopwatch.GetTimestamp();
         handler(connection.UserData as SessionPlayer, kind, data);
+        CountFrame(256, Stopwatch.GetTimestamp() - start);
     }
 
     /// <summary>

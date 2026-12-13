@@ -50,6 +50,7 @@ internal sealed class RingRideSync {
 
     static RingRideSync() {
         MessageRoutes.Register(Message, Route.SameScene, reliable: true);
+        RoomIndex.Track<PlayMakerFSM>();
     }
 
     public static void Install(Harmony harmony) {
@@ -305,9 +306,11 @@ internal sealed class RingRideSync {
         };
     }
 
+    private static readonly List<PlayMakerFSM> FindFound = new();
+
     private static PlayMakerFSM Find(string path, out PlayMakerFSM control) {
         control = null;
-        foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var fsm in RoomIndex.ActiveNow(FindFound)) {
             if (fsm == null || fsm.FsmName != RideFsm || Coop.IsMirrorCopy(fsm.transform) || LootSeeds.RoomPath(fsm.transform) != path) {
                 continue;
             }

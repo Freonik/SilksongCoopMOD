@@ -25,6 +25,13 @@ internal sealed class PartnerDarkness {
     /// <summary>Lo que la malla sobresale de la vista, por si la cámara se mueve dentro del frame.</summary>
     private const float Margin = 2f;
 
+    /// <summary>
+    /// Ancho máximo de la copia legible de la textura. La del juego mide 2048x1363: 11 MB leídos a saltos para ~3000
+    /// vértices por jugador, con cuadros de hasta 13 ms. La malla tiene 72x42 vértices y la viñeta es un degradado suave:
+    /// con 512 de ancho sobra.
+    /// </summary>
+    private const int MaxReadWidth = 512;
+
     private GameObject _object;
     private Mesh _mesh;
     private MeshRenderer _renderer;
@@ -76,7 +83,9 @@ internal sealed class PartnerDarkness {
         // La textura se lee en cuanto hay Vignette, aunque no haga falta todavía: así su coste cae en la carga del mundo
         // y no en el primer cuadro con un compañero en una sala oscura (medio segundo parado en un PC de pruebas)
         if (vignette != null && vignette.sprite != null && vignette.sprite != _sprite) {
+            var readStart = FrameCost.Now;
             Read(vignette.sprite);
+            FrameCost.Probe("Darkness.Read", readStart);
         }
 
         var scene = GameManager.instance != null ? GameManager.instance.sm : null;
@@ -99,7 +108,9 @@ internal sealed class PartnerDarkness {
             }
         }
 
+        var prepareStart = FrameCost.Now;
         Prepare(vignette);
+        FrameCost.Probe("Darkness.Prepare", prepareStart);
         _active = true;
         vignette.forceRenderingOff = true;
         foreach (var renderer in _border) {
@@ -114,13 +125,31 @@ internal sealed class PartnerDarkness {
             _offsets.Add((Vector2) partner - center);
         }
 
+        var fillStart = FrameCost.Now;
         Fill(vignette, camera);
+        var fillMs = (FrameCost.Now - fillStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        _fillFrames++;
+        _fillTotalMs += fillMs;
+        _fillWorstMs = Math.Max(_fillWorstMs, fillMs);
+        FrameCost.Probe("Darkness.Fill", fillStart);
     }
+
+    // Lo que tarda la malla mientras está puesta (para el registro, al quitarla)
+    private int _fillFrames;
+    private double _fillTotalMs;
+    private double _fillWorstMs;
 
     /// <summary>Vuelve a dibujar la <c>Vignette</c> del juego y esconde la malla.</summary>
     public void Restore() {
         if (_active) {
             _active = false;
+            if (_fillFrames > 0) {
+                Log.Info($"Oscuridad con compañeros: {_fillFrames} cuadros, media {_fillTotalMs / _fillFrames:0.00} ms, máx. {_fillWorstMs:0.0} ms");
+                _fillFrames = 0;
+                _fillTotalMs = 0;
+                _fillWorstMs = 0;
+            }
+
             if (_vignette != null) {
                 _vignette.forceRenderingOff = false;
             }
@@ -206,40 +235,95 @@ internal sealed class PartnerDarkness {
         max.x += Margin;
         max.y += Margin;
 
-        var toLocal = transform.worldToLocalMatrix;
+        // Coordenadas de textura (u, v) de un punto del mundo: lineales en x e y, así que se precalculan una vez por cuadro.
+        // Antes, cada muestra multiplicaba la matriz y mezclaba colores enteros: ~1 ms por cuadro con un compañero
+        var m = transform.worldToLocalMatrix;
         var bounds = _sprite.bounds;
+        var invWidth = 1f / bounds.size.x;
+        var invHeight = 1f / bounds.size.y;
+        var ux = m.m00 * invWidth;
+        var uy = m.m01 * invWidth;
+        var u0 = (m.m02 * z + m.m03 - bounds.min.x) * invWidth;
+        var vx = m.m10 * invHeight;
+        var vy = m.m11 * invHeight;
+        var v0 = (m.m12 * z + m.m13 - bounds.min.y) * invHeight;
+        var partners = _offsets.Count;
+        if (_offsetU.Length < partners) {
+            _offsetU = new float[partners];
+            _offsetV = new float[partners];
+        }
+
+        for (var k = 0; k < partners; k++) {
+            var offset = _offsets[k];
+            _offsetU[k] = ux * offset.x + uy * offset.y;
+            _offsetV[k] = vx * offset.x + vy * offset.y;
+        }
+
         var tint = vignette.color;
         for (var row = 0; row < Rows; row++) {
             var y = Mathf.Lerp(min.y, max.y, row / (float) (Rows - 1));
             for (var column = 0; column < Columns; column++) {
                 var x = Mathf.Lerp(min.x, max.x, column / (float) (Columns - 1));
-                var point = new Vector3(x, y, z);
+                var u = ux * x + uy * y + u0;
+                var v = vx * x + vy * y + v0;
 
-                // La menor oscuridad entre el agujero propio y el de cada compañero
-                var darkest = Sample(toLocal.MultiplyPoint3x4(point), bounds);
-                foreach (var offset in _offsets) {
-                    var other = Sample(toLocal.MultiplyPoint3x4(new Vector3(x - offset.x, y - offset.y, z)), bounds);
-                    if (other.a < darkest.a) {
-                        darkest = other;
+                // La menor oscuridad entre el agujero propio y el de cada compañero (se compara el alfa; el color, del elegido)
+                var bestU = u;
+                var bestV = v;
+                var bestAlpha = AlphaAt(u, v);
+                for (var k = 0; k < partners; k++) {
+                    var otherU = u - _offsetU[k];
+                    var otherV = v - _offsetV[k];
+                    var alpha = AlphaAt(otherU, otherV);
+                    if (alpha < bestAlpha) {
+                        bestAlpha = alpha;
+                        bestU = otherU;
+                        bestV = otherV;
                     }
                 }
 
+                var darkest = Sample(bestU, bestV);
                 var index = row * Columns + column;
-                _vertices[index] = point;
+                _vertices[index] = new Vector3(x, y, z);
                 _colors[index] = new Color32((byte) (darkest.r * tint.r), (byte) (darkest.g * tint.g),
                     (byte) (darkest.b * tint.b), (byte) (darkest.a * tint.a));
             }
         }
 
+        var upload = FrameCost.Now;
         _mesh.vertices = _vertices;
         _mesh.colors32 = _colors;
         _mesh.RecalculateBounds();
+        FrameCost.Probe("Darkness.Upload", upload);
     }
 
-    /// <summary>Color de la Vignette en ese punto de su espacio local; fuera de su sprite, negro (lo tapan sus bordes).</summary>
-    private Color32 Sample(Vector3 local, Bounds bounds) {
-        var u = (local.x - bounds.min.x) / bounds.size.x;
-        var v = (local.y - bounds.min.y) / bounds.size.y;
+    private float[] _offsetU = new float[4];
+    private float[] _offsetV = new float[4];
+
+    /// <summary>Alfa (0–255) de la Vignette en (u, v) con mezcla bilineal; fuera de su sprite, opaco.</summary>
+    private float AlphaAt(float u, float v) {
+        if (u < 0f || u > 1f || v < 0f || v > 1f) {
+            return 255f;
+        }
+
+        var fx = u * (_width - 1);
+        var fy = v * (_height - 1);
+        var x0 = (int) fx;
+        var y0 = (int) fy;
+        var x1 = x0 + 1 < _width ? x0 + 1 : _width - 1;
+        var y1 = y0 + 1 < _height ? y0 + 1 : _height - 1;
+        var tx = fx - x0;
+        var ty = fy - y0;
+        var row0 = y0 * _width;
+        var row1 = y1 * _width;
+        float a00 = _texels[row0 + x0].a, a10 = _texels[row0 + x1].a, a01 = _texels[row1 + x0].a, a11 = _texels[row1 + x1].a;
+        var bottom = a00 + (a10 - a00) * tx;
+        var top = a01 + (a11 - a01) * tx;
+        return bottom + (top - bottom) * ty;
+    }
+
+    /// <summary>Color de la Vignette en (u, v); fuera de su sprite, negro (lo tapan sus bordes).</summary>
+    private Color32 Sample(float u, float v) {
         if (u < 0f || u > 1f || v < 0f || v > 1f) {
             return new Color32(0, 0, 0, 255);
         }
@@ -272,8 +356,9 @@ internal sealed class PartnerDarkness {
         _texels = null;
         var texture = sprite.texture;
         var rect = sprite.textureRect;
-        var width = Mathf.Max(1, (int) rect.width);
-        var height = Mathf.Max(1, (int) rect.height);
+        var scale = Mathf.Min(1f, MaxReadWidth / Mathf.Max(1f, rect.width));
+        var width = Mathf.Max(1, (int) (rect.width * scale));
+        var height = Mathf.Max(1, (int) (rect.height * scale));
         var target = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
         var released = false;
         void Release() {

@@ -241,6 +241,14 @@ internal sealed class PartnerHud {
                       gm.GameState == GameState.PLAYING && HeroController.instance != null &&
                       !CoopHudCanvas.GameHudHidden();
         if (!playing) {
+            // Con la pantalla a negro se arma ya: la primera vez eran ~8 ms en un cuadro de juego
+            if (_root == null && _session != null && gm != null && (gm.IsInSceneTransition || gm.GameState == GameState.LOADING) &&
+                HudSprites.TryLoad()) {
+                Build();
+                _root.gameObject.SetActive(false);
+                _visible = false;
+            }
+
             SetVisible(false);
             return;
         }

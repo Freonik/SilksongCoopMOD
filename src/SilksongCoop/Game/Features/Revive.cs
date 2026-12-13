@@ -214,6 +214,8 @@ internal sealed partial class Revive {
     public bool IsDowned(ushort id) => _downed.ContainsKey(id) || _vitals?.Get(id) is { Dead: true };
 
     static Revive() {
+        RoomIndex.Track<DarknessRegion>();
+        RoomIndex.Track<SaltWater>();
         MessageRoutes.Register(Downed, Route.Server, reliable: true);
         MessageRoutes.Register(ReviveRequest, Route.Server, reliable: true);
         MessageRoutes.Register(Revived, Route.Everyone, reliable: true);
@@ -1365,6 +1367,8 @@ internal sealed partial class Revive {
     /// voltereta), se la quita de la sal y el control del agua se pausa hasta que se levante (si no, a los 0,5 s del golpe
     /// la volvía a meter en el agua).
     /// </summary>
+    private static readonly List<SaltWater> SaltFound = new();
+
     private static bool LeaveWater(HeroController hero) {
         var swimming = hero.cState.swimming;
         try {
@@ -1375,7 +1379,11 @@ internal sealed partial class Revive {
                 _waterPaused = true;
             }
 
-            foreach (var salt in UnityEngine.Object.FindObjectsByType<SaltWater>(FindObjectsSortMode.None)) {
+            foreach (var salt in RoomIndex.ActiveNow(SaltFound)) {
+                if (salt == null) {
+                    continue;
+                }
+
                 salt.ForceNotInside(hero.gameObject);
             }
 

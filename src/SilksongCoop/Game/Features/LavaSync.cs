@@ -194,6 +194,7 @@ internal sealed class LavaSync {
     static LavaSync() {
         MessageRoutes.Register(StateMessage, Route.SameScene, reliable: false);
         MessageRoutes.Register(FellMessage, Route.SameScene, reliable: true);
+        RoomIndex.Track<PlayMakerFSM>();
     }
 
     public static void Install(Harmony harmony) {
@@ -293,12 +294,13 @@ internal sealed class LavaSync {
             return true;
         }
 
-        if (Time.unscaledTime < _nextSearch) {
+        // Con la lista de la sala anterior podría tomar la FSM de una escena igual que ya se va
+        if (Time.unscaledTime < _nextSearch || !RoomIndex.IsReady<PlayMakerFSM>()) {
             return false;
         }
 
         _nextSearch = Time.unscaledTime + SearchSeconds;
-        foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+        foreach (var fsm in RoomIndex.All<PlayMakerFSM>()) {
             if (fsm != null && fsm.FsmName == _hazard.Fsm && fsm.gameObject.name == _hazard.Object &&
                 fsm.gameObject.scene.name == _scene) {
                 _fsm = fsm;

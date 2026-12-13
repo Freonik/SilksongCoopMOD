@@ -74,6 +74,7 @@ internal sealed class RingChainSync {
             return;
         }
 
+        RoomIndex.Track(_type);
         harmony.Patch(impulse, prefix: new HarmonyMethod(typeof(RingChainSync), nameof(ApplyImpulsePrefix)));
         Log.Info("Aros con cadena compartidos en la sala");
     }
@@ -254,6 +255,8 @@ internal sealed class RingChainSync {
         }
     }
 
+    private readonly List<Component> _findFound = new();
+
     private Ring Find(string path) {
         foreach (var ring in _rings.Values) {
             if (ring.Path == path && ring.Body != null) {
@@ -261,7 +264,7 @@ internal sealed class RingChainSync {
             }
         }
 
-        foreach (var obj in Object.FindObjectsByType(_type, FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var obj in RoomIndex.ActiveNow(_type, _findFound)) {
             if (obj is Component chain && chain != null && LootSeeds.RoomPath(chain.transform) == path) {
                 return RingOf(chain);
             }

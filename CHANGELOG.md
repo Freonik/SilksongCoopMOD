@@ -2,6 +2,46 @@
 
 [Español](CHANGELOG.es.md)
 
+## 0.65.0 (not released yet)
+
+- **No more stutters from the mod while you play.** No frame of the mod should take more than about 5 ms while you play.
+  What used to eat a whole frame is now split over several frames, runs on another thread or happens while the screen
+  is black, where you can't notice it.
+  - **Room index.** The room's objects are walked once, in 1.5 ms slices per frame, and every part of the mod reads
+    that index. Before, each part searched all loaded objects on its own, at 7-10 ms per search.
+  - **Enemies when you enter a room.** Registration, arenas, FSMs, followers and directors now go in steps, over
+    several frames. Before, they took 21-34 ms at once.
+  - **Shared scenes, the boss bar and ambient particles.** These are also split over several frames. Particles
+    restart with the same seed and the same fixed steps on every PC.
+    The boss name is looked up without waking FSMs that haven't started yet (before, ~20 ms when the bar appeared).
+  - **Lifts and crank platforms.** When a partner changes rooms, they wait for the index instead of searching on their
+    own (before, ~13 ms in that frame).
+  - **When the session starts.**
+    - The mod's code is compiled ahead of time on another thread.
+    - To know what Hornet spawns, the game's code is checked on another thread. Big patches go in while the screen is
+      black. Before, this took about 80 frames of 5-46 ms.
+    - The boss bar, the partner HUD and the name letters are prepared during loading.
+  - **Partners in view.**
+    - Their sounds and enemy sounds no longer hitch looking up a missing clip: loaded clips are walked in slices from
+      the moment the room loads, and the sound waits its turn without being lost (before, ~6 ms at once).
+    - When a partner enters your room, the pieces of their Hornet are prepared over several frames (before, 5–7 ms at
+      once).
+    - The darkness with a light hole per player costs half as much per frame (from ~1 to ~0.5 ms) and reads a reduced
+      copy of the texture (from 11 MB to 0.7 MB of memory).
+  - **When someone joins.** The host no longer hitches: the new character is prepared once, during loading. Before, it
+    cost the host 14 ms every time someone joined. Whoever joins reads the received world on another thread (before,
+    ~70 ms at once in the menu).
+  - **Guest saves.** Reading your character every 30 s is faster for the simple fields. The first time, it's compared
+    with the usual reading (while the screen is black) and, if anything differs, the usual one keeps being used. The
+    autosave is split over two frames (before, ~5 ms in one); bench and quit saves stay whole.
+  - **The host saving guests.** Every 30 s per guest, from 5-6 to ~3 ms: the previous character is no longer read from
+    disk to compare it (only if the new one arrives with less progress, for the rescue backup).
+  - **Saving.** Save text is written to disk in the background, and guest copies that are no longer needed are deleted
+    there too (before, ~60 ms when a partner came back).
+- **Your saves don't change.** The save format is the same. A world saved with 0.61.0 opens the same way with 0.65.0:
+  checked field by field, with the players in the same spot.
+- Network protocol 35, like 0.64.0: everyone needs the same version.
+
 ## 0.64.0 (not released yet)
 
 - **Skins of any size.** There's no 512 MB cap anymore: everyone receives the whole skin and keeps it on disk. To be

@@ -750,6 +750,7 @@ internal static class WorldStore {
     /// (<see cref="BackupKind.BeforeRestore"/>), para poder deshacerlo. Solo desde el menú, sin el mundo abierto.
     /// </summary>
     public static RestoreResult RestoreWorld(CoopWorldInfo info, string backup) {
+        _restores++;
         var source = FolderOf(info.Id, backup);
         if (source == null || !File.Exists(Path.Combine(source, WorldFile))) {
             return RestoreResult.NotFound;
@@ -882,6 +883,7 @@ internal static class WorldStore {
     /// copia el estado actual, para poder deshacerlo. Solo desde el menú, sin el mundo abierto.
     /// </summary>
     public static RestoreResult RestoreCharacter(CoopWorldInfo info, string backup, string playerKey) {
+        _restores++;
         var source = FolderOf(info.Id, backup);
         if (source == null || !CharacterKey.IsValid(playerKey)) {
             return RestoreResult.NotFound;
@@ -1153,7 +1155,8 @@ internal static class WorldStore {
             Log.Info($"Mundo de Acero perdido: {info.Name}");
         }
 
-        WriteInfo(info);
+        // La ficha también en el hilo del disco: escribirla con WriteThrough en el del juego eran varios ms por guardado
+        WriteInfo(info, later: true);
     }
 
     /// <summary>Personaje guardado de un jugador en este mundo (null si es la primera vez).</summary>
@@ -1209,18 +1212,28 @@ internal static class WorldStore {
     /// pone el anfitrión) el personaje lo lleva guardado; sin él se conserva el que ya tenía. Un nombre que venga dentro del
     /// personaje (de otro PC) se descarta.
     /// </summary>
-    public static void SaveCharacter(string worldId, string playerKey, JObject character, string name = null) {
+    /// <param name="handOver">
+    /// Quien llama ya no usa <paramref name="character"/>: el texto se arma en el hilo del disco y el objeto se queda con la
+    /// versión y el nombre puestos.
+    /// </param>
+    public static void SaveCharacter(string worldId, string playerKey, JObject character, string name = null, bool handOver = false) {
         var path = CharacterPath(worldId, playerKey) ?? throw new InvalidOperationException("Id o clave no válidos");
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var existing = ReadCharacterFile(worldId, playerKey, out var newer);
-        if (newer) {
-            ReportOnce(worldId, $"No se guarda el personaje {Short(playerKey)} del mundo {worldId}: el que hay se guardó con una versión más nueva del mod");
-            return;
-        }
-
+        var stampKey = worldId + "/" + playerKey;
         var clean = CleanName(name);
-        if (clean.Length == 0) {
-            clean = SavedName(existing);
+        // Si lo último que se escribió en ese archivo fue de aquí (y nada se restauró desde entonces), no es de una versión
+        // más nueva y no hace falta leerlo e interpretarlo otra vez (cada 30 s por invitado)
+        var ours = clean.Length > 0 && WriteRestores.TryGetValue(stampKey, out var restoresAtWrite) && restoresAtWrite == _restores;
+        if (!ours) {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var existing = ReadCharacterFile(worldId, playerKey, out var newer);
+            if (newer) {
+                ReportOnce(worldId, $"No se guarda el personaje {Short(playerKey)} del mundo {worldId}: el que hay se guardó con una versión más nueva del mod");
+                return;
+            }
+
+            if (clean.Length == 0) {
+                clean = SavedName(existing);
+            }
         }
 
         character.Remove(NameProperty);
@@ -1228,14 +1241,35 @@ internal static class WorldStore {
             character[NameProperty] = clean;
         }
 
-        // El texto se arma aquí y la versión se quita después: el objeto sigue siendo del que llama
         character[FormatProperty] = CurrentFormat;
+        LastWrite[stampKey] = ++_writes;
+        WriteRestores[stampKey] = _restores;
+        if (handOver) {
+            // En segundo plano, también el texto: llega uno por invitado cada 30 s
+            SafeFile.WriteLater(path, () => character.ToString(Formatting.None));
+            return;
+        }
+
+        // El texto se arma aquí y la versión se quita después: el objeto sigue siendo del que llama
         var text = character.ToString(Formatting.None);
         character.Remove(FormatProperty);
 
         // En segundo plano: llega uno por invitado cada 30 s y escribirlo en el hilo del juego era un tirón
         SafeFile.WriteLater(path, text);
     }
+
+    // Escrituras de personajes desde este proceso: con ellas se sabe si un archivo sigue siendo el último que se guardó aquí
+    private static int _restores;
+    private static long _writes;
+    private static readonly Dictionary<string, long> LastWrite = new();
+    private static readonly Dictionary<string, int> WriteRestores = new();
+
+    /// <summary>
+    /// Cambia cada vez que se escribe ese personaje o se restaura algo: lo que se recuerde de él (un resumen) vale mientras
+    /// no cambie.
+    /// </summary>
+    public static (int Restores, long Write) CharacterStamp(string worldId, string playerKey) =>
+        (_restores, LastWrite.TryGetValue(worldId + "/" + playerKey, out var write) ? write : 0L);
 
     /// <summary>La clave debe ser hexadecimal (<see cref="CharacterKey"/>): no puede salirse de la carpeta del mundo.</summary>
     private static string CharacterPath(string worldId, string playerKey) {
@@ -1292,7 +1326,7 @@ internal static class WorldStore {
     public static void UpdateInfo(CoopWorldInfo info) => WriteInfo(info);
 
     /// <summary>Con copia: un apagón no debe dejar la ficha vacía.</summary>
-    private static void WriteInfo(CoopWorldInfo info) {
+    private static void WriteInfo(CoopWorldInfo info, bool later = false) {
         var dir = WorldDir(info.Id) ?? throw new InvalidOperationException("Id de mundo no válido");
         if (info.NewerVersion) {
             // Escribirla con el formato de esta versión estropearía lo que guardó la más nueva
@@ -1301,6 +1335,12 @@ internal static class WorldStore {
         }
 
         info.FormatVersion = CurrentFormat;
-        SafeFile.Write(Path.Combine(dir, InfoFile), JsonConvert.SerializeObject(info, Formatting.Indented));
+        // El texto se arma aquí (la ficha puede cambiar después); quien la lea espera a que se escriba lo pendiente
+        var text = JsonConvert.SerializeObject(info, Formatting.Indented);
+        if (later) {
+            SafeFile.WriteLater(Path.Combine(dir, InfoFile), text);
+        } else {
+            SafeFile.Write(Path.Combine(dir, InfoFile), text);
+        }
     }
 }

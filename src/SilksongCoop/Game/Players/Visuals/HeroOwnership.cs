@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Threading;
 using HarmonyLib;
 using HutongGames.PlayMaker;
 using SilksongCoop.Util;
@@ -36,8 +38,83 @@ internal static class HeroOwnership {
     /// <summary>Profundidad máxima al buscar en el IL si un método acaba creando algo.</summary>
     private const int MaxCallDepth = 3;
 
-    /// <summary>Tiempo máximo por frame instalando parches (se reparten para no dar tirones).</summary>
-    private const double PatchBudgetMs = 3.0;
+    /// <summary>
+    /// Con la pantalla a negro (cambio de sala, carga): tiempo por cuadro instalando parches; es donde se instalan casi todos.
+    /// Con 25 ms había cuadros de 40–60 ms, y el fundido de entrada y salida también cuenta como cambio de sala.
+    /// </summary>
+    private const double HiddenBudgetMs = 8.0;
+
+    /// <summary>
+    /// Jugando: un parche por cuadro como mucho, y solo si los de su tamaño suelen tardar esto o menos (instalar uno cuesta
+    /// según su tamaño: 1,6–2,6 ms fijos aunque el método sea minúsculo, y más de 7 desde unos 256 bytes). Los demás esperan
+    /// a la próxima carga.
+    /// </summary>
+    private const double LiveTargetMs = 2.7;
+
+    /// <summary>
+    /// Pasado <see cref="MaxWaitSeconds"/> sin carga, jugando entran también los que suelen tardar hasta esto; los más grandes
+    /// esperan hasta <see cref="MaxWaitBigSeconds"/>.
+    /// </summary>
+    private const double WaitedTargetMs = 4.0;
+
+    private const float MaxWaitSeconds = 60f;
+
+    /// <summary>
+    /// Lo que más espera uno muy grande a una pantalla a negro: pasado esto se instala jugando igualmente, para que lo que
+    /// crea Hornet no deje de verse en los otros PC si no se cambia de sala.
+    /// </summary>
+    private const float MaxWaitBigSeconds = 300f;
+
+    /// <summary>
+    /// Coste estimado de instalar un parche por franja de tamaño del IL (potencias de dos), media de lo medido. Antes un
+    /// tope que se partía por la mitad con un solo parche lento acabó en 23 bytes y casi todo esperaba (244 parches).
+    /// </summary>
+    private static readonly double[] CostByBucket = new double[16];
+
+    private static readonly bool[] CostKnown = new bool[16];
+
+    private static int BucketOf(int il) {
+        var bucket = 0;
+        for (var v = Math.Max(1, il); v > 1 && bucket < 15; v >>= 1) {
+            bucket++;
+        }
+
+        return bucket;
+    }
+
+    /// <summary>Para el registro: «2^n:ms» de las franjas medidas.</summary>
+    private static string DescribeCosts() {
+        var text = new System.Text.StringBuilder();
+        for (var b = 0; b < CostByBucket.Length; b++) {
+            if (CostKnown[b]) {
+                text.Append(text.Length > 0 ? " " : string.Empty).Append($"{1 << b}:{CostByBucket[b]:0.0}");
+            }
+        }
+
+        return text.ToString();
+    }
+
+    private static void NoteCost(int il, double ms) {
+        var bucket = BucketOf(il);
+        CostByBucket[bucket] = CostKnown[bucket] ? CostByBucket[bucket] * 0.7 + ms * 0.3 : ms;
+        CostKnown[bucket] = true;
+    }
+
+    /// <summary>Lo que se espera que tarde; sin medidas de su franja, se toma la de la franja mayor medida más cercana (por prudencia), o 1 ms los de hasta 64 bytes.</summary>
+    private static double EstimateCost(int il) {
+        var bucket = BucketOf(il);
+        if (CostKnown[bucket]) {
+            return CostByBucket[bucket];
+        }
+
+        for (var b = bucket + 1; b < 16; b++) {
+            if (CostKnown[b]) {
+                return CostByBucket[b];
+            }
+        }
+
+        return il <= 64 ? 1.0 : double.MaxValue;
+    }
 
     /// <summary>Raíces creadas por Hornet que se siguen a la vez (más, y se ignoran las nuevas).</summary>
     public const int MaxOwnedRoots = 96;
@@ -59,16 +136,55 @@ internal static class HeroOwnership {
     private static ushort _nextId = 1;
 
     // Parches pendientes y hechos
-    private static readonly Queue<Type> PendingTypes = new();
 
     /// <summary>
-    /// Métodos de los tipos ya abiertos, por mirar y vigilar de uno en uno: el tiempo se comprueba tras cada método y no
-    /// tras cada tipo, porque uno grande (el de Hornet) vigilaba decenas de una vez y daba un parón de más de 1 s al entrar.
+    /// Tipos por revisar. Leer su IL (si sus métodos acaban creando algo) va en otro hilo: en el principal costaba varios ms
+    /// por cuadro al empezar la partida. El hilo deja en <see cref="Analyzed"/> los métodos que hay que vigilar.
     /// </summary>
-    private static readonly Queue<MethodInfo> PendingMethods = new();
+    private static readonly ConcurrentQueue<Type> PendingTypes = new();
+
+    private static readonly ConcurrentQueue<PendingPatch> Analyzed = new();
+
+    /// <summary>Si el hilo que revisa tipos está en marcha (0 o 1).</summary>
+    private static int _analyzing;
+
+    /// <summary>Tipos ya vistos; lo usan el hilo principal y el de revisar, siempre con <c>lock</c>.</summary>
     private static readonly HashSet<Type> SeenTypes = new();
+
+    /// <summary>Parches por instalar (solo en el hilo principal), avisos de contacto y métodos que crean algo.</summary>
+    private static readonly List<PendingPatch> PatchQueue = new();
+
     private static readonly HashSet<MethodBase> PatchedMethods = new();
+
+    /// <summary>Solo lo usa el hilo de revisar.</summary>
     private static readonly Dictionary<MethodBase, bool> SpawnMemo = new();
+
+    private readonly struct PendingPatch {
+        public readonly MethodBase Method;
+        public readonly int Il;
+        public readonly bool Touch;
+        public readonly float QueuedAt;
+
+        public PendingPatch(MethodBase method, int il, bool touch, float queuedAt = -1f) {
+            Method = method;
+            Il = il;
+            Touch = touch;
+            QueuedAt = queuedAt;
+        }
+
+        public PendingPatch Queued(float at) => new(Method, Il, Touch, at);
+    }
+
+    // Lo que costó instalarlos, para el registro
+    private static int _hiddenPatches;
+    private static int _livePatches;
+    private static double _worstHiddenMs;
+    private static double _worstLiveMs;
+    private static int _forcedPatches;
+    private static double _worstForcedMs;
+
+    /// <summary>El Hornet cuyos tipos ya se pusieron en cola (ver <see cref="Prepare"/>).</summary>
+    private static GameObject _prepared;
     private static readonly Dictionary<Type, FieldInfo> ThisFields = new();
     private static int _patchedCount;
     private static bool _announcedDrain = true;
@@ -79,7 +195,7 @@ internal static class HeroOwnership {
     private static readonly string[] TouchMethods =
         { "OnTriggerEnter2D", "OnTriggerStay2D", "OnTriggerExit2D", "OnCollisionEnter2D", "OnCollisionStay2D", "OnCollisionExit2D" };
 
-    private static readonly Queue<MethodBase> PendingTouch = new();
+    private static int _pendingTouch;
     private static readonly GameObject[] TouchStack = new GameObject[64];
     private static int _touchDepth;
     private static int _touchPatched;
@@ -189,7 +305,7 @@ internal static class HeroOwnership {
 
         QueueTouchMethods();
         Log.Info($"Propiedad de Hornet: FSM, Spawn, {instantiated} Instantiate y {hitResponders} receptores de golpes vigilados; " +
-                 $"{PendingTouch.Count} avisos de contacto por vigilar");
+                 $"{_pendingTouch} avisos de contacto por vigilar");
     }
 
     /// <summary>Todos los avisos de contacto 2D del juego, para vigilarlos poco a poco (ver <see cref="ProcessPending"/>).</summary>
@@ -212,14 +328,15 @@ internal static class HeroOwnership {
                     var parameters = method.GetParameters();
                     if (parameters.Length == 1 &&
                         (parameters[0].ParameterType == typeof(Collider2D) || parameters[0].ParameterType == typeof(Collision2D)) &&
-                        method.GetMethodBody() != null) {
-                        PendingTouch.Enqueue(method);
+                        method.GetMethodBody() is { } body) {
+                        PatchQueue.Add(new PendingPatch(method, body.GetILAsByteArray()?.Length ?? 0, true, Time.unscaledTime));
+                        _pendingTouch++;
                     }
                 }
             }
         }
 
-        _announcedTouch = PendingTouch.Count == 0;
+        _announcedTouch = _pendingTouch == 0;
     }
 
     // =====================================================================================================
@@ -230,6 +347,19 @@ internal static class HeroOwnership {
     /// Hornet local (o null si no hay o no hay partida). Al cambiar, se olvidan las raíces y se buscan los tipos de sus
     /// componentes para vigilarlos.
     /// </summary>
+    /// <summary>
+    /// Pone en cola los tipos de Hornet en cuanto existe, aunque la sala aún cargue: su revisión (en otro hilo) y sus
+    /// parches caen así con la pantalla a negro, y no jugando.
+    /// </summary>
+    public static void Prepare(GameObject hero) {
+        if (hero == _prepared) {
+            return;
+        }
+
+        _prepared = hero;
+        EnqueueTypesOf(hero);
+    }
+
     public static void SetHero(Transform hero) {
         if (hero == _hero) {
             return;
@@ -566,12 +696,66 @@ internal static class HeroOwnership {
             }
 
             var type = behaviour.GetType();
-            if (type == typeof(PlayMakerFSM) || !IsGameAssembly(type.Assembly) || !SeenTypes.Add(type)) {
+            if (type == typeof(PlayMakerFSM) || !IsGameAssembly(type.Assembly)) {
                 continue;
+            }
+
+            lock (SeenTypes) {
+                if (!SeenTypes.Add(type)) {
+                    continue;
+                }
             }
 
             PendingTypes.Enqueue(type);
             _announcedDrain = false;
+        }
+
+        StartAnalysis();
+    }
+
+    /// <summary>Pone en marcha el hilo que revisa tipos, si hay alguno y no está ya.</summary>
+    private static void StartAnalysis() {
+        if (PendingTypes.IsEmpty || Interlocked.CompareExchange(ref _analyzing, 1, 0) != 0) {
+            return;
+        }
+
+        var thread = new Thread(Analyze) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal, Name = "SilksongCoop.HeroOwnership" };
+        thread.Start();
+    }
+
+    /// <summary>Hilo aparte: revisa los tipos en cola y deja los métodos que crean algo para vigilarlos en el principal.</summary>
+    private static void Analyze() {
+        var methods = new List<MethodInfo>();
+        while (true) {
+            while (PendingTypes.TryDequeue(out var type)) {
+                methods.Clear();
+                try {
+                    QueueType(type, methods);
+                } catch (Exception e) {
+                    var name = type.FullName;
+                    MainThread.Post(() => Log.Warn($"Propiedad de Hornet: no se pudo revisar {name}: {e.Message}"));
+                }
+
+                foreach (var method in methods) {
+                    try {
+                        if (method.IsAbstract || method.IsGenericMethodDefinition || method.ContainsGenericParameters ||
+                            method.GetMethodBody() is not { } body || !CanSpawn(method, 0)) {
+                            continue;
+                        }
+
+                        Analyzed.Enqueue(new PendingPatch(method, body.GetILAsByteArray()?.Length ?? 0, false));
+                    } catch (Exception e) {
+                        var name = $"{method.DeclaringType?.Name}.{method.Name}";
+                        MainThread.Post(() => Log.Warn($"Propiedad de Hornet: no se pudo revisar {name}: {e.Message}"));
+                    }
+                }
+            }
+
+            // Antes de salir, otra mirada: un tipo puede haber llegado justo después de vaciar la cola
+            Volatile.Write(ref _analyzing, 0);
+            if (PendingTypes.IsEmpty || Interlocked.CompareExchange(ref _analyzing, 1, 0) != 0) {
+                return;
+            }
         }
     }
 
@@ -582,100 +766,162 @@ internal static class HeroOwnership {
     }
 
     private static void ProcessPending() {
+        var now = Time.unscaledTime;
+        while (Analyzed.TryDequeue(out var analyzed)) {
+            if (!PatchedMethods.Contains(analyzed.Method)) {
+                PatchQueue.Add(analyzed.Queued(now));
+            }
+        }
+
+        var analysisDone = PendingTypes.IsEmpty && Volatile.Read(ref _analyzing) == 0;
+        var smallLeft = false;
+        foreach (var queued in PatchQueue) {
+            if (EstimateCost(queued.Il) <= LiveTargetMs) {
+                smallLeft = true;
+                break;
+            }
+        }
+
+        if (!smallLeft && analysisDone && !_announcedDrain) {
+            // Revisado todo: lo que queda (grande) espera a la próxima pantalla a negro
+            _announcedDrain = true;
+            int seen;
+            lock (SeenTypes) {
+                seen = SeenTypes.Count;
+            }
+
+            Log.Info($"Propiedad de Hornet: {seen} tipos revisados, {_patchedCount} métodos que crean algo vigilados " +
+                     $"(parches: {_hiddenPatches} en pantallas de carga, máx. {_worstHiddenMs:0.0} ms; {_livePatches} jugando, " +
+                     $"máx. {_worstLiveMs:0.0} ms; {_forcedPatches} grandes jugando tras esperar, máx. {_worstForcedMs:0.0} ms; " +
+                     $"{PatchQueue.Count} esperan a una carga; coste por franja: {DescribeCosts()})");
+        }
+
+        if (PatchQueue.Count == 0) {
+            if (!_announcedTouch && _pendingTouch == 0) {
+                _announcedTouch = true;
+                Log.Info($"Propiedad de Hornet: {_touchPatched} avisos de contacto vigilados");
+            }
+
+            return;
+        }
+
+        var gm = GameManager.instance;
+        var hidden = gm != null && (gm.IsInSceneTransition || gm.GameState == GlobalEnums.GameState.LOADING);
         var watch = Stopwatch.StartNew();
-        while (PendingTouch.Count > 0 && watch.Elapsed.TotalMilliseconds < PatchBudgetMs) {
-            var method = PendingTouch.Dequeue();
-            if (!PatchedMethods.Add(method)) {
+        if (hidden) {
+            // A negro: de los primeros a los últimos, mientras quede tiempo en el cuadro. Los que suelen pasar del presupuesto
+            // solo mientras se carga la escena (pantalla ya negra del todo); en los fundidos todavía se ve el juego.
+            var loading = gm.GameState == GlobalEnums.GameState.LOADING || gm.IsLoadingSceneTransition;
+            var index = 0;
+            while (index < PatchQueue.Count && watch.Elapsed.TotalMilliseconds < HiddenBudgetMs) {
+                var patch = PatchQueue[index];
+                if (!loading && EstimateCost(patch.Il) > HiddenBudgetMs) {
+                    index++;
+                    continue;
+                }
+
+                PatchQueue.RemoveAt(index);
+                var before = watch.Elapsed.TotalMilliseconds;
+                Install(patch);
+                var ms = watch.Elapsed.TotalMilliseconds - before;
+                NoteCost(patch.Il, ms);
+                _hiddenPatches++;
+                _worstHiddenMs = Math.Max(_worstHiddenMs, ms);
+            }
+
+            return;
+        }
+
+        // Jugando, solo uno por cuadro: el primero que suela tardar poco; si llevan mucho esperando, también algo mayores
+        for (var i = 0; i < PatchQueue.Count; i++) {
+            var patch = PatchQueue[i];
+            var waited = patch.QueuedAt >= 0f ? now - patch.QueuedAt : 0f;
+            var limit = waited >= MaxWaitBigSeconds ? double.MaxValue : waited >= MaxWaitSeconds ? WaitedTargetMs : LiveTargetMs;
+            if (EstimateCost(patch.Il) > limit) {
                 continue;
             }
 
-            try {
+            PatchQueue.RemoveAt(i);
+            Install(patch);
+            var ms = watch.Elapsed.TotalMilliseconds;
+            NoteCost(patch.Il, ms);
+            if (limit <= LiveTargetMs) {
+                _livePatches++;
+                _worstLiveMs = Math.Max(_worstLiveMs, ms);
+            } else {
+                _forcedPatches++;
+                _worstForcedMs = Math.Max(_worstForcedMs, ms);
+            }
+
+            if (PatchQueue.Count == 0 && _forcedPatches > 0) {
+                Log.Info($"Propiedad de Hornet: los {_forcedPatches} parches grandes que esperaban una carga se instalaron jugando " +
+                         $"(máx. {_worstForcedMs:0.0} ms)");
+            }
+
+            return;
+        }
+    }
+
+    /// <summary>Instala un parche de la cola (aviso de contacto o método que crea algo).</summary>
+    private static void Install(PendingPatch patch) {
+        var method = patch.Method;
+        if (patch.Touch) {
+            _pendingTouch--;
+        }
+
+        if (!PatchedMethods.Add(method)) {
+            return;
+        }
+
+        try {
+            if (patch.Touch) {
                 var collider = method.GetParameters()[0].ParameterType == typeof(Collider2D);
                 _harmony.Patch(method,
                     prefix: new HarmonyMethod(typeof(HeroOwnership), collider ? nameof(TouchColliderPrefix) : nameof(TouchCollisionPrefix)),
                     finalizer: new HarmonyMethod(typeof(HeroOwnership), nameof(TouchFinalizer)));
                 _touchPatched++;
-            } catch (Exception e) {
-                Log.Warn($"Propiedad de Hornet: no se pudo vigilar {method.DeclaringType?.Name}.{method.Name}: {e.Message}");
-            }
-        }
-
-        if (PendingTouch.Count == 0 && !_announcedTouch) {
-            _announcedTouch = true;
-            Log.Info($"Propiedad de Hornet: {_touchPatched} avisos de contacto vigilados");
-        }
-
-        if (PendingTypes.Count == 0 && PendingMethods.Count == 0) {
-            if (!_announcedDrain) {
-                _announcedDrain = true;
-                Log.Info($"Propiedad de Hornet: {SeenTypes.Count} tipos revisados, {_patchedCount} métodos que crean algo vigilados");
-            }
-
-            return;
-        }
-
-        while (watch.Elapsed.TotalMilliseconds < PatchBudgetMs) {
-            if (PendingMethods.Count > 0) {
-                PatchIfSpawns(PendingMethods.Dequeue());
-            } else if (PendingTypes.Count > 0) {
-                var type = PendingTypes.Dequeue();
-                try {
-                    QueueType(type);
-                } catch (Exception e) {
-                    Log.Warn($"Propiedad de Hornet: no se pudo revisar {type.FullName}: {e.Message}");
-                }
             } else {
-                break;
-            }
-        }
-    }
-
-    /// <summary>Pone en cola los métodos de un tipo (y de sus clases anidadas: corrutinas, lambdas) y de sus bases.</summary>
-    private static void QueueType(Type type) {
-        for (var t = type; t != null && t != typeof(MonoBehaviour) && IsGameAssembly(t.Assembly); t = t.BaseType) {
-            if (t != type && !SeenTypes.Add(t)) {
-                break;
-            }
-
-            QueueDeclared(t);
-        }
-    }
-
-    private static void QueueDeclared(Type type) {
-        foreach (var method in type.GetMethods(AllDeclared)) {
-            PendingMethods.Enqueue(method);
-        }
-
-        foreach (var nested in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic)) {
-            if (!nested.ContainsGenericParameters && SeenTypes.Add(nested)) {
-                QueueDeclared(nested);
-            }
-        }
-    }
-
-    /// <summary>Vigila un método si puede crear algo.</summary>
-    private static void PatchIfSpawns(MethodInfo method) {
-        try {
-            if (method.IsAbstract || method.IsGenericMethodDefinition || method.ContainsGenericParameters ||
-                PatchedMethods.Contains(method) || method.GetMethodBody() == null || !CanSpawn(method, 0)) {
-                return;
+                var prefix = method.IsStatic
+                    ? new HarmonyMethod(typeof(HeroOwnership), nameof(StaticPrefix))
+                    : new HarmonyMethod(typeof(HeroOwnership), nameof(InstancePrefix));
+                _harmony.Patch(method, prefix: prefix, finalizer: new HarmonyMethod(typeof(HeroOwnership), nameof(PopFinalizer)));
+                _patchedCount++;
             }
         } catch (Exception e) {
-            PatchedMethods.Add(method);
-            Log.Warn($"Propiedad de Hornet: no se pudo revisar {method.DeclaringType?.Name}.{method.Name}: {e.Message}");
-            return;
-        }
-
-        try {
-            var prefix = method.IsStatic
-                ? new HarmonyMethod(typeof(HeroOwnership), nameof(StaticPrefix))
-                : new HarmonyMethod(typeof(HeroOwnership), nameof(InstancePrefix));
-            _harmony.Patch(method, prefix: prefix, finalizer: new HarmonyMethod(typeof(HeroOwnership), nameof(PopFinalizer)));
-            PatchedMethods.Add(method);
-            _patchedCount++;
-        } catch (Exception e) {
-            PatchedMethods.Add(method);
             Log.Warn($"Propiedad de Hornet: no se pudo vigilar {method.DeclaringType?.Name}.{method.Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>Pone en la lista los métodos de un tipo (y de sus clases anidadas: corrutinas, lambdas) y de sus bases.</summary>
+    private static void QueueType(Type type, List<MethodInfo> methods) {
+        for (var t = type; t != null && t != typeof(MonoBehaviour) && IsGameAssembly(t.Assembly); t = t.BaseType) {
+            if (t != type) {
+                lock (SeenTypes) {
+                    if (!SeenTypes.Add(t)) {
+                        break;
+                    }
+                }
+            }
+
+            QueueDeclared(t, methods);
+        }
+    }
+
+    private static void QueueDeclared(Type type, List<MethodInfo> methods) {
+        methods.AddRange(type.GetMethods(AllDeclared));
+        foreach (var nested in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic)) {
+            if (nested.ContainsGenericParameters) {
+                continue;
+            }
+
+            bool added;
+            lock (SeenTypes) {
+                added = SeenTypes.Add(nested);
+            }
+
+            if (added) {
+                QueueDeclared(nested, methods);
+            }
         }
     }
 

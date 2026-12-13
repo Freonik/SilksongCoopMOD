@@ -64,7 +64,8 @@ internal static class GuestPending {
         try {
             Directory.CreateDirectory(Dir);
             _storedPlayTime = CharacterData.PlayTimeOf(character);
-            SafeFile.WriteLater(PathOf(_label), character.ToString(Formatting.None));
+            // El texto también en el hilo del disco: el personaje ya extraído no cambia
+            SafeFile.WriteLater(PathOf(_label), () => character.ToString(Formatting.None));
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
             Log.Warn($"No se pudo guardar la copia local del personaje: {e.Message}");
         }
@@ -159,16 +160,7 @@ internal static class GuestPending {
     }
 
     private static void Delete(string label) {
-        var path = PathOf(label);
-        SafeFile.WaitFor(path, SafeFile.WaitMilliseconds);
-        try {
-            foreach (var file in new[] { path, path + ".bak", path + ".tmp" }) {
-                if (File.Exists(file)) {
-                    File.Delete(file);
-                }
-            }
-        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-            Log.Warn($"No se pudo borrar la copia local del personaje: {e.Message}");
-        }
+        // En el hilo de los guardados, después de lo que se esté escribiendo de esa copia
+        SafeFile.DeleteLater(PathOf(label));
     }
 }

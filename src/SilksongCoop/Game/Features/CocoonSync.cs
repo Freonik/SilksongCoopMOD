@@ -75,6 +75,7 @@ internal sealed class CocoonSync {
         MessageRoutes.Register(State, Route.Everyone, reliable: true);
         MessageRoutes.Register(Broken, Route.Server, reliable: true);
         MessageRoutes.Register(Yours, Route.Server, reliable: true);
+        RoomIndex.Track<PlayMakerFSM>();
     }
 
     public void Attach(GameSession session) {
@@ -443,9 +444,11 @@ internal sealed class CocoonSync {
             : Lang.F("{0} rompió tu capullo: recuperas tu seda", "{0} broke your cocoon: you get your silk back", by), 6f);
     }
 
+    private static readonly List<PlayMakerFSM> CocoonFound = new();
+
     /// <summary>La FSM del capullo propio de esta sala, si está entero.</summary>
     private static PlayMakerFSM FindOwnCocoon() {
-        foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None)) {
+        foreach (var fsm in RoomIndex.ActiveNow(CocoonFound)) {
             if (fsm.FsmName == BreakFsm && fsm.gameObject.name.StartsWith("Hornet Cocoon Corpse(", StringComparison.Ordinal) &&
                 fsm.ActiveStateName == "Init") {
                 return fsm;

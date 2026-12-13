@@ -211,6 +211,9 @@ internal static class ReviveAudio {
         return _start != null && _end != null;
     }
 
+    /// <summary>Con la pantalla a negro, al cargar una sala: así la búsqueda (~5 ms) no cae en el cuadro en que se revive.</summary>
+    public static void WarmClips() => FindClips();
+
     /// <summary>Busca los clips una sola vez (cargan con el héroe: antes de tenerlo no se da la búsqueda por hecha).</summary>
     private static void FindClips() {
         if (_searched || HeroController.instance == null) {

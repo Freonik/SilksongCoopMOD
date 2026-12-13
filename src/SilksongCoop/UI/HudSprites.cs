@@ -64,6 +64,30 @@ internal static class HudSprites {
     public static float SilkAspect => Entries[(int) Kind.Silk].Aspect;
 
     /// <summary>Carga los sprites la primera vez que el HUD del juego existe. Devuelve si hay máscara llena.</summary>
+    private static readonly System.Collections.Generic.List<tk2dBaseSprite> HudFound = new();
+
+    /// <summary>La colección de las máscaras, de algún sprite del HUD del juego que la use (null si no hay ninguno).</summary>
+    private static tk2dSpriteCollectionData FromGameHud() {
+        var hud = GameCameras.instance != null && GameCameras.instance.hudCamera != null ? GameCameras.instance.hudCamera : null;
+        if (hud == null) {
+            return null;
+        }
+
+        hud.GetComponentsInChildren(true, HudFound);
+        try {
+            foreach (var sprite in HudFound) {
+                var collection = sprite != null ? sprite.Collection : null;
+                if (collection != null && (collection.name == CollectionName || collection.spriteCollectionName == CollectionName)) {
+                    return collection;
+                }
+            }
+        } finally {
+            HudFound.Clear();
+        }
+
+        return null;
+    }
+
     public static bool TryLoad() {
         if (_loaded) {
             // Sin máscara llena (no se encontró el sprite) o con su textura ya destruida: se vuelve a intentar cada 10 s
@@ -81,10 +105,15 @@ internal static class HudSprites {
 
         _retryAt = Time.unscaledTime + 10f;
 
-        foreach (var candidate in Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>()) {
-            if (candidate.name == CollectionName || candidate.spriteCollectionName == CollectionName) {
-                _collection = candidate;
-                break;
+        // Primero en los sprites del HUD del juego, que ya la usan (unos cientos); buscar entre todo lo cargado eran
+        // 10–20 ms en un cuadro
+        _collection = FromGameHud();
+        if (_collection == null) {
+            foreach (var candidate in Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>()) {
+                if (candidate.name == CollectionName || candidate.spriteCollectionName == CollectionName) {
+                    _collection = candidate;
+                    break;
+                }
             }
         }
 

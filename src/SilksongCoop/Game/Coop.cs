@@ -477,6 +477,13 @@ public static class Coop {
     /// El botín en vivo (para las órdenes de diagnóstico): <c>info</c>, <c>seed</c>, <c>break|rock|chest &lt;ruta&gt;</c> y
     /// <c>near</c> (rompibles, rocas, depósitos y cofres de la sala con su estado).
     /// </summary>
+    /// <summary>perf: el coste del mod por partes y sus llamadas lentas desde la última vez (y vuelve a empezar).</summary>
+    public static string PerfCommand(string arg) => Util.FrameCost.DescribeAndReset();
+
+    /// <summary>index [check]: lo que tiene el índice de sala; check lo compara con la búsqueda completa (lento).</summary>
+    public static string IndexCommand(string arg) =>
+        arg?.Trim() == "check" ? Util.RoomIndex.Verify() : $"generación {Util.RoomIndex.Generation}, lista={Util.RoomIndex.Ready}; {Util.RoomIndex.Describe()}";
+
     public static string LootCommand(string arg) =>
         CoopRunner.Instance != null ? CoopRunner.Instance.Loot.Command(arg) : "sin coop";
 

@@ -174,10 +174,21 @@ internal sealed class LocalVisuals {
     }
 
     /// <summary>Recoge y envía el cuadro del tick. Llamar después de enviar el estado del jugador.</summary>
+    /// <summary>
+    /// Tiempo por envío armando fichas de partes nuevas (<see cref="InfoOf"/>): la primera vez Hornet trae cientos a la vez
+    /// (~14 ms). Las que no caben salen en el siguiente tick, que en el otro PC es un cuadro más tarde.
+    /// </summary>
+    private const double NewInfoBudgetMs = 2.0;
+
+    private long _newInfoDeadline;
+
     public void Send(GameSession session, HeroController hero, uint tick, ushort sceneHash) {
         if (hero == null) {
             return;
         }
+
+        _newInfoDeadline = System.Diagnostics.Stopwatch.GetTimestamp() +
+                           (long) (NewInfoBudgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
 
         var heroTransform = hero.transform;
         if (heroTransform != _hero) {
@@ -283,6 +294,12 @@ internal sealed class LocalVisuals {
         root.GetComponentsInChildren(false, _renderers);
         foreach (var renderer in _renderers) {
             if (renderer == null) {
+                continue;
+            }
+
+            // Sin tiempo en este envío: una parte sin ficha espera al siguiente
+            if ((!_infos.TryGetValue(renderer, out var known) || known.Root != root) &&
+                System.Diagnostics.Stopwatch.GetTimestamp() > _newInfoDeadline) {
                 continue;
             }
 

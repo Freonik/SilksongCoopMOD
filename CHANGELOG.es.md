@@ -2,6 +2,46 @@
 
 [English](CHANGELOG.md)
 
+## 0.65.0 (sin publicar todavía)
+
+- **Sin tirones del mod durante el juego.** Ningún fotograma del mod debería pasar de unos 5 ms mientras juegas. Lo que
+  antes se comía un fotograma entero ahora se reparte en varios, va en otro hilo o se hace con la pantalla a negro, cuando
+  no se nota.
+  - **Índice de la sala.** Los objetos de la sala se recorren una sola vez, a trozos de 1,5 ms por fotograma, y todas
+    las partes del mod lo consultan. Antes, cada una buscaba por su cuenta entre todos los objetos cargados, con 7-10 ms
+    por búsqueda.
+  - **Enemigos al entrar en una sala.** El registro, las arenas, las FSM, los seguidores y los directores van ahora por
+    pasos, en varios fotogramas. Antes eran 21-34 ms de golpe.
+  - **Escenas juntos, barra de jefe y partículas de ambiente.** También se reparten en varios fotogramas. Las
+    partículas vuelven a empezar con la misma semilla y los mismos pasos fijos en todos los PC.
+    El nombre del jefe se busca sin despertar las FSM que aún no han empezado (antes, ~20 ms al aparecer la barra).
+  - **Ascensores y plataformas de manivela.** Cuando un compañero cambia de sala, esperan al índice en vez de buscar
+    por su cuenta (antes, ~13 ms en ese fotograma).
+  - **Al empezar la partida.**
+    - El código del mod se compila por adelantado en otro hilo.
+    - Para saber qué crea Hornet, el código del juego se revisa en otro hilo. Los parches grandes se instalan con la
+      pantalla a negro. Antes eran unos 80 fotogramas de 5-46 ms.
+    - La barra de jefe, el HUD de los compañeros y las letras de los nombres se preparan durante la carga.
+  - **Compañeros a la vista.**
+    - Sus sonidos y los de los enemigos ya no se traban buscando un clip que falta: lo cargado se recorre a trozos
+      desde que carga la sala, y el sonido espera su turno sin perderse (antes, ~6 ms de golpe).
+    - Al entrar el compañero en tu sala, las piezas de su Hornet se preparan en varios cuadros (antes, 5–7 ms de golpe).
+    - La oscuridad con un agujero de luz por jugador cuesta la mitad en cada cuadro (de ~1 a ~0,5 ms) y lee una copia
+      reducida de la textura (de 11 MB a 0,7 MB de memoria).
+  - **Cuando entra alguien.** El anfitrión ya no se traba: el personaje nuevo se prepara una vez, durante la carga.
+    Antes le costaba 14 ms cada vez que entraba alguien. Quien se une lee el mundo recibido en otro hilo (antes, ~70 ms
+    de golpe en el menú).
+  - **Guardado del invitado.** Leer tu personaje cada 30 s es más rápido para los campos simples. La primera vez se
+    compara con la lectura de siempre (con la pantalla a negro) y, si algo difiere, se sigue usando esa. El guardado
+    automático se reparte en dos fotogramas (antes, ~5 ms en uno); el del banco y el de salir siguen enteros.
+  - **El anfitrión al guardar a los invitados.** Cada 30 s por invitado, de 5–6 a ~3 ms: el personaje anterior ya no se
+    lee del disco para compararlo (solo si el nuevo llega con menos progreso, para la copia de rescate).
+  - **Guardar.** El texto de los guardados se escribe en el disco en segundo plano, y las copias del invitado que ya no
+    hacen falta también se borran allí (antes, ~60 ms al volver un compañero).
+- **Tus partidas no cambian.** El formato del guardado es el mismo. Un mundo guardado con la 0.61.0 se abre igual con la
+  0.65.0: se comprobó campo por campo, con los jugadores en el mismo sitio.
+- Protocolo de red 35, como la 0.64.0: todos necesitan la misma versión.
+
 ## 0.64.0 (sin publicar todavía)
 
 - **Skins de cualquier tamaño.** Ya no hay tope de 512 MB: todos reciben y guardan en el disco la skin entera. Para

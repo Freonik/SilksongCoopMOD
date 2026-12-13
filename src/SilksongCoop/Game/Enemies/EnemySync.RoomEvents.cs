@@ -337,21 +337,38 @@ internal sealed partial class EnemySync {
     /// ejecutado: en la revancha de Lace perdida la intro corta no muestra el título, pero la acción está en su FSM.
     /// </summary>
     internal static string FindRoomBossTitle() {
-        foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-            if (fsm == null || !fsm.gameObject.scene.IsValid() || fsm.FsmStates == null) {
+        foreach (var fsm in RoomIndex.All<PlayMakerFSM>()) {
+            var key = BossTitleOf(fsm);
+            if (key != null) {
+                return key;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>La clave de título de jefe de alguna acción <c>DisplayBossTitle</c> de esa FSM; null si no tiene.</summary>
+    internal static string BossTitleOf(PlayMakerFSM fsm) {
+        if (fsm == null || !fsm.gameObject.scene.IsValid() || fsm.FsmStates == null) {
+            return null;
+        }
+
+        // En una FSM que aún no arrancó, pedir las acciones de un estado las lee todas en ese momento (~20 ms en las salas
+        // con jefes NPC dormidos): primero se mira por sus nombres, que ya están, si ese estado tiene alguna con título
+        var initialized = fsm.Fsm != null && fsm.Fsm.Initialized;
+        foreach (var state in fsm.FsmStates) {
+            if (state == null || !initialized && !HasTitleAction(state)) {
                 continue;
             }
 
-            foreach (var state in fsm.FsmStates) {
-                if (state?.Actions == null) {
-                    continue;
-                }
+            if (state.Actions == null) {
+                continue;
+            }
 
-                foreach (var action in state.Actions) {
-                    var key = action != null ? TitleOf(action) : string.Empty;
-                    if (!string.IsNullOrEmpty(key)) {
-                        return key;
-                    }
+            foreach (var action in state.Actions) {
+                var key = action != null ? TitleOf(action) : string.Empty;
+                if (!string.IsNullOrEmpty(key)) {
+                    return key;
                 }
             }
         }
@@ -375,6 +392,56 @@ internal sealed partial class EnemySync {
     /// El campo <c>bossTitle</c> de la acción, si lo tiene. Con reflexión directa y en caché: <c>AccessTools.Field</c>
     /// escribe un aviso por cada tipo de acción que no lo tiene, y eso llenaba el registro en cada pelea.
     /// </summary>
+    /// <summary>Nombres (completo y corto) de los tipos de acción con campo <c>bossTitle</c>; ver <see cref="PrepareTitleActions"/>.</summary>
+    private static HashSet<string> _titleActionNames;
+
+    /// <summary>
+    /// Busca una vez los tipos de acción que llevan título de jefe (recorre los tipos del juego: mejor durante una carga,
+    /// ver <c>BossBar.Warm</c>).
+    /// </summary>
+    internal static void PrepareTitleActions() {
+        if (_titleActionNames != null) {
+            return;
+        }
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()) {
+            var name = assembly.GetName().Name;
+            if (name is not ("Assembly-CSharp" or "PlayMaker" or "Assembly-CSharp-firstpass")) {
+                continue;
+            }
+
+            foreach (var type in HarmonyLib.AccessTools.GetTypesFromAssembly(assembly)) {
+                if (type == null || !typeof(FsmStateAction).IsAssignableFrom(type) || type.GetField("bossTitle",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public |
+                        System.Reflection.BindingFlags.NonPublic) == null) {
+                    continue;
+                }
+
+                names.Add(type.FullName ?? type.Name);
+                names.Add(type.Name);
+            }
+        }
+
+        _titleActionNames = names;
+    }
+
+    private static bool HasTitleAction(FsmState state) {
+        PrepareTitleActions();
+        var names = state.ActionData?.ActionNames;
+        if (names == null) {
+            return false;
+        }
+
+        foreach (var name in names) {
+            if (name != null && _titleActionNames.Contains(name)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static System.Reflection.FieldInfo BossTitleField(FsmStateAction action) {
         var type = action.GetType();
         if (!BossTitleFields.TryGetValue(type, out var field)) {
@@ -444,7 +511,16 @@ internal sealed partial class EnemySync {
     }
 
     /// <summary>Las FSM de la sala que no son de un enemigo, y cuáles dirigen una pelea de jefe.</summary>
-    private void ScanRoomFsms() {
+    /// <summary>Las FSM de la sala se miran a trozos (en un cuadro eran 7–8 ms en salas con muchas): ver <see cref="VisitRoomFsm"/>.</summary>
+    private RoomSweep<PlayMakerFSM> _roomFsmSweep;
+
+    /// <summary>Las ya miradas en este recorrido: si el índice publica otro a mitad se vuelve a empezar, y repetir una la tomaría por otra con la misma ruta.</summary>
+    private readonly HashSet<PlayMakerFSM> _roomFsmVisited = new();
+
+    private int _trapWires;
+
+    /// <summary>Empieza a mirar las FSM de la sala (sigue con <see cref="StepRoomFsms"/>).</summary>
+    private void BeginRoomFsms() {
         _roomEventRate.Clear();
         _roomFsms.Clear();
         ClearRoomTargets();
@@ -461,75 +537,94 @@ internal sealed partial class EnemySync {
         _lastEntered.Clear();
         _bossRoom = false;
         BossTitleKey = null;
-        var trapWires = 0;
-        foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-            if (fsm == null || !InRoom(fsm.gameObject.scene) || fsm.Fsm == null) {
-                continue;
-            }
+        _trapWires = 0;
+        _roomFsmVisited.Clear();
+        _roomFsmSweep ??= new RoomSweep<PlayMakerFSM>(VisitRoomFsm);
+        _roomFsmSweep.Begin();
+    }
 
-            var bossControl = IsBossControl(fsm);
-            // Una escena de cada uno que le quita el mando a Hornet o la mueve (el grito de Shakra al conocerla, «Ring Shout»,
-            // y el santuario de la Tejedora rugen como un jefe) no es una pelea: repetir sus eventos dejaba al compañero sin
-            // mando, a la espera de una charla que solo tiene quien habla, o lo llevaba delante del santuario. Las de esa
-            // lista que no tocan a Hornet (el banco que aparece en los santuarios de campana, peleas sin título) siguen
-            if (bossControl && Features.SharedScenes.SkippedByName(fsm) &&
-                (Features.SharedScenes.AnyStateTakesControl(fsm.Fsm) || Features.SharedScenes.ActsOnHero(fsm.Fsm))) {
-                Log.Info($"{fsm.name}/{fsm.FsmName}: escena de cada uno, no se repite como pelea de jefe");
-                bossControl = false;
-            }
-
-            _bossRoom |= bossControl;
-            if (EnemyOfFsm(fsm.Fsm) != null) {
-                continue;
-            }
-
-            var id = EnemyFrame.Hash("fsm:" + PathOf(fsm.transform) + "|" + fsm.FsmName);
-            if (_roomFsms.ContainsKey(id)) {
-                // Dos con la misma ruta y nombre: no se sabe cuál es cuál en el otro PC
-                if (_roomFsms[id] != null) {
-                    _sceneItemFsms.Remove(_roomFsms[id].Fsm);
-                }
-
-                _roomFsms[id] = null;
-                if (GuideNameOf(fsm.gameObject.name) != null) {
-                    Log.Warn($"{PathOf(fsm.transform)}/{fsm.FsmName}: hay dos con la misma ruta; no se sigue en los otros PC");
-                }
-
-                continue;
-            }
-
-            _roomFsms[id] = fsm;
-            _roomFsmIds[fsm.Fsm] = id;
-            if (bossControl) {
-                _bossControls.Add(fsm.Fsm);
-            }
-
-            if (IsSceneItemFsm(fsm)) {
-                _sceneItemFsms.Add(fsm.Fsm);
-                Log.Info($"{fsm.name}/{fsm.FsmName}: objeto guardado de la sala, sus eventos pasan en todos los PC");
-            }
-
-            foreach (var mirrored in MirroredRoomEvents) {
-                if (mirrored.Scene == _scene && mirrored.Object == fsm.name && mirrored.Fsm == fsm.FsmName) {
-                    _mirroredFsms[fsm.Fsm] = mirrored.Events;
-                    Log.Info($"{fsm.name}/{fsm.FsmName}: {string.Join(", ", mirrored.Events)} pasan en todos los PC de la sala");
-                }
-            }
-
-            foreach (var mirrored in MirroredByName) {
-                if (fsm.FsmName == mirrored.Fsm && fsm.name.StartsWith(mirrored.Prefix, StringComparison.Ordinal)) {
-                    _mirroredFsms[fsm.Fsm] = mirrored.Events;
-                    trapWires++;
-                }
-            }
+    /// <summary>Un trozo; true cuando ya se miraron todas.</summary>
+    private bool StepRoomFsms() {
+        if (!_roomFsmSweep.Step()) {
+            return false;
         }
 
-        if (trapWires > 0) {
-            Log.Info($"{trapWires} cables trampa o lianas de seda en {_scene}: lo que les pasa en un PC pasa en todos los de la sala");
+        _roomFsmVisited.Clear();
+
+        if (_trapWires > 0) {
+            Log.Info($"{_trapWires} cables trampa o lianas de seda en {_scene}: lo que les pasa en un PC pasa en todos los de la sala");
         }
 
         if (_bossControls.Count > 0 || _bossRoom) {
             Log.Info($"Pelea de jefe en {_scene}: {_bossControls.Count} FSM de control de la sala");
+        }
+
+        return true;
+    }
+
+    private void VisitRoomFsm(PlayMakerFSM fsm) {
+        if (!_roomFsmVisited.Add(fsm)) {
+            return;
+        }
+
+        if (fsm == null || !InRoom(fsm.gameObject.scene) || fsm.Fsm == null) {
+            return;
+        }
+
+        var bossControl = IsBossControl(fsm);
+        // Una escena de cada uno que le quita el mando a Hornet o la mueve (el grito de Shakra al conocerla, «Ring Shout»,
+        // y el santuario de la Tejedora rugen como un jefe) no es una pelea: repetir sus eventos dejaba al compañero sin
+        // mando, a la espera de una charla que solo tiene quien habla, o lo llevaba delante del santuario. Las de esa
+        // lista que no tocan a Hornet (el banco que aparece en los santuarios de campana, peleas sin título) siguen
+        if (bossControl && Features.SharedScenes.SkippedByName(fsm) &&
+            (Features.SharedScenes.AnyStateTakesControl(fsm.Fsm) || Features.SharedScenes.ActsOnHero(fsm.Fsm))) {
+            Log.Info($"{fsm.name}/{fsm.FsmName}: escena de cada uno, no se repite como pelea de jefe");
+            bossControl = false;
+        }
+
+        _bossRoom |= bossControl;
+        if (EnemyOfFsm(fsm.Fsm) != null) {
+            return;
+        }
+
+        var id = EnemyFrame.Hash("fsm:" + PathOf(fsm.transform) + "|" + fsm.FsmName);
+        if (_roomFsms.ContainsKey(id)) {
+            // Dos con la misma ruta y nombre: no se sabe cuál es cuál en el otro PC
+            if (_roomFsms[id] != null) {
+                _sceneItemFsms.Remove(_roomFsms[id].Fsm);
+            }
+
+            _roomFsms[id] = null;
+            if (GuideNameOf(fsm.gameObject.name) != null) {
+                Log.Warn($"{PathOf(fsm.transform)}/{fsm.FsmName}: hay dos con la misma ruta; no se sigue en los otros PC");
+            }
+
+            return;
+        }
+
+        _roomFsms[id] = fsm;
+        _roomFsmIds[fsm.Fsm] = id;
+        if (bossControl) {
+            _bossControls.Add(fsm.Fsm);
+        }
+
+        if (IsSceneItemFsm(fsm)) {
+            _sceneItemFsms.Add(fsm.Fsm);
+            Log.Info($"{fsm.name}/{fsm.FsmName}: objeto guardado de la sala, sus eventos pasan en todos los PC");
+        }
+
+        foreach (var mirrored in MirroredRoomEvents) {
+            if (mirrored.Scene == _scene && mirrored.Object == fsm.name && mirrored.Fsm == fsm.FsmName) {
+                _mirroredFsms[fsm.Fsm] = mirrored.Events;
+                Log.Info($"{fsm.name}/{fsm.FsmName}: {string.Join(", ", mirrored.Events)} pasan en todos los PC de la sala");
+            }
+        }
+
+        foreach (var mirrored in MirroredByName) {
+            if (fsm.FsmName == mirrored.Fsm && fsm.name.StartsWith(mirrored.Prefix, StringComparison.Ordinal)) {
+                _mirroredFsms[fsm.Fsm] = mirrored.Events;
+                _trapWires++;
+            }
         }
     }
 
@@ -866,12 +961,14 @@ internal sealed partial class EnemySync {
     /// demás que hace ese estado, como apagar el desafío, pasa igual que en el PC de quien habló; el evento no se vuelve a
     /// avisar porque se está repitiendo) y se apaga su letrero.
     /// </summary>
+    private readonly List<PlayMakerFSM> _npcTriggerFound = new();
+
     private void FollowNpcTrigger(string name) {
         if (string.IsNullOrEmpty(name) || name == "FINISHED") {
             return;
         }
 
-        foreach (var npc in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) {
+        foreach (var npc in RoomIndex.Active(_npcTriggerFound)) {
             if (npc == null || npc.Fsm == null || _bossControls.Contains(npc.Fsm) ||
                 npc.GetComponentInParent<HealthManager>(true) != null) {
                 continue;

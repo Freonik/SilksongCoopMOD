@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using SilksongCoop.Util;
 using UnityEngine;
 
 namespace SilksongCoop.Game.World;
@@ -16,6 +17,10 @@ internal static class BenchSeat {
 
     private static readonly List<RestBenchHelper> Benches = new();
 
+    static BenchSeat() {
+        RoomIndex.Track<RestBenchHelper>();
+    }
+
     /// <summary>Cada cuánto se vuelven a buscar los bancos de la sala (el componente se añade al usarlos).</summary>
     private const float RefreshSeconds = 1f;
 
@@ -32,7 +37,7 @@ internal static class BenchSeat {
         if (Time.unscaledTime >= _nextRefresh || Benches.Exists(b => b == null)) {
             _nextRefresh = Time.unscaledTime + RefreshSeconds;
             Benches.Clear();
-            Benches.AddRange(Object.FindObjectsByType<RestBenchHelper>(FindObjectsSortMode.None));
+            RoomIndex.Active(Benches);
         }
 
         foreach (var bench in Benches) {

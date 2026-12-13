@@ -62,6 +62,7 @@ internal sealed class RandomTimerSync {
 
     static RandomTimerSync() {
         MessageRoutes.Register(Message, Route.SameScene, reliable: true);
+        RoomIndex.Track<ActivateRandomChildrenTimer>();
     }
 
     public static void Install(Harmony harmony) {
@@ -184,8 +185,7 @@ internal sealed class RandomTimerSync {
             _byId.Clear();
         }
 
-        var found = Object.FindObjectsByType<ActivateRandomChildrenTimer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-        foreach (var component in found) {
+        foreach (var component in RoomIndex.All<ActivateRandomChildrenTimer>()) {
             if (_timers.Count >= MaxTimers) {
                 break;
             }
