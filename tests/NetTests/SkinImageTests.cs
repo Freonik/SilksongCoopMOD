@@ -13,6 +13,8 @@ public static partial class Program {
         Run("Skins: un PNG corrupto o no soportado da null sin lanzar", SkinPngRejectsBad);
         Run("Skins: BC7 modo 6 con error pequeño, planos exactos y ancla < 8", SkinBc7Quality);
         Run("Skins: BC7 rechaza lados que no son múltiplos de 4 y mide una hoja grande", SkinBc7BigSheet);
+        Run("Skins: BC7 da los mismos bytes de siempre", SkinBc7Golden);
+        Run("Skins: decodificar directo a textura da lo mismo que PNG entero y luego BC7", SkinDecodeForTexture);
     }
 
     // ---- Un codificador de PNG mínimo para las pruebas ----
@@ -301,6 +303,94 @@ public static partial class Program {
         Console.Write($"[PSNR {psnr:0.0} dB] ");
         Assert(psnr > 35, $"PSNR {psnr:0.0} dB, menos de 35");
         Assert(flatExact, "un color plano no salió exacto (±2)");
+    }
+
+    /// <summary>Imagen variada (degradados, ruido, bordes de alpha, planos y transparente) para fijar la salida exacta.</summary>
+    private static byte[] SkinGoldenImage(int w, int h) {
+        var rnd = new Random(11);
+        var img = new byte[w * h * 4];
+        for (var y = 0; y < h; y++) {
+            for (var x = 0; x < w; x++) {
+                var at = (y * w + x) * 4;
+                var zone = ((x / 16) + (y / 16) * 3) % 5;
+                img[at] = (byte) (zone == 0 ? rnd.Next(256) : x * 3 + y);
+                img[at + 1] = (byte) (zone == 1 ? 40 : (y * 5) ^ x);
+                img[at + 2] = (byte) (zone == 2 ? 200 : rnd.Next(64) + x);
+                img[at + 3] = (byte) (zone == 3 ? 0 : zone == 4 ? rnd.Next(256) : 255);
+            }
+        }
+
+        return img;
+    }
+
+    private static string SkinSha(byte[] data) {
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        return BitConverter.ToString(sha.ComputeHash(data)).Replace("-", string.Empty);
+    }
+
+    private const string SkinGoldenBc7 =
+        "0FEBEAA046550F6D50ABC2C261D61597DB189502BC4A0AB01507E692F5B2D332F2917D94E1ADAEBA2E80DFE62488B4812066C573B445E4B804681296C53027A9";
+
+    private static void SkinBc7Golden() {
+        var hash = SkinSha(SkinImage.EncodeBc7(SkinGoldenImage(256, 128), 256, 128)) + SkinSha(SkinImage.EncodeBc7(SkinTestImage(128, 64), 128, 64));
+        Console.Write($"[{hash}] ");
+        Assert(hash == SkinGoldenBc7, "la salida de BC7 cambió");
+    }
+
+    private static void SkinDecodeForTexture() {
+        // RGBA, RGB y paleta, con lados múltiplos de 4 (sale BC7) y sin serlo (sale RGBA)
+        foreach (var (w, h) in new[] { (256, 128), (36, 20), (30, 22), (4, 4) }) {
+            var img = SkinGoldenImage(w, h);
+            var topDown = new byte[w * h * 4];
+            for (var y = 0; y < h; y++) {
+                Buffer.BlockCopy(img, y * w * 4, topDown, y * w * 4, w * 4);
+            }
+
+            var rgb = new byte[w * h * 3];
+            var indexed = new byte[w * h];
+            for (var i = 0; i < w * h; i++) {
+                rgb[i * 3] = topDown[i * 4];
+                rgb[i * 3 + 1] = topDown[i * 4 + 1];
+                rgb[i * 3 + 2] = topDown[i * 4 + 2];
+                indexed[i] = (byte) (topDown[i * 4] % 7);
+            }
+
+            var palette = new byte[7 * 3];
+            for (var i = 0; i < palette.Length; i++) {
+                palette[i] = (byte) (i * 37);
+            }
+
+            foreach (var png in new[] {
+                         SkinMakePng(topDown, w, h, 6), SkinMakePng(rgb, w, h, 2),
+                         SkinMakePng(indexed, w, h, 3, palette, new byte[] { 0, 128, 255 })
+                     }) {
+                var full = SkinImage.DecodePng(png, out var fw, out var fh);
+                Assert(full != null && fw == w && fh == h, $"{w}x{h}: DecodePng falló");
+                var multiple = w % 4 == 0 && h % 4 == 0;
+                var expected = multiple ? SkinImage.EncodeBc7(full, w, h) : full;
+                var direct = SkinImage.DecodeForTexture(png, 0, png.Length, true, out var dw, out var dh, out var isBc7);
+                Assert(direct != null && dw == w && dh == h && isBc7 == multiple, $"{w}x{h}: DecodeForTexture falló");
+                Assert(SkinSha(direct) == SkinSha(expected), $"{w}x{h}: el resultado directo no es igual");
+                var plain = SkinImage.DecodeForTexture(png, 0, png.Length, false, out _, out _, out var plainBc7);
+                Assert(!plainBc7 && SkinSha(plain) == SkinSha(full), $"{w}x{h}: sin BC7 no da el RGBA entero");
+            }
+        }
+
+        // Lo que se rechaza sigue dando null
+        var good = SkinMakePng(SkinGoldenImage(8, 8), 8, 8, 6);
+        for (var cut = 0; cut < good.Length; cut += 7) {
+            var part = SkinSlice(good, 0, cut);
+            Assert(SkinImage.DecodeForTexture(part, 0, part.Length, true, out _, out _, out _) == null, $"truncado a {cut} no dio null");
+        }
+
+        // Dentro de un búfer más grande (como las hojas de un paquete): da lo mismo, y los límites fuera del búfer dan null
+        var boxed = new byte[good.Length + 50];
+        Buffer.BlockCopy(good, 0, boxed, 17, good.Length);
+        var inside = SkinImage.DecodeForTexture(boxed, 17, good.Length, true, out _, out _, out _);
+        var alone = SkinImage.DecodeForTexture(good, 0, good.Length, true, out _, out _, out _);
+        Assert(inside != null && SkinSha(inside) == SkinSha(alone), "el PNG dentro de un búfer no da lo mismo");
+        Assert(SkinImage.DecodeForTexture(boxed, 40, good.Length, true, out _, out _, out _) == null, "aceptó un PNG que se sale del búfer");
+        Assert(SkinImage.DecodeForTexture(boxed, -1, 10, true, out _, out _, out _) == null, "aceptó un comienzo negativo");
     }
 
     private static void SkinBc7BigSheet() {

@@ -31,7 +31,14 @@ internal static class SkinImage {
         width = 0;
         height = 0;
         try {
-            return DecodePngCore(png, out width, out height);
+            var sink = new FullImage();
+            if (png == null || !DecodeRows(png, 0, png.Length, sink)) {
+                return null;
+            }
+
+            width = sink.Width;
+            height = sink.Height;
+            return sink.Rgba;
         } catch (Exception) {
             width = 0;
             height = 0;
@@ -39,19 +46,172 @@ internal static class SkinImage {
         }
     }
 
+    /// <summary>
+    /// Decodifica un PNG para subirlo como textura. Con <paramref name="bc7"/> y lados múltiplos de 4 sale BC7 directamente,
+    /// fila a fila: nunca existe la imagen RGBA entera ni los datos filtrados enteros, así que una hoja de 4096x4096 solo
+    /// reserva su resultado (16 MB) en vez de unos 250 MB que luego limpiaba el recolector con tirones de 100-150 ms. Si no,
+    /// RGBA8 entero. Devuelve null si no está soportado o es inválido.
+    /// </summary>
+    /// <param name="offset">Dónde empieza el PNG dentro de <paramref name="png"/> (puede ser un paquete con varias hojas).</param>
+    /// <param name="length">Bytes del PNG.</param>
+    public static byte[] DecodeForTexture(byte[] png, int offset, int length, bool bc7, out int width, out int height,
+        out bool isBc7) {
+        width = 0;
+        height = 0;
+        isBc7 = false;
+        try {
+            var sink = new TextureImage(bc7);
+            if (png == null || offset < 0 || length < 0 || offset > png.Length - length ||
+                !DecodeRows(png, offset, length, sink)) {
+                return null;
+            }
+
+            width = sink.Width;
+            height = sink.Height;
+            isBc7 = sink.IsBc7;
+            return sink.Result;
+        } catch (Exception) {
+            width = 0;
+            height = 0;
+            isBc7 = false;
+            return null;
+        }
+    }
+
+    /// <summary>Recibe las filas ya decodificadas (RGBA8, de arriba abajo) y arma el resultado.</summary>
+    private abstract class RowSink {
+        public int Width;
+        public int Height;
+
+        public virtual void Begin(int width, int height) {
+            Width = width;
+            Height = height;
+        }
+
+        /// <summary>Fila <paramref name="y"/> contando desde arriba; el búfer se reutiliza en la siguiente.</summary>
+        public abstract void Row(int y, byte[] rgba);
+    }
+
+    /// <summary>La imagen RGBA8 entera, con la fila de abajo primero.</summary>
+    private sealed class FullImage : RowSink {
+        public byte[] Rgba;
+
+        public override void Begin(int width, int height) {
+            base.Begin(width, height);
+            Rgba = new byte[width * height * 4];
+        }
+
+        public override void Row(int y, byte[] rgba) =>
+            Buffer.BlockCopy(rgba, 0, Rgba, (Height - 1 - y) * Width * 4, Width * 4);
+    }
+
+    /// <summary>
+    /// BC7 por franjas de 4 filas (cada franja es una fila de bloques, y se codifica en cuanto está completa), o la imagen
+    /// RGBA8 entera si no se pide BC7 o los lados no son múltiplos de 4.
+    /// </summary>
+    private sealed class TextureImage : RowSink {
+        private readonly bool _wantBc7;
+        private FullImage _full;
+        private byte[] _strip;
+        private Bc7Work _work;
+        public byte[] Result;
+        public bool IsBc7;
+
+        public TextureImage(bool bc7) {
+            _wantBc7 = bc7;
+        }
+
+        public override void Begin(int width, int height) {
+            base.Begin(width, height);
+            if (_wantBc7 && width >= 4 && height >= 4 && width % 4 == 0 && height % 4 == 0) {
+                IsBc7 = true;
+                Result = new byte[(width / 4) * (height / 4) * 16];
+                _strip = new byte[width * 4 * 4];
+                _work = new Bc7Work();
+            } else {
+                _full = new FullImage();
+                _full.Begin(width, height);
+                Result = _full.Rgba;
+            }
+        }
+
+        public override void Row(int y, byte[] rgba) {
+            if (!IsBc7) {
+                _full.Row(y, rgba);
+                return;
+            }
+
+            // Fila de la textura (la de abajo es la 0) y su sitio dentro de la franja
+            var row = Height - 1 - y;
+            Buffer.BlockCopy(rgba, 0, _strip, (row & 3) * Width * 4, Width * 4);
+            if ((row & 3) == 0) {
+                EncodeBlockRow(_strip, 0, Width, row >> 2, _work, Result);
+            }
+        }
+    }
+
+    /// <summary>Lee los datos de todos los IDAT seguidos, sin copiarlos a un búfer aparte.</summary>
+    private sealed class IdatStream : Stream {
+        private readonly byte[] _png;
+        private readonly System.Collections.Generic.List<int> _segments;
+        private int _segment;
+        private int _offset;
+
+        public IdatStream(byte[] png, System.Collections.Generic.List<int> segments) {
+            _png = png;
+            _segments = segments;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) {
+            var total = 0;
+            while (count > 0 && _segment < _segments.Count) {
+                var left = _segments[_segment + 1] - _offset;
+                if (left <= 0) {
+                    _segment += 2;
+                    _offset = 0;
+                    continue;
+                }
+
+                var take = Math.Min(left, count);
+                Buffer.BlockCopy(_png, _segments[_segment] + _offset, buffer, offset, take);
+                _offset += take;
+                offset += take;
+                count -= take;
+                total += take;
+            }
+
+            return total;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     private static uint ReadU32(byte[] data, int at) =>
         ((uint) data[at] << 24) | ((uint) data[at + 1] << 16) | ((uint) data[at + 2] << 8) | data[at + 3];
 
-    private static byte[] DecodePngCore(byte[] png, out int width, out int height) {
-        width = 0;
-        height = 0;
-        if (png == null || png.Length < 8 + 25) {
-            return null;
+    /// <summary>Lee la cabecera, valida los chunks y pasa las filas decodificadas a <paramref name="sink"/>.</summary>
+    private static bool DecodeRows(byte[] png, int offset, int length, RowSink sink) {
+        var end = offset + length;
+        if (length < 8 + 25) {
+            return false;
         }
 
         for (var i = 0; i < 8; i++) {
-            if (png[i] != PngSignature[i]) {
-                return null;
+            if (png[offset + i] != PngSignature[i]) {
+                return false;
             }
         }
 
@@ -64,38 +224,39 @@ internal static class SkinImage {
         var alphaCount = 0;
         var seenHeader = false;
         var seenEnd = false;
-        var idat = new MemoryStream();
+        var idat = new System.Collections.Generic.List<int>();
+        long idatLength = 0;
 
-        var pos = 8;
-        while (pos + 12 <= png.Length && !seenEnd) {
-            var length = ReadU32(png, pos);
-            if (length > (uint) (png.Length - pos - 12)) {
-                return null;
+        var pos = offset + 8;
+        while (pos + 12 <= end && !seenEnd) {
+            var chunkLength = ReadU32(png, pos);
+            if (chunkLength > (uint) (end - pos - 12)) {
+                return false;
             }
 
-            var len = (int) length;
+            var len = (int) chunkLength;
             var type = (png[pos + 4] << 24) | (png[pos + 5] << 16) | (png[pos + 6] << 8) | png[pos + 7];
             var data = pos + 8;
             switch (type) {
                 case 0x49484452: // IHDR
                     if (seenHeader || len != 13) {
-                        return null;
+                        return false;
                     }
 
                     var rw = ReadU32(png, data);
                     var rh = ReadU32(png, data + 4);
                     if (rw < 1 || rh < 1 || rw > MaxSide || rh > MaxSide) {
-                        return null;
+                        return false;
                     }
 
                     // Solo 8 bits, color 2/3/6, compresión y filtro 0, sin entrelazado
                     if (png[data + 8] != 8 || png[data + 10] != 0 || png[data + 11] != 0 || png[data + 12] != 0) {
-                        return null;
+                        return false;
                     }
 
                     colorType = png[data + 9];
                     if (colorType != 2 && colorType != 3 && colorType != 6) {
-                        return null;
+                        return false;
                     }
 
                     w = (int) rw;
@@ -104,7 +265,7 @@ internal static class SkinImage {
                     break;
                 case 0x504C5445: // PLTE
                     if (!seenHeader || len == 0 || len % 3 != 0 || len > 768) {
-                        return null;
+                        return false;
                     }
 
                     palette = new byte[len];
@@ -113,12 +274,12 @@ internal static class SkinImage {
                     break;
                 case 0x74524E53: // tRNS
                     if (!seenHeader) {
-                        return null;
+                        return false;
                     }
 
                     if (colorType == 3) {
                         if (len > 256) {
-                            return null;
+                            return false;
                         }
 
                         alphas = new byte[len];
@@ -128,16 +289,18 @@ internal static class SkinImage {
 
                     // En RGB y RGBA el tRNS no se usa aquí: el color de transparencia de RGB no está soportado
                     else if (colorType == 2) {
-                        return null;
+                        return false;
                     }
 
                     break;
                 case 0x49444154: // IDAT
                     if (!seenHeader) {
-                        return null;
+                        return false;
                     }
 
-                    idat.Write(png, data, len);
+                    idat.Add(data);
+                    idat.Add(len);
+                    idatLength += len;
                     break;
                 case 0x49454E44: // IEND
                     seenEnd = true;
@@ -147,124 +310,110 @@ internal static class SkinImage {
             pos += 12 + len;
         }
 
-        if (!seenHeader || !seenEnd || idat.Length < 3 || (colorType == 3 && palette == null)) {
-            return null;
+        if (!seenHeader || !seenEnd || idatLength < 3 || (colorType == 3 && palette == null)) {
+            return false;
         }
 
         var bpp = colorType == 6 ? 4 : colorType == 2 ? 3 : 1;
         var stride = w * bpp;
         var rowBytes = stride + 1;
-        var expected = (long) rowBytes * h;
-        if (expected > int.MaxValue) {
-            return null;
+        if ((long) rowBytes * h > int.MaxValue) {
+            return false;
         }
 
-        var raw = new byte[(int) expected];
-        var compressed = idat.GetBuffer();
-        var compressedLength = (int) idat.Length;
+        using var input = new IdatStream(png, idat);
         // Cabecera zlib: método 8 (deflate), sin diccionario; la suma de comprobación del final no se usa
-        if ((compressed[0] & 0x0F) != 8 || (compressed[1] & 0x20) != 0 || ((compressed[0] << 8) | compressed[1]) % 31 != 0) {
-            return null;
+        var z0 = input.ReadByte();
+        var z1 = input.ReadByte();
+        if (z0 < 0 || z1 < 0 || (z0 & 0x0F) != 8 || (z1 & 0x20) != 0 || ((z0 << 8) | z1) % 31 != 0) {
+            return false;
         }
 
-        using (var input = new MemoryStream(compressed, 2, compressedLength - 2, false))
+        sink.Begin(w, h);
+        // Solo dos filas a la vez: cada una se quita el filtro con la anterior (la de antes de la primera, a ceros)
+        var cur = new byte[rowBytes];
+        var prev = new byte[rowBytes];
+        var rgba = new byte[w * 4];
         using (var inflate = new DeflateStream(input, CompressionMode.Decompress)) {
-            var filled = 0;
-            while (filled < raw.Length) {
-                var read = inflate.Read(raw, filled, raw.Length - filled);
-                if (read <= 0) {
-                    return null;
+            for (var y = 0; y < h; y++) {
+                var filled = 0;
+                while (filled < rowBytes) {
+                    var read = inflate.Read(cur, filled, rowBytes - filled);
+                    if (read <= 0) {
+                        return false;
+                    }
+
+                    filled += read;
                 }
 
-                filled += read;
+                switch (cur[0]) {
+                    case 0:
+                        break;
+                    case 1:
+                        for (var i = 1 + bpp; i <= stride; i++) {
+                            cur[i] = (byte) (cur[i] + cur[i - bpp]);
+                        }
+
+                        break;
+                    case 2:
+                        for (var i = 1; i <= stride; i++) {
+                            cur[i] = (byte) (cur[i] + prev[i]);
+                        }
+
+                        break;
+                    case 3:
+                        for (var i = 1; i <= stride; i++) {
+                            var left = i > bpp ? cur[i - bpp] : 0;
+                            cur[i] = (byte) (cur[i] + ((left + prev[i]) >> 1));
+                        }
+
+                        break;
+                    case 4:
+                        for (var i = 1; i <= stride; i++) {
+                            var left = i > bpp ? cur[i - bpp] : 0;
+                            var upLeft = i > bpp ? prev[i - bpp] : 0;
+                            cur[i] = (byte) (cur[i] + Paeth(left, prev[i], upLeft));
+                        }
+
+                        break;
+                    default:
+                        return false;
+                }
+
+                if (colorType == 6) {
+                    Buffer.BlockCopy(cur, 1, rgba, 0, w * 4);
+                } else if (colorType == 2) {
+                    for (int x = 0, src = 1, dst = 0; x < w; x++, src += 3, dst += 4) {
+                        rgba[dst] = cur[src];
+                        rgba[dst + 1] = cur[src + 1];
+                        rgba[dst + 2] = cur[src + 2];
+                        rgba[dst + 3] = 255;
+                    }
+                } else {
+                    for (int x = 0, dst = 0; x < w; x++, dst += 4) {
+                        int index = cur[1 + x];
+                        if (index >= paletteCount) {
+                            return false;
+                        }
+
+                        rgba[dst] = palette[index * 3];
+                        rgba[dst + 1] = palette[index * 3 + 1];
+                        rgba[dst + 2] = palette[index * 3 + 2];
+                        rgba[dst + 3] = index < alphaCount ? alphas[index] : (byte) 255;
+                    }
+                }
+
+                sink.Row(y, rgba);
+                (cur, prev) = (prev, cur);
             }
 
             // Tiene que acabar justo ahí
             if (inflate.ReadByte() >= 0) {
-                return null;
+                return false;
             }
         }
 
-        // Quitar los filtros fila a fila, en el sitio (cada fila usa la anterior ya sin filtro)
-        for (var y = 0; y < h; y++) {
-            var row = y * rowBytes;
-            var filter = raw[row];
-            var cur = row + 1;
-            var prev = y > 0 ? cur - rowBytes : -1;
-            switch (filter) {
-                case 0:
-                    break;
-                case 1:
-                    for (var i = bpp; i < stride; i++) {
-                        raw[cur + i] = (byte) (raw[cur + i] + raw[cur + i - bpp]);
-                    }
-
-                    break;
-                case 2:
-                    if (prev >= 0) {
-                        for (var i = 0; i < stride; i++) {
-                            raw[cur + i] = (byte) (raw[cur + i] + raw[prev + i]);
-                        }
-                    }
-
-                    break;
-                case 3:
-                    for (var i = 0; i < stride; i++) {
-                        var left = i >= bpp ? raw[cur + i - bpp] : 0;
-                        var up = prev >= 0 ? raw[prev + i] : 0;
-                        raw[cur + i] = (byte) (raw[cur + i] + ((left + up) >> 1));
-                    }
-
-                    break;
-                case 4:
-                    for (var i = 0; i < stride; i++) {
-                        var left = i >= bpp ? raw[cur + i - bpp] : 0;
-                        var up = prev >= 0 ? raw[prev + i] : 0;
-                        var upLeft = prev >= 0 && i >= bpp ? raw[prev + i - bpp] : 0;
-                        raw[cur + i] = (byte) (raw[cur + i] + Paeth(left, up, upLeft));
-                    }
-
-                    break;
-                default:
-                    return null;
-            }
-        }
-
-        // A RGBA8 con la fila de abajo primero
-        var rgba = new byte[w * h * 4];
-        for (var y = 0; y < h; y++) {
-            var src = y * rowBytes + 1;
-            var dst = (h - 1 - y) * w * 4;
-            if (colorType == 6) {
-                Buffer.BlockCopy(raw, src, rgba, dst, w * 4);
-            } else if (colorType == 2) {
-                for (var x = 0; x < w; x++) {
-                    rgba[dst] = raw[src];
-                    rgba[dst + 1] = raw[src + 1];
-                    rgba[dst + 2] = raw[src + 2];
-                    rgba[dst + 3] = 255;
-                    src += 3;
-                    dst += 4;
-                }
-            } else {
-                for (var x = 0; x < w; x++) {
-                    int index = raw[src + x];
-                    if (index >= paletteCount) {
-                        return null;
-                    }
-
-                    rgba[dst] = palette[index * 3];
-                    rgba[dst + 1] = palette[index * 3 + 1];
-                    rgba[dst + 2] = palette[index * 3 + 2];
-                    rgba[dst + 3] = index < alphaCount ? alphas[index] : (byte) 255;
-                    dst += 4;
-                }
-            }
-        }
-
-        width = w;
-        height = h;
-        return rgba;
+        return true;
     }
 
     private static int Paeth(int a, int b, int c) {
@@ -290,26 +439,11 @@ internal static class SkinImage {
         }
 
         try {
-            var blocksX = width / 4;
             var blocksY = height / 4;
-            var output = new byte[blocksX * blocksY * 16];
-            var pixels = new int[64];
-            var work = new float[64];
-            var index = new int[16];
-            var at = 0;
+            var output = new byte[(width / 4) * blocksY * 16];
+            var work = new Bc7Work();
             for (var by = 0; by < blocksY; by++) {
-                for (var bx = 0; bx < blocksX; bx++) {
-                    for (var i = 0; i < 16; i++) {
-                        var src = ((by * 4 + (i >> 2)) * width + bx * 4 + (i & 3)) * 4;
-                        pixels[i * 4] = rgba[src];
-                        pixels[i * 4 + 1] = rgba[src + 1];
-                        pixels[i * 4 + 2] = rgba[src + 2];
-                        pixels[i * 4 + 3] = rgba[src + 3];
-                    }
-
-                    EncodeBlock(pixels, work, index, output, at);
-                    at += 16;
-                }
+                EncodeBlockRow(rgba, by * 4 * width * 4, width, by, work, output);
             }
 
             return output;
@@ -318,7 +452,57 @@ internal static class SkinImage {
         }
     }
 
-    private static void EncodeBlock(int[] px, float[] work, int[] idx, byte[] output, int at) {
+    /// <summary>
+    /// Arreglos de trabajo de un bloque, reutilizados en todos: crearlos por bloque eran unos 190 MB de basura pequeña por
+    /// hoja de 4096x4096.
+    /// </summary>
+    private sealed class Bc7Work {
+        public readonly int[] Pixels = new int[64];
+        public readonly float[] Values = new float[64];
+        public readonly int[] Index = new int[16];
+        public readonly int[] E0 = new int[4];
+        public readonly int[] E1 = new int[4];
+        public readonly int[] Q0 = new int[4];
+        public readonly int[] Q1 = new int[4];
+        public readonly int[] D0 = new int[4];
+        public readonly int[] D1 = new int[4];
+        public readonly int[] Candidate = new int[4];
+        public readonly float[] Mean = new float[4];
+        public readonly float[] Min = new float[4];
+        public readonly float[] Max = new float[4];
+        public readonly float[] Cov = new float[16];
+        public readonly float[] Axis = new float[4];
+        public readonly float[] Next = new float[4];
+    }
+
+    private static readonly int[] Zero4 = new int[4];
+
+    /// <summary>
+    /// Codifica la fila de bloques <paramref name="by"/>: sus 4 filas de píxeles empiezan en <paramref name="start"/> de
+    /// <paramref name="rgba"/> (la de abajo primero).
+    /// </summary>
+    private static void EncodeBlockRow(byte[] rgba, int start, int width, int by, Bc7Work work, byte[] output) {
+        var blocksX = width / 4;
+        var pixels = work.Pixels;
+        var at = by * blocksX * 16;
+        for (var bx = 0; bx < blocksX; bx++) {
+            for (var i = 0; i < 16; i++) {
+                var src = start + ((i >> 2) * width + bx * 4 + (i & 3)) * 4;
+                pixels[i * 4] = rgba[src];
+                pixels[i * 4 + 1] = rgba[src + 1];
+                pixels[i * 4 + 2] = rgba[src + 2];
+                pixels[i * 4 + 3] = rgba[src + 3];
+            }
+
+            EncodeBlock(work, output, at);
+            at += 16;
+        }
+    }
+
+    private static void EncodeBlock(Bc7Work s, byte[] output, int at) {
+        var px = s.Pixels;
+        var work = s.Values;
+        var idx = s.Index;
         // Los píxeles totalmente transparentes no aportan color: toman el color medio de los visibles para no torcer el ajuste
         double sumR = 0, sumG = 0, sumB = 0;
         var visible = 0;
@@ -338,7 +522,7 @@ internal static class SkinImage {
 
         if (visible == 0) {
             // Todo transparente: alpha 0 en todo (el color no se ve)
-            WriteBlock(output, at, new[] { 0, 0, 0, 0 }, new[] { 0, 0, 0, 0 }, idx, true);
+            WriteBlock(output, at, Zero4, Zero4, idx, true);
             return;
         }
 
@@ -359,19 +543,25 @@ internal static class SkinImage {
 
         int[] e0, e1;
         if (flat) {
-            e0 = new[] { px[0], px[1], px[2], px[3] };
+            e0 = s.E0;
+            for (var c = 0; c < 4; c++) {
+                e0[c] = px[c];
+            }
+
             e1 = e0;
         } else {
-            FitEndpoints(work, out e0, out e1);
+            FitEndpoints(work, s);
+            e0 = s.E0;
+            e1 = s.E1;
         }
 
         // Cuantizar a 7 bits más el p-bit de cada extremo
-        var q0 = new int[4];
-        var q1 = new int[4];
-        QuantizeEndpoint(e0, q0, out var p0);
-        QuantizeEndpoint(e1, q1, out var p1);
-        var d0 = new int[4];
-        var d1 = new int[4];
+        var q0 = s.Q0;
+        var q1 = s.Q1;
+        QuantizeEndpoint(e0, q0, s.Candidate, out var p0);
+        QuantizeEndpoint(e1, q1, s.Candidate, out var p1);
+        var d0 = s.D0;
+        var d1 = s.D1;
         for (var c = 0; c < 4; c++) {
             d0[c] = (q0[c] << 1) | p0;
             d1[c] = (q1[c] << 1) | p1;
@@ -429,10 +619,16 @@ internal static class SkinImage {
     private static int Interpolate(int e0, int e1, int weight) => ((64 - weight) * e0 + weight * e1 + 32) >> 6;
 
     /// <summary>Ajusta los dos extremos a la recta principal de los colores (media y eje principal por potencias).</summary>
-    private static void FitEndpoints(float[] p, out int[] e0, out int[] e1) {
-        var mean = new float[4];
-        var min = new float[] { 255, 255, 255, 255 };
-        var max = new float[4];
+    private static void FitEndpoints(float[] p, Bc7Work s) {
+        var mean = s.Mean;
+        var min = s.Min;
+        var max = s.Max;
+        for (var c = 0; c < 4; c++) {
+            mean[c] = 0;
+            min[c] = 255;
+            max[c] = 0;
+        }
+
         for (var i = 0; i < 16; i++) {
             for (var c = 0; c < 4; c++) {
                 var v = p[i * 4 + c];
@@ -452,7 +648,8 @@ internal static class SkinImage {
         }
 
         // Covarianza 4x4 (simétrica)
-        var cov = new float[16];
+        var cov = s.Cov;
+        Array.Clear(cov, 0, 16);
         for (var i = 0; i < 16; i++) {
             for (var a = 0; a < 4; a++) {
                 var da = p[i * 4 + a] - mean[a];
@@ -469,13 +666,14 @@ internal static class SkinImage {
         }
 
         // Eje inicial: la caja de colores; luego unas vueltas de potencias
-        var axis = new float[4];
+        var axis = s.Axis;
         for (var c = 0; c < 4; c++) {
             axis[c] = max[c] - min[c];
         }
 
         for (var iteration = 0; iteration < 4; iteration++) {
-            var next = new float[4];
+            var next = s.Next;
+            Array.Clear(next, 0, 4);
             var norm = 0f;
             for (var a = 0; a < 4; a++) {
                 for (var b = 0; b < 4; b++) {
@@ -525,8 +723,8 @@ internal static class SkinImage {
             }
         }
 
-        e0 = new int[4];
-        e1 = new int[4];
+        var e0 = s.E0;
+        var e1 = s.E1;
         for (var c = 0; c < 4; c++) {
             e0[c] = ClampByte(mean[c] + axis[c] * tMin);
             e1[c] = ClampByte(mean[c] + axis[c] * tMax);
@@ -536,10 +734,9 @@ internal static class SkinImage {
     private static int ClampByte(float v) => v <= 0 ? 0 : v >= 255 ? 255 : (int) (v + 0.5f);
 
     /// <summary>Cuantiza un extremo de 8 bits a 7 bits más un p-bit común, el que deje menos error.</summary>
-    private static void QuantizeEndpoint(int[] value, int[] q, out int pbit) {
+    private static void QuantizeEndpoint(int[] value, int[] q, int[] candidate, out int pbit) {
         var bestError = int.MaxValue;
         pbit = 0;
-        var candidate = new int[4];
         for (var p = 0; p < 2; p++) {
             var error = 0;
             for (var c = 0; c < 4; c++) {

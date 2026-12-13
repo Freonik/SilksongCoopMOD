@@ -17,6 +17,14 @@
 - **No hitch when sending a skin.** The skin is sent without copying it on the main thread (each 64 MB copy was a 16 ms
   frame).
 - **The host forgot its old skin.** When changing skins, the host kept the previous one in memory.
+- **No hitches while receiving a skin.** Each 64 MB part caused two 100-150 ms freezes (the game's memory cleanup) on
+  whoever received it: reading the images left about 600 MB of garbage per part. Now they are read without copies or
+  temporary buffers, and a 270 MB skin arrives with one freeze at most. Images are also encoded faster.
+- **Three or more players.** The host passes each part on to the others as soon as it arrives, body first; if someone
+  joins later, it sends the parts from its cache in order, body first too.
+- **The partners' panel no longer loses its masks** when you take off a skin with HUD sheets (or change it).
+- **A cap per player.** No one can send more than a real skin (512 MB): what goes beyond is ignored and the host doesn't
+  pass it on.
 - Network protocol 34: everyone needs 0.63.0.
 
 ## 0.62.0 (not released yet)

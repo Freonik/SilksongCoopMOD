@@ -155,8 +155,15 @@ internal sealed class Skins {
         public string Collection;
         public int Atlas;
 
-        /// <summary>PNG de la hoja; se suelta al crear la textura.</summary>
+        /// <summary>
+        /// Donde está el PNG de la hoja; se suelta al crear la textura. En las recibidas es el paquete entero (sin copiar
+        /// cada hoja aparte, que eran otros 64 MB de basura por parte) y el PNG va de <see cref="PngOffset"/> a
+        /// <see cref="PngOffset"/> + <see cref="PngLength"/>.
+        /// </summary>
         public byte[] Png;
+
+        public int PngOffset;
+        public int PngLength;
 
         public Texture2D Texture;
         public bool Failed;
@@ -227,6 +234,9 @@ internal sealed class Skins {
 
         /// <summary>Píxeles de todas sus hojas (para los topes de la skin y de la sesión).</summary>
         public long Pixels;
+
+        /// <summary>Bytes del paquete de una parte recibida (para el tope de cada jugador).</summary>
+        public long Bytes;
 
         /// <summary>
         /// Si llegó de otro PC (por la red o de la caché). Sus hojas solo pasan por el decodificador propio, que valida
@@ -858,7 +868,7 @@ internal sealed class Skins {
 
             totalBytes += bytes.Length;
             totalPixels += pixels;
-            var sheet = new Sheet { Collection = collection, Atlas = atlas, Png = bytes, FromDisk = true };
+            var sheet = new Sheet { Collection = collection, Atlas = atlas, Png = bytes, PngLength = bytes.Length, FromDisk = true };
             if (isHud) {
                 local[key] = sheet;
                 continue;
@@ -1023,21 +1033,26 @@ internal sealed class Skins {
     private static List<Sheet> Ordered(Dictionary<SheetKey, Sheet> sheets) =>
         sheets.Values.OrderBy(s => s.Collection, StringComparer.Ordinal).ThenBy(s => s.Atlas).ToList();
 
-    /// <summary>Huella de las hojas (nombre, índice y contenido).</summary>
+    /// <summary>
+    /// Huella de las hojas (nombre, índice y contenido). Se calcula por trozos, sin juntar las hojas en un búfer: juntarlas
+    /// en un MemoryStream que crecía doblando eran unos 256 MB de basura por parte de 64 MB.
+    /// </summary>
     private static string HashOf(Dictionary<SheetKey, Sheet> sheets) {
         using var sha = SHA256.Create();
-        using var stream = new MemoryStream();
-        using (var writer = new BinaryWriter(stream, Encoding.UTF8, true)) {
-            foreach (var sheet in Ordered(sheets)) {
-                writer.Write(sheet.Collection);
-                writer.Write(sheet.Atlas);
-                writer.Write(sheet.Png.Length);
-                writer.Write(sheet.Png);
-            }
+        using var header = new MemoryStream(128);
+        using var writer = new BinaryWriter(header, Encoding.UTF8, true);
+        foreach (var sheet in Ordered(sheets)) {
+            header.SetLength(0);
+            writer.Write(sheet.Collection);
+            writer.Write(sheet.Atlas);
+            writer.Write(sheet.PngLength);
+            writer.Flush();
+            sha.TransformBlock(header.GetBuffer(), 0, (int) header.Length, null, 0);
+            sha.TransformBlock(sheet.Png, sheet.PngOffset, sheet.PngLength, null, 0);
         }
 
-        stream.Position = 0;
-        return BitConverter.ToString(sha.ComputeHash(stream), 0, 16).Replace("-", string.Empty).ToLowerInvariant();
+        sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        return BitConverter.ToString(sha.Hash, 0, 16).Replace("-", string.Empty).ToLowerInvariant();
     }
 
     private static void WriteShortString(BinaryWriter writer, string text) {
@@ -1057,21 +1072,35 @@ internal sealed class Skins {
     }
 
     /// <summary>Paquete con el nombre y las hojas: [SSSK][nombre][nº de hojas][por hoja: colección, índice, longitud, PNG].</summary>
+    /// <remarks>Se reserva el tamaño justo de una vez, sin un MemoryStream que crezca doblando y una copia al final.</remarks>
     private static byte[] Pack(string name, Dictionary<SheetKey, Sheet> sheets) {
-        using var stream = new MemoryStream();
+        var shortName = name.Length > MaxNameLength ? name.Substring(0, MaxNameLength) : name;
+        var ordered = Ordered(sheets);
+        long size = PackageMagic.Length + 1 + Encoding.UTF8.GetByteCount(shortName) + 2;
+        foreach (var sheet in ordered) {
+            size += 1 + Encoding.UTF8.GetByteCount(sheet.Collection) + 1 + 4 + sheet.PngLength;
+        }
+
+        var package = new byte[size];
+        // De tamaño fijo: si la cuenta de arriba no cuadrara, escribir de más lanza en vez de cortar el paquete
+        using var stream = new MemoryStream(package, true);
         using (var writer = new BinaryWriter(stream, Encoding.UTF8, true)) {
             writer.Write(PackageMagic);
-            WriteShortString(writer, name.Length > MaxNameLength ? name.Substring(0, MaxNameLength) : name);
+            WriteShortString(writer, shortName);
             writer.Write((ushort) sheets.Count);
-            foreach (var sheet in Ordered(sheets)) {
+            foreach (var sheet in ordered) {
                 WriteShortString(writer, sheet.Collection);
                 writer.Write((byte) sheet.Atlas);
-                writer.Write(sheet.Png.Length);
-                writer.Write(sheet.Png);
+                writer.Write(sheet.PngLength);
+                writer.Write(sheet.Png, sheet.PngOffset, sheet.PngLength);
             }
         }
 
-        return stream.ToArray();
+        if (stream.Position != package.Length) {
+            throw new IOException("el paquete no tiene el tamaño calculado");
+        }
+
+        return package;
     }
 
     /// <summary>
@@ -1122,10 +1151,13 @@ internal sealed class Skins {
                     return null;
                 }
 
-                var png = reader.ReadBytes(length);
-                if (png.Length != length || !IsAcceptablePng(png, out var pixels)) {
+                // La hoja se queda dentro del paquete, sin copiarla
+                var offset = (int) reader.BaseStream.Position;
+                if (!IsAcceptablePng(package, offset, length, out var pixels)) {
                     return null;
                 }
+
+                reader.BaseStream.Position = offset + length;
 
                 totalBytes += length;
                 totalPixels += pixels;
@@ -1134,14 +1166,15 @@ internal sealed class Skins {
                     return null;
                 }
 
-                sheets[key] = new Sheet { Collection = collection, Atlas = atlas, Png = png };
+                sheets[key] = new Sheet { Collection = collection, Atlas = atlas, Png = package, PngOffset = offset, PngLength = length };
             }
 
             return new Skin {
                 Name = name.Length > MaxNameLength ? name.Substring(0, MaxNameLength) : name,
                 Hash = HashOf(sheets),
                 Sheets = sheets,
-                Pixels = totalPixels
+                Pixels = totalPixels,
+                Bytes = package.Length
             };
         } catch (Exception e) when (e is IOException or ArgumentException or DecoderFallbackException) {
             return null;
@@ -1171,20 +1204,25 @@ internal sealed class Skins {
     /// PNG con cabecera válida y de tamaño razonable. Se mira antes de que el juego la decodifique, para que una imagen
     /// que diga medir 50000x50000 no pueda agotar la memoria.
     /// </summary>
-    private static bool IsAcceptablePng(byte[] data, out long pixels) {
+    private static bool IsAcceptablePng(byte[] data, out long pixels) => IsAcceptablePng(data, 0, data.Length, out pixels);
+
+    /// <summary>Lo mismo con el PNG en <paramref name="offset"/> de <paramref name="data"/>.</summary>
+    private static bool IsAcceptablePng(byte[] data, int offset, int length, out long pixels) {
         pixels = 0;
-        if (data.Length < 24 || data[12] != 'I' || data[13] != 'H' || data[14] != 'D' || data[15] != 'R') {
+        var d = offset;
+        if (length < 24 || offset < 0 || offset > data.Length - length || data[d + 12] != 'I' || data[d + 13] != 'H' ||
+            data[d + 14] != 'D' || data[d + 15] != 'R') {
             return false;
         }
 
         for (var i = 0; i < PngSignature.Length; i++) {
-            if (data[i] != PngSignature[i]) {
+            if (data[d + i] != PngSignature[i]) {
                 return false;
             }
         }
 
-        var width = (data[16] << 24) | (data[17] << 16) | (data[18] << 8) | data[19];
-        var height = (data[20] << 24) | (data[21] << 16) | (data[22] << 8) | data[23];
+        var width = (data[d + 16] << 24) | (data[d + 17] << 16) | (data[d + 18] << 8) | data[d + 19];
+        var height = (data[d + 20] << 24) | (data[d + 21] << 16) | (data[d + 22] << 8) | data[d + 23];
         if (width is > 0 and <= MaxImageSide && height is > 0 and <= MaxImageSide) {
             pixels = (long) width * height;
             return true;
@@ -1641,14 +1679,18 @@ internal sealed class Skins {
         return true;
     }
 
+    /// <summary>
+    /// Envía las lecturas terminadas en el orden en que se pidieron: las partes se piden con <c>Knight</c> primero, y la
+    /// pequeña del final no debe adelantarse por leerse antes.
+    /// </summary>
     private void FinishCacheSends() {
-        for (var i = _cacheSends.Count - 1; i >= 0; i--) {
-            var (read, hash, to) = _cacheSends[i];
+        while (_cacheSends.Count > 0) {
+            var (read, hash, to) = _cacheSends[0];
             if (!read.IsCompleted) {
-                continue;
+                break;
             }
 
-            _cacheSends.RemoveAt(i);
+            _cacheSends.RemoveAt(0);
             var bytes = read.IsFaulted ? null : read.Result;
             var player = _session?.Players.FirstOrDefault(p => p.Id == to);
             if (player?.Connection == null) {
@@ -1742,6 +1784,15 @@ internal sealed class Skins {
         }
 
         if (!_skins.TryGetValue(skin.Hash, out var known) || known.Dead) {
+            if (!IsOwnPart(skin.Hash) && !FitsWearer(skin)) {
+                // Una skin de verdad nunca pasa de ahí: no se guarda ni se reenvía (si no, un jugador podía anunciar 32
+                // partes de 120 MB y el host las repartía a todos)
+                Log.Warn($"La parte {skin.Hash} de la skin {skin.Name} pasa el tope de una skin ({MaxSkinBytes / 1048576} MB, " +
+                         $"{MaxSkinPixels / 1000000} millones de píxeles) con las demás partes de quien la lleva: se ignora");
+                _waiting.Remove(skin.Hash);
+                return;
+            }
+
             long inMemory = 0;
             foreach (var other in _skins.Values) {
                 if (other.Remote && !other.Dead) {
@@ -1777,6 +1828,33 @@ internal sealed class Skins {
         if (known.Remote) {
             known.Package = null;
         }
+    }
+
+    /// <summary>
+    /// Si la parte cabe, junto con las demás ya recibidas de alguien que la lleva, en el tope de una skin entera
+    /// (<see cref="MaxSkinBytes"/> y <see cref="MaxSkinPixels"/>, lo mismo que se permite al leer la propia).
+    /// </summary>
+    private bool FitsWearer(Skin part) {
+        foreach (var worn in _worn.Values) {
+            if (Array.IndexOf(worn.Parts, part.Hash) < 0) {
+                continue;
+            }
+
+            var bytes = part.Bytes;
+            var pixels = part.Pixels;
+            foreach (var hash in worn.Parts) {
+                if (hash != part.Hash && _skins.TryGetValue(hash, out var other) && other.Remote && !other.Dead) {
+                    bytes += other.Bytes;
+                    pixels += other.Pixels;
+                }
+            }
+
+            if (bytes <= MaxSkinBytes && pixels <= MaxSkinPixels) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Host: envía una parte que acaba de llegar a quien la esperaba.</summary>
@@ -2079,27 +2157,19 @@ internal sealed class Skins {
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
         try {
-            var rgba = SkinImage.DecodePng(png, out var width, out var height);
-            if (rgba == null) {
+            // Directo a BC7 fila a fila cuando se puede: solo se reserva el resultado, sin la imagen RGBA entera
+            var raw = SkinImage.DecodeForTexture(png, sheet.PngOffset, sheet.PngLength, bc7, out var width, out var height,
+                out var isBc7);
+            if (raw == null) {
                 sheet.PrepMs = watch.Elapsed.TotalMilliseconds;
                 sheet.Prep = PrepLegacy;
                 return;
             }
 
-            byte[] raw = rgba;
-            var format = TextureFormat.RGBA32;
-            if (bc7 && width % 4 == 0 && height % 4 == 0 && !skin.Dead) {
-                var packed = SkinImage.EncodeBc7(rgba, width, height);
-                if (packed != null) {
-                    raw = packed;
-                    format = TextureFormat.BC7;
-                }
-            }
-
             sheet.Raw = raw;
             sheet.RawWidth = width;
             sheet.RawHeight = height;
-            sheet.RawFormat = format;
+            sheet.RawFormat = isBc7 ? TextureFormat.BC7 : TextureFormat.RGBA32;
             sheet.PrepMs = watch.Elapsed.TotalMilliseconds;
             sheet.Prep = PrepRaw;
         } catch (Exception e) {
@@ -2153,7 +2223,13 @@ internal sealed class Skins {
                 } else if (sheet.Png != null) {
                     // Camino viejo: un PNG propio que el decodificador propio no soporta
                     texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                    loaded = ImageConversion.LoadImage(texture, sheet.Png, true);
+                    var png = sheet.Png;
+                    if (sheet.PngOffset != 0 || sheet.PngLength != png.Length) {
+                        png = new byte[sheet.PngLength];
+                        Buffer.BlockCopy(sheet.Png, sheet.PngOffset, png, 0, sheet.PngLength);
+                    }
+
+                    loaded = ImageConversion.LoadImage(texture, png, true);
                 }
             } catch (Exception e) {
                 Log.Warn($"Fallo al crear la textura de {sheet.Collection}/atlas{sheet.Atlas}.png de la skin {skin.Name}: " +
@@ -2304,6 +2380,21 @@ internal sealed class Skins {
 
     /// <summary>Texturas originales de los materiales del HUD que llevan ahora la hoja de la skin propia.</summary>
     private readonly Dictionary<Material, Texture> _hudOriginals = new();
+
+    /// <summary>
+    /// La textura del juego de un material del HUD, aunque ahora lleve la hoja de la skin propia. El panel de compañeros
+    /// saca de aquí sus máscaras: si las sacaba de la hoja de la skin, al quitarla (sus texturas se destruyen) se quedaba
+    /// sin máscaras.
+    /// </summary>
+    public static Texture GameHudTexture(Material material) {
+        if (material == null) {
+            return null;
+        }
+
+        return _active != null && _active._hudOriginals.TryGetValue(material, out var original) && original != null
+            ? original
+            : material.mainTexture;
+    }
 
     /// <summary>Colecciones del HUD ya iniciadas (las que el juego está usando).</summary>
     private readonly List<tk2dSpriteCollectionData> _hudCollections = new();

@@ -157,7 +157,8 @@ internal static class HudSprites {
 
     /// <summary>Sprite sobre la región del atlas que ocupa la definición de tk2d.</summary>
     private static bool Create(tk2dSpriteDefinition definition, Entry entry) {
-        var texture = definition.material != null ? definition.material.mainTexture as Texture2D : null;
+        // La del juego, no la de la skin propia del HUD (esa se destruye al quitarla)
+        var texture = SilksongCoop.Game.Features.Skins.GameHudTexture(definition.material) as Texture2D;
         if (texture == null || definition.uvs == null || definition.uvs.Length < 4) {
             return false;
         }

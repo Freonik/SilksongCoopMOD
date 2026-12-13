@@ -17,6 +17,14 @@
 - **Sin tirón al mandar una skin.** La skin se envía sin copiarla en el hilo principal (cada copia de 64 MB era un
   fotograma de 16 ms).
 - **El host olvidaba su skin vieja.** Al cambiar de skin, el host se quedaba con la anterior en memoria.
+- **Sin tirones al recibir una skin.** Cada parte de 64 MB daba dos congelones de 100-150 ms (la limpieza de memoria del
+  juego) a quien la recibía: leer las imágenes dejaba unos 600 MB de basura por parte. Ahora se leen sin copias ni
+  búferes temporales, y una skin de 270 MB llega con un congelón como mucho. Además las imágenes se codifican más rápido.
+- **Tres jugadores o más.** El host pasa cada parte a los demás en cuanto le llega, con el cuerpo primero; si alguien
+  entra después, le manda las partes de su caché en orden, también con el cuerpo primero.
+- **El panel de compañeros ya no se queda sin máscaras** al quitarte una skin con hojas del HUD (o al cambiarla).
+- **Un tope por jugador.** Nadie puede mandar más que una skin de verdad (512 MB): lo que pase de ahí se ignora y el host
+  no lo reparte.
 - Protocolo de red 34: todos necesitan la 0.63.0.
 
 ## 0.62.0 (sin publicar todavía)
