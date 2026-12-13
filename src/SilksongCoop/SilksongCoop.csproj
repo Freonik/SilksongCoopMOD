@@ -43,6 +43,7 @@
         <Reference Include="$(References)\UnityEngine.dll" Private="False" />
         <Reference Include="$(References)\UnityEngine.*Module.dll" Private="False" />
         <Reference Include="$(References)\UnityEngine.UI.dll" Private="False" />
+        <Reference Include="$(References)\Unity.ResourceManager.dll" Private="False" />
         <Reference Include="$(References)\Unity.InputSystem.dll" Private="False" Condition="Exists('$(References)\Unity.InputSystem.dll')" />
         <Reference Include="$(References)\Unity.TextMeshPro.dll" Private="False" Condition="Exists('$(References)\Unity.TextMeshPro.dll')" />
         <Reference Include="$(References)\netstandard.dll" Private="False" />

@@ -45,6 +45,13 @@ internal static class HeroOwnership {
     private const double HiddenBudgetMs = 8.0;
 
     /// <summary>
+    /// Mientras se carga la escena (pantalla negra del todo, sin fundido): tiempo por cuadro instalando parches. Un cuadro
+    /// largo ahí no se ve, y la primera carga de la partida tiene pocos cuadros así: con 8 ms quedaban más de 150 parches
+    /// esperando a la siguiente sala (o a 5 min), y hasta entonces el compañero no veía algunas herramientas.
+    /// </summary>
+    private const double LoadingBudgetMs = 40.0;
+
+    /// <summary>
     /// Jugando: un parche por cuadro como mucho, y solo si los de su tamaño suelen tardar esto o menos (instalar uno cuesta
     /// según su tamaño: 1,6–2,6 ms fijos aunque el método sea minúsculo, y más de 7 desde unos 256 bytes). Los demás esperan
     /// a la próxima carga.
@@ -381,6 +388,72 @@ internal static class HeroOwnership {
 
     /// <summary>Si ya se volvió a mirar a Hornet en este cambio de sala (ver <see cref="Prepare"/>).</summary>
     private static bool _rescanned;
+
+    /// <summary>
+    /// Desde el menú principal, una vez por arranque: pone en cola los tipos de la Hornet del juego (su prefab, el mismo que
+    /// el juego instancia al entrar) y los de lo que lanza cada herramienta. Se revisan en otro hilo mientras se está en el
+    /// menú, y así sus parches grandes entran en la primera carga. Antes se revisaban solo al existir Hornet, al final de la
+    /// carga: más de 100 parches grandes quedaban esperando la siguiente sala (o 5 min), y hasta entonces el compañero no
+    /// veía algunas herramientas (la bomba de Pimpilo, los alfileres, el arpón).
+    /// </summary>
+    public static void PrepareAhead() {
+        if (_preparedAhead) {
+            return;
+        }
+
+        _preparedAhead = true;
+        try {
+            var gm = GameManager.instance;
+            if (gm == null) {
+                return;
+            }
+
+            // El juego guarda este handle y lo suelta al volver al menú (QuitToMenu): pedirlo antes no cambia esa cuenta
+            var handle = gm.LoadHeroPrefab();
+            handle.Completed += loaded => {
+                try {
+                    var watch = Stopwatch.StartNew();
+                    int before;
+                    lock (SeenTypes) {
+                        before = SeenTypes.Count;
+                    }
+
+                    if (loaded.Status == UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationStatus.Succeeded &&
+                        loaded.Result != null) {
+                        EnqueueTypesOf(loaded.Result);
+                    }
+
+                    var tools = 0;
+                    foreach (var tool in ToolItemManager.GetAllTools()) {
+                        var prefab = tool != null ? tool.Usage.ThrowPrefab : null;
+                        if (prefab != null) {
+                            EnqueueTypesOf(prefab);
+                            tools++;
+                        }
+                    }
+
+                    int after;
+                    lock (SeenTypes) {
+                        after = SeenTypes.Count;
+                    }
+
+                    Log.Info($"Propiedad de Hornet: {after - before} tipos de Hornet y de {tools} herramientas en revisión " +
+                             $"desde el menú ({watch.Elapsed.TotalMilliseconds:0.0} ms)");
+                } catch (Exception e) {
+                    Log.Warn($"Propiedad de Hornet: no se pudo revisar desde el menú: {e.Message}");
+                }
+            };
+        } catch (Exception e) {
+            Log.Warn($"Propiedad de Hornet: no se pudo pedir la Hornet del juego en el menú: {e.Message}");
+        }
+    }
+
+    private static bool _preparedAhead;
+
+    /// <summary>Para el registro: cuadros a negro en que se instalaron parches, y de ellos cuántos cargando la escena.</summary>
+    private static int _hiddenFrames;
+
+    private static int _loadingFrames;
 
     /// <summary>
     /// Hornet local (o null si no hay o no hay partida). Al cambiar, se olvidan las raíces; sus tipos los pone en cola
@@ -819,7 +892,8 @@ internal static class HeroOwnership {
             Log.Info($"Propiedad de Hornet: {seen} tipos revisados, {_patchedCount} métodos que crean algo vigilados " +
                      $"(parches: {_hiddenPatches} en pantallas de carga, máx. {_worstHiddenMs:0.0} ms; {_livePatches} jugando, " +
                      $"máx. {_worstLiveMs:0.0} ms; {_forcedPatches} grandes jugando tras esperar, máx. {_worstForcedMs:0.0} ms; " +
-                     $"{PatchQueue.Count} esperan a una carga; coste por franja: {DescribeCosts()})");
+                     $"{PatchQueue.Count} esperan a una carga; {_hiddenFrames} cuadros a negro con parches, {_loadingFrames} cargando; " +
+                     $"coste por franja: {DescribeCosts()})");
         }
 
         if (PatchQueue.Count == 0) {
@@ -838,8 +912,14 @@ internal static class HeroOwnership {
             // A negro: de los primeros a los últimos, mientras quede tiempo en el cuadro. Los que suelen pasar del presupuesto
             // solo mientras se carga la escena (pantalla ya negra del todo); en los fundidos todavía se ve el juego.
             var loading = gm.GameState == GlobalEnums.GameState.LOADING || gm.IsLoadingSceneTransition;
+            var budget = loading ? LoadingBudgetMs : HiddenBudgetMs;
+            _hiddenFrames++;
+            if (loading) {
+                _loadingFrames++;
+            }
+
             var index = 0;
-            while (index < PatchQueue.Count && watch.Elapsed.TotalMilliseconds < HiddenBudgetMs) {
+            while (index < PatchQueue.Count && watch.Elapsed.TotalMilliseconds < budget) {
                 var patch = PatchQueue[index];
                 if (!loading && EstimateCost(patch.Il) > HiddenBudgetMs) {
                     index++;

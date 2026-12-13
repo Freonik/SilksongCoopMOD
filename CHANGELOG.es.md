@@ -23,11 +23,16 @@
       pantalla a negro. Antes eran unos 80 fotogramas de 5-46 ms. Los pequeños, jugando, solo en un fotograma tranquilo
       del mod. Lo que se le cuelga a Hornet se revisa con la pantalla a negro en cada cambio de sala (antes, ~2–3 ms en
       el primer fotograma de cada sala).
+    - Esa revisión empieza en el menú principal, con la Hornet del juego y con lo que lanza cada herramienta, así que los
+      parches grandes entran en la primera carga. Antes, más de 100 esperaban a la siguiente sala (o a 5 minutos), y
+      hasta entonces tu compañero no veía algunas de tus herramientas (la bomba de Pimpilo, los alfileres, el arpón).
     - La barra de jefe y el HUD de los compañeros se preparan durante la carga. Las letras de los nombres, mientras el
       juego monta el menú principal (antes, ~70 ms en el primer fotograma al hospedar o unirse).
   - **Compañeros a la vista.**
     - Sus sonidos y los de los enemigos ya no se traban buscando un clip que falta: lo cargado se recorre a trozos
-      desde que carga la sala, y el sonido espera su turno sin perderse (antes, ~6 ms de golpe).
+      desde que carga la sala, y el sonido espera su turno sin perderse (antes, ~6 ms de golpe). Lo que espera a esa
+      búsqueda tiene más margen antes de darse por tardío, y el registro dice cada 30 s cuántos sonidos del compañero
+      no sonaron y por qué (tarde, sin clip, cola llena).
     - Al entrar el compañero en tu sala, las piezas de su Hornet se preparan en varios cuadros (antes, 5–7 ms de golpe).
       Cada pieza se poda una sola vez por partida, preparada de antemano (a trozos o con la pantalla a negro) aunque no
       haya nadie a la vista, y las siguientes salas la copian ya podada (antes se rehacía en cada sala, con piezas de

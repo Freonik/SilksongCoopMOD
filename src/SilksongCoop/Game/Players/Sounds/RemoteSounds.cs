@@ -20,6 +20,15 @@ internal sealed class RemoteSounds {
     /// <summary>Un sonido que llega con tanto retraso respecto a lo que se dibuja ya no se reproduce (solo las paradas).</summary>
     private const double LateTicks = 30;
 
+    /// <summary>
+    /// Lo que se le suma a <see cref="LateTicks"/> si el sonido esperó a que se buscara su clip o su fuente (a trozos, en
+    /// varios cuadros): ese retraso es del mod, no de la red, y sin esto el primer sonido de un clip nuevo se perdía.
+    /// </summary>
+    private const double WaitedLateTicks = 45;
+
+    /// <summary>Si lo primero de la cola tuvo que esperar a una búsqueda (y con ello todo lo de detrás).</summary>
+    private bool _waited;
+
     private const int ShotSources = 12;
     private const int MaxPending = 256;
     private const float RebuildInterval = 3f;
@@ -65,6 +74,30 @@ internal sealed class RemoteSounds {
         _owner = owner;
     }
 
+    // Para el registro: qué pasó con los sonidos recibidos (se dice cada 30 s si alguno no sonó)
+    private int _played;
+    private int _late;
+    private int _noClip;
+    private int _otherScene;
+    private int _overflow;
+    private int _waitFrames;
+    private float _nextReport;
+
+    private void ReportCounts() {
+        var now = Time.unscaledTime;
+        if (now < _nextReport) {
+            return;
+        }
+
+        _nextReport = now + 30f;
+        if (_late + _noClip + _overflow + _waitFrames > 0) {
+            Log.Info($"Sonidos de {_owner}, últimos 30 s: {_played} sonaron, {_late} llegaron tarde, {_noClip} sin clip, " +
+                     $"{_otherScene} de otra sala, {_overflow} por cola llena, {_waitFrames} cuadros esperando una búsqueda");
+        }
+
+        _played = _late = _noClip = _otherScene = _overflow = _waitFrames = 0;
+    }
+
     public int Heard { get; private set; }
 
     /// <summary>Últimos clips oídos (para el diagnóstico).</summary>
@@ -85,12 +118,14 @@ internal sealed class RemoteSounds {
         _scratch.Clear();
         SoundFrame.Read(reader, out var tick, out var scene, _scratch);
         if (scene != localSceneHash || localSceneHash == 0) {
+            _otherScene += _scratch.Count;
             return;
         }
 
         foreach (var e in _scratch) {
             if (_pending.Count >= MaxPending) {
                 _pending.RemoveAt(0);
+                _overflow++;
             }
 
             _pending.Add(new Pending(tick, e));
@@ -101,6 +136,7 @@ internal sealed class RemoteSounds {
     public void Update(double renderTick, Vector3 avatarPosition, Transform localHero) {
         var listener = localHero != null ? localHero.position : avatarPosition;
         var consumed = 0;
+        var blocked = false;
         for (var i = 0; i < _pending.Count; i++) {
             var pending = _pending[i];
             if (pending.Tick > renderTick) {
@@ -108,7 +144,7 @@ internal sealed class RemoteSounds {
                 break;
             }
 
-            var late = renderTick - pending.Tick > LateTicks;
+            var late = renderTick - pending.Tick > (_waited ? LateTicks + WaitedLateTicks : LateTicks);
             var done = true;
             try {
                 done = Play(pending.Event, late, avatarPosition, listener, localHero);
@@ -118,6 +154,9 @@ internal sealed class RemoteSounds {
 
             if (!done) {
                 // Su clip o su fuente se están buscando (a trozos): espera, y los siguientes detrás, para no desordenarlos
+                _waited = true;
+                blocked = true;
+                _waitFrames++;
                 break;
             }
 
@@ -128,7 +167,13 @@ internal sealed class RemoteSounds {
             _pending.RemoveRange(0, consumed);
         }
 
+        if (!blocked) {
+            // Lo que esperó ya sonó: los siguientes vuelven al margen normal
+            _waited = false;
+        }
+
         Follow(avatarPosition, listener);
+        ReportCounts();
     }
 
     /// <summary>Reproduce el sonido; false si hay que esperar a que acabe de buscarse su clip o su fuente.</summary>
@@ -151,13 +196,20 @@ internal sealed class RemoteSounds {
         }
 
         if (late) {
+            _late++;
             return true;
         }
 
         var clip = FindClip(e.Clip, _owner, out var waitClip);
         if (clip == null) {
+            if (!waitClip) {
+                _noClip++;
+            }
+
             return !waitClip;
         }
+
+        _played++;
 
         var template = TemplateOf(e, localHero, out var waitTemplate);
         if (waitTemplate) {

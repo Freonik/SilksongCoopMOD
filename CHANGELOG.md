@@ -22,11 +22,16 @@
       black. Before, this took about 80 frames of 5-46 ms. Small ones go in while playing, only on a quiet frame for the
       mod. Whatever gets attached to Hornet is checked while the screen is black on each room change (before, ~2–3 ms on
       the first frame of every room).
+    - That check starts in the main menu, with the game's Hornet and with whatever each tool throws, so the big
+      patches go in during the first load. Before, more than 100 had to wait for the next room (or 5 minutes), and
+      until then your partner could not see some of your tools (Pimpilo's bomb, the pins, the harpoon).
     - The boss bar and the partner HUD are prepared during loading. The name letters, while the game builds the main
       menu (before, ~70 ms on the first frame when hosting or joining).
   - **Partners in view.**
     - Their sounds and enemy sounds no longer hitch looking up a missing clip: loaded clips are walked in slices from
-      the moment the room loads, and the sound waits its turn without being lost (before, ~6 ms at once).
+      the moment the room loads, and the sound waits its turn without being lost (before, ~6 ms at once). A sound that
+      waited for that search gets more leeway before it counts as late, and the log says every 30 s how many of your
+      partner's sounds did not play and why (late, no clip, queue full).
     - When a partner enters your room, the pieces of their Hornet are prepared over several frames (before, 5–7 ms at
       once). Each piece is trimmed once per session, prepared ahead of time (in slices or while the screen is black) even
       with nobody in view, and later rooms copy the trimmed one (before, it was redone in every room, with pieces of up

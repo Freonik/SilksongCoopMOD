@@ -166,6 +166,7 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         _builtLanguage = Lang.Current;
         var built = watch.Elapsed.TotalMilliseconds;
         var letters = WarmNameLetters();
+        Game.Players.Visuals.HeroOwnership.PrepareAhead();
         Log.Info($"Menú Multijugador añadido al menú principal ({built:0.0} ms; letras de los nombres {letters:0.0} ms)");
     }
 
