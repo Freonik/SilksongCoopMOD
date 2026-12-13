@@ -2,6 +2,23 @@
 
 [Español](CHANGELOG.es.md)
 
+## 0.63.0 (not released yet)
+
+- **The whole skin reaches the others.** A skin up to 512 MB is now sent complete, in parts: `Knight` (most of Hornet)
+  arrives first and is seen right away, and the rest is added as it comes. Each part is kept on every PC, so changing
+  skins or joining again doesn't send it twice. Mods over 120 MB are no longer cut for the others.
+- **The network goes as fast as your connection allows.** Big sends (skins, the world when joining, a burst when
+  entering a room) used to go at a fixed 2 MB/s; now each connection measures its own delay and speeds up or slows down
+  on its own, in both directions: up to about 7 MB/s on a good connection, and slower as soon as the delay starts to
+  grow, so the game never lags because of a send. A 270 MB skin takes about 40 s on a local network (before, 80 MB took
+  42 s). The game's messages always go first.
+- **Faster acknowledgements.** The receiver confirms during big sends without waiting for its next frame, and a packet
+  that arrives out of order is no longer discarded at high speed: fewer resends and fewer 200 ms waits.
+- **No hitch when sending a skin.** The skin is sent without copying it on the main thread (each 64 MB copy was a 16 ms
+  frame).
+- **The host forgot its old skin.** When changing skins, the host kept the previous one in memory.
+- Network protocol 34: everyone needs 0.63.0.
+
 ## 0.62.0 (not released yet)
 
 - **Big skins.** A skin over 120 MB no longer fails to load: you see all of it (up to 384 MB) and your partners get

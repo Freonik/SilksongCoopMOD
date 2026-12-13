@@ -1243,21 +1243,22 @@ public sealed class GameSession : INetListener, IDisposable {
 
     /// <summary>
     /// Envía datos grandes al host (troceados por el canal fiable). Solo en el cliente. Con
-    /// <paramref name="lowPriority"/>, en segundo plano y a ritmo limitado (skins).
+    /// <paramref name="lowPriority"/>, en segundo plano, detrás de las demás (skins). Con <paramref name="shared"/>, el array
+    /// no cambia nunca y se envía sin copiarlo.
     /// </summary>
-    public bool SendLargeToHost(byte kind, byte[] data, bool lowPriority = false) {
+    public bool SendLargeToHost(byte kind, byte[] data, bool lowPriority = false, bool shared = false) {
         if (_client?.Connection is { State: ConnectionState.Connected } connection) {
-            connection.SendLarge(kind, data, data.Length, lowPriority);
+            connection.SendLarge(kind, data, data.Length, lowPriority, shared);
             return true;
         }
 
         return false;
     }
 
-    /// <summary>Envía datos grandes a un jugador remoto. Solo en el host.</summary>
-    public void SendLargeTo(SessionPlayer target, byte kind, byte[] data, bool lowPriority = false) {
+    /// <summary>Envía datos grandes a un jugador remoto. Solo en el host. Con <paramref name="shared"/>, sin copiarlos.</summary>
+    public void SendLargeTo(SessionPlayer target, byte kind, byte[] data, bool lowPriority = false, bool shared = false) {
         if (target.Connection is { State: ConnectionState.Connected } connection) {
-            connection.SendLarge(kind, data, data.Length, lowPriority);
+            connection.SendLarge(kind, data, data.Length, lowPriority, shared);
         }
     }
 

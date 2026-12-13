@@ -86,6 +86,7 @@ public sealed class NetConnection : ReliableReceiver.ISink {
     // Momento de envío de cada paquete, para medir la latencia
     private readonly double[] _sentTime = new double[1024];
     private readonly uint[] _sentSequence = new uint[1024];
+    private readonly int[] _sentBytes = new int[1024];
 
     // Mensajes no fiables del tick actual (solo hilo de red)
     private readonly byte[] _unreliableData = new byte[NetConstants.MaxMessageSize * 24];
@@ -110,29 +111,50 @@ public sealed class NetConnection : ReliableReceiver.ISink {
     private bool _outboundClosed;
 
     /// <summary>
-    /// Ritmo de las transferencias grandes de baja prioridad (skins): unos 2 MB/s mientras la latencia no sube. Si sube
-    /// (la subida del PC no da para tanto y los paquetes hacen cola en el router) baja a
-    /// <see cref="LowPriorityCongestedBytesPerSecond"/>, para que no compitan con golpes ni eventos.
+    /// Ritmo de envío con el que empieza cada conexión. Después se adapta a la conexión como las descargas de fondo de
+    /// Windows o BitTorrent (LEDBAT): sube mientras la latencia no crece sobre la más baja reciente y baja en cuanto los
+    /// paquetes hacen cola (en el router, la VPN o Steam). Rige todo lo fiable (eventos, ráfagas de un cambio de sala,
+    /// reenvíos) y las transferencias grandes (el mundo al unirse, las skins); el primer paquete de cada tick sale siempre,
+    /// con el estado de los jugadores y lo más urgente. Así la cola se queda en este PC, donde los golpes y los eventos
+    /// pasan delante, y no en el router, donde esperan detrás de todo. Antes las transferencias de fondo iban a 2 MB/s fijos
+    /// (por red local, 80 MB tardaban 40 s) y las ráfagas y el mundo salían sin ritmo: por un enlace estrecho llenaban la
+    /// cola, se perdían paquetes y el estado del compañero llegaba con medio segundo de retraso.
     /// </summary>
-    public const int LowPriorityBytesPerSecond = 2 * 1024 * 1024;
+    public const int StartBytesPerSecond = 1024 * 1024;
 
-    /// <summary>Ritmo de baja prioridad con la latencia alta (unos 0,25 MB/s).</summary>
-    public const int LowPriorityCongestedBytesPerSecond = 256 * 1024;
+    /// <summary>Ritmo más alto (red local o fibra).</summary>
+    public const int MaxBulkBytesPerSecond = 8 * 1024 * 1024;
 
-    /// <summary>Cuánto puede subir la latencia sobre la más baja vista antes de frenar las transferencias de fondo.</summary>
-    private const double CongestionRttMargin = 0.06;
+    /// <summary>Ritmo más bajo: con la red saturada lo fiable sigue avanzando.</summary>
+    public const int MinBytesPerSecond = 128 * 1024;
 
     /// <summary>
-    /// Trozos de baja prioridad que se dejan sin confirmar a la vez en el canal Bulk como mucho (unos 160 KB: los
-    /// 2 MB/s con 80 ms de latencia), para no llenar la ventana ni las colas del router.
+    /// Retraso por cola que se tolera sobre la latencia más baja reciente: por debajo el ritmo sube; por encima del doble
+    /// baja. 25 ms no se notan al jugar y bastan para distinguir una cola de la variación normal de la red.
     /// </summary>
-    private const int LowPriorityMaxInFlight = 160;
+    private const double QueueDelayTarget = 0.025;
+
+    /// <summary>La latencia más baja se busca en ventanas de este tiempo (si la ruta cambia, la vieja deja de contar).</summary>
+    private const double BaseRttWindow = 30;
 
     // Transferencias grandes salientes y entrantes (solo hilo de red; las de baja prioridad, en su propia cola)
     private readonly Queue<LargeOutgoing> _largeOut = new();
     private readonly Queue<LargeOutgoing> _largeLow = new();
-    private double _lowBudget;
-    private double _lowBudgetAt = -1;
+
+    // Control del ritmo de envío (solo hilo de red; el ritmo se lee también desde el registro)
+    private double _sendRate = StartBytesPerSecond;
+    private double _sendBudget;
+    private double _sendBudgetAt = -1;
+    private bool _slowStart = true;
+    private double _controlAt = -1;
+    private double _intervalMinRtt = double.MaxValue;
+    private long _intervalSent;
+    private long _intervalAcked;
+    private int _intervalPackets;
+    private long _intervalResendsAt;
+    private double _baseRttNow = double.MaxValue;
+    private double _baseRttPrevious = double.MaxValue;
+    private double _baseRttSince = -1;
     private ushort _nextLargeId;
     private readonly Dictionary<ushort, LargeIncoming> _largeIn = new();
 
@@ -229,9 +251,12 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         var min = minRtt == double.MaxValue ? 0 : minRtt;
         return $"latencia {smoothed * 1000:0} ms (mínima {min * 1000:0} ms), sin recibir desde hace " +
                $"{now - Volatile.Read(ref _lastReceive):0.0} s, fiables sin confirmar {ReliablePending}, datos grandes pendientes " +
-               $"{LargeBytesPending / 1024} KB, reenvíos {ReliableResends}, enviado {_bytesSent / 1024} KB, " +
-               $"recibido {_bytesReceived / 1024} KB";
+               $"{LargeBytesPending / 1024} KB, ritmo {SendRate / 1048576:0.00} MB/s, reenvíos {ReliableResends}, " +
+               $"enviado {_bytesSent / 1024} KB, recibido {_bytesReceived / 1024} KB";
     }
+
+    /// <summary>Ritmo de envío actual, en bytes por segundo (registro y pruebas).</summary>
+    public double SendRate => Volatile.Read(ref _sendRate);
 
     /// <summary>Si ya llegó algún paquete auténtico (cifrado con las claves del código).</summary>
     internal bool ReceivedAny => _receivedAny;
@@ -395,9 +420,14 @@ public sealed class NetConnection : ReliableReceiver.ISink {
 
     /// <summary>
     /// Como <see cref="SendLarge(byte, byte[], int)"/>; con <paramref name="lowPriority"/> va en segundo plano: solo
-    /// cuando no hay otra transferencia grande pendiente y a <see cref="LowPriorityBytesPerSecond"/> como mucho.
+    /// cuando no hay otra transferencia grande pendiente. Las dos van al ritmo que deja la conexión (ver
+    /// <see cref="StartBytesPerSecond"/>).
     /// </summary>
-    public void SendLarge(byte kind, byte[] data, int length, bool lowPriority) {
+    /// <param name="shared">
+    /// El array no cambia nunca (el paquete de una skin): se envía tal cual, sin copiarlo. Copiar una parte de 64 MB costaba
+    /// unos 16 ms del hilo del juego por cada jugador que la pedía, y otra copia entera en memoria.
+    /// </param>
+    public void SendLarge(byte kind, byte[] data, int length, bool lowPriority, bool shared = false) {
         if (length > MaxLargeTransfer) {
             throw new ArgumentException("Transferencia demasiado grande");
         }
@@ -406,8 +436,11 @@ public sealed class NetConnection : ReliableReceiver.ISink {
             return;
         }
 
-        var copy = new byte[length];
-        System.Buffer.BlockCopy(data, 0, copy, 0, length);
+        var copy = data;
+        if (!shared || length != data.Length) {
+            copy = new byte[length];
+            System.Buffer.BlockCopy(data, 0, copy, 0, length);
+        }
         if (_peer.IsThreaded) {
             lock (_outboundLock) {
                 if (_outboundClosed) {
@@ -543,41 +576,28 @@ public sealed class NetConnection : ReliableReceiver.ISink {
     }
 
     /// <summary>
-    /// Encola trozos de transferencias grandes en el canal <see cref="ReliableChannel.Bulk"/> mientras quede sitio en
-    /// su ventana. Las de baja prioridad, solo sin otras pendientes, con su presupuesto de bytes y con pocos trozos sin
-    /// confirmar.
+    /// Encola trozos de transferencias grandes en el canal <see cref="ReliableChannel.Bulk"/> sin dejar sin confirmar más de
+    /// lo que sale en latencia y media al ritmo actual. Qué paquetes salen lo decide después el ritmo de envío
+    /// (<see cref="SendTick"/>), con Bulk siempre el último de cada paquete. Las de baja prioridad, solo sin otras pendientes.
     /// </summary>
     private void FeedLargeTransfers(double now) {
-        var bulk = _reliableSenders[(int) ReliableChannel.Bulk];
-        var enqueued = false;
-        while (_largeOut.Count > 0 && bulk.FreeSlots > 64) {
-            EnqueueChunk(_largeOut, bulk);
-            enqueued = true;
-        }
-
-        if (_largeLow.Count == 0) {
-            _lowBudgetAt = -1;
-            if (enqueued) {
-                UpdateSenderStats();
-            }
-
+        if (_largeOut.Count == 0 && _largeLow.Count == 0) {
             return;
         }
 
-        if (_lowBudgetAt < 0) {
-            _lowBudgetAt = now;
-        }
+        var baseRtt = BaseRtt;
+        var rtt = baseRtt == double.MaxValue ? _smoothedRtt : baseRtt;
+        var maxInFlight = (int) System.Math.Min(NetConstants.ReliableWindow - 64,
+            System.Math.Max(48, _sendRate * System.Math.Max(rtt, 0.02) * 1.5 / LargeChunkData + 16));
+        var bulk = _reliableSenders[(int) ReliableChannel.Bulk];
+        var enqueued = false;
+        while (bulk.Unacked < maxInFlight && bulk.FreeSlots > 64) {
+            var queue = _largeOut.Count > 0 ? _largeOut : _largeLow;
+            if (queue.Count == 0) {
+                break;
+            }
 
-        // Presupuesto acumulado como mucho para un tick: cada acuse cubre los últimos 64 paquetes, y una ráfaga mayor se
-        // quedaría sin confirmar y se reenviaría. Con la latencia alta, más lento
-        var rate = _smoothedRtt > _minRtt + CongestionRttMargin
-            ? LowPriorityCongestedBytesPerSecond
-            : LowPriorityBytesPerSecond;
-        _lowBudget = System.Math.Min(_lowBudget + (now - _lowBudgetAt) * rate, (double) rate / NetConstants.TickRate);
-        _lowBudgetAt = now;
-        while (_largeOut.Count == 0 && _largeLow.Count > 0 && _lowBudget >= LargeChunkData &&
-               bulk.InFlight < LowPriorityMaxInFlight) {
-            _lowBudget -= EnqueueChunk(_largeLow, bulk);
+            EnqueueChunk(queue, bulk, now);
             enqueued = true;
         }
 
@@ -586,9 +606,104 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         }
     }
 
+    private double BaseRtt => System.Math.Min(_baseRttNow, _baseRttPrevious);
+
+    /// <summary>
+    /// Ajusta el ritmo de envío una vez por latencia sin cola (entre 50 y 500 ms). Compara la latencia más baja de ese rato
+    /// con la más baja reciente: lo que sobra es lo que esperan los paquetes en una cola. Hasta la primera cola sube un 25 %
+    /// cada vez (por red local llega al tope en menos de un segundo); después, en proporción a lo que falta o sobra para el
+    /// objetivo, y con más del doble baja un 30 %. Solo sube si de verdad se usó el ritmo y solo baja si este PC estaba
+    /// enviando (con poco que enviar la latencia no dice nada del enlace ni la cola es suya). Una pérdida grande (más del
+    /// 15 % reenviado) también lo baja un poco; la pérdida suelta del wifi no, porque no es cola.
+    /// </summary>
+    private void UpdateSendRate(double now) {
+        if (_controlAt < 0) {
+            StartControlInterval(now);
+            return;
+        }
+
+        var baseRtt = BaseRtt;
+        var interval = System.Math.Max(0.05, System.Math.Min(0.5, baseRtt == double.MaxValue ? _smoothedRtt : baseRtt));
+        var elapsed = now - _controlAt;
+        if (elapsed < interval) {
+            return;
+        }
+
+        var rate = _sendRate;
+        var usage = _intervalSent / elapsed / rate;
+        var resends = ReliableResendsNow() - _intervalResendsAt;
+        var lost = _intervalPackets >= 20 && resends > _intervalPackets * 0.15;
+        if (_intervalMinRtt != double.MaxValue && baseRtt != double.MaxValue) {
+            var queueDelay = _intervalMinRtt - baseRtt;
+            if (queueDelay > QueueDelayTarget * 2 && usage > 0.25) {
+                // Con cola, de una vez a lo que el otro lado confirmó recibir en este rato (lo que da el enlace), sin
+                // subir: si el ritmo empezó muy por encima, en una sola latencia queda cerca y no en varias de un 30 %
+                var delivered = _intervalAcked / elapsed;
+                rate = System.Math.Min(rate * 0.7, System.Math.Max(MinBytesPerSecond, delivered * 0.9));
+                _slowStart = false;
+            } else if (_slowStart) {
+                if (queueDelay < QueueDelayTarget / 2 && usage > 0.5) {
+                    rate *= 1.25;
+                } else if (queueDelay >= QueueDelayTarget / 2 && usage > 0.25) {
+                    _slowStart = false;
+                }
+            } else if (usage > 0.5 || queueDelay > QueueDelayTarget && usage > 0.25) {
+                var off = (QueueDelayTarget - queueDelay) / QueueDelayTarget;
+                rate *= 1 + 0.08 * System.Math.Max(-1, System.Math.Min(1, off));
+            }
+        }
+
+        if (lost && usage > 0.25) {
+            rate *= 0.85;
+            _slowStart = false;
+        }
+
+        Volatile.Write(ref _sendRate, System.Math.Max(MinBytesPerSecond, System.Math.Min(MaxBulkBytesPerSecond, rate)));
+        StartControlInterval(now);
+    }
+
+    private void StartControlInterval(double now) {
+        _controlAt = now;
+        _intervalMinRtt = double.MaxValue;
+        _intervalSent = 0;
+        _intervalAcked = 0;
+        _intervalPackets = 0;
+        _intervalResendsAt = ReliableResendsNow();
+    }
+
+    private long ReliableResendsNow() {
+        long resends = 0;
+        for (var i = 0; i < ReliableChannels.Count; i++) {
+            resends += _reliableSenders[i].Resends;
+        }
+
+        return resends;
+    }
+
+    /// <summary>Una medida de latencia: para la más baja del rato (control del ritmo) y la más baja reciente.</summary>
+    private void SampleRtt(double sample, double now) {
+        if (sample < _intervalMinRtt) {
+            _intervalMinRtt = sample;
+        }
+
+        if (_baseRttSince < 0 || now - _baseRttSince > BaseRttWindow) {
+            _baseRttPrevious = _baseRttNow;
+            _baseRttNow = double.MaxValue;
+            _baseRttSince = now;
+        }
+
+        if (sample < _baseRttNow) {
+            _baseRttNow = sample;
+        }
+    }
+
     /// <summary>Encola el siguiente trozo de la primera transferencia de la cola en Bulk. Devuelve los bytes de datos.</summary>
-    private int EnqueueChunk(Queue<LargeOutgoing> queue, ReliableSender bulk) {
+    private int EnqueueChunk(Queue<LargeOutgoing> queue, ReliableSender bulk, double now) {
         var transfer = queue.Peek();
+        if (transfer.Offset == 0) {
+            transfer.StartedAt = now;
+        }
+
         var chunk = System.Math.Min(LargeChunkData, transfer.Data.Length - transfer.Offset);
         var buffer = _messagePool.Rent();
         _chunkWriter.Reset(buffer, 0, buffer.Length);
@@ -603,6 +718,13 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         Interlocked.Add(ref _largePendingBytes, -chunk);
         if (transfer.Offset >= transfer.Data.Length) {
             queue.Dequeue();
+            // Lo que tardó en salir y a qué ritmo, para diagnosticar con el registro una skin o un mundo lento
+            if (transfer.Data.Length >= 1024 * 1024) {
+                var seconds = System.Math.Max(0.001, now - transfer.StartedAt);
+                _peer.LogWarning($"Transferencia grande de tipo {transfer.Kind} enviada {_peer.DescribeTo(this)}: " +
+                                 $"{transfer.Data.Length / 1048576.0:0.0} MB en {seconds:0.0} s " +
+                                 $"({transfer.Data.Length / 1048576.0 / seconds:0.0} MB/s, ritmo final {_sendRate / 1048576:0.0} MB/s)");
+            }
         }
 
         return chunk;
@@ -619,6 +741,14 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         }
 
         FeedLargeTransfers(now);
+        UpdateSendRate(now);
+        // Presupuesto de bytes del ritmo, acumulado como mucho para dos ticks (tras una pausa no sale una ráfaga)
+        if (_sendBudgetAt >= 0) {
+            _sendBudget = System.Math.Min(_sendBudget + (now - _sendBudgetAt) * _sendRate,
+                System.Math.Max(_sendRate * 2 / NetConstants.TickRate, 2 * NetConstants.MaxDatagramSize));
+        }
+
+        _sendBudgetAt = now;
         var nextUnreliable = 0;
         var resendDelay = ResendDelay(now);
         if (!MustSend(now, resendDelay)) {
@@ -627,7 +757,18 @@ public sealed class NetConnection : ReliableReceiver.ISink {
 
         _ackOwed = false;
         _lastDatagramAt = now;
-        for (var packet = 0; packet < NetConstants.MaxPacketsPerTick; packet++) {
+        for (var packet = 0; packet < NetConstants.MaxBulkPacketsPerTick; packet++) {
+            // El primer paquete sale siempre (estado y lo más urgente); los demás, mientras quede presupuesto del ritmo
+            if (packet > 0 && _sendBudget <= 0) {
+                break;
+            }
+
+            // Pasados los paquetes normales de un tick, solo siguen los trozos de las transferencias grandes: una ráfaga
+            // de eventos (cambio de sala) por red rápida sale como antes, en paquetes de 56 por tick como mucho
+            if (packet >= NetConstants.MaxPacketsPerTick && !OnlyBulkLeft(nextUnreliable, now, resendDelay)) {
+                break;
+            }
+
             var sequence = _localSequence++;
             writer.Reset(plain, 0, NetConstants.MaxDatagramSize - NetConstants.DataHeaderSize - NetConstants.TagSize);
             writer.WriteUInt(_receivedAny ? _remoteSequence : 0);
@@ -676,6 +817,50 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         UpdateSenderStats();
     }
 
+    /// <summary>Si lo que queda por enviar en este tick es solo del canal de las transferencias grandes.</summary>
+    private bool OnlyBulkLeft(int nextUnreliable, double now, double resendDelay) {
+        if (nextUnreliable < _unreliableCount) {
+            return false;
+        }
+
+        for (var c = 0; c < ReliableChannels.Count; c++) {
+            if (c != (int) ReliableChannel.Bulk && _reliableSenders[c].HasDue(now, resendDelay)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Paquetes recibidos sin enviar nada de vuelta a partir de los que se acusan enseguida, sin esperar al tick. El campo de
+    /// acuses cubre 64 paquetes: con una transferencia grande rápida llegan más de 64 por tick y los que quedaban fuera se
+    /// reenviaban sin hacer falta.
+    /// </summary>
+    private const int EarlyAckPackets = 32;
+
+    private int _receivedSinceSend;
+
+    /// <summary>Si toca acusar ya lo recibido (ver <see cref="EarlyAckPackets"/>).</summary>
+    internal bool OwesEarlyAck => _receivedSinceSend >= EarlyAckPackets && _sendCipher != null;
+
+    /// <summary>Envía un paquete solo con los acuses, fuera del tick (hilo de red).</summary>
+    internal void SendAck(double now, byte[] plain, byte[] datagram, PacketWriter writer) {
+        if (_sendCipher == null || State == ConnectionState.Disconnected) {
+            return;
+        }
+
+        var sequence = _localSequence++;
+        writer.Reset(plain, 0, NetConstants.MaxDatagramSize - NetConstants.DataHeaderSize - NetConstants.TagSize);
+        writer.WriteUInt(_receivedAny ? _remoteSequence : 0);
+        writer.WriteULong(_remoteAckBits);
+        var record = (int) (sequence % PacketHistory);
+        _packetSequence[record] = sequence;
+        _packetRecordCount[record] = 0;
+        _ackOwed = false;
+        SendData(sequence, plain, writer.Length, datagram, now);
+    }
+
     /// <summary>Lo más que se pasa sin enviar nada (latido: acuses para la latencia y que el otro sepa que seguimos).</summary>
     internal const double KeepAliveSeconds = 0.1;
 
@@ -705,6 +890,11 @@ public sealed class NetConnection : ReliableReceiver.ISink {
             plain, 0, plainLength, datagram, NetConstants.DataHeaderSize);
         _sentTime[sequence % 1024] = now;
         _sentSequence[sequence % 1024] = sequence;
+        _sentBytes[sequence % 1024] = NetConstants.DataHeaderSize + cipherLength;
+        _receivedSinceSend = 0;
+        _sendBudget -= NetConstants.DataHeaderSize + cipherLength;
+        _intervalSent += NetConstants.DataHeaderSize + cipherLength;
+        _intervalPackets++;
         _peer.Transport.Send(datagram, 0, NetConstants.DataHeaderSize + cipherLength, EndPoint);
         _bytesSent += NetConstants.DataHeaderSize + cipherLength;
         _peer.CountSent(NetConstants.DataHeaderSize + cipherLength);
@@ -760,6 +950,7 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         }
 
         Volatile.Write(ref _lastReceive, now);
+        _receivedSinceSend++;
         _bytesReceived += length;
         _peer.CountReceived(length);
         reader.Reset(plain, 0, plainLength);
@@ -799,12 +990,33 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         return true;
     }
 
-    /// <summary>Ventana anti-repetición: acepta cada secuencia una sola vez y nada más viejo de 64 paquetes.</summary>
+    /// <summary>
+    /// Paquetes hacia atrás que se aceptan (si no llegaron ya). Con 64, que es lo que cubre el campo de acuses, a 6-8 MB/s
+    /// (unos 7000 paquetes por segundo) bastaban 10 ms de desorden en la red para descartar un paquete bueno, y su evento
+    /// esperaba al reenvío (unos 200 ms). Lo que llega más de 64 por detrás se acepta igual; solo no se acusa, y el otro lo
+    /// reenvía sin hacer falta (el canal fiable descarta el repetido).
+    /// </summary>
+    private const int ReplayWindow = 1024;
+
+    /// <summary>Secuencias ya aceptadas en la ventana, un bit por secuencia (índice: secuencia % ReplayWindow).</summary>
+    private readonly ulong[] _seenSequences = new ulong[ReplayWindow / 64];
+
+    private bool Seen(uint sequence) => (_seenSequences[(sequence % ReplayWindow) >> 6] & (1UL << (int) (sequence & 63))) != 0;
+
+    private void MarkSeen(uint sequence, bool seen) {
+        var index = (sequence % ReplayWindow) >> 6;
+        var bit = 1UL << (int) (sequence & 63);
+        _seenSequences[index] = seen ? _seenSequences[index] | bit : _seenSequences[index] & ~bit;
+    }
+
+    /// <summary>Ventana anti-repetición: acepta cada secuencia una sola vez y nada más viejo de <see cref="ReplayWindow"/> paquetes.</summary>
     private bool AcceptSequence(uint sequence) {
         if (!_receivedAny) {
             _receivedAny = true;
             _remoteSequence = sequence;
             _remoteAckBits = 0;
+            Array.Clear(_seenSequences, 0, _seenSequences.Length);
+            MarkSeen(sequence, true);
             Interlocked.Increment(ref _packetsAccepted);
             Interlocked.Increment(ref _packetsExpected);
             return true;
@@ -813,6 +1025,16 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         if (sequence > _remoteSequence) {
             var shift = sequence - _remoteSequence;
             _remoteAckBits = shift >= 64 ? 0 : (_remoteAckBits << (int) shift) | (1UL << (int) (shift - 1));
+            // Las secuencias que se saltan quedan como no recibidas (su sitio en la ventana era de unas mucho más viejas)
+            if (shift >= ReplayWindow) {
+                Array.Clear(_seenSequences, 0, _seenSequences.Length);
+            } else {
+                for (var skipped = _remoteSequence + 1; skipped != sequence; skipped++) {
+                    MarkSeen(skipped, false);
+                }
+            }
+
+            MarkSeen(sequence, true);
             _remoteSequence = sequence;
             Interlocked.Increment(ref _packetsAccepted);
             Interlocked.Add(ref _packetsExpected, shift);
@@ -824,16 +1046,15 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         }
 
         var back = _remoteSequence - sequence - 1;
-        if (back >= 64) {
+        if (back >= ReplayWindow - 1 || Seen(sequence)) {
             return false;
         }
 
-        var bit = 1UL << (int) back;
-        if ((_remoteAckBits & bit) != 0) {
-            return false;
+        MarkSeen(sequence, true);
+        if (back < 64) {
+            _remoteAckBits |= 1UL << (int) back;
         }
 
-        _remoteAckBits |= bit;
         Interlocked.Increment(ref _packetsAccepted);
         return true;
     }
@@ -866,6 +1087,7 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         var slot = sequence % 1024;
         if (_sentSequence[slot] == sequence) {
             _sentSequence[slot] = 0;
+            _intervalAcked += _sentBytes[slot];
             var sample = now - _sentTime[slot];
             if (sample >= 0 && sample < 5) {
                 var smoothed = _smoothedRtt + (sample - _smoothedRtt) * 0.125;
@@ -873,6 +1095,8 @@ public sealed class NetConnection : ReliableReceiver.ISink {
                 if (sample < _minRtt) {
                     Volatile.Write(ref _minRtt, sample);
                 }
+
+                SampleRtt(sample, now);
             }
         }
 
@@ -1110,6 +1334,7 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         public byte Kind;
         public byte[] Data;
         public int Offset;
+        public double StartedAt;
     }
 
     private sealed class LargeIncoming {

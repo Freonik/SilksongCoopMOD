@@ -30,15 +30,16 @@ namespace SilksongCoop.Game.Features;
 /// de la partida. Nunca se envían ni se aceptan de otro PC.
 /// </para>
 /// <para>
-/// Red: cada jugador anuncia su skin al host (<see cref="SkinInfo"/>: nombre y huella de sus hojas) y el host la reparte.
-/// Las hojas van por la red del propio mod (cifrada, sin abrir otro puerto) como transferencia grande de baja prioridad
-/// (<see cref="NetConnection.LowPriorityBytesPerSecond"/>): una skin no retrasa golpes ni eventos. Quien no tiene una skin
-/// la busca en su caché (<c>SkinCache</c>, por huella, hasta 256 MB) y si no está la pide al host
-/// (<see cref="SkinRequest"/>); el host se la envía si la tiene o se la pide a su dueño y la reenvía al llegar. Lo que llega
-/// de otro PC se valida: como mucho 32 MB y 256 hojas por skin, solo PNG de hasta 4096x4096 (y 64 millones de píxeles en
-/// total), nombres de colección sin <c>..</c>, <c>/</c> ni <c>\</c>, índices de 0 a 15, y se comprueba la huella, también al
-/// leerla de la caché. En disco solo se escribe el paquete recibido con la huella calculada aquí como nombre; nunca se
-/// ejecuta ni se abre fuera del mod.
+/// Red: la skin se envía entera, en partes de unos 32 MB (la primera, <c>Knight</c>, que es casi toda Hornet): cada parte es
+/// un paquete con su huella, y cada jugador anuncia al host la lista de huellas de las suyas (<see cref="SkinInfo"/>); el
+/// host la reparte. Las partes van por la red del propio mod (cifrada, sin abrir otro puerto) como transferencia grande de
+/// baja prioridad, al ritmo que deja la conexión sin retrasar golpes ni eventos (<see cref="NetConnection.StartBytesPerSecond"/>),
+/// y se ven según llegan. Quien no tiene una parte la busca en su caché (<c>SkinCache</c>, por huella) y si no está la pide
+/// al host (<see cref="SkinRequest"/>); el host se la envía si la tiene (en memoria o en su caché) o se la pide a su dueño y
+/// la reenvía al llegar. Lo que llega de otro PC se valida: como mucho 120 MB, 256 hojas y 160 millones de píxeles por
+/// parte y 32 partes por skin, solo PNG de hasta 4096x4096, nombres de colección sin <c>..</c>, <c>/</c> ni <c>\</c>, índices
+/// de 0 a 15, ni una hoja del HUD, y se comprueba la huella de cada parte, también al leerla de la caché. En disco solo se
+/// escribe el paquete recibido con la huella calculada aquí como nombre; nunca se ejecuta ni se abre fuera del mod.
 /// </para>
 /// <para>
 /// Dibujo: el tk2d de Silksong guarda palabras clave y valores propios por sprite y, al tenerlos, dibuja con copias propias
@@ -51,49 +52,63 @@ namespace SilksongCoop.Game.Features;
 /// </para>
 /// </summary>
 internal sealed class Skins {
-    /// <summary>Skin de un jugador: nombre y huella (jugador → host; host → todos, con el jugador delante).</summary>
+    /// <summary>Skin de un jugador: nombre y huellas de sus partes (jugador → host; host → todos, con el jugador delante).</summary>
     public const MessageType SkinInfo = (MessageType) 102;
 
-    /// <summary>Pedir las hojas de una skin por su huella (jugador → host; host → dueño, para que las suba).</summary>
+    /// <summary>Pedir una parte de una skin por su huella (jugador → host; host → dueño, para que la suba).</summary>
     public const MessageType SkinRequest = (MessageType) 103;
 
-    /// <summary>Tipo de transferencia grande con el paquete de una skin (1 y 2: WorldSync; 3: SharedProgress).</summary>
+    /// <summary>Tipo de transferencia grande con el paquete de una parte de skin (1 y 2: WorldSync; 3: SharedProgress).</summary>
     private const byte LargeSkin = 4;
 
     /// <summary>
-    /// Tamaño máximo de las imágenes de una skin completa: una Hornet entera al estilo de Patchwork pesa unos 46 MB en las 6
-    /// hojas de «Knight» y unos 61 MB con las armas de los blasones (MaidHornet). Por debajo del máximo de una transferencia
-    /// grande (128 MB), para que quepa con sus cabeceras.
+    /// Tamaño máximo del paquete de una parte: cabe en una transferencia grande (<see cref="NetConnection.MaxLargeTransfer"/>)
+    /// con sus cabeceras.
     /// </summary>
-    public const int MaxSkinBytes = 120 * 1024 * 1024;
+    private const int MaxPartBytes = 120 * 1024 * 1024;
+
+    /// <summary>
+    /// Tamaño al que se corta cada parte al empaquetar: la primera (<c>Knight</c>) llega antes y se ve antes, y el host
+    /// reparte una mientras le llega la siguiente. Una hoja más grande va sola en su parte.
+    /// </summary>
+    private const int PartTargetBytes = 32 * 1024 * 1024;
 
     /// <summary>Ancho y alto máximos de cada imagen.</summary>
     private const int MaxImageSide = 4096;
 
     /// <summary>
-    /// Píxeles máximos de todas las hojas de una skin (decodificadas ocupan 4 bytes cada uno). Las hojas de «Knight» suman
-    /// unos 70 millones y con las armas de los blasones unos 101 (MaidHornet): con 96 se rechazaba la skin entera.
+    /// Píxeles máximos de las hojas de una parte (al prepararlas se decodifican a 4 bytes por píxel, de una en una). Las de
+    /// «Knight» suman unos 70 millones.
     /// </summary>
-    private const long MaxTotalPixels = 160L * 1024 * 1024;
+    private const long MaxPartPixels = 160L * 1024 * 1024;
 
     /// <summary>
-    /// Píxeles máximos entre todas las skins recibidas de los demás que hay a la vez en este PC: tres compañeros con skins
-    /// completas (unos 100 millones cada una) caben con margen; una más se queda con el aspecto normal.
+    /// Tamaño máximo de una skin entera, todas sus partes y el HUD. Hay packs de Patchwork de 180 a 270 MB: hasta la 0.62.0
+    /// solo se enviaban 120 MB y el resto lo veía solo quien la llevaba (y antes, una skin así no se cargaba).
     /// </summary>
-    private const long MaxSessionPixels = 400L * 1024 * 1024;
+    private const int MaxSkinBytes = 512 * 1024 * 1024;
 
     /// <summary>
-    /// Tamaño máximo de las hojas que la skin propia lleva solo en este PC: el HUD y lo que no cabe en lo que se envía
-    /// (<see cref="MaxSkinBytes"/>). Hay packs de 180 a 270 MB: a los demás les llega Hornet con lo que cabe, y quien la
-    /// lleva la ve entera.
+    /// Píxeles máximos de una skin entera. En BC7 es un byte por píxel de memoria de vídeo (unos 768 MB como mucho); sin
+    /// BC7, cuatro.
     /// </summary>
-    private const int MaxLocalBytes = 384 * 1024 * 1024;
+    private const long MaxSkinPixels = 768L * 1024 * 1024;
+
+    /// <summary>Partes de una skin como mucho (un anuncio con más se descarta).</summary>
+    private const int MaxParts = 32;
+
+    /// <summary>Bytes de cada huella en el anuncio (32 caracteres hexadecimales).</summary>
+    private const int HashBytes = 16;
 
     /// <summary>
-    /// Píxeles máximos de esas hojas solo de este PC. En BC7 es un byte por píxel de memoria de vídeo (unos 512 MB como
-    /// mucho); sin BC7, cuatro.
+    /// Píxeles máximos entre todas las partes recibidas de los demás que hay a la vez en este PC con BC7 (un byte por
+    /// píxel de vídeo): caben tres compañeros con packs de unos 270 MB. Una parte que ya no cabe se ve normal; como llegan
+    /// en orden, lo primero que falta es lo último de la skin, nunca el cuerpo.
     /// </summary>
-    private const long MaxLocalPixels = 512L * 1024 * 1024;
+    private const long MaxSessionPixelsBc7 = 1536L * 1024 * 1024;
+
+    /// <summary>El mismo tope sin BC7, donde cada píxel ocupa cuatro bytes de vídeo.</summary>
+    private const long MaxSessionPixelsRgba = 400L * 1024 * 1024;
 
     /// <summary>Hojas máximas por skin.</summary>
     private const int MaxSheets = 256;
@@ -178,21 +193,27 @@ internal sealed class Skins {
         public Dictionary<SheetKey, Sheet> Sheets;
 
         /// <summary>
-        /// Hojas solo de este PC, de la skin propia: las del HUD (<c>HUD*</c>, los demás no ven el HUD de nadie) y las de
-        /// Hornet que no cabían en lo que se envía. Nunca entran en el paquete ni en la huella.
+        /// Solo en la skin propia: sus partes en orden, cada una una skin con su huella, sus hojas y su paquete (están también
+        /// en <c>_skins</c>). La propia no tiene hojas sueltas en <see cref="Sheets"/>.
+        /// </summary>
+        public List<Skin> Parts = new();
+
+        /// <summary>
+        /// Hojas solo de este PC, de la skin propia: las del HUD (<c>HUD*</c>, los demás no ven el HUD de nadie). Nunca entran
+        /// en un paquete ni en una huella.
         /// </summary>
         public Dictionary<SheetKey, Sheet> LocalSheets = new();
 
         /// <summary>Huella de <see cref="LocalSheets"/> (vacía sin ellas), para saber si cambiaron al volver a leer la carpeta.</summary>
         public string LocalHash = string.Empty;
 
-        /// <summary>Si alguna de <see cref="LocalSheets"/> es de Hornet (no del HUD).</summary>
-        public bool LocalBody;
-
         /// <summary>Si ya se pusieron en cola las texturas de <see cref="LocalSheets"/>.</summary>
         public bool LocalQueued;
 
-        /// <summary>Paquete para enviarlo (en el host y en el dueño).</summary>
+        /// <summary>
+        /// Paquete de una parte para enviarlo: en el dueño, siempre; en el host, hasta repartirlo a quien la esperaba (después
+        /// se lee de su caché, para no tener en memoria las skins enteras de todos).
+        /// </summary>
         public byte[] Package;
 
         /// <summary>Avisos al leerla en otro hilo (se registran en el principal).</summary>
@@ -204,7 +225,7 @@ internal sealed class Skins {
         /// <summary>Si se olvidó (sus texturas ya no existen).</summary>
         public bool Dead;
 
-        /// <summary>Píxeles de todas sus hojas (para el tope de la sesión).</summary>
+        /// <summary>Píxeles de todas sus hojas (para los topes de la skin y de la sesión).</summary>
         public long Pixels;
 
         /// <summary>
@@ -244,16 +265,18 @@ internal sealed class Skins {
     private readonly Action<SessionPlayer> _onLeft;
     private GameSession _session;
 
-    /// <summary>Skins conocidas por huella (la propia, las recibidas y, en el host, las de todos).</summary>
+    /// <summary>Partes de skin conocidas por huella (las de la propia, las recibidas y, en el host, las de todos).</summary>
     private readonly Dictionary<string, Skin> _skins = new();
 
-    /// <summary>Skin que lleva cada jugador (nombre y huella; vacía = normal).</summary>
-    private readonly Dictionary<ushort, (string Name, string Hash)> _worn = new();
+    /// <summary>Skin que lleva cada jugador (nombre y huellas de sus partes en orden; sin partes = normal).</summary>
+    private readonly Dictionary<ushort, (string Name, string[] Parts)> _worn = new();
 
-    /// <summary>Huellas ya pedidas al host (para no pedirlas otra vez).</summary>
+    private static readonly string[] NoParts = new string[0];
+
+    /// <summary>Huellas de partes ya pedidas (para no pedirlas otra vez).</summary>
     private readonly HashSet<string> _requested = new();
 
-    /// <summary>Host: quién espera cada skin que aún no tiene.</summary>
+    /// <summary>Host: quién espera cada parte que aún no tiene.</summary>
     private readonly Dictionary<string, List<ushort>> _waiting = new();
 
     /// <summary>
@@ -269,10 +292,11 @@ internal sealed class Skins {
     private const int CachedPerPlayer = 2;
 
     /// <summary>
-    /// Las últimas skins de cada compañero en esta partida, la más reciente primero. Si vuelve a una de estas no se envía
-    /// otra vez (sale de la caché); si se pone una tercera, la más vieja se borra de la caché (si no la usa nadie más).
+    /// Las últimas skins de cada compañero en esta partida (las huellas de sus partes), la más reciente primero. Si vuelve a
+    /// una de estas no se envía otra vez (sale de la caché); si se pone una tercera, las partes de la más vieja se borran de
+    /// la caché (las que no use nadie más).
     /// </summary>
-    private readonly Dictionary<ushort, List<string>> _recent = new();
+    private readonly Dictionary<ushort, List<string[]>> _recent = new();
 
     // ---- Skin propia ----
     private string _localFor;
@@ -433,7 +457,7 @@ internal sealed class Skins {
     }
 
     private void EnsureSkinned(GameObject root, ushort owner) {
-        if (root == null || SkinOf(owner) == null) {
+        if (root == null || !HasSkin(owner)) {
             return;
         }
 
@@ -521,6 +545,8 @@ internal sealed class Skins {
         _requested.Clear();
         _waiting.Clear();
         _unpacking.Clear();
+        _unpackQueue.Clear();
+        _cacheSends.Clear();
         _forgetAt.Clear();
         _pending.Clear();
         while (_work.TryDequeue(out _)) {
@@ -529,7 +555,7 @@ internal sealed class Skins {
         _announced = null;
         // Las de los demás se olvidan; la propia sigue
         foreach (var hash in _skins.Keys.ToList()) {
-            if (_local == null || hash != _local.Hash) {
+            if (!IsOwnPart(hash)) {
                 Forget(hash);
             }
         }
@@ -642,8 +668,19 @@ internal sealed class Skins {
         }
 
         foreach (var pair in _worn) {
-            var hash = pair.Value.Hash;
-            if (pair.Key == _session.LocalId || string.IsNullOrEmpty(hash) || _skins.ContainsKey(hash) || _requested.Contains(hash)) {
+            if (pair.Key != _session.LocalId) {
+                FetchParts(pair.Value.Parts);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Busca en la caché cada parte que falta y, si no está, la pide (al host, o el host a su dueño), en orden: la primera,
+    /// el cuerpo, llega antes.
+    /// </summary>
+    private void FetchParts(string[] parts) {
+        foreach (var hash in parts) {
+            if (_skins.ContainsKey(hash) || _requested.Contains(hash)) {
                 continue;
             }
 
@@ -709,20 +746,25 @@ internal sealed class Skins {
             }
 
             skin.Warnings.Clear();
-        }
-
-        if (skin != null && _skins.TryGetValue(skin.Hash, out var known) && known != skin) {
-            known.Name = skin.Name;
-            known.Package ??= skin.Package;
-            // Lo que se envía es igual (o no hay nada), pero lo de solo este PC es de esta carpeta
-            if (known.LocalHash != skin.LocalHash) {
-                DropLocal(known);
-                known.LocalSheets = skin.LocalSheets;
-                known.LocalHash = skin.LocalHash;
-                known.LocalBody = skin.LocalBody;
+            // Una parte que ya está (de la skin anterior, o recibida de un compañero que lleva la misma) se reutiliza: sus
+            // texturas ya existen. Se queda con el paquete, por si hay que enviarla
+            for (var i = 0; i < skin.Parts.Count; i++) {
+                var part = skin.Parts[i];
+                if (_skins.TryGetValue(part.Hash, out var known) && known != part && !known.Dead) {
+                    known.Name = part.Name;
+                    known.Package ??= part.Package;
+                    known.Remote = false;
+                    skin.Parts[i] = known;
+                }
             }
 
-            skin = known;
+            // El HUD de la misma carpeta, igual: no se vuelve a crear
+            if (previous != null && previous.LocalHash.Length > 0 && previous.LocalHash == skin.LocalHash) {
+                skin.LocalSheets = previous.LocalSheets;
+                skin.LocalQueued = previous.LocalQueued;
+                previous.LocalSheets = new Dictionary<SheetKey, Sheet>();
+                previous.LocalHash = string.Empty;
+            }
         }
 
         _local = skin;
@@ -730,56 +772,75 @@ internal sealed class Skins {
         _hudDirty = true;
         _nextRegistry = 0f;
         if (skin != null) {
-            _skins[skin.Hash] = skin;
-            Log.Info($"Skin propia lista: {skin.Name} ({skin.Hash}, {skin.Sheets.Count} hojas para todos, " +
-                     $"{skin.LocalSheets.Count} solo aquí, {skin.Package.Length / 1048576f:0.0} MB enviados)");
+            long bytes = 0;
+            var sheets = 0;
+            foreach (var part in skin.Parts) {
+                _skins[part.Hash] = part;
+                bytes += part.Package?.Length ?? 0;
+                sheets += part.Sheets.Count;
+            }
+
+            Log.Info($"Skin propia lista: {skin.Name} ({skin.Parts.Count} partes, {sheets} hojas, {bytes / 1048576f:0.0} MB para " +
+                     $"todos; {skin.LocalSheets.Count} del HUD solo aquí)");
         }
 
         if (previous != null && previous != skin) {
-            if (!InUse(previous.Hash)) {
-                Forget(previous.Hash);
-            } else {
-                // La sigue llevando un compañero: solo se suelta lo de solo este PC
-                DropLocal(previous);
+            // Lo de solo este PC (el HUD) se suelta; cada parte que ya no lleva nadie se olvida
+            DropLocal(previous);
+            foreach (var part in previous.Parts) {
+                if (!InUse(part.Hash)) {
+                    Forget(part.Hash);
+                }
             }
         }
     }
 
     /// <summary>
-    /// Lee una carpeta de skin, la comprueba y la empaqueta (en otro hilo). Nunca se rechaza entera por grande: las hojas van
-    /// en orden (<c>Knight</c>, que es casi toda Hornet, primero) a lo que se envía hasta <see cref="MaxSkinBytes"/>; las que ya
-    /// no caben, y todo el HUD, quedan solo para este PC hasta <see cref="MaxLocalBytes"/>; lo que pasa de ahí se ve normal,
-    /// con un aviso en el registro. Antes, una skin de más de 120 MB no se cargaba nada.
+    /// Lee una carpeta de skin, la comprueba y la empaqueta en partes (en otro hilo). Nunca se rechaza entera por grande: las
+    /// hojas van en orden (<c>Knight</c>, que es casi toda Hornet, primero) y se cortan en partes de unos
+    /// <see cref="PartTargetBytes"/>, todas para los demás, hasta <see cref="MaxSkinBytes"/> entre todo; el HUD queda solo
+    /// para este PC. Lo que pasa del tope se ve normal, con un aviso en el registro.
     /// </summary>
     private static Skin ReadFolder(string name, string folder, bool patchwork) {
-        var sheets = new Dictionary<SheetKey, Sheet>();
+        var parts = new List<Skin>();
+        var current = new Dictionary<SheetKey, Sheet>();
+        var seen = new HashSet<SheetKey>();
         var local = new Dictionary<SheetKey, Sheet>();
         var warnings = new List<string>();
-        long sentBytes = 0;
-        long sentPixels = 0;
-        long localBytes = 0;
-        long localPixels = 0;
-        var localBody = false;
-        var onlyHere = new List<string>();
+        long totalBytes = 0;
+        long totalPixels = 0;
+        long partBytes = 0;
+        long partPixels = 0;
         var skipped = new List<string>();
+
+        void ClosePart() {
+            if (current.Count == 0) {
+                return;
+            }
+
+            parts.Add(MakePart(name, current, partPixels));
+            current = new Dictionary<SheetKey, Sheet>();
+            partBytes = 0;
+            partPixels = 0;
+        }
+
         foreach (var (collection, atlas, path) in FindSheets(folder, patchwork)) {
             var label = $"{collection}/atlas{atlas}.png";
             var key = new SheetKey(collection, atlas);
             var isHud = IsHudCollection(collection);
-            if (sheets.Count + local.Count >= MaxSheets) {
+            if (seen.Count >= MaxSheets) {
                 warnings.Add($"La skin {name} trae más de {MaxSheets} hojas: se ignoran las demás");
                 break;
             }
 
-            if (sheets.ContainsKey(key) || local.ContainsKey(key)) {
+            if (!seen.Add(key)) {
                 warnings.Add($"{label} está repetida (distinto uso de mayúsculas): se ignora");
                 continue;
             }
 
-            // Sin leerla si ya no cabe en ningún lado: no se carga en memoria lo que se va a descartar
+            // Sin leerla si ya no cabe: no se carga en memoria lo que se va a descartar
             var length = new FileInfo(path).Length;
-            var mayBeSent = !isHud && sentBytes + length <= MaxSkinBytes;
-            if (!mayBeSent && localBytes + length > MaxLocalBytes) {
+            if (totalBytes + length > MaxSkinBytes) {
                 skipped.Add(label);
                 continue;
             }
@@ -790,56 +851,81 @@ internal sealed class Skins {
                 continue;
             }
 
-            var sheet = new Sheet { Collection = collection, Atlas = atlas, Png = bytes, FromDisk = true };
-            if (mayBeSent && sentBytes + bytes.Length <= MaxSkinBytes && sentPixels + pixels <= MaxTotalPixels) {
-                if (!IsPortablePng(bytes)) {
-                    // Aquí se ve (por el camino de Unity), pero en los demás PCs se queda la hoja del juego
-                    warnings.Add($"{label} no es un PNG de 8 bits sin entrelazado (RGB, RGBA o paleta): tus compañeros " +
-                                 "verán la hoja del juego. Guárdala en ese formato");
-                }
-
-                sentBytes += bytes.Length;
-                sentPixels += pixels;
-                sheets[key] = sheet;
-            } else if (localBytes + bytes.Length <= MaxLocalBytes && localPixels + pixels <= MaxLocalPixels) {
-                localBytes += bytes.Length;
-                localPixels += pixels;
-                local[key] = sheet;
-                if (!isHud) {
-                    localBody = true;
-                    onlyHere.Add(label);
-                }
-            } else {
+            if (totalBytes + bytes.Length > MaxSkinBytes || totalPixels + pixels > MaxSkinPixels) {
                 skipped.Add(label);
+                continue;
             }
+
+            totalBytes += bytes.Length;
+            totalPixels += pixels;
+            var sheet = new Sheet { Collection = collection, Atlas = atlas, Png = bytes, FromDisk = true };
+            if (isHud) {
+                local[key] = sheet;
+                continue;
+            }
+
+            if (!IsPortablePng(bytes)) {
+                // Aquí se ve (por el camino de Unity), pero en los demás PCs se queda la hoja del juego
+                warnings.Add($"{label} no es un PNG de 8 bits sin entrelazado (RGB, RGBA o paleta): tus compañeros " +
+                             "verán la hoja del juego. Guárdala en ese formato");
+            }
+
+            if (current.Count > 0 && (partBytes + bytes.Length > PartTargetBytes || partPixels + pixels > MaxPartPixels)) {
+                ClosePart();
+            }
+
+            current[key] = sheet;
+            partBytes += bytes.Length;
+            partPixels += pixels;
         }
 
-        if (onlyHere.Count > 0) {
-            warnings.Add($"La skin {name} pasa de {MaxSkinBytes / 1048576} MB o de {MaxTotalPixels / 1000000} millones de " +
-                         $"píxeles: tú la ves entera, pero tus compañeros ven sin skin {string.Join(", ", onlyHere)}");
+        ClosePart();
+        if (parts.Count > MaxParts) {
+            // Con hojas de más de 16 MB cada una va sola: no debería pasar dentro del tope, pero el anuncio no lleva más
+            foreach (var extra in parts.Skip(MaxParts)) {
+                skipped.AddRange(extra.Sheets.Values.Select(sh => $"{sh.Collection}/atlas{sh.Atlas}.png"));
+            }
+
+            parts.RemoveRange(MaxParts, parts.Count - MaxParts);
         }
 
         if (skipped.Count > 0) {
-            warnings.Add($"La skin {name} pasa también de {MaxLocalBytes / 1048576} MB o de {MaxLocalPixels / 1000000} " +
-                         $"millones de píxeles: se ven sin skin {string.Join(", ", skipped)}");
+            warnings.Add($"La skin {name} pasa de {MaxSkinBytes / 1048576} MB o de {MaxSkinPixels / 1000000} millones de " +
+                         $"píxeles: se ven sin skin {string.Join(", ", skipped)}");
         }
 
-        if (sheets.Count == 0 && local.Count == 0) {
+        if (parts.Count == 0 && local.Count == 0) {
             // Los avisos van en el error: sin skin no se registran en otro sitio
             throw new IOException("sin hojas válidas" + (warnings.Count > 0 ? $" ({string.Join("; ", warnings.Take(3))})" : string.Empty));
         }
 
         var skin = new Skin {
             Name = name,
-            Hash = HashOf(sheets),
-            Sheets = sheets,
+            Hash = parts.Count > 0 ? HashOfParts(parts.Select(p => p.Hash)) : string.Empty,
+            Sheets = new Dictionary<SheetKey, Sheet>(),
+            Parts = parts,
             LocalSheets = local,
             LocalHash = local.Count > 0 ? HashOf(local) : string.Empty,
-            LocalBody = localBody
+            Pixels = totalPixels
         };
-        skin.Package = Pack(name, sheets);
         skin.Warnings.AddRange(warnings);
         return skin;
+    }
+
+    /// <summary>Una parte de la skin propia: sus hojas, su huella y su paquete.</summary>
+    private static Skin MakePart(string name, Dictionary<SheetKey, Sheet> sheets, long pixels) => new() {
+        Name = name,
+        Hash = HashOf(sheets),
+        Sheets = sheets,
+        Package = Pack(name, sheets),
+        Pixels = pixels
+    };
+
+    /// <summary>Huella de una skin entera a partir de las de sus partes (para saber si cambió y para el registro).</summary>
+    private static string HashOfParts(IEnumerable<string> hashes) {
+        using var sha = SHA256.Create();
+        var bytes = Encoding.ASCII.GetBytes(string.Join(",", hashes));
+        return BitConverter.ToString(sha.ComputeHash(bytes), 0, 16).Replace("-", string.Empty).ToLowerInvariant();
     }
 
     private static bool IsHudCollection(string collection) =>
@@ -1005,7 +1091,7 @@ internal sealed class Skins {
 
     /// <summary>Lee un paquete recibido; null si no es válido.</summary>
     private static Skin Unpack(byte[] package) {
-        if (package.Length > MaxSkinBytes + 64 * 1024) {
+        if (package.Length > MaxPartBytes + 64 * 1024) {
             return null;
         }
 
@@ -1030,7 +1116,7 @@ internal sealed class Skins {
                 var atlas = reader.ReadByte();
                 var length = reader.ReadInt32();
                 if (!IsValidName(collection) || collection.StartsWith("HUD", StringComparison.OrdinalIgnoreCase) ||
-                    atlas > MaxAtlas || length <= 0 || length > MaxSkinBytes - totalBytes ||
+                    atlas > MaxAtlas || length <= 0 || length > MaxPartBytes - totalBytes ||
                     length > reader.BaseStream.Length - reader.BaseStream.Position) {
                     // Se mira lo que queda antes de leer: un paquete pequeño que declara un trozo enorme no reserva nada
                     return null;
@@ -1044,7 +1130,7 @@ internal sealed class Skins {
                 totalBytes += length;
                 totalPixels += pixels;
                 var key = new SheetKey(collection, atlas);
-                if (totalPixels > MaxTotalPixels || sheets.ContainsKey(key)) {
+                if (totalPixels > MaxPartPixels || sheets.ContainsKey(key)) {
                     return null;
                 }
 
@@ -1136,14 +1222,51 @@ internal sealed class Skins {
         }
 
         // Una skin solo de HUD no se anuncia: para los demás es la Hornet normal
-        var hash = _local != null && _local.Sheets.Count > 0 ? _local.Hash : string.Empty;
-        if (_loading == null && _announced != hash) {
-            _announced = hash;
+        var parts = _local != null && _local.Parts.Count > 0 ? _local.Parts : null;
+        var announce = parts != null ? _local.Hash : string.Empty;
+        if (_loading == null && _announced != announce) {
+            _announced = announce;
             var writer = _session.Begin(SkinInfo);
-            writer.WriteString(hash.Length > 0 ? _local.Name : string.Empty);
-            writer.WriteString(hash);
+            writer.WriteString(parts != null ? _local.Name : string.Empty);
+            WriteParts(writer, parts != null ? parts.Select(p => p.Hash).ToArray() : NoParts);
             _session.End();
         }
+    }
+
+    /// <summary>Lista de huellas de las partes: cuántas (un byte) y 16 bytes por huella.</summary>
+    private static void WriteParts(PacketWriter writer, string[] parts) {
+        writer.WriteByte((byte) parts.Length);
+        foreach (var hash in parts) {
+            for (var i = 0; i < HashBytes; i++) {
+                writer.WriteByte(Convert.ToByte(hash.Substring(i * 2, 2), 16));
+            }
+        }
+    }
+
+    /// <summary>Lee la lista de huellas de las partes; null si no es válida (más de <see cref="MaxParts"/> o repetidas).</summary>
+    private static string[] ReadParts(PacketReader reader) {
+        var count = reader.ReadByte();
+        if (count > MaxParts) {
+            return null;
+        }
+
+        var parts = new string[count];
+        var text = new StringBuilder(HashBytes * 2);
+        for (var p = 0; p < count; p++) {
+            text.Clear();
+            for (var i = 0; i < HashBytes; i++) {
+                text.Append(reader.ReadByte().ToString("x2"));
+            }
+
+            parts[p] = text.ToString();
+            for (var q = 0; q < p; q++) {
+                if (parts[q] == parts[p]) {
+                    return null;
+                }
+            }
+        }
+
+        return parts;
     }
 
     private void OnInfo(SessionPlayer from, PacketReader reader) {
@@ -1154,104 +1277,104 @@ internal sealed class Skins {
         if (_session.IsHost) {
             // De un jugador: se apunta y se reparte a los demás
             var name = GameSession.CleanName(reader.ReadString(MaxNameLength * 4), MaxNameLength);
-            var hash = reader.ReadString(64);
-            if (hash.Length > 0 && !IsValidHash(hash)) {
+            var parts = ReadParts(reader);
+            if (parts == null) {
                 return;
             }
 
-            SetWorn(from, name, hash);
+            SetWorn(from, name, parts);
             foreach (var player in _session.Players) {
                 if (player.Id != from.Id && player.Connection != null) {
-                    SendInfoTo(player, from.Id, name, hash);
+                    SendInfoTo(player, from.Id, name, parts);
                 }
             }
 
-            // Si el host aún no la tiene, la busca en la caché o se la pide a su dueño (para verla y dársela a los demás)
-            if (hash.Length > 0 && !_skins.ContainsKey(hash) && !_requested.Contains(hash)) {
-                if (TryLoadCached(hash)) {
-                    _requested.Add(hash);
-                } else {
-                    Request(hash);
-                }
-            }
-
+            // Lo que el host aún no tiene lo busca en la caché o se lo pide a su dueño (para verla y dársela a los demás)
+            FetchParts(parts);
             return;
         }
 
         // Del host: la skin de un jugador
         var id = reader.ReadUShort();
         var playerName = GameSession.CleanName(reader.ReadString(MaxNameLength * 4), MaxNameLength);
-        var playerHash = reader.ReadString(64);
-        if (from.Id != GameSession.HostPlayerId || playerHash.Length > 0 && !IsValidHash(playerHash)) {
+        var playerParts = ReadParts(reader);
+        if (from.Id != GameSession.HostPlayerId || playerParts == null) {
             return;
         }
 
         foreach (var player in _session.Players) {
             if (player.Id == id && !player.IsLocal) {
-                SetWorn(player, playerName, playerHash);
+                SetWorn(player, playerName, playerParts);
             }
         }
     }
 
-    private void SetWorn(SessionPlayer player, string name, string hash) {
+    private static bool SameParts(string[] a, string[] b) => a != null && b != null && a.SequenceEqual(b);
+
+    private void SetWorn(SessionPlayer player, string name, string[] parts) {
         _worn.TryGetValue(player.Id, out var previous);
-        _worn[player.Id] = (name, hash);
-        if (player.IsLocal || previous.Hash == hash) {
+        _worn[player.Id] = (name, parts);
+        if (player.IsLocal || SameParts(previous.Parts, parts)) {
             return;
         }
 
         _reapply = true;
         _nextRegistry = 0f;
-        Log.Info($"Skin de {player.Name}: {(hash.Length > 0 ? $"{name} ({hash})" : "normal")}");
-        if (previous.Hash is { Length: > 0 } old && !InUse(old)) {
-            Forget(old);
+        Log.Info($"Skin de {player.Name}: {(parts.Length > 0 ? $"{name} ({parts.Length} partes)" : "normal")}");
+        if (previous.Parts != null) {
+            foreach (var old in previous.Parts) {
+                if (Array.IndexOf(parts, old) < 0 && !InUse(old)) {
+                    Forget(old);
+                }
+            }
         }
 
-        if (hash.Length > 0) {
-            Remember(player, hash);
+        if (parts.Length > 0) {
+            Remember(player, parts);
         }
 
-        if (hash.Length > 0 && !_skins.ContainsKey(hash) && !_session.IsHost && ShowOthers && !_requested.Contains(hash)) {
-            // De la caché si ya llegó en otra partida; si no, se pide al host (llega en segundo plano)
-            if (TryLoadCached(hash)) {
-                _requested.Add(hash);
-                return;
+        if (parts.Length > 0 && !_session.IsHost && ShowOthers) {
+            // De la caché lo que ya llegó en otra partida; lo demás se pide al host (llega en segundo plano, en orden)
+            if (parts.Any(hash => !_skins.ContainsKey(hash) && !_requested.Contains(hash) && !File.Exists(CachePath(hash)))) {
+                Log.Info($"Recibiendo la skin {name} de {player.Name}");
             }
 
-            Log.Info($"Recibiendo la skin {name} de {player.Name}");
-            Request(hash);
+            FetchParts(parts);
         }
     }
 
     /// <summary>
-    /// Apunta la skin nueva de un compañero y, si ya tenía <see cref="CachedPerPlayer"/>, borra de la caché la más vieja
-    /// (salvo que la lleve otro o esté entre las últimas de otro): así cada compañero ocupa como mucho dos skins en disco.
+    /// Apunta la skin nueva de un compañero y, si ya tenía <see cref="CachedPerPlayer"/>, borra de la caché las partes de la
+    /// más vieja (salvo las que lleve otro o estén entre las últimas de otro): así cada compañero ocupa como mucho dos skins
+    /// en disco.
     /// </summary>
-    private void Remember(SessionPlayer player, string hash) {
+    private void Remember(SessionPlayer player, string[] parts) {
         if (!_recent.TryGetValue(player.Id, out var list)) {
-            list = new List<string>();
+            list = new List<string[]>();
             _recent[player.Id] = list;
         }
 
-        list.Remove(hash);
-        list.Insert(0, hash);
+        list.RemoveAll(other => SameParts(other, parts));
+        list.Insert(0, parts);
         while (list.Count > CachedPerPlayer) {
             var dropped = list[list.Count - 1];
             list.RemoveAt(list.Count - 1);
-            if (InUse(dropped) || _recent.Values.Any(other => other.Contains(dropped))) {
-                continue;
-            }
+            foreach (var hash in dropped) {
+                if (InUse(hash) || _recent.Values.Any(other => other.Any(set => Array.IndexOf(set, hash) >= 0))) {
+                    continue;
+                }
 
-            DeleteCached(dropped);
-            Log.Info($"Skin {dropped} borrada de la caché: {player.Name} ya usó otras dos después");
+                DeleteCached(hash);
+                Log.Info($"Parte {hash} borrada de la caché: {player.Name} ya usó otras dos skins después");
+            }
         }
     }
 
-    private void SendInfoTo(SessionPlayer target, ushort id, string name, string hash) {
+    private void SendInfoTo(SessionPlayer target, ushort id, string name, string[] parts) {
         var writer = _session.BeginTo(target, SkinInfo);
         writer.WriteUShort(id);
         writer.WriteString(name);
-        writer.WriteString(hash);
+        WriteParts(writer, parts);
         _session.EndTo();
     }
 
@@ -1263,7 +1386,7 @@ internal sealed class Skins {
 
         foreach (var other in _session.Players) {
             if (other.Id != player.Id && _worn.TryGetValue(other.Id, out var worn)) {
-                SendInfoTo(player, other.Id, worn.Name, worn.Hash);
+                SendInfoTo(player, other.Id, worn.Name, worn.Parts);
             }
         }
     }
@@ -1272,8 +1395,8 @@ internal sealed class Skins {
         if (_worn.TryGetValue(player.Id, out var worn)) {
             _worn.Remove(player.Id);
             _reapply = true;
-            if (worn.Hash is { Length: > 0 } hash) {
-                // Su skin pedida que nunca llegó (se fue a mitad del envío) se puede volver a pedir
+            foreach (var hash in worn.Parts) {
+                // Una parte pedida que nunca llegó (se fue a mitad del envío) se puede volver a pedir
                 if (!_skins.ContainsKey(hash)) {
                     _requested.Remove(hash);
                     _waiting.Remove(hash);
@@ -1316,10 +1439,11 @@ internal sealed class Skins {
         }
 
         if (!_session.IsHost) {
-            // El host pide la skin propia para repartirla
-            if (from.Id == GameSession.HostPlayerId && _local?.Hash == hash && _local.Package != null) {
-                Log.Info($"Enviando la skin propia al host ({_local.Package.Length / 1048576f:0.0} MB, en segundo plano)");
-                _session.SendLargeToHost(LargeSkin, _local.Package, lowPriority: true);
+            // El host pide una parte de la skin propia para repartirla
+            var own = OwnPart(hash);
+            if (from.Id == GameSession.HostPlayerId && own?.Package != null) {
+                Log.Info($"Enviando al host la parte {hash} de la skin propia ({own.Package.Length / 1048576f:0.0} MB, en segundo plano)");
+                _session.SendLargeToHost(LargeSkin, own.Package, lowPriority: true, shared: true);
             }
 
             return;
@@ -1329,9 +1453,16 @@ internal sealed class Skins {
             return;
         }
 
-        if (_skins.TryGetValue(hash, out var skin) && skin.Package != null) {
-            _session.SendLargeTo(from, LargeSkin, skin.Package, lowPriority: true);
-            return;
+        if (_skins.TryGetValue(hash, out var skin) && !skin.Dead) {
+            if (skin.Package != null) {
+                _session.SendLargeTo(from, LargeSkin, skin.Package, lowPriority: true, shared: true);
+                return;
+            }
+
+            // Ya repartida: el paquete está en la caché (se lee y se comprueba en otro hilo antes de enviarlo)
+            if (SendFromCache(hash, from.Id)) {
+                return;
+            }
         }
 
         if (!_waiting.TryGetValue(hash, out var waiting)) {
@@ -1342,28 +1473,67 @@ internal sealed class Skins {
         if (!waiting.Contains(from.Id)) {
             waiting.Add(from.Id);
         }
+
+        // La tenía pero ya no está en la caché: se le vuelve a pedir a su dueño
+        if (skin != null) {
+            RequestFromWearer(hash);
+        }
     }
 
     /// <summary>
-    /// Skins recibidas o de la caché que se están comprobando en otro hilo (la huella de 30 MB cuesta). Las de la caché
+    /// Partes recibidas o de la caché que se están comprobando en otro hilo (la huella de 30 MB cuesta). Las de la caché
     /// llevan la huella esperada y leen sus datos en ese hilo.
     /// </summary>
     private readonly List<(Task<Skin> Task, byte[] Data, string Cached)> _unpacking = new();
+
+    /// <summary>
+    /// Las que esperan a que haya sitio para comprobarse (como mucho <see cref="MaxUnpacking"/> a la vez): una skin llega en
+    /// varias partes seguidas, y antes la quinta se descartaba (o se pedía por la red aunque estuviera en la caché).
+    /// </summary>
+    private readonly Queue<(byte[] Data, string Cached)> _unpackQueue = new();
+
+    /// <summary>Lo más que espera en <see cref="_unpackQueue"/> (cada una es una parte entera en memoria).</summary>
+    private const int MaxUnpackQueue = MaxParts * 2;
 
     private void OnLarge(SessionPlayer from, byte kind, byte[] data) {
         if (kind != LargeSkin || _session == null) {
             return;
         }
 
-        if (_unpacking.Count >= MaxUnpacking) {
-            Log.Warn("Demasiadas skins por comprobar a la vez: se ignora una");
+        if (_unpackQueue.Count >= MaxUnpackQueue) {
+            Log.Warn("Demasiadas partes de skin por comprobar a la vez: se ignora una");
             return;
         }
 
-        _unpacking.Add((Task.Run(() => Unpack(data)), data, null));
+        _unpackQueue.Enqueue((data, null));
+        StartUnpacking();
     }
 
-    /// <summary>Termina las skins recibidas (o leídas de la caché) ya comprobadas.</summary>
+    /// <summary>Empieza a comprobar en otro hilo las que esperan, mientras haya sitio.</summary>
+    private void StartUnpacking() {
+        while (_unpacking.Count < MaxUnpacking && _unpackQueue.Count > 0) {
+            var (data, cached) = _unpackQueue.Dequeue();
+            if (cached == null) {
+                _unpacking.Add((Task.Run(() => Unpack(data)), data, null));
+                continue;
+            }
+
+            var path = CachePath(cached);
+            _unpacking.Add((Task.Run(() => {
+                // Se marca como usada ahora (para que sea la última en borrarse)
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+                var bytes = File.ReadAllBytes(path);
+                var skin = Unpack(bytes);
+                if (skin != null) {
+                    skin.Package = bytes;
+                }
+
+                return skin;
+            }), null, cached));
+        }
+    }
+
+    /// <summary>Termina las partes recibidas (o leídas de la caché) ya comprobadas.</summary>
     private void FinishUnpacking() {
         for (var i = _unpacking.Count - 1; i >= 0; i--) {
             var (task, data, cached) = _unpacking[i];
@@ -1380,16 +1550,19 @@ internal sealed class Skins {
             if (cached == null) {
                 Received(skin, data, true);
             } else if (skin != null && skin.Hash == cached) {
-                Log.Info($"Skin {skin.Name} ({cached}) leída de la caché");
+                Log.Info($"Parte {cached} de la skin {skin.Name} leída de la caché");
                 Received(skin, skin.Package, false);
             } else {
                 // Archivo de la caché roto o cambiado: se borra y se pide por la red
-                Log.Warn($"La skin {cached} de la caché no es válida: se pide por la red");
+                Log.Warn($"La parte {cached} de la caché no es válida: se pide por la red");
                 DeleteCached(cached);
                 _requested.Remove(cached);
                 Request(cached);
             }
         }
+
+        StartUnpacking();
+        FinishCacheSends();
     }
 
     // =====================================================================================================
@@ -1403,38 +1576,27 @@ internal sealed class Skins {
     private static string CacheFolder =>
         Path.Combine(Path.GetDirectoryName(typeof(Skins).Assembly.Location) ?? ".", "SkinCache");
 
-    /// <summary>Espacio máximo de la caché; al pasarlo se borran las skins usadas hace más tiempo.</summary>
-    private const long MaxCacheBytes = 256L * 1024 * 1024;
+    /// <summary>
+    /// Espacio máximo de la caché; al pasarlo se borran las partes usadas hace más tiempo. Caben las skins enteras de tres
+    /// compañeros y las anteriores de cada uno.
+    /// </summary>
+    private const long MaxCacheBytes = 2048L * 1024 * 1024;
 
     /// <summary>Archivo de la caché de una huella (ya comprobada: 32 caracteres hexadecimales).</summary>
     private static string CachePath(string hash) => Path.Combine(CacheFolder, hash + ".sssk");
 
-    /// <summary>Si la skin está en la caché, la empieza a leer y comprobar en otro hilo.</summary>
+    /// <summary>Si la parte está en la caché, la pone a leer y comprobar en otro hilo (en cuanto haya sitio).</summary>
     private bool TryLoadCached(string hash) {
-        if (!IsValidHash(hash) || _unpacking.Count >= MaxUnpacking) {
+        if (!IsValidHash(hash) || !File.Exists(CachePath(hash)) || _unpackQueue.Count >= MaxUnpackQueue) {
             return false;
         }
 
-        var path = CachePath(hash);
-        if (!File.Exists(path)) {
-            return false;
-        }
-
-        _unpacking.Add((Task.Run(() => {
-            // Se marca como usada ahora (para que sea la última en borrarse)
-            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
-            var bytes = File.ReadAllBytes(path);
-            var skin = Unpack(bytes);
-            if (skin != null) {
-                skin.Package = bytes;
-            }
-
-            return skin;
-        }), null, hash));
+        _unpackQueue.Enqueue((null, hash));
+        StartUnpacking();
         return true;
     }
 
-    /// <summary>Pide una skin que falta: el host a quien la lleva, los demás al host.</summary>
+    /// <summary>Pide una parte que falta: el host a quien la lleva, los demás al host.</summary>
     private void Request(string hash) {
         if (_session == null || !_requested.Add(hash)) {
             return;
@@ -1447,13 +1609,70 @@ internal sealed class Skins {
             return;
         }
 
+        RequestFromWearer(hash);
+    }
+
+    /// <summary>Host: pide una parte a quien la lleva (también una que ya tuvo y ya no está en su caché).</summary>
+    private void RequestFromWearer(string hash) {
         foreach (var player in _session.Players) {
-            if (player.Connection != null && _worn.TryGetValue(player.Id, out var worn) && worn.Hash == hash) {
+            if (player.Connection != null && _worn.TryGetValue(player.Id, out var worn) && Array.IndexOf(worn.Parts, hash) >= 0) {
                 var writer = _session.BeginTo(player, SkinRequest);
                 writer.WriteString(hash);
                 _session.EndTo();
                 return;
             }
+        }
+    }
+
+    /// <summary>Host: partes que se leen de su caché para enviárselas a quien las pidió.</summary>
+    private readonly List<(Task<byte[]> Read, string Hash, ushort To)> _cacheSends = new();
+
+    /// <summary>Host: lee de la caché (y comprueba) una parte ya repartida para enviarla a un jugador.</summary>
+    private bool SendFromCache(string hash, ushort to) {
+        var path = CachePath(hash);
+        if (!File.Exists(path)) {
+            return false;
+        }
+
+        _cacheSends.Add((Task.Run(() => {
+            var bytes = File.ReadAllBytes(path);
+            return Unpack(bytes)?.Hash == hash ? bytes : null;
+        }), hash, to));
+        return true;
+    }
+
+    private void FinishCacheSends() {
+        for (var i = _cacheSends.Count - 1; i >= 0; i--) {
+            var (read, hash, to) = _cacheSends[i];
+            if (!read.IsCompleted) {
+                continue;
+            }
+
+            _cacheSends.RemoveAt(i);
+            var bytes = read.IsFaulted ? null : read.Result;
+            var player = _session?.Players.FirstOrDefault(p => p.Id == to);
+            if (player?.Connection == null) {
+                continue;
+            }
+
+            if (bytes != null) {
+                _session.SendLargeTo(player, LargeSkin, bytes, lowPriority: true, shared: true);
+                continue;
+            }
+
+            // No se pudo leer: se le pide otra vez a su dueño y se le envía al llegar
+            Log.Warn($"La parte {hash} no se pudo leer de la caché: se le pide otra vez a quien la lleva");
+            DeleteCached(hash);
+            if (!_waiting.TryGetValue(hash, out var waiting)) {
+                waiting = new List<ushort>();
+                _waiting[hash] = waiting;
+            }
+
+            if (!waiting.Contains(to)) {
+                waiting.Add(to);
+            }
+
+            RequestFromWearer(hash);
         }
     }
 
@@ -1505,22 +1724,24 @@ internal sealed class Skins {
 
     private void Received(Skin skin, byte[] data, bool fromNetwork) {
         if (skin == null) {
-            Log.Warn("Llegó una skin que no es válida: se ignora");
+            Log.Warn("Llegó una parte de skin que no es válida: se ignora");
             return;
         }
 
-        // Solo se acepta una skin que alguien lleva (no cualquier dato)
-        var expected = false;
+        // Solo se acepta una parte que alguien lleva (no cualquier dato)
+        string wearer = null;
         foreach (var worn in _worn.Values) {
-            expected |= worn.Hash == skin.Hash;
+            if (Array.IndexOf(worn.Parts, skin.Hash) >= 0) {
+                wearer = worn.Name;
+            }
         }
 
-        if (!expected) {
-            Log.Warn($"Llegó la skin {skin.Hash}, que no lleva nadie: se ignora");
+        if (wearer == null && !IsOwnPart(skin.Hash)) {
+            Log.Warn($"Llegó la parte {skin.Hash}, que no lleva nadie: se ignora");
             return;
         }
 
-        if (!_skins.ContainsKey(skin.Hash)) {
+        if (!_skins.TryGetValue(skin.Hash, out var known) || known.Dead) {
             long inMemory = 0;
             foreach (var other in _skins.Values) {
                 if (other.Remote && !other.Dead) {
@@ -1528,49 +1749,85 @@ internal sealed class Skins {
                 }
             }
 
-            if (inMemory + skin.Pixels > MaxSessionPixels) {
-                Log.Warn($"La skin {skin.Name} ({skin.Hash}) no cabe con las demás de la partida " +
-                         $"({(inMemory + skin.Pixels) / 1000000} millones de píxeles): ese jugador se ve normal");
+            _bc7 ??= SystemInfo.SupportsTextureFormat(TextureFormat.BC7);
+            var budget = _bc7 == true ? MaxSessionPixelsBc7 : MaxSessionPixelsRgba;
+            if (inMemory + skin.Pixels > budget) {
+                Log.Warn($"La parte {skin.Hash} de la skin {skin.Name} no cabe con las demás de la partida " +
+                         $"({(inMemory + skin.Pixels) / 1000000} millones de píxeles): lo que trae se ve normal aquí");
+                // Aquí no se ve, pero quien la espera la recibe igual
+                ForwardToWaiting(skin.Hash, data);
                 return;
             }
 
             skin.Remote = true;
-            skin.Package = _session.IsHost ? data : null;
+            skin.Package = data;
             _skins[skin.Hash] = skin;
+            known = skin;
             _reapply = true;
             _nextRegistry = 0f;
             if (fromNetwork) {
-                Log.Info($"Skin recibida: {skin.Name} ({skin.Hash}, {skin.Sheets.Count} hojas, {data.Length / 1048576f:0.0} MB)");
+                Log.Info($"Parte de skin recibida: {skin.Name} ({skin.Hash}, {skin.Sheets.Count} hojas, {data.Length / 1048576f:0.0} MB)");
                 SaveCached(skin.Hash, data);
             }
         }
 
-        if (!_session.IsHost || !_waiting.TryGetValue(skin.Hash, out var waiting)) {
+        ForwardToWaiting(skin.Hash, data);
+
+        // Solo el dueño la guarda en memoria: el host, una vez repartida, la lee de su caché si alguien más la pide
+        if (known.Remote) {
+            known.Package = null;
+        }
+    }
+
+    /// <summary>Host: envía una parte que acaba de llegar a quien la esperaba.</summary>
+    private void ForwardToWaiting(string hash, byte[] data) {
+        if (!_session.IsHost || !_waiting.TryGetValue(hash, out var waiting)) {
             return;
         }
 
-        _waiting.Remove(skin.Hash);
+        _waiting.Remove(hash);
         foreach (var player in _session.Players) {
             if (waiting.Contains(player.Id) && player.Connection != null) {
-                _session.SendLargeTo(player, LargeSkin, data, lowPriority: true);
+                _session.SendLargeTo(player, LargeSkin, data, lowPriority: true, shared: true);
             }
         }
     }
 
-    /// <summary>Si alguien (o este PC) lleva todavía esa skin.</summary>
+    /// <summary>
+    /// Si alguien (o este PC) lleva todavía esa parte. Lo apuntado del jugador local no cuenta (en el host es lo último que
+    /// anunció y cambia un frame después): la skin propia se mira en <see cref="_local"/>. Antes, al quitarse la skin en el
+    /// host, sus partes seguían «en uso» y se quedaban en memoria con sus texturas.
+    /// </summary>
     private bool InUse(string hash) {
-        if (_local != null && _local.Hash == hash || _loading != null) {
+        if (IsOwnPart(hash) || _loading != null) {
             return true;
         }
 
-        foreach (var worn in _worn.Values) {
-            if (worn.Hash == hash) {
+        foreach (var pair in _worn) {
+            if (pair.Key != _session?.LocalId && Array.IndexOf(pair.Value.Parts, hash) >= 0) {
                 return true;
             }
         }
 
         return false;
     }
+
+    /// <summary>La parte de la skin propia con esa huella (null si no es suya).</summary>
+    private Skin OwnPart(string hash) {
+        if (_local == null) {
+            return null;
+        }
+
+        foreach (var part in _local.Parts) {
+            if (part.Hash == hash) {
+                return part;
+            }
+        }
+
+        return null;
+    }
+
+    private bool IsOwnPart(string hash) => OwnPart(hash) != null;
 
     /// <summary>Olvida una skin y libera sus texturas (antes, lo que la llevaba vuelve a lo normal).</summary>
     private void Forget(string hash) {
@@ -1598,37 +1855,64 @@ internal sealed class Skins {
     // Dibujo
     // =====================================================================================================
 
-    /// <summary>La skin que se ve en un jugador ahora (null si no lleva, no la tenemos aún o no se ven las de los demás).</summary>
-    private Skin SkinOf(ushort owner) {
+    /// <summary>Si un jugador lleva una skin que se ve ahora (con alguna parte ya aquí).</summary>
+    private bool HasSkin(ushort owner) {
         if (_session == null) {
+            return false;
+        }
+
+        if (owner == _session.LocalId) {
+            return _local != null && _local.Parts.Count > 0;
+        }
+
+        if (!ShowOthers || !_worn.TryGetValue(owner, out var worn)) {
+            return false;
+        }
+
+        foreach (var hash in worn.Parts) {
+            if (_skins.TryGetValue(hash, out var part) && !part.Dead) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// La hoja de la skin de un jugador para un sprite de Hornet o de una marioneta: la de la primera de sus partes que la
+    /// trae (null si no lleva skin, aún no llegó esa parte o no se ven las de los demás). Nunca las del HUD (van por
+    /// <see cref="UpdateHud"/>).
+    /// </summary>
+    private Sheet SheetFor(ushort owner, SheetKey key) {
+        if (_session == null || IsHudCollection(key.Collection)) {
             return null;
         }
 
         if (owner == _session.LocalId) {
-            return _local != null && (_local.Sheets.Count > 0 || _local.LocalBody) ? _local : null;
-        }
+            if (_local == null) {
+                return null;
+            }
 
-        return ShowOthers && _worn.TryGetValue(owner, out var worn) && worn.Hash.Length > 0 &&
-               _skins.TryGetValue(worn.Hash, out var skin)
-            ? skin
-            : null;
-    }
+            foreach (var part in _local.Parts) {
+                if (part.Sheets.TryGetValue(key, out var sheet)) {
+                    return sheet;
+                }
+            }
 
-    /// <summary>
-    /// La hoja de una skin para un sprite de Hornet o de una marioneta: la que se envía o, en la propia Hornet, también la
-    /// de solo este PC. Nunca las del HUD (van por <see cref="UpdateHud"/>). Se mira el dueño y no la skin: un compañero
-    /// con la misma skin no lleva lo que solo tiene este PC.
-    /// </summary>
-    private static Sheet SheetFor(Skin skin, SheetKey key, bool own) {
-        if (skin == null || IsHudCollection(key.Collection)) {
             return null;
         }
 
-        if (skin.Sheets.TryGetValue(key, out var sheet)) {
-            return sheet;
+        if (!ShowOthers || !_worn.TryGetValue(owner, out var worn)) {
+            return null;
         }
 
-        return own && skin.LocalBody && skin.LocalSheets.TryGetValue(key, out sheet) ? sheet : null;
+        foreach (var hash in worn.Parts) {
+            if (_skins.TryGetValue(hash, out var part) && !part.Dead && part.Sheets.TryGetValue(key, out var sheet)) {
+                return sheet;
+            }
+        }
+
+        return null;
     }
 
     private static string NameOf(tk2dSpriteCollectionData collection) =>
@@ -1668,7 +1952,7 @@ internal sealed class Skins {
         }
 
         Texture target = null;
-        var sheet = SheetFor(SkinOf(entry.Owner), key, entry.Owner == _session?.LocalId);
+        var sheet = SheetFor(entry.Owner, key);
         if (sheet != null) {
             target = sheet.Texture;
         }
@@ -1738,10 +2022,10 @@ internal sealed class Skins {
                 continue;
             }
 
-            var visible = skin == _local;
+            var visible = IsOwnPart(skin.Hash);
             if (!visible && ShowOthers) {
                 foreach (var worn in _worn.Values) {
-                    visible |= worn.Hash == skin.Hash;
+                    visible |= Array.IndexOf(worn.Parts, skin.Hash) >= 0;
                 }
             }
 
@@ -1982,7 +2266,7 @@ internal sealed class Skins {
             var sprite = pair.Key;
             var entry = pair.Value;
             // Un sprite apagado aún no pasó por su Awake (sin sus listas de palabras clave y valores): se fuerza al encenderse
-            if (!entry.Forced && sprite.gameObject.activeInHierarchy && SkinOf(entry.Owner) != null) {
+            if (!entry.Forced && sprite.gameObject.activeInHierarchy && HasSkin(entry.Owner)) {
                 entry.Forced = true;
                 try {
                     sprite.SetFloat(ForceCopyId, 1f);
@@ -2181,7 +2465,7 @@ internal sealed class Skins {
         }
     }
 
-    /// <summary>Suelta lo de solo este PC de una skin (HUD y hojas que no se envían): vuelve lo del juego y se destruyen sus texturas.</summary>
+    /// <summary>Suelta lo de solo este PC de la skin propia (el HUD): vuelve lo del juego y se destruyen sus texturas.</summary>
     private void DropLocal(Skin skin) {
         if (skin.LocalSheets.Count == 0) {
             return;
@@ -2201,9 +2485,7 @@ internal sealed class Skins {
 
         skin.LocalSheets = new Dictionary<SheetKey, Sheet>();
         skin.LocalHash = string.Empty;
-        skin.LocalBody = false;
         skin.LocalQueued = false;
-        // Los sprites de Hornet que llevaban una hoja de solo este PC vuelven a la que toca
         _reapply = true;
     }
 
@@ -2268,10 +2550,11 @@ internal sealed class Skins {
     }
 
     private void WatchRoot(GameObject root, ushort owner) {
-        var skin = SkinOf(owner);
-        if (root == null || skin == null) {
+        if (root == null || !HasSkin(owner)) {
             return;
         }
+
+        var skinName = owner == _session.LocalId ? _local?.Name : _worn.TryGetValue(owner, out var worn) ? worn.Name : "?";
 
         root.GetComponentsInChildren(false, WatchScratch);
         foreach (var sprite in WatchScratch) {
@@ -2289,12 +2572,12 @@ internal sealed class Skins {
 
             var definition = definitions[id];
             var key = new SheetKey(NameOf(collection), definition.materialId);
-            var sheet = SheetFor(skin, key, owner == _session.LocalId);
+            var sheet = SheetFor(owner, key);
             if (sheet == null || sheet.Texture == null) {
                 // Lo que la skin no trae se ve normal: se apunta una vez por hoja
                 if (sheet == null && WatchMissing.Add(key)) {
                     _watchLines++;
-                    Log.Info($"Vigilancia de skins: {sprite.name} usa {key.Collection}/atlas{key.Atlas}, que la skin {skin.Name} no trae");
+                    Log.Info($"Vigilancia de skins: {sprite.name} usa {key.Collection}/atlas{key.Atlas}, que la skin {skinName} no trae (o aún no llegó)");
                 }
 
                 continue;
@@ -2325,7 +2608,7 @@ internal sealed class Skins {
         }
 
         return $"skins[propia={(LocalSkinName.Length == 0 ? "-" : LocalSkinName)} otros={(ShowOthers ? "si" : "no")} " +
-               $"conocidas={_skins.Count} solo_aqui={_local?.LocalSheets.Count ?? 0} hud={_hudOriginals.Count} " +
+               $"partes={_skins.Count} hud_propio={_local?.LocalSheets.Count ?? 0} hud={_hudOriginals.Count} " +
                $"sprites={Registry.Count}/{forced} texturas_pendientes={_pending.Count}]";
     }
 
@@ -2338,32 +2621,41 @@ internal sealed class Skins {
         var text = new StringBuilder(Describe());
         foreach (var player in _session.Players) {
             string name;
-            string hash;
+            string[] parts;
             if (player.IsLocal) {
                 name = _local?.Name ?? string.Empty;
-                hash = _local?.Hash ?? string.Empty;
+                parts = _local?.Parts.Select(p => p.Hash).ToArray() ?? NoParts;
             } else if (_worn.TryGetValue(player.Id, out var worn)) {
                 name = worn.Name;
-                hash = worn.Hash;
+                parts = worn.Parts;
             } else {
                 text.Append($" [{player.Id} sin dato]");
                 continue;
             }
 
-            if (hash.Length == 0) {
+            if (parts.Length == 0) {
                 text.Append($" [{player.Id} normal]");
                 continue;
             }
 
-            _skins.TryGetValue(hash, out var skin);
-            var textures = skin == null ? 0 : skin.Sheets.Values.Count(s => s.Texture != null);
-            var state = skin != null ? $"lista hojas={skin.Sheets.Count} texturas={textures}"
-                : _requested.Contains(hash) ? "pedida"
-                : "sin pedir";
-            text.Append($" [{player.Id} {name} {hash} {state}]");
+            var ready = 0;
+            var asked = 0;
+            var sheets = 0;
+            var textures = 0;
+            foreach (var hash in parts) {
+                if (_skins.TryGetValue(hash, out var part) && !part.Dead) {
+                    ready++;
+                    sheets += part.Sheets.Count;
+                    textures += part.Sheets.Values.Count(s => s.Texture != null);
+                } else if (_requested.Contains(hash)) {
+                    asked++;
+                }
+            }
+
+            text.Append($" [{player.Id} {name} partes={ready}/{parts.Length} pedidas={asked} hojas={sheets} texturas={textures}]");
         }
 
-        text.Append($" comprobando={_unpacking.Count} esperando={_waiting.Count}");
+        text.Append($" comprobando={_unpacking.Count} en_cola={_unpackQueue.Count} esperando={_waiting.Count}");
         return text.ToString();
     }
 

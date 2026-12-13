@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SilksongCoop.Net;
 
 namespace SilksongCoop.Tests;
@@ -12,6 +13,142 @@ public static partial class Program {
     private static void RunCongestionTests() {
         Run("Enlace estrecho (1 Mbit/s): una ráfaga fiable de 400 KB no corta ni congela", NarrowLinkBurst);
         Run("Silencio de la red: queda en el registro al empezar y al volver", SilenceLogged);
+        Run("Datos grandes por red rápida: pasan de los 2 MB/s de antes sin retrasar los mensajes", BulkFastLink);
+        Run("Datos grandes de fondo por un enlace de 1 MB/s: se adaptan y los eventos no esperan", BulkNarrowLink);
+        Run("Datos grandes normales (el mundo al unirse) por un enlace de 1 MB/s: tampoco llenan la cola", BulkNarrowLinkNormal);
+    }
+
+    /// <summary>Resultado de una transferencia grande con eventos fiables y estado al mismo tiempo.</summary>
+    private sealed class BulkResult {
+        public bool Delivered;
+        public double Seconds;
+        public double Rate;
+        public double WorstEvent;
+        public double WorstGap;
+        public int QueueDrops;
+        public long Resends;
+        public double FinalRate;
+    }
+
+    /// <summary>
+    /// El cliente envía <paramref name="bytes"/> en una transferencia grande mientras los dos lados mandan su estado en cada
+    /// tick y el cliente un evento fiable cada 50 ms. Mide lo que tardó, lo más que tardó un evento y el mayor hueco sin
+    /// estado del cliente en el servidor.
+    /// </summary>
+    private static BulkResult MeasureBulk(double bandwidth, int queueBytes, double latency, int bytes, bool lowPriority) {
+        var pair = new Pair();
+        pair.Network.Latency = latency;
+        pair.Network.Jitter = 0.005;
+        pair.ConnectOrFail();
+        pair.Network.Bandwidth = bandwidth;
+        pair.Network.QueueBytes = queueBytes;
+        var server = pair.ServerListener.Connected[0];
+        var client = pair.Client.Connection;
+        uint state = 0;
+        void SendState() {
+            foreach (var connection in new[] { server, client }) {
+                var writer = connection.BeginUnreliable();
+                writer.WriteByte(21);
+                writer.WriteUInt(state);
+                writer.WriteBytes(new byte[120], 0, 120);
+                connection.EndMessage();
+            }
+
+            state++;
+        }
+
+        // Un segundo de estado normal antes, para que se mida la latencia sin cola
+        var end = NetPeer.Now + 1;
+        while (NetPeer.Now < end) {
+            SendState();
+            pair.Pump(() => false, 1.0 / 60);
+        }
+
+        var data = new byte[bytes];
+        new Random(5).NextBytes(data);
+        var result = new BulkResult();
+        var start = NetPeer.Now;
+        client.SendLarge(4, data, data.Length, lowPriority);
+        var sentAt = new Dictionary<uint, double>();
+        uint nextEvent = 0;
+        var nextEventAt = start;
+        var seen = pair.ServerListener.Reliable.Count;
+        var seenState = pair.ServerListener.Unreliable.Count;
+        var lastState = start;
+        end = start + 60;
+        while (NetPeer.Now < end && pair.ServerListener.Large.Count == 0) {
+            if (NetPeer.Now >= nextEventAt) {
+                var writer = client.BeginReliable();
+                writer.WriteByte(20);
+                writer.WriteUInt(nextEvent);
+                client.EndMessage();
+                sentAt[nextEvent++] = NetPeer.Now;
+                nextEventAt += 0.05;
+            }
+
+            SendState();
+            pair.Pump(() => false, 1.0 / 60);
+            var now = NetPeer.Now;
+            for (; seen < pair.ServerListener.Reliable.Count; seen++) {
+                result.WorstEvent = Math.Max(result.WorstEvent, now - sentAt[pair.ServerListener.Reliable[seen]]);
+            }
+
+            if (pair.ServerListener.Unreliable.Count > seenState) {
+                seenState = pair.ServerListener.Unreliable.Count;
+                lastState = now;
+            }
+
+            result.WorstGap = Math.Max(result.WorstGap, now - lastState);
+            if (Environment.GetEnvironmentVariable("BULK_TRACE") == "1" && now >= _traceAt) {
+                _traceAt = now + 0.1;
+                Console.WriteLine($"  t={now - start:0.00} ritmo={client.SendRate / 1048576:0.00} rtt={client.Rtt * 1000:0} evento={result.WorstEvent * 1000:0} perdidos={pair.Network.QueueDrops}");
+            }
+        }
+
+        result.Delivered = pair.ServerListener.Large.Count == 1 && pair.ServerListener.Large[0].SequenceEqual(data);
+        result.Seconds = NetPeer.Now - start;
+        result.Rate = bytes / result.Seconds;
+        result.QueueDrops = pair.Network.QueueDrops;
+        result.Resends = client.ReliableResends;
+        result.FinalRate = client.SendRate;
+        return result;
+    }
+
+    private static double _traceAt;
+
+    private static void WriteBulk(BulkResult result) {
+        Console.Write($"[{(result.Delivered ? "entera" : "NO llegó")} en {result.Seconds:0.0} s, {result.Rate / 1048576:0.00} MB/s, " +
+                      $"evento más lento {result.WorstEvent * 1000:0} ms, hueco de estado {result.WorstGap * 1000:0} ms, " +
+                      $"{result.QueueDrops} perdidos por cola, {result.Resends} reenvíos, ritmo final " +
+                      $"{result.FinalRate / 1048576:0.0} MB/s] ");
+    }
+
+    private static void BulkFastLink() {
+        // Red local: sin límite de ancho de banda, 2 ms. Antes iba a 2 MB/s fijos
+        var result = MeasureBulk(0, 0, 0.002, 24 * 1024 * 1024, true);
+        WriteBulk(result);
+        Assert(result.Delivered, "no llegó entera");
+        Assert(result.Rate > 3.5 * 1048576, $"solo {result.Rate / 1048576:0.00} MB/s");
+        Assert(result.WorstEvent < 0.1, $"un evento tardó {result.WorstEvent * 1000:0} ms");
+    }
+
+    private static void BulkNarrowLink() {
+        // 1 MB/s de subida, 256 KB de cola en el router, 40 ms: con 2 MB/s fijos la cola se llenaba (250 ms de espera)
+        var result = MeasureBulk(1024 * 1024, 256 * 1024, 0.04, 6 * 1024 * 1024, true);
+        WriteBulk(result);
+        Assert(result.Delivered, "no llegó entera");
+        Assert(result.Rate > 0.5 * 1048576, $"no aprovecha el enlace: {result.Rate / 1048576:0.00} MB/s");
+        Assert(result.WorstEvent < 0.2, $"un evento tardó {result.WorstEvent * 1000:0} ms");
+        Assert(result.WorstGap < 0.25, $"el servidor pasó {result.WorstGap * 1000:0} ms sin estado");
+    }
+
+    private static void BulkNarrowLinkNormal() {
+        // El mundo al unirse salía sin ritmo: por una subida lenta llenaba la cola y retrasaba todo lo demás
+        var result = MeasureBulk(1024 * 1024, 256 * 1024, 0.04, 4 * 1024 * 1024, false);
+        WriteBulk(result);
+        Assert(result.Delivered, "no llegó entera");
+        Assert(result.Rate > 0.5 * 1048576, $"no aprovecha el enlace: {result.Rate / 1048576:0.00} MB/s");
+        Assert(result.WorstEvent < 0.2, $"un evento tardó {result.WorstEvent * 1000:0} ms");
     }
 
     private static void SilenceLogged() {
@@ -149,5 +286,7 @@ public static partial class Program {
         Assert(result.Disconnects == 0, "se cortó la conexión");
         Assert(result.Delivered, "la ráfaga no llegó entera");
         Assert(result.WorstGap < 2, $"el cliente pasó {result.WorstGap:0.0} s sin estado del servidor");
+        // Sin ritmo la ráfaga salía de golpe y la cola del enlace tiraba unos 876 paquetes
+        Assert(result.QueueDrops < 600, $"la cola del enlace tiró {result.QueueDrops} paquetes");
     }
 }

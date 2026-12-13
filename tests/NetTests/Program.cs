@@ -329,8 +329,10 @@ public static partial class Program {
         using var sha = SHA256.Create();
         Assert(sha.ComputeHash(pair.ServerListener.Large[0]).SequenceEqual(sha.ComputeHash(data)), "datos distintos");
         var rate = data.Length / watch.Elapsed.TotalSeconds;
-        Assert(rate < NetConnection.LowPriorityBytesPerSecond * 1.3, $"demasiado rápida: {rate / 1048576:0.00} MB/s");
-        Assert(worst < 0.25, $"un mensaje tardó {worst * 1000:0} ms");
+        Assert(rate < NetConnection.MaxBulkBytesPerSecond * 1.3, $"demasiado rápida: {rate / 1048576:0.00} MB/s");
+        // Con la ventana anti-repetición de 64 paquetes, a este ritmo un paquete algo desordenado se descartaba y su mensaje
+        // esperaba al reenvío (unos 245 ms)
+        Assert(worst < 0.2, $"un mensaje tardó {worst * 1000:0} ms");
         Console.Write($"[{watch.Elapsed.TotalSeconds:0.0} s, {rate / 1048576.0:0.00} MB/s, mensaje más lento {worst * 1000:0} ms] ");
     }
 

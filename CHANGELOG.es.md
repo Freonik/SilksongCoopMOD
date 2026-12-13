@@ -2,6 +2,23 @@
 
 [English](CHANGELOG.md)
 
+## 0.63.0 (sin publicar todavía)
+
+- **La skin entera llega a los demás.** Una skin de hasta 512 MB se manda ahora completa, por partes: `Knight` (casi
+  toda Hornet) llega primero y se ve enseguida, y el resto se añade según llega. Cada parte se guarda en cada PC, así
+  que cambiar de skin o volver a entrar no la manda dos veces. Las de más de 120 MB ya no se recortan para los demás.
+- **La red va tan rápido como dé tu conexión.** Los envíos grandes (skins, el mundo al entrar, una ráfaga al entrar en
+  una sala) iban a 2 MB/s fijos; ahora cada conexión mide su propio retraso y acelera o frena sola, en los dos sentidos:
+  hasta unos 7 MB/s con buena conexión, y más despacio en cuanto el retraso empieza a crecer, para que el juego nunca se
+  trabe por un envío. Una skin de 270 MB tarda unos 40 s en red local (antes, 80 MB tardaban 42 s). Los mensajes del
+  juego siempre van primero.
+- **Acuses más rápidos.** Quien recibe confirma durante los envíos grandes sin esperar a su siguiente fotograma, y un
+  paquete que llega desordenado ya no se descarta a alta velocidad: menos reenvíos y menos esperas de 200 ms.
+- **Sin tirón al mandar una skin.** La skin se envía sin copiarla en el hilo principal (cada copia de 64 MB era un
+  fotograma de 16 ms).
+- **El host olvidaba su skin vieja.** Al cambiar de skin, el host se quedaba con la anterior en memoria.
+- Protocolo de red 34: todos necesitan la 0.63.0.
+
 ## 0.62.0 (sin publicar todavía)
 
 - **Skins grandes.** Una skin de más de 120 MB ya no se queda sin cargar: tú la ves entera (hasta 384 MB) y a tus

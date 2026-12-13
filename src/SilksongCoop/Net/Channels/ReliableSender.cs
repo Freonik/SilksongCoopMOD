@@ -39,6 +39,14 @@ internal sealed class ReliableSender {
     /// <summary>Mensajes que se volvieron a enviar porque no llegó su acuse a tiempo (para el registro).</summary>
     public long Resends { get; private set; }
 
+    /// <summary>
+    /// Mensajes enviados o por enviar que aún no se confirmaron (sin contar los ya confirmados detrás de un hueco, que
+    /// <see cref="InFlight"/> sí cuenta): un trozo perdido no frena lo que se deja en vuelo.
+    /// </summary>
+    public int Unacked => _unacked + _backlog.Count;
+
+    private int _unacked;
+
     /// <summary>Sitio libre en la ventana.</summary>
     public int FreeSlots => Window - (ushort) (_nextId - _oldest);
 
@@ -60,6 +68,7 @@ internal sealed class ReliableSender {
         _lastSent[slot] = double.MinValue;
         _pending[slot] = true;
         _slotId[slot] = id;
+        _unacked++;
     }
 
     /// <summary>
@@ -119,6 +128,7 @@ internal sealed class ReliableSender {
         var slot = id % Window;
         if (_pending[slot] && _slotId[slot] == id) {
             _pending[slot] = false;
+            _unacked--;
             _pool.Return(_data[slot]);
             _data[slot] = null;
         }
@@ -152,6 +162,7 @@ internal sealed class ReliableSender {
         }
 
         _oldest = _nextId;
+        _unacked = 0;
     }
 }
 

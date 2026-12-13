@@ -428,6 +428,9 @@ public abstract class NetPeer : IDisposable {
             if (Connections.TryGetValue(from, out var connection) && connection.State != ConnectionState.Disconnected) {
                 if (!connection.ReceiveData(buffer, length, _plain, _packetReader, now)) {
                     OnUndecryptable(connection);
+                } else if (connection.OwesEarlyAck && connection.State != ConnectionState.Disconnected && CanSend(connection)) {
+                    // Una ráfaga de trozos grandes: se acusa ya, sin esperar al tick (ver NetConnection.EarlyAckPackets)
+                    connection.SendAck(now, _plain, _datagram, _packetWriter);
                 }
             }
 
@@ -602,6 +605,10 @@ public abstract class NetPeer : IDisposable {
     /// <summary>De quién llega la red, para el registro («del host», «del jugador 2»), sin su dirección.</summary>
     internal string DescribeFrom(NetConnection connection) =>
         this is NetServer ? $"del jugador {connection.Id}" : "del host";
+
+    /// <summary>A quién va la red, para el registro («al host», «al jugador 2»), sin su dirección.</summary>
+    internal string DescribeTo(NetConnection connection) =>
+        this is NetServer ? $"al jugador {connection.Id}" : "al host";
 
     public virtual void Dispose() {
         if (_disposed) {

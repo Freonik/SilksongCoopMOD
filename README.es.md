@@ -4,7 +4,7 @@
 
 **Mod cooperativo para Hollow Knight: Silksong: juega el mundo entero con tus amigos, en red local o por internet.**
 
-![Versión](https://img.shields.io/badge/versión-0.62.0-7fb2ff)
+![Versión](https://img.shields.io/badge/versión-0.63.0-7fb2ff)
 ![Estado](https://img.shields.io/badge/estado-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.1.33339-e8ecf3)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%20%7C%20macOS%20%7C%20Linux-2f5fb3)
@@ -244,9 +244,10 @@ Si ya tienes Patchwork instalado (`BepInEx\plugins\Patchwork`), sus hojas salen 
 - **Los demás no necesitan tener tu skin.** El mod se la manda una vez al entrar, y cada PC la guarda para la próxima.
 - Si prefieres ver a todos con la Hornet normal, pon *Skins de los demás* en *No*. Solo cambia lo que ves tú.
 - **El HUD con skin solo lo ves tú**: a los demás no se les envía.
-- Tamaño: a los demás se les mandan hasta 120 MB de imágenes (primero `Knight`, después las armas); una Hornet completa
-  con las armas pesa unos 61. Si tu skin pesa más, tú la ves entera (hasta 384 MB) y ellos ven lo que cabe. Cada imagen,
-  de 4096×4096 como mucho. Si el botón dice *(no se pudo leer)*, el motivo está en `SilksongCoop.log`.
+- Tamaño: hasta 512 MB de imágenes, y a los demás les llega entera, por partes: primero `Knight` (casi toda Hornet),
+  después el resto. Una Hornet completa con las armas pesa unos 61 MB; una skin muy grande tarda en llegarles la primera
+  vez (unos 40 s para 270 MB en red local, más por Internet), y va tan rápido como dé la conexión sin trabar el juego.
+  Cada imagen, de 4096×4096 como mucho. Si el botón dice *(no se pudo leer)*, el motivo está en `SilksongCoop.log`.
 
 ---
 
