@@ -181,6 +181,15 @@ internal sealed class Skins {
         /// <summary>Bytes válidos de <see cref="Raw"/> (es un array de <c>LargeBuffers</c>, puede ser más largo).</summary>
         public int RawLength;
 
+        /// <summary>
+        /// La textura ya creada y aún vacía: se crea en un fotograma y se llena en el siguiente, para que ninguno de los dos
+        /// pase de unos 3 ms.
+        /// </summary>
+        public Texture2D Staged;
+
+        /// <summary>Si ya tomó el filtro y el borde de la hoja del juego (en cuanto se conoce, al dibujarse).</summary>
+        public bool Matched;
+
         /// <summary>Lo que costó prepararla en el hilo de fondo, en ms (se anota en <c>Measure</c> desde el hilo principal).</summary>
         public double PrepMs;
     }
@@ -346,8 +355,6 @@ internal sealed class Skins {
     private bool? _bc7;
     private float _nextRegistry;
     private bool _reapply;
-    private float _nextOriginalScan;
-    private Dictionary<SheetKey, Texture> _scanned;
 
     private static List<string> _available = new();
     private static Dictionary<string, (string Folder, bool Patchwork)> _folders = new(StringComparer.OrdinalIgnoreCase);
@@ -2553,6 +2560,9 @@ internal sealed class Skins {
         var sheet = SheetFor(entry.Owner, key);
         if (sheet != null) {
             target = sheet.Texture;
+            if (!sheet.Matched && target != null && original != null) {
+                MatchOriginal(sheet, original, key);
+            }
         }
 
         target ??= original;
@@ -2724,6 +2734,11 @@ internal sealed class Skins {
 
     /// <summary>Devuelve al grupo lo ya decodificado de una hoja que no llegará a textura.</summary>
     private void DropRaw(Sheet sheet) {
+        if (sheet.Staged != null) {
+            UnityEngine.Object.Destroy(sheet.Staged);
+            sheet.Staged = null;
+        }
+
         var raw = sheet.Raw;
         if (raw == null) {
             return;
@@ -2778,20 +2793,30 @@ internal sealed class Skins {
                 break;
             }
 
+            if (sheet.Prep == PrepRaw && sheet.Raw != null && sheet.Staged == null) {
+                // Este fotograma solo la crea; el siguiente la llena
+                try {
+                    sheet.Staged = new Texture2D(sheet.RawWidth, sheet.RawHeight, sheet.RawFormat, false);
+                    break;
+                } catch (Exception e) {
+                    Log.Warn($"Fallo al crear la textura de {sheet.Collection}/atlas{sheet.Atlas}.png de la skin {skin.Name}: " +
+                             $"{e.GetType().Name}: {e.Message}");
+                }
+            }
+
             _pending.Dequeue();
             Measure.Background(sheet.PrepMs);
             var key = new SheetKey(sheet.Collection, sheet.Atlas);
-            Texture original = null;
-            if (!Originals.TryGetValue(key, out original) || original == null) {
-                original = FindOriginal(key);
-            }
+            // La del juego, si ya se vio dibujada; si no, se ajusta al dibujarse (buscarla aquí costaba 6-10 ms por textura)
+            Originals.TryGetValue(key, out var original);
 
             var watch = System.Diagnostics.Stopwatch.StartNew();
             Texture2D texture = null;
             var loaded = false;
             try {
                 if (sheet.Prep == PrepRaw && sheet.Raw != null) {
-                    texture = new Texture2D(sheet.RawWidth, sheet.RawHeight, sheet.RawFormat, false);
+                    texture = sheet.Staged ?? new Texture2D(sheet.RawWidth, sheet.RawHeight, sheet.RawFormat, false);
+                    sheet.Staged = null;
                     // Desde el array reutilizado, que es más largo que la hoja: solo sus RawLength primeros bytes
                     var pin = System.Runtime.InteropServices.GCHandle.Alloc(sheet.Raw, System.Runtime.InteropServices.GCHandleType.Pinned);
                     try {
@@ -2832,11 +2857,6 @@ internal sealed class Skins {
                 skin.Buffer = null;
             }
 
-            if (original != null && Measure.FormatLogged.Add(key)) {
-                Log.Info($"Hoja original {key.Collection}/atlas{key.Atlas}: {original.width}x{original.height} " +
-                         $"{(original is Texture2D t2 ? t2.format.ToString() : original.GetType().Name)}");
-            }
-
             if (!loaded) {
                 if (texture != null) {
                     UnityEngine.Object.Destroy(texture);
@@ -2849,19 +2869,13 @@ internal sealed class Skins {
 
             texture.name = $"SilksongCoop skin {sheet.Collection} atlas{sheet.Atlas}";
             texture.hideFlags = HideFlags.HideAndDontSave;
+            texture.filterMode = FilterMode.Bilinear;
+            texture.wrapMode = TextureWrapMode.Clamp;
+            sheet.Texture = texture;
             if (original != null) {
-                texture.filterMode = original.filterMode;
-                texture.wrapMode = original.wrapMode;
-                if ((original.width != texture.width || original.height != texture.height) && SizeWarned.Add(key)) {
-                    Log.Warn($"La hoja {sheet.Collection}/atlas{sheet.Atlas}.png mide {texture.width}x{texture.height} y la del " +
-                             $"juego {original.width}x{original.height}: se usa igual");
-                }
-            } else {
-                texture.filterMode = FilterMode.Bilinear;
-                texture.wrapMode = TextureWrapMode.Clamp;
+                MatchOriginal(sheet, original, key);
             }
 
-            sheet.Texture = texture;
             _reapply = true;
             _hudDirty = true;
             // Una textura por frame
@@ -2870,29 +2884,26 @@ internal sealed class Skins {
     }
 
     /// <summary>
-    /// La textura original de una hoja que aún no se vio dibujada: se busca en las colecciones cargadas (cada pocos
-    /// segundos como mucho, porque buscar crea memoria).
+    /// Copia a la textura de la skin el filtro y el borde de la hoja del juego, y avisa si mide distinto (una vez por hoja).
     /// </summary>
-    private Texture FindOriginal(SheetKey key) {
-        if (_scanned == null || Time.unscaledTime >= _nextOriginalScan) {
-            _nextOriginalScan = Time.unscaledTime + 3f;
-            _scanned = new Dictionary<SheetKey, Texture>();
-            foreach (var collection in Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>()) {
-                if (collection == null || collection.materials == null) {
-                    continue;
-                }
-
-                var name = NameOf(collection);
-                for (var i = 0; i < collection.materials.Length && i <= MaxAtlas; i++) {
-                    if (collection.materials[i] != null && collection.materials[i].mainTexture != null) {
-                        _scanned[new SheetKey(name, i)] = collection.materials[i].mainTexture;
-                    }
-                }
-            }
+    private static void MatchOriginal(Sheet sheet, Texture original, SheetKey key) {
+        var texture = sheet.Texture;
+        if (sheet.Matched || texture == null || original == null) {
+            return;
         }
 
-        _scanned.TryGetValue(key, out var texture);
-        return texture;
+        sheet.Matched = true;
+        texture.filterMode = original.filterMode;
+        texture.wrapMode = original.wrapMode;
+        if (Measure.FormatLogged.Add(key)) {
+            Log.Info($"Hoja original {key.Collection}/atlas{key.Atlas}: {original.width}x{original.height} " +
+                     $"{(original is Texture2D t2 ? t2.format.ToString() : original.GetType().Name)}");
+        }
+
+        if ((original.width != texture.width || original.height != texture.height) && SizeWarned.Add(key)) {
+            Log.Warn($"La hoja {key.Collection}/atlas{key.Atlas}.png mide {texture.width}x{texture.height} y la del juego " +
+                     $"{original.width}x{original.height}: se usa igual");
+        }
     }
 
     /// <summary>
@@ -3045,6 +3056,8 @@ internal sealed class Skins {
                     if (!_hudOriginals.ContainsKey(material)) {
                         _hudOriginals[material] = material.mainTexture;
                     }
+
+                    MatchOriginal(sheet, _hudOriginals[material], new SheetKey(name, i));
                 } else if (_hudOriginals.TryGetValue(material, out var original)) {
                     target = original;
                     _hudOriginals.Remove(material);
@@ -3160,7 +3173,7 @@ internal sealed class Skins {
             // Las que siguen en cola ya no se crean
             sheet.Failed = true;
             sheet.Png = null;
-            sheet.Raw = null;
+            DropRaw(sheet);
             if (sheet.Texture != null) {
                 UnityEngine.Object.Destroy(sheet.Texture);
                 sheet.Texture = null;

@@ -12,6 +12,9 @@
   putting a skin back on loads it from disk without sending it again.
 - **No more memory-cleanup freezes from skins.** Parts and decoded images reuse the same buffers, so receiving or
   loading a skin (800 MB in the tests) no longer makes the game freeze to clean up memory.
+- **No small hitch per image.** Each new skin image cost a 15-30 ms frame: most of it was searching the game's own sheet
+  among all loaded sprite collections. Now that's taken when the sprite is drawn, and each image is created in one frame
+  and filled in the next: 6 ms at most.
 - Network protocol 35: everyone needs 0.64.0.
 
 ## 0.63.0 (not released yet)
