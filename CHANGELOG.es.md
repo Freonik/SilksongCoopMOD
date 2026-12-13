@@ -4,9 +4,10 @@
 
 ## 0.64.0 (sin publicar todavía)
 
-- **Skins de cualquier tamaño.** Ya no hay tope de 512 MB: todos reciben y guardan la skin entera, y cada PC muestra lo
-  que quepa en su tarjeta gráfica, con el cuerpo primero (lo que no cabe se ve allí como la Hornet normal, y el registro
-  lo dice una vez).
+- **Skins de cualquier tamaño.** Ya no hay tope de 512 MB: todos reciben y guardan en el disco la skin entera. Para
+  dibujarla, sus imágenes tienen que estar en la tarjeta gráfica (comprimidas a BC7, como las del juego), así que cada
+  PC muestra lo que quepa en la suya, con el cuerpo primero (lo que no cabe se ve allí como la Hornet normal, y el
+  registro lo dice una vez).
 - **Las skins viven en el disco, no en la memoria.** Quien lleva una skin la manda directamente desde sus archivos, y el
   host reparte cada parte desde su caché: en memoria solo están las dos partes que van de camino, nunca la skin entera.
   Volver a entrar o volver a ponerse una skin la carga del disco sin mandarla otra vez.

@@ -4,9 +4,9 @@
 
 ## 0.64.0 (not released yet)
 
-- **Skins of any size.** There's no 512 MB cap anymore: everyone receives and keeps the whole skin, and each PC shows
-  what fits in its graphics card, body first (whatever doesn't fit looks like the normal Hornet there, and the log says
-  so once).
+- **Skins of any size.** There's no 512 MB cap anymore: everyone receives the whole skin and keeps it on disk. To be
+  drawn, its images have to be on the graphics card (compressed to BC7, like the game's), so each PC shows what fits in
+  its own, body first (whatever doesn't fit looks like the normal Hornet there, and the log says so once).
 - **Skins live on disk, not in memory.** Whoever wears a skin sends it straight from its files, and the host passes on
   each part from its cache: only the two parts on their way are in memory, never the whole skin. Joining again or
   putting a skin back on loads it from disk without sending it again.
