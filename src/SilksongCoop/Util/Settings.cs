@@ -87,6 +87,7 @@ internal sealed class Settings {
 
     /// <summary>Lee los ajustes (los de fábrica si no existen o están rotos).</summary>
     public static void Load() {
+        WarmSerializer();
         foreach (var path in SafeFile.Candidates(FilePath)) {
             try {
                 if (!File.Exists(path)) {
@@ -119,12 +120,27 @@ internal sealed class Settings {
         Save();
     }
 
+    /// <summary>
+    /// El texto se arma aquí (los ajustes solo se tocan en el hilo del juego) y se escribe en el hilo de guardados: esperar
+    /// al disco en el del juego eran varios ms de tirón cada vez (al unirse a una partida, al mover una opción). Al cerrar
+    /// el juego se escribe lo pendiente, y si falla, <see cref="SafeFile"/> lo avisa y se conserva el anterior.
+    /// </summary>
+    /// <summary>
+    /// Newtonsoft prepara la primera vez cómo leer cada campo para pasarlo a texto (~10 ms): se hace en otro hilo con un
+    /// objeto aparte, para que el primer guardado (apuntar la partida en «Recientes» al unirse) no lo pague en el juego.
+    /// </summary>
+    private static void WarmSerializer() {
+        System.Threading.ThreadPool.QueueUserWorkItem(_ => {
+            try {
+                JsonConvert.SerializeObject(new Settings { RecentGames = { new RecentGame() } }, Formatting.Indented);
+            } catch (Exception) {
+                // Solo era para adelantar trabajo: si falla, el primer guardado lo hace como siempre
+            }
+        });
+    }
+
     public static void Save() {
-        try {
-            SafeFile.Write(FilePath, JsonConvert.SerializeObject(Current, Formatting.Indented));
-        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-            Log.Warn($"No se pudieron guardar los ajustes: {e.Message}");
-        }
+        SafeFile.WriteLater(FilePath, JsonConvert.SerializeObject(Current, Formatting.Indented));
     }
 
     /// <summary>Un archivo editado a mano no debe romper el menú.</summary>

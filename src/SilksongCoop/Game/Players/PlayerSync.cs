@@ -253,8 +253,11 @@ internal sealed partial class PlayerSync {
             Sent++;
         }
 
+        var step = FrameCost.Now;
         Visuals.Send(_session, _hero, _tick, _localSceneHash);
+        step = FrameCost.Step("Local.Visuals", step);
         Sounds.Collect(_session, _hero.transform, _tick, _localSceneHash);
+        FrameCost.Probe("Local.Sounds", step);
     }
 
     /// <summary>Cada frame con partida: qué es de Hornet (lo que crea) y los parches pendientes.</summary>
@@ -561,7 +564,12 @@ internal sealed partial class PlayerSync {
         VisibleCount = visible;
         var darknessStart = FrameCost.Now;
         _darkness.Update(heroReady ? _hero : null, _darknessPartners);
-        FrameCost.Probe("Avatars.Darkness", darknessStart);
+        var templatesStart = FrameCost.Step("Avatars.Darkness", darknessStart);
+        if (heroReady) {
+            // Las plantillas de las copias del espejo, antes de que haga falta ninguna
+            SilksongCoop.Game.Players.Visuals.VisualMirror.WarmTemplates(_hero.transform);
+            FrameCost.Probe("Avatars.Templates", templatesStart);
+        }
     }
 
     /// <summary>Las letras que más salen en los nombres de los jugadores.</summary>

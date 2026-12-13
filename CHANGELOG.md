@@ -19,18 +19,31 @@
   - **When the session starts.**
     - The mod's code is compiled ahead of time on another thread.
     - To know what Hornet spawns, the game's code is checked on another thread. Big patches go in while the screen is
-      black. Before, this took about 80 frames of 5-46 ms.
-    - The boss bar, the partner HUD and the name letters are prepared during loading.
+      black. Before, this took about 80 frames of 5-46 ms. Small ones go in while playing, only on a quiet frame for the
+      mod. Whatever gets attached to Hornet is checked while the screen is black on each room change (before, ~2–3 ms on
+      the first frame of every room).
+    - The boss bar and the partner HUD are prepared during loading. The name letters, while the game builds the main
+      menu (before, ~70 ms on the first frame when hosting or joining).
   - **Partners in view.**
     - Their sounds and enemy sounds no longer hitch looking up a missing clip: loaded clips are walked in slices from
       the moment the room loads, and the sound waits its turn without being lost (before, ~6 ms at once).
     - When a partner enters your room, the pieces of their Hornet are prepared over several frames (before, 5–7 ms at
-      once).
+      once). Each piece is trimmed once per session, prepared ahead of time (in slices or while the screen is black) even
+      with nobody in view, and later rooms copy the trimmed one (before, it was redone in every room, with pieces of up
+      to ~7 ms and up to ~13 ms on the partner's first frame).
     - The darkness with a light hole per player costs half as much per frame (from ~1 to ~0.5 ms) and reads a reduced
       copy of the texture (from 11 MB to 0.7 MB of memory).
   - **When someone joins.** The host no longer hitches: the new character is prepared once, during loading. Before, it
     cost the host 14 ms every time someone joined. Whoever joins reads the received world on another thread (before,
-    ~70 ms at once in the menu).
+    ~70 ms at once in the menu). The first character the host receives is no longer read back from disk to compare it
+    (from 7.5 to ~3 ms). Sending the world to whoever joins, or saving their character, no longer happens in the same
+    frame as saving the world (before, 8–12 ms together). Sending them the world is split over two frames: their
+    character is read in one and the world is built in the next (before, 5–7 ms in one). The autosave waits a few
+    seconds at most for a frame in which the mod isn't doing anything else.
+  - **Shared world.** Game data with its own structure (quests, currencies…) is compared one item per frame (before, all
+    twelve every second in the same frame: ~2.3 ms, with 6 ms peaks).
+  - **Mod settings.** They're written to disk in the background, and anything pending is finished when the game closes.
+    Before, adding the game to "Recent" when joining cost 16 ms at once, and so did each option change.
   - **Guest saves.** Reading your character every 30 s is faster for the simple fields. The first time, it's compared
     with the usual reading (while the screen is black) and, if anything differs, the usual one keeps being used. The
     autosave is split over two frames (before, ~5 ms in one); bench and quit saves stay whole.

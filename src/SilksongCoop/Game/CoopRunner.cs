@@ -699,6 +699,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         try {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             var host = session.Players.FirstOrDefault(p => p.Id == GameSession.HostPlayerId);
             var list = Settings.Current.RecentGames ??= new System.Collections.Generic.List<RecentGame>();
             list.RemoveAll(g => g == null || g.Address == target.Address && g.Port == target.Port);
@@ -711,7 +712,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             }
 
             Settings.Save();
-            Log.Info("Partida apuntada en las recientes");
+            Log.Info($"Partida apuntada en las recientes ({watch.Elapsed.TotalMilliseconds:0.0} ms)");
         } catch (Exception e) {
             Log.Warn($"No se pudo apuntar la partida en las recientes: {e.Message}");
         }

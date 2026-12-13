@@ -147,6 +147,7 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
     }
 
     private static void Build(UIManager ui) {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         var startButton = ui.mainMenuButtons.startButton;
         var buttonObject = Instantiate(startButton.gameObject, startButton.transform.parent);
         buttonObject.name = "MultiplayerButton";
@@ -163,8 +164,32 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         Instance.BuildPages();
         _mainMenuButton = button;
         _builtLanguage = Lang.Current;
-        Log.Info("Menú Multijugador añadido al menú principal");
+        var built = watch.Elapsed.TotalMilliseconds;
+        var letters = WarmNameLetters();
+        Log.Info($"Menú Multijugador añadido al menú principal ({built:0.0} ms; letras de los nombres {letters:0.0} ms)");
     }
+
+    /// <summary>
+    /// Las letras de siempre de los nombres de los jugadores, en el mismo cuadro en que se arma el menú (que ya es largo,
+    /// mientras el juego monta el menú principal): rehacer la textura de la letra es una sola llamada de ~60–70 ms que no se
+    /// puede partir, y antes caía en el primer cuadro de la partida, al hospedar o unirse. Solo la primera vez.
+    /// </summary>
+    private static double WarmNameLetters() {
+        if (_lettersWarmed) {
+            return 0;
+        }
+
+        _lettersWarmed = true;
+        try {
+            var font = CoopHudCanvas.TitleFont;
+            return font != null ? Game.Players.RemoteAvatar.WarmLabel(Game.Players.PlayerSync.CommonNameLetters, font) : 0;
+        } catch (Exception e) {
+            Log.Warn($"Al preparar las letras de los nombres en el menú: {e.Message}");
+            return 0;
+        }
+    }
+
+    private static bool _lettersWarmed;
 
     /// <summary>Quita el botón y la pantalla para que el siguiente frame se armen otra vez (en el idioma nuevo).</summary>
     private static void Teardown(UIManager ui) {

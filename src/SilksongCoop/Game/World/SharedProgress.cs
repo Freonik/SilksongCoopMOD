@@ -466,9 +466,30 @@ internal sealed partial class SharedProgress {
             Diff(playerData);
         }
 
-        if (now >= _nextJson) {
+        // Los datos con clase, uno por cuadro: pasarlos todos a texto en el mismo cuadro eran ~2,3 ms cada segundo (y picos
+        // de 6 ms)
+        if (_jsonCursor < 0 && now >= _nextJson && JsonFields.Length > 0) {
             _nextJson = now + JsonInterval;
-            DiffJson(playerData);
+            _jsonCursor = 0;
+        }
+
+        if (_jsonCursor >= 0) {
+            var start = Stopwatch.GetTimestamp();
+            DiffJsonField(playerData, _jsonCursor++);
+            if (!_loggedJsonCost) {
+                var ms = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+                _jsonRoundMs += ms;
+                _jsonWorstMs = Math.Max(_jsonWorstMs, ms);
+            }
+
+            if (_jsonCursor >= JsonFields.Length) {
+                _jsonCursor = -1;
+                if (!_loggedJsonCost) {
+                    _loggedJsonCost = true;
+                    Log.Info($"Mundo: comparar los datos con clase cuesta {_jsonRoundMs:0.00} ms cada {JsonInterval} s, uno por " +
+                             $"cuadro (el más lento, {_jsonWorstMs:0.00} ms)");
+                }
+            }
         }
 
         SaveRoom(now);
@@ -627,27 +648,28 @@ internal sealed partial class SharedProgress {
         }
     }
 
+    /// <summary>Todos los datos con clase de golpe (antes de guardar o salir).</summary>
     private void DiffJson(PlayerData playerData) {
-        if (JsonFields.Length == 0) {
+        for (var i = 0; i < JsonFields.Length; i++) {
+            DiffJsonField(playerData, i);
+        }
+    }
+
+    /// <summary>Campo de datos con clase por el que va la ronda de comparación (-1: ninguna en curso).</summary>
+    private int _jsonCursor = -1;
+
+    private double _jsonRoundMs;
+    private double _jsonWorstMs;
+
+    private void DiffJsonField(PlayerData playerData, int i) {
+        var json = ToJson(JsonFields[i].GetValue(playerData));
+        if (json == null || json == _jsons[i]) {
             return;
         }
 
-        var watch = _loggedJsonCost ? null : Stopwatch.StartNew();
-        for (var i = 0; i < JsonFields.Length; i++) {
-            var json = ToJson(JsonFields[i].GetValue(playerData));
-            if (json == null || json == _jsons[i]) {
-                continue;
-            }
-
-            _jsons[i] = json;
-            NoteFirst(JsonFields[i].Name, $"{json.Length} caracteres");
-            SendJson(JsonFields[i].Name, json, null);
-        }
-
-        if (watch != null) {
-            _loggedJsonCost = true;
-            Log.Info($"Mundo: comparar los datos con clase cuesta {watch.Elapsed.TotalMilliseconds:0.00} ms (cada {JsonInterval} s)");
-        }
+        _jsons[i] = json;
+        NoteFirst(JsonFields[i].Name, $"{json.Length} caracteres");
+        SendJson(JsonFields[i].Name, json, null);
     }
 
     private static string ToJson(object value) {

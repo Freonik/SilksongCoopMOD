@@ -41,6 +41,14 @@ internal static class FrameCost {
     private static readonly long[] Worst = new long[Parts];
     private static long _mark;
     private static long _worstFrame;
+
+    /// <summary>
+    /// El peor frame con el juego a la vista (sin la pantalla a negro) y de qué se compuso: los tirones que se notan. El
+    /// texto se arma solo cuando hay un peor frame nuevo (pocas veces por tramo).
+    /// </summary>
+    private static long _worstVisible;
+
+    private static string _worstVisibleWhat = string.Empty;
     private static int _frames;
     private static int _slowFrames;
     private static float _nextSlowWarn;
@@ -185,6 +193,12 @@ internal static class FrameCost {
             }
         }
 
+        if (sum > _worstVisible && !Hidden()) {
+            _worstVisible = sum;
+            _worstVisibleWhat = Breakdown(Frame, 1) + (FrameCalls.Length > 0 ? $"; {FrameCalls}" : string.Empty) +
+                                (collected ? "; con GC" : string.Empty);
+        }
+
         FrameCalls.Clear();
 
         _worstFrame = Math.Max(_worstFrame, sum);
@@ -220,7 +234,8 @@ internal static class FrameCost {
 
         var text = new StringBuilder();
         text.Append($"frames={_frames} medio={total * MsPerTick / Math.Max(1, _frames):0.00} ms peor={_worstFrame * MsPerTick:0.0} ms " +
-                    $"tirones del mod(>{SlowFrameMs:0} ms)={_slowFrames} |");
+                    $"tirones del mod(>{SlowFrameMs:0} ms)={_slowFrames} peor a la vista={_worstVisible * MsPerTick:0.0} ms " +
+                    $"({_worstVisibleWhat}) |");
         for (var i = 0; i < Parts; i++) {
             text.Append($" {Names[i]}={Total[i] * MsPerTick / Math.Max(1, _frames):0.00}/{Worst[i] * MsPerTick:0.0}");
         }
@@ -244,6 +259,8 @@ internal static class FrameCost {
         Array.Clear(Total, 0, Parts);
         Array.Clear(Worst, 0, Parts);
         _worstFrame = 0;
+        _worstVisible = 0;
+        _worstVisibleWhat = string.Empty;
         _frames = 0;
         _slowFrames = 0;
         return text.ToString();

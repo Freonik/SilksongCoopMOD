@@ -57,7 +57,18 @@ internal static class HeroOwnership {
     /// </summary>
     private const double WaitedTargetMs = 4.0;
 
-    private const float MaxWaitSeconds = 60f;
+    /// <summary>
+    /// Jugando, un parche entra solo si el cuadro anterior del mod tardó esto o menos: lo pesado del compañero (preparar su
+    /// Hornet, la oscuridad) dura varios cuadros seguidos, y un parche en uno de ellos sumaba 6–8 ms. Lo que lleva más de
+    /// <see cref="MaxWaitBigSeconds"/> esperando entra igual.
+    /// </summary>
+    private const double CalmFrameMs = 1.5;
+
+    /// <summary>
+    /// Lo que espera a una carga antes de entrar jugando (con <see cref="WaitedTargetMs"/>). Con 60 s entraban ~15 por
+    /// partida, alguno de 5–6 ms: en el juego normal se cambia de sala antes.
+    /// </summary>
+    private const float MaxWaitSeconds = 120f;
 
     /// <summary>
     /// Lo que más espera uno muy grande a una pantalla a negro: pasado esto se instala jugando igualmente, para que lo que
@@ -344,22 +355,37 @@ internal static class HeroOwnership {
     // =====================================================================================================
 
     /// <summary>
-    /// Hornet local (o null si no hay o no hay partida). Al cambiar, se olvidan las raíces y se buscan los tipos de sus
-    /// componentes para vigilarlos.
-    /// </summary>
-    /// <summary>
     /// Pone en cola los tipos de Hornet en cuanto existe, aunque la sala aún cargue: su revisión (en otro hilo) y sus
-    /// parches caen así con la pantalla a negro, y no jugando.
+    /// parches caen así con la pantalla a negro, y no jugando. En cada cambio de sala se vuelve a mirar una vez, también a
+    /// negro, por lo que se le haya colgado desde entonces: recorrer todos sus componentes cuesta ~2–3 ms, y antes se hacía
+    /// en el primer cuadro ya visible de cada sala.
     /// </summary>
     public static void Prepare(GameObject hero) {
+        var gm = GameManager.instance;
+        var hidden = gm != null && (gm.IsInSceneTransition || gm.GameState == GlobalEnums.GameState.LOADING);
         if (hero == _prepared) {
+            if (!hidden) {
+                _rescanned = false;
+            } else if (!_rescanned) {
+                _rescanned = true;
+                EnqueueTypesOf(hero);
+            }
+
             return;
         }
 
         _prepared = hero;
+        _rescanned = hidden;
         EnqueueTypesOf(hero);
     }
 
+    /// <summary>Si ya se volvió a mirar a Hornet en este cambio de sala (ver <see cref="Prepare"/>).</summary>
+    private static bool _rescanned;
+
+    /// <summary>
+    /// Hornet local (o null si no hay o no hay partida). Al cambiar, se olvidan las raíces; sus tipos los pone en cola
+    /// <see cref="Prepare"/>, que la ve antes (aún cargando).
+    /// </summary>
     public static void SetHero(Transform hero) {
         if (hero == _hero) {
             return;
@@ -368,7 +394,7 @@ internal static class HeroOwnership {
         _hero = hero;
         ForgetOwnedCache();
         Clear();
-        if (hero != null) {
+        if (hero != null && hero.gameObject != _prepared) {
             EnqueueTypesOf(hero.gameObject);
         }
     }
@@ -833,9 +859,14 @@ internal static class HeroOwnership {
         }
 
         // Jugando, solo uno por cuadro: el primero que suela tardar poco; si llevan mucho esperando, también algo mayores
+        var calm = FrameCost.LastFrameMs <= CalmFrameMs;
         for (var i = 0; i < PatchQueue.Count; i++) {
             var patch = PatchQueue[i];
             var waited = patch.QueuedAt >= 0f ? now - patch.QueuedAt : 0f;
+            if (!calm && waited < MaxWaitBigSeconds) {
+                continue;
+            }
+
             var limit = waited >= MaxWaitBigSeconds ? double.MaxValue : waited >= MaxWaitSeconds ? WaitedTargetMs : LiveTargetMs;
             if (EstimateCost(patch.Il) > limit) {
                 continue;

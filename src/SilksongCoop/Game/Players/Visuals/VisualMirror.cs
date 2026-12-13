@@ -429,8 +429,113 @@ internal sealed class VisualMirror {
     private const double SlowCopyMs = 2.0;
 
     private static readonly HashSet<string> SlowCopies = new();
-    private Transform _heroRenderersFor;
-    private Renderer[] _heroRenderers;
+    // Las piezas de la Hornet local: las mismas para todos los espejos (y para preparar las plantillas)
+    private static Transform _heroRenderersFor;
+    private static Renderer[] _heroRenderers;
+
+    /// <summary>Hornet para la que se preparan las plantillas de copias (ver <see cref="WarmTemplates"/>).</summary>
+    private static Transform _templatesFor;
+
+    private static int _templateIndex;
+    private static readonly List<Transform> BigTemplates = new();
+    private static int _templatesWarm;
+    private static double _worstTemplateMs;
+    private static bool _templatesAnnounced;
+
+    /// <summary>Jugando, por cuadro, preparando plantillas (solo de piezas pequeñas).</summary>
+    private const double TemplateBudgetMs = 0.7;
+
+    /// <summary>Con la pantalla a negro, por cuadro (también las piezas grandes).</summary>
+    private const double HiddenTemplateBudgetMs = 6.0;
+
+    /// <summary>Una pieza con más objetos que esto (contándose ella) espera a la pantalla a negro para su plantilla.</summary>
+    private const int SmallTemplateObjects = 3;
+
+    /// <summary>
+    /// Cada cuadro, con partida y Hornet: prepara las plantillas de las copias de sus piezas (ver
+    /// <see cref="VisualCopy.Warm"/>) antes de que aparezca ningún compañero. Antes la primera copia de cada pieza se hacía al
+    /// aparecer el compañero, y lo que no daba tiempo a preparar caía de golpe en su primer cuadro (hasta ~13 ms). Jugando,
+    /// solo las piezas pequeñas y a trozos; las grandes, con la pantalla a negro (cambios de sala, cargas).
+    /// </summary>
+    public static void WarmTemplates(Transform hero) {
+        if (hero == null) {
+            return;
+        }
+
+        if (_templatesFor != hero) {
+            _templatesFor = hero;
+            _templateIndex = 0;
+            BigTemplates.Clear();
+            _templatesWarm = 0;
+            _worstTemplateMs = 0;
+            _templatesAnnounced = false;
+        }
+
+        if (_templatesAnnounced && BigTemplates.Count == 0) {
+            return;
+        }
+
+        var gm = GameManager.instance;
+        var hidden = gm != null && (gm.IsInSceneTransition || gm.GameState == GlobalEnums.GameState.LOADING);
+        if (_heroRenderersFor != hero) {
+            // Buscar las piezas es un recorrido de toda Hornet (una vez): en su propio cuadro
+            _heroRenderersFor = hero;
+            _heroRenderers = hero.GetComponentsInChildren<Renderer>(true);
+            return;
+        }
+
+        var watch = Stopwatch.StartNew();
+        var budget = hidden ? HiddenTemplateBudgetMs : TemplateBudgetMs;
+        if (hidden) {
+            while (BigTemplates.Count > 0 && watch.Elapsed.TotalMilliseconds < budget) {
+                var source = BigTemplates[BigTemplates.Count - 1];
+                BigTemplates.RemoveAt(BigTemplates.Count - 1);
+                WarmOne(source, watch);
+            }
+        }
+
+        while (_templateIndex < _heroRenderers.Length && watch.Elapsed.TotalMilliseconds < budget) {
+            var renderer = _heroRenderers[_templateIndex++];
+            if (renderer == null || renderer.transform == hero || LocalVisuals.KindOf(renderer) == null ||
+                LocalVisuals.SkipsPath(VisualAssets.PathOf(renderer.transform, hero))) {
+                continue;
+            }
+
+            if (!hidden && CountUpTo(renderer.transform, SmallTemplateObjects + 1) > SmallTemplateObjects) {
+                BigTemplates.Add(renderer.transform);
+                continue;
+            }
+
+            WarmOne(renderer.transform, watch);
+        }
+
+        if (!_templatesAnnounced && _templateIndex >= _heroRenderers.Length && BigTemplates.Count == 0) {
+            _templatesAnnounced = true;
+            Log.Info($"Espejo: plantillas de {_templatesWarm} piezas de Hornet preparadas (la más lenta, {_worstTemplateMs:0.0} ms)");
+        }
+    }
+
+    /// <summary>Cuántos objetos hay en <paramref name="t"/> y lo que cuelga de él, sin pasar de <paramref name="limit"/>.</summary>
+    private static int CountUpTo(Transform t, int limit) {
+        var count = 1;
+        for (var i = 0; i < t.childCount && count < limit; i++) {
+            count += CountUpTo(t.GetChild(i), limit - count);
+        }
+
+        return count;
+    }
+
+    private static void WarmOne(Transform source, Stopwatch watch) {
+        if (source == null) {
+            return;
+        }
+
+        var start = watch.Elapsed.TotalMilliseconds;
+        if (VisualCopy.Warm(source)) {
+            _templatesWarm++;
+            _worstTemplateMs = System.Math.Max(_worstTemplateMs, watch.Elapsed.TotalMilliseconds - start);
+        }
+    }
 
     private MirrorNode NodeFor(ushort rootId, in NodeRecord record, Transform parent, MirrorRoot root) {
         var key = ((ulong) rootId << 32) | record.Path;

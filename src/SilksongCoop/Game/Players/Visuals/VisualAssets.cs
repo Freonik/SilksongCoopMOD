@@ -42,7 +42,11 @@ internal static class VisualAssets {
     private static readonly HashSet<string> MissedPrefabNames = new();
 
     static VisualAssets() {
-        UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, _) => ForgetMisses();
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, _) => {
+            ForgetMisses();
+            // Las plantillas de copias de nodos que se fueron con la sala anterior (prefabs descargados)
+            VisualCopy.ForgetTemplates(onlyGone: true);
+        };
     }
 
     private static void ForgetMisses() {

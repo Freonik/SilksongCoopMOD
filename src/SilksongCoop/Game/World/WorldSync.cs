@@ -76,6 +76,12 @@ internal sealed class WorldSync {
     /// <summary>Jugadores que ya se identificaron y esperan el mundo porque el host aún no lo tenía abierto.</summary>
     private readonly List<ushort> _waitingForWorld = new();
 
+    /// <summary>
+    /// Personaje guardado de quien acaba de identificarse, leído ya del disco (ver <see cref="OnIdentify"/>): el mundo se
+    /// le arma y envía en el cuadro siguiente.
+    /// </summary>
+    private readonly Dictionary<ushort, (string Key, JObject Saved)> _preloaded = new();
+
     /// <summary>Jugadores cuyo personaje espera el host antes de cerrar.</summary>
     private readonly HashSet<ushort> _awaitingSave = new();
 
@@ -83,6 +89,20 @@ internal sealed class WorldSync {
     private float _nextAutosave;
     private float _lastWorldSave;
     private bool _saveSoon;
+
+    /// <summary>
+    /// Cuadro en el que ya se hizo algo pesado (enviar el mundo a quien entra, guardar un personaje recibido): el guardado
+    /// automático que eso pide espera al cuadro siguiente. Juntos eran 8–12 ms en un solo cuadro del anfitrión.
+    /// </summary>
+    private int _busyFrame = -1;
+
+    /// <summary>El guardado automático empieza en un cuadro tras otro del mod de esto o menos...</summary>
+    private const double CalmSaveFrameMs = 1.5;
+
+    /// <summary>...o pasado esto esperándolo.</summary>
+    private const float MaxCalmSaveWait = 5f;
+
+    private float _saveDueSince = -1f;
 
     /// <summary>
     /// Este invitado ya está saliendo al menú: su personaje se envió al empezar (<c>ReturnToMainMenu</c> guarda) y poco
@@ -146,6 +166,7 @@ internal sealed class WorldSync {
         SavedSummaries.Clear();
         _finishGuestSave = false;
         _waitingForWorld.Clear();
+        _preloaded.Clear();
         _awaitingSave.Clear();
         _lastCharacterAt.Clear();
         _deferredCharacter.Clear();
@@ -184,6 +205,7 @@ internal sealed class WorldSync {
         SavedSummaries.Clear();
         _finishGuestSave = false;
         _waitingForWorld.Clear();
+        _preloaded.Clear();
         _awaitingSave.Clear();
         _lastCharacterAt.Clear();
         _deferredCharacter.Clear();
@@ -459,6 +481,7 @@ internal sealed class WorldSync {
             _keys.Remove(stale);
             _awaitingSave.Remove(stale);
             _waitingForWorld.Remove(stale);
+            _preloaded.Remove(stale);
             _deferredCharacter.Remove(stale);
             // La conexión vieja se suelta ya: si no, se le veía dos veces hasta que se cortara por tiempo
             _session.DropReplaced(stale);
@@ -473,8 +496,11 @@ internal sealed class WorldSync {
             return;
         }
 
-        SendWorld(from, CoopSaves.ActiveWorld, key);
-        _saveSoon = true;
+        // En dos cuadros: aquí solo se lee su personaje del disco, y el mundo se le arma y envía en el siguiente (juntos
+        // eran 5–7 ms en un cuadro del anfitrión)
+        _preloaded[from.Id] = (key, WorldStore.LoadCharacter(CoopSaves.ActiveWorld.Id, key));
+        _waitingForWorld.Add(from.Id);
+        _busyFrame = Time.frameCount;
     }
 
     private void SendWorld(SessionPlayer target, CoopWorldInfo world, string key) {
@@ -482,8 +508,21 @@ internal sealed class WorldSync {
         var total = System.Diagnostics.Stopwatch.StartNew();
         // Lo que hay en la sala actual pasa a los datos de las salas antes de copiarlos
         gm.SaveLevelState();
+        var levelMs = total.Elapsed.TotalMilliseconds;
         SendWorldTag(target, world);
-        var character = HostCharacters.Claim(world, key, WorldStore.LoadCharacter(world.Id, key), target.Id);
+        // Leído ya al identificarse, si es de esta misma clave; si no, ahora
+        var saved = _preloaded.TryGetValue(target.Id, out var preloaded) && preloaded.Key == key
+            ? preloaded.Saved
+            : WorldStore.LoadCharacter(world.Id, key);
+        _preloaded.Remove(target.Id);
+        var readMs = total.Elapsed.TotalMilliseconds;
+        // El resumen de lo guardado, ya leído (se arma en el hilo de fondo, con la marca de ahora): el primer personaje que
+        // mande no vuelve a leer el archivo para compararlo (eran ~4 ms de más en el anfitrión la primera vez)
+        var savedStamp = WorldStore.CharacterStamp(world.Id, key);
+        CharacterSummary savedSummary = null;
+
+        var summaryMs = total.Elapsed.TotalMilliseconds;
+        var character = HostCharacters.Claim(world, key, saved, target.Id);
         var sharedMap = Features.HostSettings.SharedMap;
         if (sharedMap && character != null) {
             // Lo que exploró con el mapa de cada uno pasa al del mundo (y de ahí a todos)
@@ -496,17 +535,25 @@ internal sealed class WorldSync {
         // En el hilo del juego solo lo que necesita el juego (preparar el personaje nuevo) y lo pequeño. La partida pasa a
         // texto en segundo plano, como hacen el juego y el guardado del mundo: en el hilo del juego eran 60–90 ms de tirón
         // del anfitrión cada vez que entraba alguien. Si allí falla (la partida cambió mientras se leía), se rehace aquí
-        var before = total.ElapsedMilliseconds;
+        var before = total.Elapsed.TotalMilliseconds;
         var saveData = new SaveGameData(gm.playerData, gm.sceneData);
         var fresh = CharacterData.CreateNew(gm.playerData);
-        var created = total.ElapsedMilliseconds;
+        var created = total.Elapsed.TotalMilliseconds;
         var missed = CharacterData.MissedQuests(character, gm.playerData);
-        var summary = CharacterSummary.From(character ?? fresh).ToLog();
-        var inGame = total.ElapsedMilliseconds;
+        // El resumen para el registro se arma en el hilo de fondo, que ya lee este personaje para el mundo
+        var summary = string.Empty;
+        var inGame = total.Elapsed.TotalMilliseconds;
         // Desglose del tiempo en el hilo del juego: con él, un tirón del anfitrión al entrar alguien dice qué parte fue
-        var parts = $"sala y personaje {before}, personaje nuevo {created - before}, misiones y resumen {inGame - created}";
+        var parts = $"sala {levelMs:0.0}, leer personaje {readMs - levelMs:0.0}, resumen {summaryMs - readMs:0.0}, " +
+                    $"reclamar y mapa {before - summaryMs:0.0}, personaje nuevo {created - before:0.0}, " +
+                    $"misiones y resumen {inGame - created:0.0}";
         var session = _session;
         byte[] Build() {
+            if (saved != null) {
+                savedSummary = CharacterSummary.From(saved);
+            }
+
+            summary = CharacterSummary.From(character ?? fresh).ToLog();
             var json = JObject.Parse(WorldStore.SerializeLive(saveData));
             CharacterData.ApplyToWorld(json, character ?? fresh, fresh, sharedMap);
             return GzipText.Compress(json.ToString(Formatting.None));
@@ -525,6 +572,10 @@ internal sealed class WorldSync {
                 return;
             }
 
+            if (savedSummary != null && !SavedSummaries.ContainsKey(world.Id + "/" + key)) {
+                SavedSummaries[world.Id + "/" + key] = (savedSummary, savedStamp);
+            }
+
             var data = built.Data;
             if (data == null) {
                 Log.Warn($"Mundo para el jugador {target.Id}: falló en segundo plano ({built.Error}); se arma en el hilo del juego");
@@ -533,7 +584,7 @@ internal sealed class WorldSync {
             }
 
             session.SendLargeTo(target, LargeWorld, data);
-            Log.Info($"Mundo enviado al jugador {target.Id} ({data.Length / 1024} KB, {inGame} ms en el juego: {parts}; personaje " +
+            Log.Info($"Mundo enviado al jugador {target.Id} ({data.Length / 1024} KB, {inGame:0.0} ms en el juego: {parts}; personaje " +
                      $"{(character != null ? "guardado" : "nuevo desde cero")}: {summary})");
             // Las misiones que el grupo terminó sin él: recibe sus recompensas al entrar
             QuestRewardSync.SendMissed(target, missed);
@@ -599,6 +650,8 @@ internal sealed class WorldSync {
             if (Time.unscaledTime - _lastWorldSave > CharacterWorldGap) {
                 _saveSoon = true;
             }
+
+            _busyFrame = Time.frameCount;
         } catch (Exception e) when (e is JsonException or InvalidDataException or IOException) {
             Log.Warn($"No se pudo guardar el personaje del jugador {from.Id}: {e.Message}");
         }
@@ -654,6 +707,7 @@ internal sealed class WorldSync {
         _keys.Remove(player.Id);
         _awaitingSave.Remove(player.Id);
         _waitingForWorld.Remove(player.Id);
+        _preloaded.Remove(player.Id);
         if (_session != null && _session.IsHost) {
             _saveSoon = true;
         }
@@ -729,7 +783,9 @@ internal sealed class WorldSync {
         }
 
         // El mundo se envía aunque el host no tenga el control (el principio de una partida nueva espera a que enlace)
-        if (_waitingForWorld.Count > 0 && _session.IsHost && CoopSaves.IsHostWorld && CanSendWorld()) {
+        if (_waitingForWorld.Count > 0 && Time.frameCount == _busyFrame) {
+            // Ya se hizo algo pesado en este cuadro (leer el personaje de quien entra): el mundo sale en el siguiente
+        } else if (_waitingForWorld.Count > 0 && _session.IsHost && CoopSaves.IsHostWorld && CanSendWorld()) {
             SendToWaiting();
         } else if (_waitingForWorld.Count > 0 && _session.IsHost) {
             NoticeWaiting();
@@ -760,9 +816,23 @@ internal sealed class WorldSync {
         }
 
         var now = Time.unscaledTime;
-        if (now < _nextAutosave && !_saveSoon) {
+        if (now < _nextAutosave && !_saveSoon || Time.frameCount == _busyFrame) {
             return;
         }
+
+        // En un cuadro tranquilo del mod (como mucho se espera unos segundos): el guardado cuesta ~3–4 ms y, junto a otra
+        // parte del mod en el mismo cuadro, pasaba de 5
+        if (FrameCost.LastFrameMs > CalmSaveFrameMs) {
+            if (_saveDueSince < 0f) {
+                _saveDueSince = now;
+            }
+
+            if (now - _saveDueSince < MaxCalmSaveWait) {
+                return;
+            }
+        }
+
+        _saveDueSince = -1f;
 
         _saveSoon = false;
         _lastWorldSave = now;
@@ -835,6 +905,7 @@ internal sealed class WorldSync {
 
         _waitingForWorld.Clear();
         _saveSoon = true;
+        _busyFrame = Time.frameCount;
     }
 
     /// <summary>La sala del despertar del acto 3 (el juego la carga tras la cinemática del acto 3).</summary>

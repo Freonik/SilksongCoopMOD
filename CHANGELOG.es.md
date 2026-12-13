@@ -20,17 +20,31 @@
   - **Al empezar la partida.**
     - El código del mod se compila por adelantado en otro hilo.
     - Para saber qué crea Hornet, el código del juego se revisa en otro hilo. Los parches grandes se instalan con la
-      pantalla a negro. Antes eran unos 80 fotogramas de 5-46 ms.
-    - La barra de jefe, el HUD de los compañeros y las letras de los nombres se preparan durante la carga.
+      pantalla a negro. Antes eran unos 80 fotogramas de 5-46 ms. Los pequeños, jugando, solo en un fotograma tranquilo
+      del mod. Lo que se le cuelga a Hornet se revisa con la pantalla a negro en cada cambio de sala (antes, ~2–3 ms en
+      el primer fotograma de cada sala).
+    - La barra de jefe y el HUD de los compañeros se preparan durante la carga. Las letras de los nombres, mientras el
+      juego monta el menú principal (antes, ~70 ms en el primer fotograma al hospedar o unirse).
   - **Compañeros a la vista.**
     - Sus sonidos y los de los enemigos ya no se traban buscando un clip que falta: lo cargado se recorre a trozos
       desde que carga la sala, y el sonido espera su turno sin perderse (antes, ~6 ms de golpe).
     - Al entrar el compañero en tu sala, las piezas de su Hornet se preparan en varios cuadros (antes, 5–7 ms de golpe).
+      Cada pieza se poda una sola vez por partida, preparada de antemano (a trozos o con la pantalla a negro) aunque no
+      haya nadie a la vista, y las siguientes salas la copian ya podada (antes se rehacía en cada sala, con piezas de
+      hasta ~7 ms y hasta ~13 ms en el primer fotograma del compañero).
     - La oscuridad con un agujero de luz por jugador cuesta la mitad en cada cuadro (de ~1 a ~0,5 ms) y lee una copia
       reducida de la textura (de 11 MB a 0,7 MB de memoria).
   - **Cuando entra alguien.** El anfitrión ya no se traba: el personaje nuevo se prepara una vez, durante la carga.
     Antes le costaba 14 ms cada vez que entraba alguien. Quien se une lee el mundo recibido en otro hilo (antes, ~70 ms
-    de golpe en el menú).
+    de golpe en el menú). El primer personaje que recibe ya no se vuelve a leer del disco para compararlo (de 7,5 a
+    ~3 ms). Enviar el mundo a quien entra, o guardar su personaje, y guardar el mundo ya no van en el mismo fotograma
+    (antes, 8–12 ms juntos). Enviarle el mundo se reparte en dos fotogramas: en uno se lee su personaje y en el siguiente
+    se arma el mundo (antes, 5–7 ms en uno). El guardado automático espera unos segundos como mucho a un fotograma en que
+    el mod no esté haciendo otra cosa.
+  - **Mundo compartido.** Los datos del juego con estructura propia (misiones, monedas…) se comparan uno por fotograma
+    (antes, los doce cada segundo en el mismo fotograma: ~2,3 ms, con picos de 6 ms).
+  - **Ajustes del mod.** Se escriben en el disco en segundo plano, y lo pendiente se termina de escribir al cerrar el
+    juego. Antes, apuntar la partida en «Recientes» al unirse costaba 16 ms de golpe, y también cada cambio de opción.
   - **Guardado del invitado.** Leer tu personaje cada 30 s es más rápido para los campos simples. La primera vez se
     compara con la lectura de siempre (con la pantalla a negro) y, si algo difiere, se sigue usando esa. El guardado
     automático se reparte en dos fotogramas (antes, ~5 ms en uno); el del banco y el de salir siguen enteros.

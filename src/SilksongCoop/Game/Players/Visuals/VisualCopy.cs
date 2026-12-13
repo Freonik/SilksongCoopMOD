@@ -29,13 +29,71 @@ internal static class VisualCopy {
 
     /// <summary>Copia de <paramref name="source"/> (solo lo que dibuja) colgada de <paramref name="parent"/>.</summary>
     public static GameObject FromSource(Transform source, Transform parent) {
-        var copy = Object.Instantiate(source.gameObject, Holder, false);
+        var copy = Object.Instantiate(TemplateOf(source), Holder, false);
         copy.name = source.name;
-        Strip(copy);
-        Untag(copy.transform);
         copy.transform.SetParent(parent, false);
         copy.SetActive(true);
         return copy;
+    }
+
+    /// <summary>
+    /// Plantillas ya podadas, una por nodo de origen, en el padre inactivo. Instanciar el original entero (con sus hijos,
+    /// FSM y colisionadores) y podarlo costaba hasta ~7 ms por pieza (el tajo cargado, la luz de Hornet), y se repetía
+    /// en cada sala: el espejo se vacía al cambiar de sala y vuelve a preparar todas sus copias. Desde la plantilla, la
+    /// copia es pequeña. Lo que cambia jugando (sprite, color, material, posición, visibilidad, emisión) lo pone el espejo
+    /// en cada cuadro, igual que antes.
+    /// </summary>
+    private static readonly Dictionary<Transform, GameObject> Templates = new();
+
+    /// <summary>Más plantillas que esto (prefabs de muchas salas): se tiran todas y se rehacen las que hagan falta.</summary>
+    private const int MaxTemplates = 1024;
+
+    /// <summary>Prepara la plantilla de <paramref name="source"/> si aún no está. true si la hizo ahora.</summary>
+    public static bool Warm(Transform source) {
+        if (Templates.TryGetValue(source, out var template) && template != null) {
+            return false;
+        }
+
+        TemplateOf(source);
+        return true;
+    }
+
+    private static GameObject TemplateOf(Transform source) {
+        if (Templates.TryGetValue(source, out var template) && template != null) {
+            return template;
+        }
+
+        if (Templates.Count >= MaxTemplates) {
+            ForgetTemplates();
+        }
+
+        template = Object.Instantiate(source.gameObject, Holder, false);
+        template.name = source.name;
+        Strip(template);
+        Untag(template.transform);
+        Templates[source] = template;
+        return template;
+    }
+
+    /// <summary>Tira las plantillas (todas, o solo las de nodos que ya no existen).</summary>
+    public static void ForgetTemplates(bool onlyGone = false) {
+        if (Templates.Count == 0) {
+            return;
+        }
+
+        var gone = new List<Transform>();
+        foreach (var pair in Templates) {
+            if (!onlyGone || pair.Key == null) {
+                gone.Add(pair.Key);
+                if (pair.Value != null) {
+                    Object.Destroy(pair.Value);
+                }
+            }
+        }
+
+        foreach (var key in gone) {
+            Templates.Remove(key);
+        }
     }
 
     /// <summary>Copia hecha desde cero cuando el nodo no existe en este PC (solo sprites).</summary>
