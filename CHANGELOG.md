@@ -14,7 +14,10 @@
   loading a skin (800 MB in the tests) no longer makes the game freeze to clean up memory.
 - **No small hitch per image.** Each new skin image cost a 15-30 ms frame: most of it was searching the game's own sheet
   among all loaded sprite collections. Now that's taken when the sprite is drawn, and each image is created in one frame
-  and filled in the next: 6 ms at most.
+  and filled in pieces over the next ones, without clearing it first: 3 ms at most.
+- **No hitch when putting on your own skin.** Reading the skins folder, finding the HUD and preparing the sprites cost
+  10-14 ms frames each; now the folder is read in the background, the HUD is looked up only under its camera, and the
+  rest is spread over several frames (under 5 ms each).
 - Network protocol 35: everyone needs 0.64.0.
 
 ## 0.63.0 (not released yet)

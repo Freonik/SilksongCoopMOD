@@ -118,6 +118,12 @@ internal sealed class Skins {
     /// <summary>Cada cuánto se vuelve a leer la lista de carpetas como mucho.</summary>
     private const float ListRefreshSeconds = 5f;
 
+    /// <summary>Bytes de una hoja que se copian a su textura en un mismo fotograma (unos 0,7 ms).</summary>
+    private const int FillChunkBytes = 4 * 1024 * 1024;
+
+    /// <summary>Sprites a los que se fuerza la copia del material en un mismo fotograma, como mucho.</summary>
+    private const int MaxForcedPerPass = 48;
+
     /// <summary>Cada cuánto se recorren los sprites de Hornet y las marionetas para registrarlos.</summary>
     private const float RegistrySeconds = 1f;
 
@@ -182,10 +188,12 @@ internal sealed class Skins {
         public int RawLength;
 
         /// <summary>
-        /// La textura ya creada y aún vacía: se crea en un fotograma y se llena en el siguiente, para que ninguno de los dos
-        /// pase de unos 3 ms.
+        /// La textura ya creada y aún sin terminar: se crea en un fotograma y se llena por trozos en los siguientes
+        /// (<see cref="Filled"/> bytes ya copiados), para que ningún fotograma pase de 1-2 ms.
         /// </summary>
         public Texture2D Staged;
+
+        public int Filled;
 
         /// <summary>Si ya tomó el filtro y el borde de la hoja del juego (en cuanto se conoce, al dibujarse).</summary>
         public bool Matched;
@@ -368,6 +376,8 @@ internal sealed class Skins {
     }
 
     public Skins() {
+        // La lista de skins se lee ya en otro hilo, para que el botón del menú la tenga sin esperar
+        ScanListLater();
         _onInfo = OnInfo;
         _onRequest = OnRequest;
         _onLarge = OnLarge;
@@ -613,19 +623,57 @@ internal sealed class Skins {
     public static string SkinsFolder =>
         Path.Combine(Path.GetDirectoryName(typeof(Skins).Assembly.Location) ?? ".", "Skins");
 
-    /// <summary>Nombres de las skins instaladas (se relee la carpeta como mucho cada pocos segundos).</summary>
+    /// <summary>Lectura de las carpetas de skins en otro hilo (leerlas en el del juego costaba hasta 14 ms).</summary>
+    private static Task<Dictionary<string, (string Folder, bool Patchwork)>> _listScan;
+
+    /// <summary>
+    /// Nombres de las skins instaladas. Las carpetas se releen en otro hilo como mucho cada pocos segundos; mientras tanto
+    /// vale la lista anterior.
+    /// </summary>
     public static IReadOnlyList<string> Available {
         get {
-            if (Time.unscaledTime - _listReadAt >= ListRefreshSeconds) {
+            if (_listScan != null && _listScan.IsCompleted) {
+                if (!_listScan.IsFaulted) {
+                    SetList(_listScan.Result);
+                }
+
+                _listScan = null;
+            }
+
+            if (_listReadAt < 0f && _listScan == null) {
+                // Nunca se leyó (no debería pasar: se empieza al cargar el mod)
                 RefreshList();
+            } else if (_listScan == null && Time.unscaledTime - _listReadAt >= ListRefreshSeconds) {
+                ScanListLater();
             }
 
             return _available;
         }
     }
 
+    /// <summary>Empieza a releer las carpetas de skins en otro hilo; <see cref="Available"/> recoge el resultado.</summary>
+    public static void ScanListLater() {
+        if (_listScan != null) {
+            return;
+        }
+
+        _listReadAt = Time.unscaledTime;
+        _listScan = Task.Run(ScanFolders);
+    }
+
+    /// <summary>Relee las carpetas ya (en el hilo que llama; para el diagnóstico).</summary>
     public static void RefreshList() {
         _listReadAt = Time.unscaledTime;
+        SetList(ScanFolders());
+    }
+
+    private static void SetList(Dictionary<string, (string Folder, bool Patchwork)> folders) {
+        _folders = folders;
+        _available = folders.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Las skins instaladas y su carpeta. Sin nada de Unity: se puede llamar desde otro hilo.</summary>
+    private static Dictionary<string, (string Folder, bool Patchwork)> ScanFolders() {
         var folders = new Dictionary<string, (string Folder, bool Patchwork)>(StringComparer.OrdinalIgnoreCase);
         try {
             // La carpeta del mod primero: si un nombre se repite gana ella
@@ -640,8 +688,7 @@ internal sealed class Skins {
             // Carpeta sin permisos o que desapareció: se ignora
         }
 
-        _folders = folders;
-        _available = folders.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        return folders;
     }
 
     private static void AddSkinsIn(Dictionary<string, (string Folder, bool Patchwork)> folders, string root) {
@@ -763,16 +810,15 @@ internal sealed class Skins {
             return;
         }
 
-        RefreshList();
-        if (!_folders.TryGetValue(name, out var found)) {
-            Log.Warn($"La skin elegida ({name}) no está en las carpetas de skins: se usa la normal");
-            LoadFailed = true;
-            SetLocal(null);
-            return;
-        }
-
         _loadingFor = name;
-        _loading = Task.Run(() => ReadFolder(name, found.Folder, found.Patchwork));
+        _loading = Task.Run(() => {
+            // Las carpetas se buscan en este hilo, no en el del juego
+            if (!ScanFolders().TryGetValue(name, out var found)) {
+                throw new FileNotFoundException("no está en las carpetas de skins; se usa la normal");
+            }
+
+            return ReadFolder(name, found.Folder, found.Patchwork);
+        });
     }
 
     private void SetLocal(Skin skin) {
@@ -1361,7 +1407,19 @@ internal sealed class Skins {
     // =====================================================================================================
 
     /// <summary>Cada frame: la skin propia, su anuncio, las transferencias, las texturas y el registro de sprites.</summary>
+    /// <summary>Lo que lleva <see cref="Update"/> en este fotograma (para repartir el trabajo que puede esperar).</summary>
+    private readonly System.Diagnostics.Stopwatch _frameWatch = new();
+
+    /// <summary>
+    /// Pasado esto en un fotograma, lo que puede esperar (texturas, registro de sprites, reponer hojas, HUD) va al siguiente:
+    /// al entrar coincidían varias cosas y el fotograma llegaba a 6-7 ms.
+    /// </summary>
+    private const double FrameBudgetMs = 2.5;
+
+    private bool OverFrameBudget => _frameWatch.Elapsed.TotalMilliseconds > FrameBudgetMs;
+
     public void Update() {
+        _frameWatch.Restart();
         UpdateLocal();
         FinishLoads();
         DrainSaved();
@@ -2591,21 +2649,23 @@ internal sealed class Skins {
             return;
         }
 
-        if (_pending.Count > 0) {
+        if (_pending.Count > 0 && !OverFrameBudget) {
             CreatePending();
         }
 
         var now = Time.unscaledTime;
-        if (now >= _nextRegistry) {
+        if (now >= _nextRegistry && !OverFrameBudget) {
             _nextRegistry = now + RegistrySeconds;
             RefreshRegistry();
         }
 
-        if (_reapply) {
+        if (_reapply && !OverFrameBudget) {
             Reapply();
         }
 
-        UpdateHud();
+        if (!OverFrameBudget) {
+            UpdateHud();
+        }
     }
 
     /// <summary>
@@ -2794,13 +2854,26 @@ internal sealed class Skins {
             }
 
             if (sheet.Prep == PrepRaw && sheet.Raw != null && sheet.Staged == null) {
-                // Este fotograma solo la crea; el siguiente la llena
+                // Este fotograma solo la crea; los siguientes la llenan
                 try {
-                    sheet.Staged = new Texture2D(sheet.RawWidth, sheet.RawHeight, sheet.RawFormat, false);
+                    // Sin ponerla a cero: se llena entera justo después (ponerla a cero eran 3-6 ms al pedir su memoria)
+                    sheet.Staged = new Texture2D(sheet.RawWidth, sheet.RawHeight, sheet.RawFormat, 1, false, true);
+                    sheet.Filled = 0;
                     break;
                 } catch (Exception e) {
                     Log.Warn($"Fallo al crear la textura de {sheet.Collection}/atlas{sheet.Atlas}.png de la skin {skin.Name}: " +
                              $"{e.GetType().Name}: {e.Message}");
+                }
+            }
+
+            if (sheet.Prep == PrepRaw && sheet.Raw != null && sheet.Staged != null && sheet.Filled < sheet.RawLength) {
+                // Un trozo por fotograma, directo a la memoria de la textura (copiar los 16 MB de golpe eran 3-7 ms)
+                var target = sheet.Staged.GetRawTextureData<byte>();
+                if (target.Length == sheet.RawLength) {
+                    var count = Math.Min(FillChunkBytes, sheet.RawLength - sheet.Filled);
+                    Unity.Collections.NativeArray<byte>.Copy(sheet.Raw, sheet.Filled, target, sheet.Filled, count);
+                    sheet.Filled += count;
+                    break;
                 }
             }
 
@@ -2815,14 +2888,18 @@ internal sealed class Skins {
             var loaded = false;
             try {
                 if (sheet.Prep == PrepRaw && sheet.Raw != null) {
+                    var filled = sheet.Staged != null && sheet.Filled >= sheet.RawLength;
                     texture = sheet.Staged ?? new Texture2D(sheet.RawWidth, sheet.RawHeight, sheet.RawFormat, false);
                     sheet.Staged = null;
-                    // Desde el array reutilizado, que es más largo que la hoja: solo sus RawLength primeros bytes
-                    var pin = System.Runtime.InteropServices.GCHandle.Alloc(sheet.Raw, System.Runtime.InteropServices.GCHandleType.Pinned);
-                    try {
-                        texture.LoadRawTextureData(pin.AddrOfPinnedObject(), sheet.RawLength);
-                    } finally {
-                        pin.Free();
+                    if (!filled) {
+                        // De golpe (no se pudo por trozos): desde el array reutilizado, que es más largo que la hoja, solo sus
+                        // RawLength primeros bytes
+                        var pin = System.Runtime.InteropServices.GCHandle.Alloc(sheet.Raw, System.Runtime.InteropServices.GCHandleType.Pinned);
+                        try {
+                            texture.LoadRawTextureData(pin.AddrOfPinnedObject(), sheet.RawLength);
+                        } finally {
+                            pin.Free();
+                        }
                     }
 
                     // Sin copia legible: libera la RAM
@@ -2942,11 +3019,19 @@ internal sealed class Skins {
         }
 
         QueueVisibleSkins();
+        var forced = 0;
         foreach (var pair in Registry) {
             var sprite = pair.Key;
             var entry = pair.Value;
             // Un sprite apagado aún no pasó por su Awake (sin sus listas de palabras clave y valores): se fuerza al encenderse
             if (!entry.Forced && sprite.gameObject.activeInHierarchy && HasSkin(entry.Owner)) {
+                if (forced >= MaxForcedPerPass) {
+                    // El resto en el siguiente fotograma (forzar cuesta unos 0,02 ms por sprite y Hornet tiene unos 160)
+                    _nextRegistry = 0f;
+                    break;
+                }
+
+                forced++;
                 entry.Forced = true;
                 try {
                     sprite.SetFloat(ForceCopyId, 1f);
@@ -3079,6 +3164,22 @@ internal sealed class Skins {
         }
     }
 
+    private readonly List<tk2dBaseSprite> _hudSprites = new();
+
+    /// <summary>
+    /// Los sprites del HUD del juego, encendidos o no: cuelgan de su cámara. Antes se buscaban entre todos los sprites de la
+    /// escena (8-10 ms cada vez).
+    /// </summary>
+    private List<tk2dBaseSprite> HudSprites() {
+        _hudSprites.Clear();
+        var cameras = GameCameras.instance;
+        if (cameras != null && cameras.hudCamera != null) {
+            cameras.hudCamera.GetComponentsInChildren(true, _hudSprites);
+        }
+
+        return _hudSprites;
+    }
+
     /// <summary>Si las colecciones del HUD ya encontradas siguen existiendo.</summary>
     private bool HudCollectionsAlive() {
         if (_hudCollections.Count == 0) {
@@ -3100,9 +3201,11 @@ internal sealed class Skins {
     /// </summary>
     private void FindHudCollections() {
         _hudCollections.Clear();
-        foreach (var collection in Resources.FindObjectsOfTypeAll<tk2dSpriteCollectionData>()) {
-            if (collection != null && collection.materialInsts != null && collection.materialInsts.Length > 0 &&
-                IsHudCollection(NameOf(collection))) {
+        // De los sprites del HUD, no de todos los objetos cargados (buscar en todos costaba unos 9 ms)
+        foreach (var sprite in HudSprites()) {
+            var collection = sprite != null ? sprite.Collection : null;
+            if (collection != null && !_hudCollections.Contains(collection) && collection.materialInsts != null &&
+                collection.materialInsts.Length > 0 && IsHudCollection(NameOf(collection))) {
                 _hudCollections.Add(collection);
             }
         }
@@ -3140,8 +3243,7 @@ internal sealed class Skins {
             return;
         }
 
-        foreach (var sprite in UnityEngine.Object.FindObjectsByType<tk2dBaseSprite>(FindObjectsInactive.Include,
-                     FindObjectsSortMode.None)) {
+        foreach (var sprite in HudSprites()) {
             var collection = sprite != null ? sprite.Collection : null;
             if (collection == null || !_hudCollections.Contains(collection)) {
                 continue;

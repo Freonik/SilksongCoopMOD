@@ -15,7 +15,10 @@
   memoria.
 - **Sin saltito por cada imagen.** Cada imagen nueva de la skin costaba un fotograma de 15-30 ms: casi todo era buscar la
   hoja del juego entre todas las colecciones de sprites cargadas. Ahora se toma al dibujarse el sprite, y cada imagen se
-  crea en un fotograma y se llena en el siguiente: 6 ms como mucho.
+  crea en un fotograma y se llena por trozos en los siguientes, sin ponerla antes a cero: 3 ms como mucho.
+- **Sin tirón al ponerte tu skin.** Leer la carpeta de skins, buscar el HUD y preparar los sprites costaban fotogramas de
+  10-14 ms cada uno; ahora la carpeta se lee en otro hilo, el HUD se busca solo bajo su cámara y lo demás se reparte en
+  varios fotogramas (menos de 5 ms cada uno).
 - Protocolo de red 35: todos necesitan la 0.64.0.
 
 ## 0.63.0 (sin publicar todavía)
