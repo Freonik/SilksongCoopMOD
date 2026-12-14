@@ -18,6 +18,9 @@
 - **Santuarios de habilidad:** al entrar un compañero en la sala ya no aparece alrededor del santuario la nube de seda
   que parece el grito de un jefe (en el de la lanza de seda tapaba media pantalla). Las partículas de la sala solo se
   reinician si ya estaban en marcha.
+- **Peleas de jefe que no empezaban:** dentro de la arena (entre sus rejas) cuentas como presente aunque no estés en el
+  centro. Antes, si uno cruzaba hasta el fondo de la arena de la Bestia Campana y el otro entraba después, cada uno
+  esperaba al otro y la pelea no empezaba nunca.
 - **Abrir un mundo con el PC atascado:** un tirón largo del PC al cargar ya no hace que el mundo «no llegue a cargarse» y
   te devuelva al título.
 - **Revivir gratis:** «Seda para revivir» tiene una opción más, «Gratis».

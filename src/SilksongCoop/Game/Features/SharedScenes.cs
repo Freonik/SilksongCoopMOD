@@ -266,6 +266,12 @@ internal sealed class SharedScenes {
         /// <summary>La zona llega sin límite hacia arriba (<see cref="KnownStart.ZoneUpward"/>).</summary>
         public bool ReachAbove;
 
+        /// <summary>
+        /// Las rejas que cierra el arranque del jefe. Entre ellas está la arena: quien está ahí cuenta como dentro aunque no
+        /// pise el disparador, que suele ser más estrecho (el de la Bestia Campana, en Bone_05, cubre solo el centro).
+        /// </summary>
+        public Transform[] Gates;
+
         /// <summary>De <see cref="KnownStarts"/>: en los demás PC se sigue desde cualquier estado anterior.</summary>
         public KnownStart Known;
 
@@ -608,7 +614,8 @@ internal sealed class SharedScenes {
                     Label = (boss ? "jefe " : "") +
                             $"{fsm.gameObject.name}/{fsm.FsmName} {state.Name} -{transition.EventName}-> {transition.ToState}",
                     Zones = zones ?? ZonesOf(fsm, zoneAction), IsBossStart = boss, ToState = transition.ToState,
-                    ReachBelow = zones != null ? TriggerReachBelow : 0f
+                    ReachBelow = zones != null ? TriggerReachBelow : 0f,
+                    Gates = boss ? GatesOf(fsm.Fsm, transition.ToState) : null
                 };
                 if (_byId.ContainsKey(start.Id)) {
                     continue;
@@ -620,6 +627,10 @@ internal sealed class SharedScenes {
                 }
 
                 list.Add(start);
+                if (start.Gates != null) {
+                    Log.Info($"Escenas juntos: {start.Label}: la arena va entre {start.Gates.Length} rejas " +
+                             $"(x {start.Gates.Min(g => g.position.x):0.0} a {start.Gates.Max(g => g.position.x):0.0})");
+                }
             }
         }
     }
@@ -827,6 +838,99 @@ internal sealed class SharedScenes {
 
     /// <summary>Cuántos pasos de charla (fin de línea o de charla) se siguen buscando el arranque de un jefe.</summary>
     private const int MaxTalkSteps = 4;
+
+    /// <summary>Lo que manda el arranque de un jefe a sus rejas para cerrarlas.</summary>
+    private static readonly HashSet<string> GateCloseSignals = new(StringComparer.OrdinalIgnoreCase) {
+        "BG CLOSE", "BOSS GATES CLOSE"
+    };
+
+    /// <summary>
+    /// Las rejas a las que el arranque de un jefe (su estado y los que le siguen solos) manda cerrarse. Solo si son dos o
+    /// más: con una sola no hay un «entre» que sea la arena.
+    /// </summary>
+    private static Transform[] GatesOf(Fsm fsm, string toState) {
+        var gates = new List<Transform>();
+        var state = fsm.GetState(toState);
+        for (var depth = 0; state != null && depth < 3; depth++) {
+            foreach (var action in state.Actions ?? Array.Empty<FsmStateAction>()) {
+                if (action == null || !SendsSignal(action, GateCloseSignals)) {
+                    continue;
+                }
+
+                foreach (var field in action.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance)) {
+                    if (field.FieldType != typeof(FsmEventTarget)) {
+                        continue;
+                    }
+
+                    try {
+                        if (field.GetValue(action) is FsmEventTarget { target: FsmEventTarget.EventTarget.GameObject } target &&
+                            fsm.GetOwnerDefaultTarget(target.gameObject) is { } gate && !gates.Contains(gate.transform)) {
+                            gates.Add(gate.transform);
+                        }
+                    } catch {
+                        // Un destino que no se puede leer no es una reja
+                    }
+                }
+            }
+
+            var next = state.Transitions?.FirstOrDefault(t => t?.EventName == "FINISHED");
+            state = next != null ? fsm.GetState(next.ToState) : null;
+        }
+
+        return gates.Count >= 2 ? gates.ToArray() : null;
+    }
+
+    /// <summary>Lo que se mira por debajo y por encima de las rejas para contar a alguien dentro de la arena.</summary>
+    private const float ArenaBelow = 4f;
+
+    private const float ArenaAbove = 10f;
+
+    /// <summary>
+    /// Lo que se deja sin contar junto a cada reja, hacia dentro: quien está debajo de una reja al cerrarse puede quedar a
+    /// cualquier lado. Pasada la reja ya es fuera: tras la de la derecha de la Bestia Campana (x 103,0) sigue un pasillo y
+    /// quien se para en 103,5 se queda fuera de la pelea.
+    /// </summary>
+    private const float ArenaSide = 1f;
+
+    /// <summary>
+    /// Si un punto está en la arena de un jefe: entre sus rejas a lo ancho y, a lo alto, entre lo que cubren las rejas y el
+    /// disparador, con algo de margen para quien salta. Las rejas cierran justo eso: quien está ahí queda dentro.
+    /// </summary>
+    private static bool InArena(Start start, Vector2 position) {
+        if (start.Gates == null) {
+            return false;
+        }
+
+        float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+        foreach (var gate in start.Gates) {
+            if (gate == null) {
+                return false;
+            }
+
+            var at = gate.position;
+            minX = Mathf.Min(minX, at.x);
+            maxX = Mathf.Max(maxX, at.x);
+            minY = Mathf.Min(minY, at.y);
+            maxY = Mathf.Max(maxY, at.y);
+        }
+
+        foreach (var zone in start.Zones ?? Array.Empty<Collider2D>()) {
+            // Un collider apagado no tiene medidas (sus límites quedan en el origen)
+            if (zone != null && zone.enabled && zone.gameObject.activeInHierarchy) {
+                // Unas rejas que no rodean el disparador no son su arena: entonces solo cuenta el disparador
+                var centre = zone.bounds.center.x;
+                if (centre < minX || centre > maxX) {
+                    return false;
+                }
+
+                minY = Mathf.Min(minY, zone.bounds.min.y);
+                maxY = Mathf.Max(maxY, zone.bounds.max.y);
+            }
+        }
+
+        return position.x >= minX + ArenaSide && position.x <= maxX - ArenaSide &&
+               position.y >= minY - ArenaBelow && position.y <= maxY + ArenaAbove;
+    }
 
     /// <summary>
     /// Si el enemigo que lleva esa FSM tiene en su propio objeto una de jefe. La NPC de intro del capitán pirata va dentro de
@@ -1267,6 +1371,12 @@ internal sealed class SharedScenes {
     /// apagan al dispararse) no tiene medidas: entonces cuenta la distancia al punto donde se disparó.
     /// </summary>
     private static bool InZone(Start start, Vector2 origin, Vector2 position, float margin) {
+        // Entre las rejas del jefe ya se está dentro: si no, quien entraba por el disparador y seguía hasta el fondo de la
+        // arena dejaba de esperar, el disparador no volvía a saltar y el compañero se quedaba esperándolo (Bestia Campana)
+        if (start.IsBossStart && InArena(start, position)) {
+            return true;
+        }
+
         var zones = start.Zones?.Where(z => z != null && z.enabled && z.gameObject.activeInHierarchy).ToArray();
         if (zones == null || zones.Length == 0) {
             return Vector2.Distance(position, origin) <= (start.IsBattle ? 10f : 6f) + margin;

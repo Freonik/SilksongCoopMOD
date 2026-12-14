@@ -18,6 +18,9 @@
 - **Ability shrines:** when a partner enters the room, the silk cloud that looks like a boss scream no longer appears
   around the shrine (at the silk spear one it covered half the screen). The room's particles are only restarted if they
   were already running.
+- **Boss fights that never started:** inside the arena (between its gates) you count as present even if you're not in
+  the middle. Before, if one player walked to the far end of the Bell Beast arena and the other came in later, each one
+  waited for the other and the fight never started.
 - **Opening a world while the PC stalls:** a long PC freeze while loading no longer makes the world "fail to load" and
   send you back to the title screen.
 - **Free revive:** "Silk to revive" has a new choice, "Free".
