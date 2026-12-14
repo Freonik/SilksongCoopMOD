@@ -460,10 +460,28 @@ public static partial class Program {
         Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.Removed &&
                read.FsmId == 0x67 && read.FromState == "1" && read.Event == "1", "el aviso de borrado no llegó igual");
 
+        // Suelta una pieza: enemigo, ruta de la pieza y «x;y;encendida»
+        sent = new EnemyFrame.RoomEvent {
+            SceneHash = 77, Kind = EnemyFrame.RoomEventKind.Released, FsmId = 0x68, FromState = "Mossberry Pickup",
+            Event = EnemyFrame.FormatRelease(58.2f, -15.25f, true)
+        };
+        writer = NewReviveWriter(buffer);
+        sent.Write(writer);
+        Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.Released &&
+               read.FsmId == 0x68 && read.FromState == "Mossberry Pickup" &&
+               EnemyFrame.TryParseRelease(read.Event, out var releaseX, out var releaseY, out var releaseActive) &&
+               Math.Abs(releaseX - 58.2f) < 0.01f && Math.Abs(releaseY + 15.25f) < 0.01f && releaseActive,
+            "el aviso de pieza soltada no llegó igual");
+
         // Sin evento, tipo desconocido, registro con FSM, FSM sin huella, acción sin estado o fuera de rango
         foreach (var bad in new[] {
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Fsm, FsmId = 1 },
-                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Removed + 1, FromState = "S", FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Released + 1, FromState = "S", FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Released, FromState = "", FsmId = 1, Event = "1;2;1" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Released, FromState = "P", FsmId = 1, Event = "1;2;3" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Released, FromState = "P", FsmId = 1, Event = "NaN;2;1" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Released, FromState = "P", FsmId = 1, Event = "1;2" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Released, FromState = "P", FsmId = 0, Event = "1;2;1" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Removed, FromState = "1", FsmId = 1, Event = "X" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Removed, FromState = "S", FsmId = 1, Event = "1" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Removed, FromState = "1", FsmId = 0, Event = "1" },

@@ -10,6 +10,9 @@
 - **Enemies nobody could kill:** if you left a room while your partner was down in it and came back, each PC thought the
   other one moved the enemies: they stood still and didn't die. Now whoever stays in the room takes them even while down,
   and hands them back when you return.
+- **Mossberries for both:** the one dropped by the flying bug that carries it (when it dies or hears the needle) and the
+  one that falls from a vine when you hit it also show up on your partner's screen, even when the other player does it.
+  Each player picks up their own.
 - **Free revive:** "Silk to revive" has a new choice, "Free".
 - Fixed an error with the broken lamps in the ant colony when a partner hit them.
 

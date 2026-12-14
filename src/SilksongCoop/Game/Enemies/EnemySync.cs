@@ -523,6 +523,7 @@ internal sealed partial class EnemySync {
 
     private void Clear() {
         _alreadyDeadResends.Clear();
+        ClearReleasedPieces();
         _waitingSounds.Clear();
         _joinCatchUpAt = -1f;
         _layoutResends.Clear();
@@ -642,6 +643,8 @@ internal sealed partial class EnemySync {
         step = FrameCost.Step("Enemies.RefreshAlerts", step);
         ResendAlreadyDead();
         step = FrameCost.Step("Enemies.ResendAlreadyDead", step);
+        SendPendingReleases();
+        step = FrameCost.Step("Enemies.SendPendingReleases", step);
         ResendLocalLayouts(now);
         step = FrameCost.Step("Enemies.ResendLocalLayouts", step);
         UpdatePuppets();
@@ -2502,6 +2505,7 @@ internal sealed partial class EnemySync {
         }
 
         WakeRigForDeath(enemy);
+        KeepReleasablePieces(enemy);
         _allowDie = true;
         try {
             // Con la muerte especial de un jefe, el dueño ya pasó su secuencia: aquí es la muerte de verdad

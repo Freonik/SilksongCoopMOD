@@ -10,6 +10,9 @@
 - **Enemigos que nadie podía matar:** si salías de una sala con el compañero caído dentro y volvías, cada PC creía que los
   enemigos los movía el otro: se quedaban quietos y no morían. Ahora el que se queda en la sala los toma aunque esté caído,
   y al volver te los pasa.
+- **Bayas de musgo para los dos:** la que suelta el bicho volador que la lleva (al morir o al oír la aguja) y la que cae
+  de una enredadera al golpearla salen también en la pantalla del compañero, aunque lo haga el otro jugador. Cada uno coge
+  la suya.
 - **Revivir gratis:** «Seda para revivir» tiene una opción más, «Gratis».
 - Arreglado un error en las lámparas rotas de la colonia de hormigas al golpearlas un compañero.
 

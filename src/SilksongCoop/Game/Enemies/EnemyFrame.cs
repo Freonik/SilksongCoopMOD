@@ -953,7 +953,39 @@ internal static class EnemyFrame {
         /// <see cref="RoomEvent.FsmId"/> es el enemigo, <see cref="RoomEvent.FromState"/> el número de quien lo movía y
         /// <see cref="RoomEvent.Event"/>, «1».
         /// </summary>
-        Removed = 13
+        Removed = 13,
+
+        /// <summary>
+        /// La FSM del enemigo soltó una pieza suya con FSM propia en el PC que lo mueve (la baya del Aspid Collector al
+        /// morir): los demás sueltan su copia (EnemySync.Released). <see cref="RoomEvent.FsmId"/> es el enemigo,
+        /// <see cref="RoomEvent.FromState"/> la ruta de la pieza dentro de él y <see cref="RoomEvent.Event"/>, dónde quedó
+        /// y si quedó encendida (<see cref="FormatRelease"/>).
+        /// </summary>
+        Released = 14
+    }
+
+    /// <summary>Posición y si quedó encendida, para <see cref="RoomEventKind.Released"/>: «x;y;1».</summary>
+    public static string FormatRelease(float x, float y, bool active) =>
+        string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:F2};{1:F2};{2}", x, y, active ? 1 : 0);
+
+    /// <summary>Lee lo que escribe <see cref="FormatRelease"/>; false si viene mal formado.</summary>
+    public static bool TryParseRelease(string text, out float x, out float y, out bool active) {
+        x = y = 0f;
+        active = false;
+        var parts = text?.Split(';');
+        if (parts == null || parts.Length != 3 || parts[2] is not ("0" or "1")) {
+            return false;
+        }
+
+        const System.Globalization.NumberStyles style = System.Globalization.NumberStyles.Float;
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        if (!float.TryParse(parts[0], style, culture, out x) || !float.TryParse(parts[1], style, culture, out y) ||
+            float.IsNaN(x) || float.IsInfinity(x) || float.IsNaN(y) || float.IsInfinity(y)) {
+            return false;
+        }
+
+        active = parts[2] == "1";
+        return true;
     }
 
     /// <summary>Un número de jugador escrito con cifras (de 1 a 5 cifras).</summary>
@@ -1027,7 +1059,7 @@ internal static class EnemyFrame {
             FsmId = reader.ReadUInt();
             FromState = reader.ReadName(MaxNameBytes);
             Event = reader.ReadName(MaxNameBytes);
-            if (kind > (byte) RoomEventKind.Removed || Event.Length == 0) {
+            if (kind > (byte) RoomEventKind.Released || Event.Length == 0) {
                 return false;
             }
 
@@ -1053,6 +1085,11 @@ internal static class EnemyFrame {
 
             // El aviso de que el dueño no lo tiene: «1» y el número del dueño
             if (Kind is RoomEventKind.Absent or RoomEventKind.Removed && (Event != "1" || !IsPlayerNumber(FromState))) {
+                return false;
+            }
+
+            // La pieza soltada: su ruta y dónde quedó
+            if (Kind == RoomEventKind.Released && (FromState.Length == 0 || !TryParseRelease(Event, out _, out _, out _))) {
                 return false;
             }
 

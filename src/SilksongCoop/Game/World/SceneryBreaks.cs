@@ -1180,6 +1180,34 @@ internal sealed class SceneryBreaks {
             }
         });
 
+        // Bayas de musgo colgadas de una enredadera («moss_berry_fruit», FSM «Control»): un golpe de aguja («DAMAGED» en
+        // «Idle») la suelta («Break») y sale volando al lado contrario de quien golpeó. En el otro PC no se veía caer y el
+        // compañero no podía cogerla (reporte del 14/12): allí se entra en «Break» con el objeto auxiliar en el sitio de quien
+        // golpeó («Damager»), y la baya sale igual. Cada jugador coge la suya.
+        AddFsm(new FsmKind {
+            Fsm = "Control", Short = "baya de una enredadera",
+            Matches = fsm => HasStates(fsm, "Idle", "Break", "Activated") && fsm.Variables.FindFsmGameObject("Fruit") != null &&
+                             fsm.Variables.FindFsmGameObject("Damager") != null,
+            Watch = (_, state) => state.Name == "Break",
+            Target = (_, _) => 1,
+            Source = fsm => fsm.Variables.FindFsmGameObject("Damager")?.Value,
+            Reached = (fsm, _) => ActiveName(fsm) != "Idle",
+            Apply = (fsm, _) => {
+                if (ActiveName(fsm) != "Idle") {
+                    return true;
+                }
+
+                var damager = fsm.Variables.FindFsmGameObject("Damager");
+                if (damager != null && _probe != null) {
+                    damager.Value = _probe;
+                }
+
+                Expect(fsm);
+                fsm.SetState("Break");
+                return true;
+            }
+        });
+
         // Enredaderas que sostienen una plataforma: su «Hit» corta y le manda CUT al padre (la plataforma cae). El golpe real
         // mira la altura de Hornet local y el ataque: se va directo al corte.
         AddFsm(new FsmKind {
