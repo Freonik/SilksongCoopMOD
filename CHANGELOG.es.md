@@ -15,6 +15,9 @@
   la suya.
 - **Estaciones de la Bestia Campana:** si la abre (paga) un compañero, en tu pantalla ya no queda «Inspeccionar» encima
   del poste: sale «Viajar» y la bestia llega como en la suya.
+- **Santuarios de habilidad:** al entrar un compañero en la sala ya no aparece alrededor del santuario la nube de seda
+  que parece el grito de un jefe (en el de la lanza de seda tapaba media pantalla). Las partículas de la sala solo se
+  reinician si ya estaban en marcha.
 - **Abrir un mundo con el PC atascado:** un tirón largo del PC al cargar ya no hace que el mundo «no llegue a cargarse» y
   te devuelva al título.
 - **Revivir gratis:** «Seda para revivir» tiene una opción más, «Gratis».

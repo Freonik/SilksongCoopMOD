@@ -96,6 +96,11 @@ internal sealed class AmbientParticlesSync {
     private ParticleSystem _current;
 
     private bool _hasCurrent;
+
+    /// <summary>Hijos del que se está llenando que estaban parados (búferes reutilizados).</summary>
+    private readonly List<ParticleSystem> _currentIdle = new();
+
+    private readonly List<ParticleSystem> _children = new();
     private int _stepsLeft;
     private int _restarted;
     private string _restartWhy;
@@ -305,7 +310,7 @@ internal sealed class AmbientParticlesSync {
 
         // Uno a medio llenar se suelta tal cual: si sigue en marcha, vuelve a empezar con los demás
         if (_hasCurrent && _current != null) {
-            _current.Play(true);
+            PlayAsBefore(_current);
         }
 
         _hasCurrent = false;
@@ -328,7 +333,9 @@ internal sealed class AmbientParticlesSync {
                 }
 
                 var system = _restartQueue[_restartIndex++];
-                if (system != null && system.gameObject.activeInHierarchy) {
+                // Solo los que están en marcha: uno parado lo paró el juego (la nube de seda de un santuario de tejedora
+                // sale solo al ganar la habilidad, con el grito) y encenderlo aquí lo dejaba puesto para siempre
+                if (system != null && system.gameObject.activeInHierarchy && system.isPlaying) {
                     BeginOne(system);
                 }
 
@@ -351,7 +358,7 @@ internal sealed class AmbientParticlesSync {
                 break;
             }
 
-            _current.Play(true);
+            PlayAsBefore(_current);
             _restarted++;
             _hasCurrent = false;
             _current = null;
@@ -370,6 +377,16 @@ internal sealed class AmbientParticlesSync {
 
     /// <summary>Vacía un sistema y lo siembra; sus pasos de simulación los da <see cref="ContinueRestart"/>.</summary>
     private void BeginOne(ParticleSystem system) {
+        // Los hijos parados siguen parados al terminar (la simulación de abajo también los llena)
+        _currentIdle.Clear();
+        system.GetComponentsInChildren(true, _children);
+        foreach (var child in _children) {
+            if (child != system && !child.isPlaying) {
+                _currentIdle.Add(child);
+            }
+        }
+
+        _children.Clear();
         system.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         Seed(system);
         _seeded.Add(system);
@@ -383,6 +400,18 @@ internal sealed class AmbientParticlesSync {
 
         _current = system;
         _hasCurrent = true;
+    }
+
+    /// <summary>Lo suelta en marcha como estaba: él y los hijos que iban; los que estaban parados, vacíos y parados.</summary>
+    private void PlayAsBefore(ParticleSystem system) {
+        system.Play(true);
+        foreach (var idle in _currentIdle) {
+            if (idle != null) {
+                idle.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+        }
+
+        _currentIdle.Clear();
     }
 
     private static float Lifetime(ParticleSystem system) {

@@ -15,6 +15,9 @@
   Each player picks up their own.
 - **Bell Beast stations:** if a partner opens (pays for) one, "Inspect" no longer stays over the pole on your screen: you
   get "Travel" and the beast arrives just like on theirs.
+- **Ability shrines:** when a partner enters the room, the silk cloud that looks like a boss scream no longer appears
+  around the shrine (at the silk spear one it covered half the screen). The room's particles are only restarted if they
+  were already running.
 - **Opening a world while the PC stalls:** a long PC freeze while loading no longer makes the world "fail to load" and
   send you back to the title screen.
 - **Free revive:** "Silk to revive" has a new choice, "Free".
