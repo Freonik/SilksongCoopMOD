@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## 0.68.0 (sin publicar todavía)
+
+- **Arreglado: llamar a la Bestia Campana.** Cuando alguien la llamaba en una estación, solo llegaba en su pantalla: el
+  compañero seguía viendo «Llamar» con la estación vacía. Ahora llega para todos los de la sala, y cualquiera puede
+  usarla para viajar.
+
 ## 0.67.0 (14/12/2026)
 
 - **Sin cortes por microcortes de hasta un minuto:** la conexión aguanta 60 s sin datos antes de cortarse (antes 30).

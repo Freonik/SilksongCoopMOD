@@ -66,6 +66,7 @@ internal sealed partial class EnemySync {
         InstallPart(InstallClaims, harmony, "reclamos de enemigos para escenas de un jugador");
         InstallPart(InstallJournal, harmony, "diario del cazador");
         InstallPart(InstallFlags, harmony, "marcas de alerta de los enemigos");
+        InstallPart(InstallBellBeast, harmony, "llamada a la Bestia Campana");
         InstallPart(InstallRemoved, harmony, "enemigos que se borran solos");
         InstallPart(InstallReleased, harmony, "piezas que suelta un enemigo");
         InstallPart(InstallPartEvents, harmony, "avisos a las piezas con FSM propia");

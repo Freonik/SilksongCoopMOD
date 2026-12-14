@@ -529,6 +529,7 @@ internal sealed partial class EnemySync {
         _roomFsmIds.Clear();
         _bossControls.Clear();
         _mirroredFsms.Clear();
+        _bellBeasts.Clear();
         _sceneItemFsms.Clear();
         LiveItemEvents.Clear();
         _ledScenes.Clear();
@@ -604,6 +605,7 @@ internal sealed partial class EnemySync {
 
         _roomFsms[id] = fsm;
         _roomFsmIds[fsm.Fsm] = id;
+        NoteBellBeast(fsm);
         if (bossControl) {
             _bossControls.Add(fsm.Fsm);
         }
@@ -1087,6 +1089,10 @@ internal sealed partial class EnemySync {
             }
 
             if (!_roomFsms.TryGetValue(_readRoomEvent.FsmId, out var fsm) || fsm == null || fsm.Fsm == null) {
+                return;
+            }
+
+            if (ApplyBellBeastCall(fsm, name, from.Id)) {
                 return;
             }
 

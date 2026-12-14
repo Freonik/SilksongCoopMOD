@@ -2,6 +2,12 @@
 
 [Español](CHANGELOG.es.md)
 
+## 0.68.0 (Unreleased: not published yet)
+
+- **Fixed: calling the Bell Beast.** When someone called it at a station, it only arrived on their screen: their
+  partner kept seeing "Call" with an empty station. Now it arrives for everyone in the room, and anyone can use it to
+  travel.
+
 ## 0.67.0 (2026-12-14)
 
 - **No more drops on network hiccups of up to a minute:** the connection waits 60 s without data before dropping (was 30).
