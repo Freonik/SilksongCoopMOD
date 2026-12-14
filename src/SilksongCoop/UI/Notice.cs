@@ -33,6 +33,11 @@ internal sealed class Notice : MonoBehaviour {
 
     private const float BaseY = 50f;
 
+    /// <summary>Dónde empieza el aviso por la izquierda (parte del ancho): jugando, y en el título o con un menú del mod.</summary>
+    private const float HudLeft = 0.45f;
+
+    private const float MenuLeft = 0.6f;
+
     /// <summary>Último aviso mostrado (para el registro de pruebas).</summary>
     public static string Last { get; private set; } = string.Empty;
 
@@ -157,7 +162,7 @@ internal sealed class Notice : MonoBehaviour {
         textObject.transform.SetParent(areaObject.transform, false);
         var rect = (RectTransform) textObject.transform;
         // Abajo a la derecha, donde el HUD del juego y el del compañero (arriba) no tienen nada
-        rect.anchorMin = new Vector2(0.45f, 0f);
+        rect.anchorMin = new Vector2(HudLeft, 0f);
         rect.anchorMax = new Vector2(1f, 0f);
         rect.pivot = new Vector2(1f, 0f);
         rect.anchoredPosition = new Vector2(-60f, BaseY + _lift);
@@ -187,8 +192,17 @@ internal sealed class Notice : MonoBehaviour {
     /// </summary>
     private void Layout() {
         CoopHudCanvas.FitToCamera(_scaler, _area, ref _viewport);
+        // En el título (sus menús llevan la columna de botones en el centro, con «Salir del juego» abajo) o con un menú del mod
+        // a la vista (botones y «Volver»), el aviso no entra en la columna central: en dos líneas llegaba a pisarlos
+        var gm = GameManager.UnsafeInstance;
+        var atTitle = gm != null && gm.GameState == GlobalEnums.GameState.MAIN_MENU;
+        var left = atTitle || GameStyledMenu.AnyOpen ? MenuLeft : HudLeft;
         var lift = Mathf.Max(_lift, ConversationSubtitle.TopY > 0f ? ConversationSubtitle.TopY + 10f - BaseY : 0f);
         var rect = (RectTransform) _text.transform;
+        if (!Mathf.Approximately(rect.anchorMin.x, left)) {
+            rect.anchorMin = new Vector2(left, 0f);
+        }
+
         var position = new Vector2(-60f, BaseY + lift);
         if (rect.anchoredPosition != position) {
             rect.anchoredPosition = position;

@@ -211,7 +211,8 @@ internal static class UpdateCheck {
         if (!_announcedUpdate) {
             _announcedUpdate = true;
             if (JustUpdated) {
-                UI.Notice.ShowLarge(UI.Lang.F("SilksongCoop se actualizó a la {0}.", "SilksongCoop was updated to {0}.", CoopPlugin.ModVersion), 8f);
+                _announcement = UI.Lang.F("SilksongCoop se actualizó a la {0}.", "SilksongCoop was updated to {0}.", CoopPlugin.ModVersion);
+                UI.Notice.ShowLarge(_announcement, 8f);
                 // El de la versión nueva, si lo hay, cuando acabe este
                 _atMenuSince = Time.unscaledTime + 8f;
                 return;
@@ -220,11 +221,24 @@ internal static class UpdateCheck {
 
         if (!_announcedNewer && NewerAvailable) {
             _announcedNewer = true;
-            UI.Notice.ShowLarge(Updater.Available
+            _announcement = Updater.Available
                 ? UI.Lang.F("Hay una versión nueva de SilksongCoop: la {0} (tienes la {1}). Actualízala desde Multijugador.",
                     "A new SilksongCoop version is out: {0} (you have {1}). Update it from Multiplayer.", Latest, CoopPlugin.ModVersion)
                 : UI.Lang.F("Hay una versión nueva de SilksongCoop: la {0} (tienes la {1}). Descárgala desde Multijugador.",
-                    "A new SilksongCoop version is out: {0} (you have {1}). Get it from Multiplayer.", Latest, CoopPlugin.ModVersion), 10f);
+                    "A new SilksongCoop version is out: {0} (you have {1}). Get it from Multiplayer.", Latest, CoopPlugin.ModVersion);
+            UI.Notice.ShowLarge(_announcement, 10f);
+        }
+    }
+
+    /// <summary>El último aviso del menú principal sobre versiones (para quitarlo al abrir Multijugador).</summary>
+    private static string _announcement;
+
+    /// <summary>
+    /// Quita el aviso de versión nueva o de actualización si aún se ve: al abrir Multijugador, que dice lo mismo con su botón.
+    /// </summary>
+    public static void HideAnnouncement() {
+        if (_announcement != null) {
+            UI.Notice.Hide(_announcement);
         }
     }
 

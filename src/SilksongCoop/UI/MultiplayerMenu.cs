@@ -563,6 +563,8 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
 
         // Quien abre el menú decide a dónde ir: se deja la reconexión automática
         Coop.CancelReconnect();
+        // El menú ya dice si hay versión nueva o si se acaba de actualizar (con su botón): el aviso de abajo sobra
+        UpdateCheck.HideAnnouncement();
 
         ShowPage(page, instant: true);
         UIManager.instance.StartCoroutine(OpenRoutine());

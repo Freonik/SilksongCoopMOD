@@ -13,6 +13,8 @@
 - **Fewer files in each release:** the **Update** button uses four files for the three systems instead of fifteen, and
   still downloads only what changed. It now also updates from the game on 1.1.33339 (before, it asked for the installer
   if your game wasn't the latest version). Coming from 0.61.0, install this one with the installer, once.
+- **The new-version notice no longer covers "Back":** on the title screen and in the mod's menus, the notices at the
+  bottom right move to the right of the buttons, and the new-version one goes away when you open **Multiplayer**.
 - Network protocol 36: everyone needs 0.66.0.
 
 ## 0.65.0 (not released yet)

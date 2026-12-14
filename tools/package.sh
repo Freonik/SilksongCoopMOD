@@ -146,4 +146,9 @@ fi
 python -I "$(cygpath -w "$ROOT/tools/make-update.py")" "$(cygpath -w "$UPDATE_DIR")" "$VERSION" "${UPDATE_SOURCES[@]}" ||
   fail "no se armaron los archivos de Actualizar"
 echo "out/package/$NAME.zip ($(( $(stat -c %s "$ZIP") / 1024 )) KB)"
+if [ -z "$BEPINEX_LINUX_ZIP" ]; then
+  # Una release necesita los tres sistemas: sin los zips de BepInEx de Linux y macOS, los jugadores de Mac y Linux se
+  # quedan sin paquete y sin el botón «Actualizar»
+  echo "AVISO: solo Windows. Para la release: bash tools/package.sh <Windows> <Linux> <macOS> (zips de tools/bepinex.json)" >&2
+fi
 echo "SHA-256: $(sha256sum "$ZIP" | cut -d' ' -f1)"

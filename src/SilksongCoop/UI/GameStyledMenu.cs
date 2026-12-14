@@ -17,6 +17,28 @@ namespace SilksongCoop.UI;
 /// </summary>
 internal abstract class GameStyledMenu : MonoBehaviour {
     protected MenuScreen Screen;
+
+    /// <summary>Los menús del mod creados (el de Multijugador del título y el de la pausa).</summary>
+    private static readonly List<GameStyledMenu> Menus = new();
+
+    /// <summary>
+    /// Si se ve un menú del mod: su columna de botones va en el centro y «Volver» abajo, donde los avisos largos de abajo a la
+    /// derecha llegaban al ocupar dos líneas (<see cref="Notice"/> les deja libre el centro).
+    /// </summary>
+    public static bool AnyOpen {
+        get {
+            for (var i = Menus.Count - 1; i >= 0; i--) {
+                var menu = Menus[i];
+                if (menu == null) {
+                    Menus.RemoveAt(i);
+                } else if (menu.Screen != null && menu.Screen.gameObject.activeInHierarchy) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
     protected Font TitleFont;
     protected Font BodyFont;
     private GameObject _buttonTemplate;
@@ -75,6 +97,7 @@ internal abstract class GameStyledMenu : MonoBehaviour {
 
         var menu = screenObject.AddComponent<T>();
         menu.Screen = screenObject.GetComponent<MenuScreen>();
+        Menus.Add(menu);
         menu.TitleFont = ui.mainMenuButtons.startButton.GetComponentInChildren<Text>(true).font;
         menu.BodyFont = Resources.FindObjectsOfTypeAll<Font>().FirstOrDefault(f => f.name.Contains("Perpetua")) ??
                         menu.TitleFont;

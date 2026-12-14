@@ -14,6 +14,8 @@
 - **Menos archivos en cada versión publicada:** el botón **Actualizar** usa cuatro archivos para los tres sistemas en vez de
   quince, y sigue bajando solo lo que cambió. Ahora también actualiza desde el juego con la 1.1.33339 (antes pedía el
   instalador si tu juego no era la última versión). Desde una 0.61.0 hay que instalar esta con el instalador, una vez.
+- **El aviso de versión nueva ya no tapa «Volver»:** en el título y en los menús del mod los avisos de abajo a la derecha
+  se corren a la derecha de los botones, y el de la versión nueva se quita al abrir **Multijugador**.
 - Protocolo de red 36: todos necesitan la 0.66.0.
 
 ## 0.65.0 (sin publicar todavía)
