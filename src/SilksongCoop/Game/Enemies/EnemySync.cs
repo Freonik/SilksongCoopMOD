@@ -795,7 +795,10 @@ internal sealed partial class EnemySync {
                     _roomFsmsBegun = false;
                     _roomMaxHp = 0;
                     foreach (var enemy in _enemies.Values) {
-                        _roomMaxHp = Math.Max(_roomMaxHp, enemy.InitialHp);
+                        // Lo que no se puede matar no cuenta: el jefe de verdad sería el de más vida sin eso
+                        if (enemy.InitialHp < UnkillableHp) {
+                            _roomMaxHp = Math.Max(_roomMaxHp, enemy.InitialHp);
+                        }
                     }
 
                     foreach (var enemy in _enemies.Values) {
@@ -1340,25 +1343,42 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            // Los nombres viajan cortados a 32 letras (EnemyFrame.Handover.ClipName): se comparan igual de cortados
+            // Los nombres viajan cortados a 32 letras (EnemyFrame.Handover.ClipName): se comparan igual de cortados. Un objeto
+            // puede tener dos FSM con el mismo nombre (el Bone Hunter Child de las oleadas de Ant_05b lleva una «Control» de
+            // dos estados y la de verdad): las dos van con la misma clave, y cada una toma el estado que tiene
             var key = EnemyFrame.Handover.ClipName(HandoverKey(fsm));
+            var current = EnemyFrame.Handover.ClipName(fsm.ActiveStateName);
+            string missing = null;
+            var done = false;
             foreach (var state in handover.States) {
-                if (state.Key == key && state.Value.Length > 0 && state.Value != EnemyFrame.Handover.ClipName(fsm.ActiveStateName)) {
-                    var target = FullStateName(fsm, state.Value);
-                    if (target == null) {
-                        Log.Warn($"Traspaso de {enemy.Path}: la FSM {fsm.FsmName} no tiene un estado «{state.Value}»");
-                        break;
-                    }
+                if (state.Key != key || state.Value.Length == 0) {
+                    continue;
+                }
 
-                    try {
-                        fsm.SetState(target);
-                        setStates++;
-                    } catch (Exception e) {
-                        Log.Warn($"Traspaso de {enemy.Path}: la FSM {fsm.FsmName} no pudo ir a {state.Value} ({e.Message})");
-                    }
-
+                if (state.Value == current) {
+                    done = true;
                     break;
                 }
+
+                var target = FullStateName(fsm, state.Value);
+                if (target == null) {
+                    missing ??= state.Value;
+                    continue;
+                }
+
+                try {
+                    fsm.SetState(target);
+                    setStates++;
+                } catch (Exception e) {
+                    Log.Warn($"Traspaso de {enemy.Path}: la FSM {fsm.FsmName} no pudo ir a {state.Value} ({e.Message})");
+                }
+
+                done = true;
+                break;
+            }
+
+            if (!done && missing != null) {
+                Log.Warn($"Traspaso de {enemy.Path}: la FSM {fsm.FsmName} no tiene un estado «{missing}»");
             }
         }
 
@@ -2599,10 +2619,11 @@ internal sealed partial class EnemySync {
             }
         }
 
-        if (_candidates.Count == 0) {
-            return;
-        }
-
+        // Nadie en pie en la sala (caídos o con la pausa): no se reparte, pero lo que movía alguien que ya no está en la sala
+        // lo toma el dueño de la sala. Antes no se hacía nada: un enemigo del que se fue seguía apuntado a él, y al volver
+        // ese PC lo creía del dueño de la sala; cada uno lo veía como marioneta del otro y nadie lo movía ni podía matarlo
+        // (arena de Ant_05b con el invitado caído y el anfitrión saliendo y entrando, reporte del 14/12)
+        var nobodyUp = _candidates.Count == 0;
         var resendAll = now >= _nextControlResend;
         if (resendAll) {
             _nextControlResend = now + ControlResendInterval;
@@ -2614,10 +2635,16 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            // Escondido aquí porque su dueño no lo tiene en su sala: también se reparte, para que lo mueva quien sí
-            var target = enemy.Alive && (enemy.Root.activeInHierarchy || AbsentFor(enemy, enemy.Controller, now))
-                ? Pick(enemy, now)
-                : enemy.Controller;
+            ushort target;
+            if (nobodyUp) {
+                target = InRoom(enemy.Controller) ? enemy.Controller : _session.LocalId;
+            } else {
+                // Escondido aquí porque su dueño no lo tiene en su sala: también se reparte, para que lo mueva quien sí
+                target = enemy.Alive && (enemy.Root.activeInHierarchy || AbsentFor(enemy, enemy.Controller, now))
+                    ? Pick(enemy, now)
+                    : enemy.Controller;
+            }
+
             enemy.Planned = target != 0 ? target : _session.LocalId;
         }
 
@@ -2636,8 +2663,11 @@ internal sealed partial class EnemySync {
                 // Cambio de controlador: estrena un número de asignación (sigue la cuenta del más alto que conoce)
                 _changes.Add((enemy.Id, target, enemy.Ownership.Advance()));
             } else if (resendAll && enemy.Ownership.Known) {
-                // Sin número no hay ningún cambio que repetir: nadie lo movió aparte de quien lo tiene desde el principio
                 _changes.Add((enemy.Id, enemy.Controller, enemy.Ownership.Current));
+            } else if (resendAll && enemy.Controller != _session.LocalId) {
+                // Sin número y movido por otro: quien entra en la sala lo cree del dueño de la sala (lo que supone al
+                // encontrarlo), así que se le da un número para repetirlo. Sin número y del dueño no hace falta
+                _changes.Add((enemy.Id, enemy.Controller, enemy.Ownership.Advance()));
             }
         }
 
@@ -2671,6 +2701,9 @@ internal sealed partial class EnemySync {
     private static bool Walks(Enemy enemy) =>
         enemy.Body != null && (enemy.BodyChanged ? enemy.BodyType : enemy.Body.bodyType) == RigidbodyType2D.Dynamic &&
         enemy.Body.gravityScale > 0.01f;
+
+    /// <summary>Si ese jugador está en esta sala.</summary>
+    private bool InRoom(ushort id) => id != 0 && _session.TryGetPlayer(id, out var player) && player.Scene == _scene;
 
     private bool Eligible(ushort id) {
         var vitals = _vitals?.Get(id);

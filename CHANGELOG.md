@@ -2,6 +2,17 @@
 
 [Español](CHANGELOG.es.md)
 
+## 0.67.0 (not released yet)
+
+- **No more drops on network hiccups of up to a minute:** the connection waits 60 s without data before dropping (was 30).
+- **Ant colony arena:** the enemy that leaves its camp when the fight starts no longer stays lying on the partner's
+  screen, and the arena ends the same for everyone.
+- **Enemies nobody could kill:** if you left a room while your partner was down in it and came back, each PC thought the
+  other one moved the enemies: they stood still and didn't die. Now whoever stays in the room takes them even while down,
+  and hands them back when you return.
+- **Free revive:** "Silk to revive" has a new choice, "Free".
+- Fixed an error with the broken lamps in the ant colony when a partner hit them.
+
 ## 0.66.0 (not released yet)
 
 - **Works with Silksong's December 14 patch (1.1.33404).** The mod still works with 1.1.33339 too; everyone in the game

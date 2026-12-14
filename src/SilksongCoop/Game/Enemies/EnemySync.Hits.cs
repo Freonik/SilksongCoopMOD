@@ -66,6 +66,7 @@ internal sealed partial class EnemySync {
         InstallPart(InstallClaims, harmony, "reclamos de enemigos para escenas de un jugador");
         InstallPart(InstallJournal, harmony, "diario del cazador");
         InstallPart(InstallFlags, harmony, "marcas de alerta de los enemigos");
+        InstallPart(InstallRemoved, harmony, "enemigos que se borran solos");
         InstallPart(InstallPartEvents, harmony, "avisos a las piezas con FSM propia");
         InstallPart(InstallPuppetNpcEvents, harmony, "charlas de las marionetas");
         if (silk == 0) {

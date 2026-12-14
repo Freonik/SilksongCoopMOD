@@ -945,7 +945,15 @@ internal static class EnemyFrame {
         /// <see cref="RoomEvent.FsmId"/> es el enemigo, <see cref="RoomEvent.FromState"/> el número del dueño y
         /// <see cref="RoomEvent.Event"/>, «1».
         /// </summary>
-        Absent = 12
+        Absent = 12,
+
+        /// <summary>
+        /// El enemigo se borró solo sin morir en el PC que lo mueve (la acción <c>DestroySelf</c> de su FSM: el Bone Hunter
+        /// Child que huye del campamento de Ant_05b): los demás borran su copia (EnemySync.Removed).
+        /// <see cref="RoomEvent.FsmId"/> es el enemigo, <see cref="RoomEvent.FromState"/> el número de quien lo movía y
+        /// <see cref="RoomEvent.Event"/>, «1».
+        /// </summary>
+        Removed = 13
     }
 
     /// <summary>Un número de jugador escrito con cifras (de 1 a 5 cifras).</summary>
@@ -1019,7 +1027,7 @@ internal static class EnemyFrame {
             FsmId = reader.ReadUInt();
             FromState = reader.ReadName(MaxNameBytes);
             Event = reader.ReadName(MaxNameBytes);
-            if (kind > (byte) RoomEventKind.Absent || Event.Length == 0) {
+            if (kind > (byte) RoomEventKind.Removed || Event.Length == 0) {
                 return false;
             }
 
@@ -1044,7 +1052,7 @@ internal static class EnemyFrame {
             }
 
             // El aviso de que el dueño no lo tiene: «1» y el número del dueño
-            if (Kind == RoomEventKind.Absent && (Event != "1" || !IsPlayerNumber(FromState))) {
+            if (Kind is RoomEventKind.Absent or RoomEventKind.Removed && (Event != "1" || !IsPlayerNumber(FromState))) {
                 return false;
             }
 

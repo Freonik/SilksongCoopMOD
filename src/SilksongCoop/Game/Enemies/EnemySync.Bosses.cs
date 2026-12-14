@@ -21,6 +21,13 @@ internal sealed partial class EnemySync {
     /// <summary>Vida a partir de la cual un enemigo con estados de calma cuenta como jefe aunque su sala no tenga título.</summary>
     private const int BossMinHp = 200;
 
+    /// <summary>
+    /// Vida que el juego pone para que algo no se pueda matar: no es un jefe. El Bone Hunter Child que huye del campamento al
+    /// empezar la arena de Ant_05b tiene 30 000 000 y su FSM se pone 9 999 999 en «Camp Leaver»; contado como jefe, al
+    /// quedárselo otro PC sin traspaso se le hacía seguir desde «Idle» y peleaba sin poder morir (reporte del 14/12).
+    /// </summary>
+    private const int UnkillableHp = 1_000_000;
+
     /// <summary>Lo que tiene que estar otro más cerca para quitarle un jefe al dueño (más que un enemigo normal).</summary>
     private const float BossSwitchSeconds = 8f;
 
@@ -41,7 +48,7 @@ internal sealed partial class EnemySync {
         enemy.MainFsm = null;
         enemy.CalmStates = null;
         var strongest = _bossRoom && enemy.InitialHp >= _roomMaxHp && enemy.InitialHp >= BossRoomMinHp;
-        if (enemy.InitialHp < BossMinHp && !strongest) {
+        if (enemy.InitialHp < BossMinHp && !strongest || enemy.InitialHp >= UnkillableHp) {
             return;
         }
 

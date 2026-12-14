@@ -2,6 +2,17 @@
 
 [English](CHANGELOG.md)
 
+## 0.67.0 (sin publicar todavía)
+
+- **Sin cortes por microcortes de hasta un minuto:** la conexión aguanta 60 s sin datos antes de cortarse (antes 30).
+- **Arena de la colonia de hormigas:** el enemigo que se va del campamento al empezar la pelea ya no se queda tirado en la
+  pantalla del compañero, y la arena termina igual para todos.
+- **Enemigos que nadie podía matar:** si salías de una sala con el compañero caído dentro y volvías, cada PC creía que los
+  enemigos los movía el otro: se quedaban quietos y no morían. Ahora el que se queda en la sala los toma aunque esté caído,
+  y al volver te los pasa.
+- **Revivir gratis:** «Seda para revivir» tiene una opción más, «Gratis».
+- Arreglado un error en las lámparas rotas de la colonia de hormigas al golpearlas un compañero.
+
 ## 0.66.0 (sin publicar todavía)
 
 - **Funciona con el parche de Silksong del 14 de diciembre (1.1.33404).** El mod sigue funcionando también con la

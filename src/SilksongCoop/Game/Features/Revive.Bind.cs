@@ -15,7 +15,7 @@ namespace SilksongCoop.Game.Features;
 /// <list type="bullet">
 /// <item>Al entrar en «Can Bind?» (cada pulsación) se mira si hay un caído al alcance. Si lo hay, la prueba del blasón
 /// Maldito (<c>PlayerDataVariableTest</c> de <c>IsAnyCursed</c>, en «Can Bind?» y «Do Bind») sale como «no maldito».</item>
-/// <item>Ese bind cuesta lo que diga «Seda para revivir» (3, 6 o 9) en vez de 9; con el Maldito la seda no pasa de 3 y cuesta
+/// <item>Ese bind cuesta lo que diga «Seda para revivir» (3, 6, 9 o nada) en vez de 9; con el Maldito la seda no pasa de 3 y cuesta
 /// como mucho lo que cabe en el carrete. El coste de la FSM se devuelve a lo de antes en el siguiente «Can Bind?» o al
 /// terminar.</item>
 /// <item>Con «Tiempo para revivir» fijo, al entrar en «Bind Start» (después de que «Set Normal», «Multi Bind» y «Quick Bind?»

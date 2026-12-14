@@ -281,6 +281,7 @@ internal sealed class SceneryBreaks {
         // Cosas que solo se mueven o responden al golpe (sin estado): se repite una vez
         var rigidType = AccessTools.TypeByName("HitRigidbody2D");
         var rigidForward = Field(rigidType, "passHitToBreakable");
+        var rigidEffects = Field(rigidType, "hitEffects");
         // Su «WasHit» no dura hasta el final del golpe: se manda cada golpe (el otro PC aplica los mismos filtros)
         Add(harmony, new Kind {
             Name = "HitRigidbody2D", Short = "objeto que se balancea", Entry = Entry.Hit,
@@ -288,6 +289,13 @@ internal sealed class SceneryBreaks {
             Fired = (_, after) => after == 1,
             Reached = (_, _) => false,
             Apply = (c, p) => {
+                // Sin sus efectos de golpe, su Awake no llegó a prepararlo (fuera del plano de Hornet o nunca encendido,
+                // como la parte rota de las lámparas de Ant_04_mid): en el juego ese objeto no recibe golpes, y repetirlo
+                // aquí lanzaba NullReferenceException dentro de Hit
+                if (rigidEffects != null && rigidEffects.GetValue(c) == null) {
+                    return true;
+                }
+
                 // El lado del empujón sale de hacia dónde mira Hornet local: mientras se repite, mira como el golpe
                 var state = HeroController.instance != null ? HeroController.instance.cState : null;
                 var facing = state != null && state.facingRight;

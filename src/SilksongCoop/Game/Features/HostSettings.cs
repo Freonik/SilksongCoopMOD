@@ -159,14 +159,16 @@ internal static class HostSettings {
     public static readonly HostOption DamageTakenOption = new("damageTaken", "Daño recibido", "Damage taken",
         new[] { "0,5×", "1×", "1,5×", "2×" }, new[] { "0.5×", "1×", "1.5×", "2×" }, 1);
 
-    private static readonly int[] ReviveSilkValues = { 3, 6, 9 };
+    private static readonly int[] ReviveSilkValues = { 3, 6, 9, 0 };
 
     /// <summary>
     /// Seda que cuesta el bind que levanta a un caído (el bind normal gasta 9). Con el blasón Maldito, como mucho lo que
     /// cabe en su carrete. Por defecto 6, menos que el bind (9), para que levantar a un compañero no deje sin seda.
+    /// «Gratis» (pedido de los jugadores) va al final: el mundo guarda la posición elegida, y así los ya guardados siguen
+    /// con lo mismo.
     /// </summary>
     public static readonly HostOption ReviveSilkOption = new("reviveSilk", "Seda para revivir", "Silk to revive",
-        new[] { "3", "6", "9" }, new[] { "3", "6", "9" }, 1);
+        new[] { "3", "6", "9", "Gratis" }, new[] { "3", "6", "9", "Free" }, 1);
 
     private static readonly float[] ReviveTimeValues = { 0f, 2f, 3f, 5f };
 

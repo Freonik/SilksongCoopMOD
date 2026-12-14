@@ -4,7 +4,7 @@
 
 **Mod cooperativo para Hollow Knight: Silksong: juega el mundo entero con tus amigos, en red local o por internet.**
 
-![Versión](https://img.shields.io/badge/versión-0.66.0-7fb2ff)
+![Versión](https://img.shields.io/badge/versión-0.67.0-7fb2ff)
 ![Estado](https://img.shields.io/badge/estado-beta-f0c86a)
 ![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.1.33404-e8ecf3)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%20%7C%20macOS%20%7C%20Linux-2f5fb3)
@@ -292,7 +292,7 @@ al momento sin poder cambiarlos.
 | Daño recibido | 0,5× · 1× · 1,5× · 2× | 1× |
 | Revivir a los caídos | Sí · No | Sí |
 | Tiempo para revivir | Como Enlazar · 2 s · 3 s · 5 s | Como Enlazar |
-| Seda para revivir | 3 · 6 · 9 | 6 |
+| Seda para revivir | 3 · 6 · 9 · Gratis | 6 |
 | Vida al levantarse | 1 · 2 · 3 · Todas | 1 |
 | Invulnerable al levantarse | 1 · 2 · 3 · 5 s | 2 s |
 | El banco levanta a los caídos | Sí · No | Sí |

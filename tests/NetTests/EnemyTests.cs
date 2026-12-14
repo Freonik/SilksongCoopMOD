@@ -453,10 +453,20 @@ public static partial class Program {
         Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.Absent &&
                read.FsmId == 0x66 && read.FromState == "2" && read.Event == "1", "el aviso de ausencia no llegó igual");
 
+        // Se borró solo en el PC que lo mueve: enemigo, número de quien lo movía y «1»
+        sent = new EnemyFrame.RoomEvent { SceneHash = 77, Kind = EnemyFrame.RoomEventKind.Removed, FsmId = 0x67, FromState = "1", Event = "1" };
+        writer = NewReviveWriter(buffer);
+        sent.Write(writer);
+        Assert(read.Read(NewReviveReader(buffer, writer.Length)) && read.Kind == EnemyFrame.RoomEventKind.Removed &&
+               read.FsmId == 0x67 && read.FromState == "1" && read.Event == "1", "el aviso de borrado no llegó igual");
+
         // Sin evento, tipo desconocido, registro con FSM, FSM sin huella, acción sin estado o fuera de rango
         foreach (var bad in new[] {
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Fsm, FsmId = 1 },
-                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Absent + 1, FromState = "S", FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Removed + 1, FromState = "S", FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Removed, FromState = "1", FsmId = 1, Event = "X" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Removed, FromState = "S", FsmId = 1, Event = "1" },
+                     new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Removed, FromState = "1", FsmId = 0, Event = "1" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Absent, FromState = "2", FsmId = 1, Event = "X" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.Absent, FromState = "S", FsmId = 1, Event = "1" },
                      new EnemyFrame.RoomEvent { Kind = EnemyFrame.RoomEventKind.ToOwner, FsmId = 0, FromState = "S", Event = "X" },
