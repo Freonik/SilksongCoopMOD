@@ -4,9 +4,9 @@
 
 **Mod cooperativo para Hollow Knight: Silksong: juega el mundo entero con tus amigos, en red local o por internet.**
 
-![Versión](https://img.shields.io/badge/versión-0.65.0-7fb2ff)
+![Versión](https://img.shields.io/badge/versión-0.66.0-7fb2ff)
 ![Estado](https://img.shields.io/badge/estado-beta-f0c86a)
-![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.1.33339-e8ecf3)
+![Hollow Knight: Silksong](https://img.shields.io/badge/Silksong-1.1.33404-e8ecf3)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%20%7C%20macOS%20%7C%20Linux-2f5fb3)
 ![Cargador](https://img.shields.io/badge/BepInEx-5.4.23.6-8c8c8c)
 ![Idiomas](https://img.shields.io/badge/idiomas-11-7ddc8f)
@@ -118,16 +118,18 @@ los mismos enemigos y jefes. Hasta 4 jugadores, sobre [BepInEx](https://github.c
 
 - El jefe ataca al jugador cuyo PC lo mueve. Cambia de jugador por turnos, solo entre dos ataques.
 - El compañero y los enemigos que mueve otro PC se dibujan unas centésimas en el pasado para que se muevan suaves.
-- El mod es para Silksong 1.1.33339 (la de *Sea of Sorrow*). Cuando Steam actualiza el juego, el mod se apaga solo y el
-  juego funciona normal hasta que sale una versión del mod para la nueva.
+- El mod es para Silksong 1.1.33404 (la de *Sea of Sorrow* con su parche del 14 de diciembre) y también funciona con la
+  1.1.33339. Cuando Steam actualiza el juego, el mod se apaga solo y el juego funciona normal hasta que sale una versión
+  del mod para la nueva.
 
 ---
 
 ## Instalar
 
 > [!NOTE]
-> Necesitas **Hollow Knight: Silksong 1.1.33339** (Sea of Sorrow; Windows, macOS o Linux). Con
-> cualquier otra versión del juego el mod se apaga solo y el juego funciona normal. Todos los jugadores tienen que tener **la misma versión** de SilksongCoop.
+> Necesitas **Hollow Knight: Silksong 1.1.33404 o 1.1.33339** (Sea of Sorrow; Windows, macOS o Linux). Con
+> cualquier otra versión del juego el mod se apaga solo y el juego funciona normal. Todos en la partida tienen que tener
+> la misma versión del juego. Todos los jugadores tienen que tener **la misma versión** de SilksongCoop.
 
 **Qué archivo descargar:** en la página de [*Releases*](../../releases), en *Assets*, descarga **solo un zip**:
 
@@ -257,7 +259,7 @@ Si ya tienes Patchwork instalado (`BepInEx\plugins\Patchwork`), sus hojas salen 
 
 | Qué pasa | Qué hacer |
 |---|---|
-| No sale **Multijugador** en el menú | Comprueba que el juego es la versión 1.1.33339 y vuelve a instalar. En macOS y Linux, revisa las opciones de lanzamiento de Steam (`./run_bepinex.sh %command%`). Si sigue sin salir, avísalo en Discord con tu `SilksongCoop.log`. |
+| No sale **Multijugador** en el menú | Comprueba que el juego es la versión 1.1.33404 (o la 1.1.33339) y vuelve a instalar. En macOS y Linux, revisa las opciones de lanzamiento de Steam (`./run_bepinex.sh %command%`). Si sigue sin salir, avísalo en Discord con tu `SilksongCoop.log`. |
 | El invitado no puede unirse | Los dos con **la misma versión** del mod. Por IP: dirección, puerto y código bien escritos y, por internet, los dos en el mismo programa de red local virtual (o Steam, que no necesita nada). |
 | Se corta la conexión | Las VPN y el Wi-Fi débil cortan a menudo; prueben por cable o por Steam. El registro de los dos dice cuándo dejó de llegar la conexión y por qué. |
 | Algo distinto en cada PC (un enemigo, una puerta, un objeto) | El mod compara las partidas cada pocos segundos y corrige con lo del host. Si se repite, manda el registro de los dos. |

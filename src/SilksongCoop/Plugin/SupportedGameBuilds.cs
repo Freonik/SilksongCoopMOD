@@ -11,5 +11,9 @@ internal static class SupportedGameBuilds {
         // (HeroController.TakeDamage) y constantes que el compilador copia dentro (Constants.GAME_VERSION, la revisión
         // del guardado)
         ("A6C208D7ED092493D569D13FAA772E68FB2D7BAE11E5723E8A354F9AC5DEF937", "1.1.33339"),
+        // Parche del 14/12/2026: comprobaciones de null, carga de escenas más robusta y la versión. Ninguna firma ni campo
+        // del guardado cambia, así que el mismo mod sirve para las dos (la versión del guardado se lee del juego que
+        // corre). La última de la lista es la de la compilación
+        ("FA5ED2CDBA017D457C745A4181EAF6573165EAF6A2B1D4BA2C80F6F9318A13D4", "1.1.33404"),
     };
 }

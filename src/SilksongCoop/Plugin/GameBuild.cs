@@ -9,7 +9,7 @@ namespace SilksongCoop.Plugin;
 /// Identifica la versión del juego por la huella SHA-256 de <c>Assembly-CSharp.dll</c>, no por la tienda ni el
 /// lanzador. El mod solo se activa en versiones comprobadas: con cualquier otra se apaga y el juego sigue normal.
 /// </summary>
-internal static class GameBuild {
+internal static partial class GameBuild {
     /// <summary>Huellas de <c>Assembly-CSharp.dll</c> comprobadas (la lista vive en <see cref="SupportedGameBuilds"/>).</summary>
     private static (string Sha256, string Label)[] Supported => SupportedGameBuilds.All;
 
@@ -35,8 +35,7 @@ internal static class GameBuild {
             return null;
         }
 
-        var field = game.GetType("Constants")?.GetField("GAME_VERSION", BindingFlags.Public | BindingFlags.Static);
-        var version = field?.IsLiteral == true ? field.GetRawConstantValue() as string : field?.GetValue(null) as string;
+        var version = VersionOf(game);
         if (string.IsNullOrEmpty(version)) {
             return null;
         }
@@ -48,6 +47,19 @@ internal static class GameBuild {
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// <c>Constants.GAME_VERSION</c> del juego cargado (no la de la compilación del mod: el compilador copia las constantes
+    /// dentro, y el mod se activa en varias versiones del juego). Null si no se pudo leer.
+    /// </summary>
+    public static string VersionOf(Assembly game) {
+        try {
+            var field = game?.GetType("Constants")?.GetField("GAME_VERSION", BindingFlags.Public | BindingFlags.Static);
+            return field?.IsLiteral == true ? field.GetRawConstantValue() as string : field?.GetValue(null) as string;
+        } catch (Exception) {
+            return null;
+        }
     }
 
     /// <summary>La versión comprobada que corresponde a la huella, o null si no es ninguna.</summary>

@@ -1851,8 +1851,11 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>El daño (7 bits de abajo) y si el componente está apagado (<see cref="EnemyFrame.DamageOffBit"/>).</summary>
     private static byte DamageByte(DamageHero damager) =>
-        damager == null ? (byte) 0 : (byte) Mathf.Clamp(damager.damageDealt, 0, EnemyFrame.MaxDamageAmount);
+        damager == null
+            ? (byte) 0
+            : (byte) (Mathf.Clamp(damager.damageDealt, 0, EnemyFrame.MaxDamageAmount) | (damager.enabled ? 0 : EnemyFrame.DamageOffBit));
 
     /// <summary>
     /// Dueño: el daño de cada DamageHero ahora (lo cambia su FSM: las calaveras de hueso lo ponen a 0 al esconderse y a 1
@@ -1892,8 +1895,19 @@ internal sealed partial class EnemySync {
 
         for (var i = 0; i < damage.Length; i++) {
             var damager = enemy.Damagers[i];
-            if (damager != null && damager.damageDealt != damage[i]) {
-                damager.damageDealt = damage[i];
+            if (damager == null) {
+                continue;
+            }
+
+            var amount = damage[i] & ~EnemyFrame.DamageOffBit;
+            if (damager.damageDealt != amount) {
+                damager.damageDealt = amount;
+            }
+
+            // Encendido o apagado como en el dueño: si no, la marioneta hiere cuando allí no (o al revés)
+            var enabled = (damage[i] & EnemyFrame.DamageOffBit) == 0;
+            if (damager.enabled != enabled) {
+                damager.enabled = enabled;
             }
         }
     }

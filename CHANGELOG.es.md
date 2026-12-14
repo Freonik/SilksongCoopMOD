@@ -2,6 +2,17 @@
 
 [English](CHANGELOG.md)
 
+## 0.66.0 (sin publicar todavía)
+
+- **Funciona con el parche de Silksong del 14 de diciembre (1.1.33404).** El mod sigue funcionando también con la
+  1.1.33339; todos en la partida tienen que tener la misma versión del juego. El parche no cambia nada del guardado: tus
+  partidas siguen igual.
+- **Aros que suben al colgarse:** lo que el parche les engancha al arrancar y al parar (sonidos y efectos de la sala)
+  también se ve y se oye cuando el aro lo mueve un compañero.
+- **Enemigos que mueve otro PC:** si en ese PC una parte del enemigo no hace daño porque está apagada (el parche añade
+  una forma de apagarla y encenderla con retraso), en tu pantalla tampoco te lo hace.
+- Protocolo de red 36: todos necesitan la 0.66.0.
+
 ## 0.65.0 (sin publicar todavía)
 
 - **Sin tirones del mod durante el juego.** Ningún fotograma del mod debería pasar de unos 5 ms mientras juegas. Lo que

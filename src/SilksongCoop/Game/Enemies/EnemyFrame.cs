@@ -116,6 +116,12 @@ internal static class EnemyFrame {
     public const int MaxDamageAmount = 20;
 
     /// <summary>
+    /// En el byte del daño de un <c>DamageHero</c>: el componente está apagado en el dueño (desde la 1.1.33404 lo apaga y
+    /// enciende con retraso la acción <c>SetDamageHeroDelay</c> de sus FSM). El daño va en los 7 bits de abajo.
+    /// </summary>
+    public const byte DamageOffBit = 0x80;
+
+    /// <summary>
     /// Objetos sueltos de un jefe que viajan como mucho. Eran 8 y Lace perdida maneja 13: los que quedaban fuera (sus
     /// látigos de tentáculo) no salían en los demás PC.
     /// </summary>
@@ -365,7 +371,7 @@ internal static class EnemyFrame {
                 entry.Damage = new byte[damagers];
                 for (var d = 0; d < damagers; d++) {
                     entry.Damage[d] = reader.ReadByte();
-                    if (entry.Damage[d] > MaxDamageAmount) {
+                    if ((entry.Damage[d] & ~DamageOffBit) > MaxDamageAmount) {
                         return false;
                     }
                 }

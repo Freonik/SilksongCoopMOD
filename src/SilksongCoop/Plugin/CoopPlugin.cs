@@ -18,12 +18,12 @@ public sealed class CoopPlugin : BaseUnityPlugin {
     public const string ModName = "SilksongCoop";
 
     /// <summary>Versión del mod; va a la par con <c>Version</c> del .csproj.</summary>
-    public const string ModVersion = "0.65.0";
+    public const string ModVersion = "0.66.0";
 
     /// <summary>Si el mod está activo (versión del juego comprobada y sin errores al arrancar).</summary>
     public static bool Active { get; private set; }
 
-    /// <summary>Versión comprobada del juego en este PC (p. ej. «1.1.33339»), o null si el mod está apagado.</summary>
+    /// <summary>Versión comprobada del juego en este PC (p. ej. «1.1.33404»), o null si el mod está apagado.</summary>
     public static string GameLabel { get; private set; }
 
     /// <summary>
@@ -46,7 +46,7 @@ public sealed class CoopPlugin : BaseUnityPlugin {
 
     private void Boot() {
         Log.Info($"{ModName} {ModVersion}, protocolo {Net.NetConstants.ProtocolVersion}");
-        Log.Info($"Juego {Constants.GAME_VERSION}, Unity {Application.unityVersion}, {Application.platform}");
+        Log.Info($"Juego {GameBuild.Running}, Unity {Application.unityVersion}, {Application.platform}");
         // Con «v» delante: cuatro números con puntos la limpieza del registro los toma por una IP
         Log.Info($"BepInEx v{typeof(Chainloader).Assembly.GetName().Version}, HarmonyX v{typeof(Harmony).Assembly.GetName().Version}");
 

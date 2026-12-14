@@ -307,7 +307,8 @@ internal static class CoopSaves {
         gm.FixUpSaveState();
         playerData.playTime = gm.PlayTime;
         ResetGameTimer?.Invoke(gm, null);
-        playerData.version = Constants.GAME_VERSION;
+        // La del juego que corre (no la constante de la compilación): el mod se activa en varias versiones
+        playerData.version = Plugin.GameBuild.Running;
         playerData.RevisionBreak = SaveDataUtility.MANUAL_REVISION_BREAK;
         playerData.profileID = CoopSlot;
         playerData.CountGameCompletion();

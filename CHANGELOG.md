@@ -2,6 +2,16 @@
 
 [Español](CHANGELOG.es.md)
 
+## 0.66.0 (not released yet)
+
+- **Works with Silksong's December 14 patch (1.1.33404).** The mod still works with 1.1.33339 too; everyone in the game
+  needs the same game version. The patch doesn't change anything in the save: your saves stay the same.
+- **Rings that rise when you hang on them:** what the patch hooks to their start and stop (the room's sounds and
+  effects) also shows and plays when a partner moves the ring.
+- **Enemies another PC moves:** if on that PC a part of the enemy deals no damage because it's switched off (the patch
+  adds a way to switch it off and on with a delay), it doesn't hurt you on your screen either.
+- Network protocol 36: everyone needs 0.66.0.
+
 ## 0.65.0 (not released yet)
 
 - **No more stutters from the mod while you play.** No frame of the mod should take more than about 5 ms while you play.

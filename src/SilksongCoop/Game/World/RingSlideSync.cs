@@ -79,6 +79,9 @@ internal sealed class RingSlideSync {
     private static FieldInfo _sliderOnRing;
     private static FieldInfo _sliderInDelay;
     private static FieldInfo _sliderCamLock;
+    private static FieldInfo _sliderOnUpStart;
+    private static FieldInfo _sliderOnDownStart;
+    private static FieldInfo _sliderOnStop;
     private static bool _sliderReady;
 
     /// <summary>Ascensores con un compañero colgado (en su PC).</summary>
@@ -134,6 +137,10 @@ internal sealed class RingSlideSync {
         _sliderOnRing = AccessTools.Field(sliderType, "isOnRing");
         _sliderInDelay = AccessTools.Field(sliderType, "isInDelay");
         _sliderCamLock = AccessTools.Field(sliderType, "camLockOnRing");
+        // Desde la 1.1.33404 (en la 1.1.33339 no existen: se dejan en null y no se avisan)
+        _sliderOnUpStart = AccessTools.Field(sliderType, "OnMoveUpStart");
+        _sliderOnDownStart = AccessTools.Field(sliderType, "OnMoveDownStart");
+        _sliderOnStop = AccessTools.Field(sliderType, "OnMoveStop");
         var heroOn = AccessTools.Method(sliderType, nameof(HarpoonRingSlider.HeroOnRing), Type.EmptyTypes);
         var heroOff = AccessTools.Method(sliderType, nameof(HarpoonRingSlider.HeroOffRing), Type.EmptyTypes);
         _sliderReady = heroOn != null && heroOff != null && _sliderRing != null && _sliderTarget != null && _sliderUpObject != null &&
@@ -487,6 +494,15 @@ internal sealed class RingSlideSync {
         _sliderRoutine.SetValue(slider, slider.StartCoroutine(SliderMoveRoutine(slider, to, speed, delay, up)));
     }
 
+    /// <summary>Los avisos de arranque y parada del aro (<c>UnityEvent</c> públicos de la 1.1.33404), si este juego los tiene.</summary>
+    private static void InvokeSliderEvent(HarpoonRingSlider slider, FieldInfo field) {
+        try {
+            (field?.GetValue(slider) as UnityEngine.Events.UnityEvent)?.Invoke();
+        } catch (Exception e) {
+            Log.Warn($"Aro ascensor {slider.name}: el aviso {field?.Name} falló ({e.GetType().Name}: {e.Message})");
+        }
+    }
+
     /// <summary>Como <c>MoveRoutine</c> del juego, contando también a los compañeros colgados.</summary>
     private static IEnumerator SliderMoveRoutine(HarpoonRingSlider slider, Vector2 to, float speed, float delay, bool up) {
         var wasOn = AnyoneOn(slider);
@@ -501,6 +517,8 @@ internal sealed class RingSlideSync {
 
         var accel = (float) _sliderAccel.GetValue(slider);
         Vector2 from = spawned.position;
+        // Como el juego: lo que la sala engancha al arranque (sonidos, engranajes) suena también cuando lo mueve un compañero
+        InvokeSliderEvent(slider, to.y > from.y ? _sliderOnUpStart : _sliderOnDownStart);
         var time = speed > 0f ? Vector2.Distance(from, to) / speed : 0f;
         var multiplier = 0f;
         var elapsed = 0f;
@@ -526,6 +544,8 @@ internal sealed class RingSlideSync {
                 active.SetActive(false);
             }
         }
+
+        InvokeSliderEvent(slider, _sliderOnStop);
 
         try {
             if ((up ? _sliderUpSound : _sliderDownSound).GetValue(slider) is AudioEvent sound) {

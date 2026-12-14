@@ -145,6 +145,18 @@ public static partial class Program {
                entries[1].HasDamage && entries[1].Damage[0] == 1 && entries[1].HasEmitting && entries[1].Emitting == 6 &&
                !entries[2].HasDamage && entries[2].Id == 13,
             "el daño de los DamageHero no llegó igual");
+        // Un DamageHero apagado en el dueño (SetDamageHeroDelay, 1.1.33404): el bit alto viaja con el daño
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
+        EnemyFrame.WriteState(writer, 11, looked, 3, 0, damage: new byte[] { (byte) (1 | EnemyFrame.DamageOffBit), 2 });
+        Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries) && entries.Count == 1 &&
+               entries[0].Damage[0] == (1 | EnemyFrame.DamageOffBit) && entries[0].Damage[1] == 2,
+            "el DamageHero apagado no llegó igual");
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteStatesHeader(writer, 77, 5, 1);
+        EnemyFrame.WriteState(writer, 11, looked, 3, 0, damage: new byte[] { EnemyFrame.MaxDamageAmount + 1 });
+        Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries),
+            "un daño fuera de rango se aceptó");
         Assert(EnemyFrame.StateSize(false, false, false, default, false, null, 3) ==
                EnemyFrame.StateSize(false, false, false, default, false, null) + 4, "el tamaño no cuenta el daño");
 
