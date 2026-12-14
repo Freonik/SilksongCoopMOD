@@ -13,6 +13,10 @@
 - **Bayas de musgo para los dos:** la que suelta el bicho volador que la lleva (al morir o al oír la aguja) y la que cae
   de una enredadera al golpearla salen también en la pantalla del compañero, aunque lo haga el otro jugador. Cada uno coge
   la suya.
+- **Estaciones de la Bestia Campana:** si la abre (paga) un compañero, en tu pantalla ya no queda «Inspeccionar» encima
+  del poste: sale «Viajar» y la bestia llega como en la suya.
+- **Abrir un mundo con el PC atascado:** un tirón largo del PC al cargar ya no hace que el mundo «no llegue a cargarse» y
+  te devuelva al título.
 - **Revivir gratis:** «Seda para revivir» tiene una opción más, «Gratis».
 - Arreglado un error en las lámparas rotas de la colonia de hormigas al golpearlas un compañero.
 

@@ -13,6 +13,10 @@
 - **Mossberries for both:** the one dropped by the flying bug that carries it (when it dies or hears the needle) and the
   one that falls from a vine when you hit it also show up on your partner's screen, even when the other player does it.
   Each player picks up their own.
+- **Bell Beast stations:** if a partner opens (pays for) one, "Inspect" no longer stays over the pole on your screen: you
+  get "Travel" and the beast arrives just like on theirs.
+- **Opening a world while the PC stalls:** a long PC freeze while loading no longer makes the world "fail to load" and
+  send you back to the title screen.
 - **Free revive:** "Silk to revive" has a new choice, "Free".
 - Fixed an error with the broken lamps in the ant colony when a partner hit them.
 

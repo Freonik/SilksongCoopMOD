@@ -349,10 +349,18 @@ internal static class CoopSaves {
     /// <summary>Si el mundo activo ya cargó de verdad y se está jugando (no basta con haber pedido abrirlo).</summary>
     public static bool WorldEntered => _enteredGame;
 
-    /// <summary>Cuándo se pidió abrir el mundo activo: si el juego sigue en el menú mucho después, no llegó a cargar.</summary>
-    private static float _worldStartedAt;
+    /// <summary>
+    /// Cuánto se lleva esperando a que cargue el mundo activo, contado por cuadros: si el juego sigue en el menú mucho
+    /// después, no llegó a cargar. Cada cuadro cuenta como mucho <see cref="MaxCountedFrame"/>: un tirón del PC (un solo
+    /// cuadro de 19,7 s al abrir un mundo de 82 h) no es esperar, y antes daba la carga por
+    /// fallida y dejaba al jugador en el título.
+    /// </summary>
+    private static float _worldStartWaited;
 
     private const float StartTimeoutSeconds = 20f;
+
+    /// <summary>Lo más que suma un cuadro a <see cref="_worldStartWaited"/>.</summary>
+    private const float MaxCountedFrame = 0.25f;
 
     /// <summary>Si se puede empezar un mundo ahora: en el menú principal, sin mundo activo y sin otra carga empezando.</summary>
     public static bool CanStart => ActiveWorld == null && AtMainMenu && Time.unscaledTime - _loadStartedAt > LoadStartWindow;
@@ -374,7 +382,7 @@ internal static class CoopSaves {
             ActiveWorld = world;
             IsHostWorld = true;
             _enteredGame = false;
-            _worldStartedAt = Time.unscaledTime;
+            _worldStartWaited = 0f;
             gm.profileID = CoopSlot;
             Log.Info($"Mundo coop nuevo: {world.Name} ({world.Mode})");
             // Como el menú del juego al empezar: se corta la entrada del menú y suena el inicio
@@ -396,7 +404,7 @@ internal static class CoopSaves {
         ActiveWorld = world;
         IsHostWorld = true;
         _enteredGame = false;
-        _worldStartedAt = Time.unscaledTime;
+        _worldStartWaited = 0f;
         Log.Info($"Cargando el mundo coop {world.Name}");
         // Con la pantalla a negro: lo que el anfitrión copia cuando entra alguien con un personaje nuevo
         CharacterData.WarmNew();
@@ -418,7 +426,7 @@ internal static class CoopSaves {
         ActiveWorld = new CoopWorldInfo { Id = string.Empty, Name = Lang.T("Mundo del host", "Host's world") };
         IsHostWorld = false;
         _enteredGame = false;
-        _worldStartedAt = Time.unscaledTime;
+        _worldStartWaited = 0f;
         Log.Info("Entrando en el mundo del host");
         GuestPrologue.QueueIfNew(world);
         GameManager.instance.LoadGameFromUI(CoopSlot, world);
@@ -453,7 +461,11 @@ internal static class CoopSaves {
 
         if (_enteredGame) {
             OnMainMenu();
-        } else if (Time.unscaledTime - _worldStartedAt > StartTimeoutSeconds && Time.unscaledTime - _loadStartedAt > LoadStartWindow) {
+            return;
+        }
+
+        _worldStartWaited += Mathf.Min(Time.unscaledDeltaTime, MaxCountedFrame);
+        if (_worldStartWaited > StartTimeoutSeconds && Time.unscaledTime - _loadStartedAt > LoadStartWindow) {
             // El juego no llegó a cargar el mundo y sigue en el título: no se queda un mundo activo sin jugar
             Log.Warn("El mundo no llegó a cargarse: se desactiva");
             OnMainMenu();

@@ -640,6 +640,13 @@ internal sealed partial class RoomRecheck {
             if (opening != null && fsm.ActiveStateName is "Inert" or "Prompt") {
                 Log.Info($"{fsm.gameObject.name}: {field} lo pagó un compañero, aquí se abre con su animación ({opening})");
                 fsm.SetState(opening);
+                // Y sin su aviso, como al pagar («Return Control» lo apaga, y aquí se salta): la de Bellway seguía ofreciendo
+                // «Inspeccionar» encima del poste, tapaba la llamada a la Bestia Campana y volvía a pedir el peaje
+                // (reporte del 14/12)
+                var prompt = fsm.GetComponent<InteractableBase>();
+                if (prompt != null) {
+                    prompt.Deactivate(false);
+                }
                 _rechecked++;
                 continue;
             }
