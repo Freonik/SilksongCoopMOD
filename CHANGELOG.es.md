@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md)
 
-## 0.67.0 (sin publicar todavía)
+## 0.67.0 (14/12/2026)
 
 - **Sin cortes por microcortes de hasta un minuto:** la conexión aguanta 60 s sin datos antes de cortarse (antes 30).
 - **Arena de la colonia de hormigas:** el enemigo que se va del campamento al empezar la pelea ya no se queda tirado en la
@@ -26,7 +26,7 @@
 - **Revivir gratis:** «Seda para revivir» tiene una opción más, «Gratis».
 - Arreglado un error en las lámparas rotas de la colonia de hormigas al golpearlas un compañero.
 
-## 0.66.0 (sin publicar todavía)
+## 0.66.0 (no salió sola, va incluida en la 0.67.0)
 
 - **Funciona con el parche de Silksong del 14 de diciembre (1.1.33404).** El mod sigue funcionando también con la
   1.1.33339; todos en la partida tienen que tener la misma versión del juego. El parche no cambia nada del guardado: tus
@@ -42,7 +42,7 @@
   se corren a la derecha de los botones, y el de la versión nueva se quita al abrir **Multijugador**.
 - Protocolo de red 36: todos necesitan la 0.66.0.
 
-## 0.65.0 (sin publicar todavía)
+## 0.65.0 (no salió sola, va incluida en la 0.67.0)
 
 - **Sin tirones del mod durante el juego.** Ningún fotograma del mod debería pasar de unos 5 ms mientras juegas. Lo que
   antes se comía un fotograma entero ahora se reparte en varios, va en otro hilo o se hace con la pantalla a negro, cuando
@@ -112,7 +112,7 @@
   0.65.0: se comprobó campo por campo, con los jugadores en el mismo sitio.
 - Protocolo de red 35, como la 0.64.0: todos necesitan la misma versión.
 
-## 0.64.0 (sin publicar todavía)
+## 0.64.0 (no salió sola, va incluida en la 0.67.0)
 
 - **Skins de cualquier tamaño.** Ya no hay tope de 512 MB: todos reciben y guardan en el disco la skin entera. Para
   dibujarla, sus imágenes tienen que estar en la tarjeta gráfica (comprimidas a BC7, como las del juego), así que cada
@@ -132,7 +132,7 @@
   varios fotogramas (menos de 5 ms cada uno).
 - Protocolo de red 35: todos necesitan la 0.64.0.
 
-## 0.63.0 (sin publicar todavía)
+## 0.63.0 (no salió sola, va incluida en la 0.67.0)
 
 - **La skin entera llega a los demás.** Una skin de hasta 512 MB se manda ahora completa, por partes: `Knight` (casi
   toda Hornet) llega primero y se ve enseguida, y el resto se añade según llega. Cada parte se guarda en cada PC, así
@@ -157,7 +157,7 @@
   no lo reparte.
 - Protocolo de red 34: todos necesitan la 0.63.0.
 
-## 0.62.0 (sin publicar todavía)
+## 0.62.0 (no salió sola, va incluida en la 0.67.0)
 
 - **Skins grandes.** Una skin de más de 120 MB ya no se queda sin cargar: tú la ves entera (hasta 384 MB) y a tus
   compañeros les llega lo que cabe, con `Knight` (casi toda Hornet) primero. Si una skin no se puede leer, el botón

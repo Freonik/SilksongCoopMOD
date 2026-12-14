@@ -2,7 +2,7 @@
 
 [Español](CHANGELOG.es.md)
 
-## 0.67.0 (not released yet)
+## 0.67.0 (2026-12-14)
 
 - **No more drops on network hiccups of up to a minute:** the connection waits 60 s without data before dropping (was 30).
 - **Ant colony arena:** the enemy that leaves its camp when the fight starts no longer stays lying on the partner's
@@ -26,7 +26,7 @@
 - **Free revive:** "Silk to revive" has a new choice, "Free".
 - Fixed an error with the broken lamps in the ant colony when a partner hit them.
 
-## 0.66.0 (not released yet)
+## 0.66.0 (not released on its own, included in 0.67.0)
 
 - **Works with Silksong's December 14 patch (1.1.33404).** The mod still works with 1.1.33339 too; everyone in the game
   needs the same game version. The patch doesn't change anything in the save: your saves stay the same.
@@ -41,7 +41,7 @@
   bottom right move to the right of the buttons, and the new-version one goes away when you open **Multiplayer**.
 - Network protocol 36: everyone needs 0.66.0.
 
-## 0.65.0 (not released yet)
+## 0.65.0 (not released on its own, included in 0.67.0)
 
 - **No more stutters from the mod while you play.** No frame of the mod should take more than about 5 ms while you play.
   What used to eat a whole frame is now split over several frames, runs on another thread or happens while the screen
@@ -110,7 +110,7 @@
   checked field by field, with the players in the same spot.
 - Network protocol 35, like 0.64.0: everyone needs the same version.
 
-## 0.64.0 (not released yet)
+## 0.64.0 (not released on its own, included in 0.67.0)
 
 - **Skins of any size.** There's no 512 MB cap anymore: everyone receives the whole skin and keeps it on disk. To be
   drawn, its images have to be on the graphics card (compressed to BC7, like the game's), so each PC shows what fits in
@@ -128,7 +128,7 @@
   rest is spread over several frames (under 5 ms each).
 - Network protocol 35: everyone needs 0.64.0.
 
-## 0.63.0 (not released yet)
+## 0.63.0 (not released on its own, included in 0.67.0)
 
 - **The whole skin reaches the others.** A skin up to 512 MB is now sent complete, in parts: `Knight` (most of Hornet)
   arrives first and is seen right away, and the rest is added as it comes. Each part is kept on every PC, so changing
@@ -153,7 +153,7 @@
   pass it on.
 - Network protocol 34: everyone needs 0.63.0.
 
-## 0.62.0 (not released yet)
+## 0.62.0 (not released on its own, included in 0.67.0)
 
 - **Big skins.** A skin over 120 MB no longer fails to load: you see all of it (up to 384 MB) and your partners get
   what fits, `Knight` (most of Hornet) first. If a skin can't be read, the *Skin* button says so and the reason is in
