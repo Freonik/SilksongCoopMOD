@@ -140,8 +140,8 @@ enemies and bosses together. Up to 4 players, built on [BepInEx](https://github.
 | macOS | `SilksongCoop-<version>-macOS.zip` |
 | Linux and Steam Deck | `SilksongCoop-<version>-Linux.zip` |
 
-Ignore the other files (`SilksongCoop-update-…`, `SilksongCoop-windows.dll`, `SilksongCoop-bepinex-….bin`,
-`BouncyCastle…`, the `.sig` files): they're for the in-game **Update** button, which downloads them by itself.
+Ignore the four `SilksongCoop-update-…` files: they're for the in-game **Update** button, which downloads them by
+itself.
 
 ### Windows
 

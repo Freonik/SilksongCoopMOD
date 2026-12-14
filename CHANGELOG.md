@@ -10,6 +10,9 @@
   effects) also shows and plays when a partner moves the ring.
 - **Enemies another PC moves:** if on that PC a part of the enemy deals no damage because it's switched off (the patch
   adds a way to switch it off and on with a delay), it doesn't hurt you on your screen either.
+- **Fewer files in each release:** the **Update** button uses four files for the three systems instead of fifteen, and
+  still downloads only what changed. It now also updates from the game on 1.1.33339 (before, it asked for the installer
+  if your game wasn't the latest version). Coming from 0.61.0, install this one with the installer, once.
 - Network protocol 36: everyone needs 0.66.0.
 
 ## 0.65.0 (not released yet)

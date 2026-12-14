@@ -139,8 +139,8 @@ los mismos enemigos y jefes. Hasta 4 jugadores, sobre [BepInEx](https://github.c
 | macOS | `SilksongCoop-<versión>-macOS.zip` |
 | Linux y Steam Deck | `SilksongCoop-<versión>-Linux.zip` |
 
-Los demás archivos (`SilksongCoop-update-…`, `SilksongCoop-windows.dll`, `SilksongCoop-bepinex-….bin`,
-`BouncyCastle…`, los `.sig`) son para el botón **Actualizar** del juego, que los baja solo: no hace falta tocarlos.
+Los cuatro archivos `SilksongCoop-update-…` son para el botón **Actualizar** del juego, que los baja solo: no hace
+falta tocarlos.
 
 ### Windows
 

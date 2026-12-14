@@ -11,6 +11,9 @@
   también se ve y se oye cuando el aro lo mueve un compañero.
 - **Enemigos que mueve otro PC:** si en ese PC una parte del enemigo no hace daño porque está apagada (el parche añade
   una forma de apagarla y encenderla con retraso), en tu pantalla tampoco te lo hace.
+- **Menos archivos en cada versión publicada:** el botón **Actualizar** usa cuatro archivos para los tres sistemas en vez de
+  quince, y sigue bajando solo lo que cambió. Ahora también actualiza desde el juego con la 1.1.33339 (antes pedía el
+  instalador si tu juego no era la última versión). Desde una 0.61.0 hay que instalar esta con el instalador, una vez.
 - Protocolo de red 36: todos necesitan la 0.66.0.
 
 ## 0.65.0 (sin publicar todavía)

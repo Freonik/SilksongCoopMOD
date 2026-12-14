@@ -1,18 +1,22 @@
-"""Archivos para el botón «Actualizar» del juego (src/SilksongCoop/Game/Updater.cs), a partir del paquete ya armado de un
-sistema (el zip de out/package o su carpeta files/).
+"""Archivos para el botón «Actualizar» del juego (src/SilksongCoop/Game/Updater.cs), a partir de los paquetes ya armados
+de cada sistema (el zip de out/package o su carpeta files/). Salen cuatro archivos para la release, en vez de los 15 de
+antes (manifiesto, firma y archivos sueltos por sistema):
 
-- Cada archivo del mod (BepInEx/plugins/SilksongCoop/*.dll|pdb|xml) se publica suelto, con el sistema en el nombre
-  (SilksongCoop-windows.dll): es lo que cambia en casi todas las versiones.
-- Los de BepInEx (BepInEx/core/*.dll|pdb|xml y el cargador de la carpeta del juego: winhttp.dll y doorstop en Windows,
-  libdoorstop y run_bepinex.sh en macOS y Linux) van seguidos en uno solo, SilksongCoop-bepinex-<sistema>.bin, que el mod
-  solo baja si alguno cambió; el manifiesto dice dónde empieza y cuánto mide cada uno.
-- SilksongCoop-update-<sistema>.json: el manifiesto, sin firmar (se firma aparte con Modding/tools/sign-update.sh, con la
-  clave que no está en este repositorio). Lleva la versión del juego para la que es (la última de
-  src/SilksongCoop/Plugin/SupportedGameBuilds.cs: con otra, el mod pide el instalador) y la de BepInEx (tools/bepinex.json).
+- SilksongCoop-update-mod.bin: los archivos del mod (BepInEx/plugins/SilksongCoop/SilksongCoop.*), lo que cambia en casi
+  todas las versiones. Seguidos y sin repetir: si el de un sistema es igual al de otro, va una sola vez.
+- SilksongCoop-update-libs.bin: lo demás (BouncyCastle, BepInEx/core y el cargador de la carpeta del juego: winhttp.dll y
+  doorstop en Windows, libdoorstop y run_bepinex.sh en macOS y Linux), de todos los sistemas y sin repetir. El mod solo
+  lo baja si alguno de los suyos cambió.
+- SilksongCoop-update-all.json: el manifiesto de todos los sistemas, sin firmar (se firma aparte con
+  Modding/tools/sign-update.sh, con la clave que no está en este repositorio, y sale SilksongCoop-update-all.json.sig).
+  Lleva las versiones del juego con las que funciona (las de src/SilksongCoop/Plugin/SupportedGameBuilds.cs; con otra, el
+  mod pide el instalador; «game» es la última, la de la compilación) y la de BepInEx (tools/bepinex.json); por sistema,
+  dónde va cada archivo y de qué parte de qué .bin sale.
 - Nada del juego ni de otros mods: lo que no sea del mod ni de BepInEx hace fallar el script, para que no se pierda nada sin
   avisar.
 
-Uso: python -I tools/make-update.py <zip del paquete o carpeta files/> <carpeta de salida> <windows|macos|linux> <versión>
+Uso: python -I tools/make-update.py <carpeta de salida> <versión> <sistema>=<zip del paquete o carpeta files/> [...]
+     (sistema: windows, macos o linux; al menos windows)
 """
 import hashlib
 import io
@@ -44,13 +48,13 @@ def fail(message):
     sys.exit(1)
 
 
-def game_version():
-    """La versión del juego para la que se compila el mod: la última de la lista de versiones comprobadas."""
+def game_versions():
+    """Las versiones del juego con las que funciona el mod; la última es la de la compilación."""
     with open(os.path.join(ROOT, "src", MOD, "Plugin", "SupportedGameBuilds.cs"), encoding="utf-8") as f:
         labels = re.findall(r'\("[0-9A-Fa-f]{64}",\s*"([^"]+)"\)', f.read())
     if not labels:
         fail("no encontré versiones del juego en src/SilksongCoop/Plugin/SupportedGameBuilds.cs")
-    return labels[-1]
+    return list(dict.fromkeys(labels))
 
 
 def bepinex_version():
@@ -89,68 +93,99 @@ def package_files(source):
     return files
 
 
-def main():
-    if len(sys.argv) != 5 or sys.argv[3] not in PLATFORMS:
-        fail("uso: make-update.py <zip del paquete o carpeta files/> <carpeta de salida> <windows|macos|linux> <versión>")
-    source, out, platform, version = sys.argv[1:]
-    files_in = package_files(source)
-
-    mod, bepinex, odd = [], [], []
+def classify(files_in, platform):
+    """Del paquete de un sistema: (archivos del mod, de BepInEx y BouncyCastle). Falla si lleva algo que no puede ir."""
+    mod, libs, odd = [], [], []
     for path in sorted(files_in):
         name = path.rsplit("/", 1)[-1]
         ext = os.path.splitext(name)[1].lower()
         if path.startswith(MOD_PREFIX) and "/" not in path[len(MOD_PREFIX):] and ext in EXTENSIONS:
-            mod.append(path)
+            (mod if name.startswith(MOD + ".") else libs).append(path)
         elif path.startswith(CORE_PREFIX) and "/" not in path[len(CORE_PREFIX):] and ext in EXTENSIONS:
-            bepinex.append(path)
+            libs.append(path)
         elif path in LOADER[platform]:
-            bepinex.append(path)
+            libs.append(path)
         elif path not in IGNORED:
             odd.append(path)
     if odd:
-        fail(f"el paquete lleva archivos que el botón no puede actualizar: {', '.join(odd[:8])}")
+        fail(f"{platform}: el paquete lleva archivos que el botón no puede actualizar: {', '.join(odd[:8])}")
     if f"{MOD_PREFIX}{MOD}.dll" not in mod:
-        fail(f"falta {MOD_PREFIX}{MOD}.dll en el paquete")
-    if "BepInEx/core/BepInEx.dll" not in bepinex or len(mod) + len(bepinex) > MAX_FILES:
-        fail("el paquete no parece el del mod con BepInEx")
+        fail(f"{platform}: falta {MOD_PREFIX}{MOD}.dll en el paquete")
+    if "BepInEx/core/BepInEx.dll" not in libs or len(mod) + len(libs) > MAX_FILES:
+        fail(f"{platform}: el paquete no parece el del mod con BepInEx")
+    return mod, libs
+
+
+class Blob:
+    """Un .bin publicado: los archivos seguidos, cada contenido una sola vez aunque lo lleven varios sistemas."""
+
+    def __init__(self, name):
+        self.name = name
+        self.data = bytearray()
+        self.at = {}
+
+    def add(self, data):
+        digest = sha256(data)
+        if digest not in self.at:
+            self.at[digest] = len(self.data)
+            self.data += data
+        return self.at[digest], digest
+
+
+def main():
+    if len(sys.argv) < 4:
+        fail("uso: make-update.py <carpeta de salida> <versión> <sistema>=<zip o carpeta files/> [...]")
+    out, version = sys.argv[1], sys.argv[2]
+    sources = {}
+    for arg in sys.argv[3:]:
+        platform, _, source = arg.partition("=")
+        if platform not in PLATFORMS or not source or platform in sources:
+            fail(f"argumento no válido: {arg} (sistema=paquete, con windows, macos o linux una vez cada uno)")
+        sources[platform] = source
+    if "windows" not in sources:
+        fail("falta el paquete de windows")
+
+    mod_blob, libs_blob = Blob(f"{MOD}-update-mod.bin"), Blob(f"{MOD}-update-libs.bin")
+    platforms, counts = {}, []
+    for platform in PLATFORMS:
+        if platform not in sources:
+            continue
+        files_in = package_files(sources[platform])
+        mod, libs = classify(files_in, platform)
+        files = []
+        for blob, paths in ((mod_blob, mod), (libs_blob, libs)):
+            for path in paths:
+                data = files_in[path]
+                offset, digest = blob.add(data)
+                files.append({"path": path, "asset": blob.name, "offset": offset, "size": len(data), "sha256": digest})
+        platforms[platform] = {"files": files}
+        counts.append(f"{platform} {len(mod)}+{len(libs)}")
 
     os.makedirs(out, exist_ok=True)
-    assets, files = [], []
-    for path in mod:
-        data = files_in[path]
-        stem, ext = os.path.splitext(path.rsplit("/", 1)[-1])
-        asset = f"{stem}-{platform}{ext}"
-        with open(os.path.join(out, asset), "wb") as f:
-            f.write(data)
-        assets.append({"name": asset, "size": len(data), "sha256": sha256(data)})
-        files.append({"path": path, "asset": asset, "offset": 0, "size": len(data), "sha256": sha256(data)})
+    assets = []
+    for blob in (mod_blob, libs_blob):
+        with open(os.path.join(out, blob.name), "wb") as f:
+            f.write(blob.data)
+        assets.append({"name": blob.name, "size": len(blob.data), "sha256": sha256(bytes(blob.data))})
 
-    blob_name = f"{MOD}-bepinex-{platform}.bin"
-    blob = bytearray()
-    for path in bepinex:
-        data = files_in[path]
-        files.append({"path": path, "asset": blob_name, "offset": len(blob), "size": len(data), "sha256": sha256(data)})
-        blob += data
-    with open(os.path.join(out, blob_name), "wb") as f:
-        f.write(blob)
-    assets.append({"name": blob_name, "size": len(blob), "sha256": sha256(bytes(blob))})
-
-    game, loader = game_version(), bepinex_version()
+    games, loader = game_versions(), bepinex_version()
     manifest = {
         "mod": MOD,
         "version": version,
-        "platform": platform,
-        "game": game,
+        "format": 2,
+        "game": games[-1],
+        "games": games,
         "bepinex": loader,
         "assets": assets,
-        "files": files,
+        "platforms": platforms,
     }
-    path = os.path.join(out, f"{MOD}-update-{platform}.json")
+    path = os.path.join(out, f"{MOD}-update-all.json")
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(json.JSONEncoder(indent=2).encode(manifest))
         f.write("\n")
-    print(f"{os.path.basename(path)}: {len(mod)} archivos del mod y {len(bepinex)} de BepInEx {loader} "
-          f"({len(blob) // 1024} KB juntos), para Silksong {game}; falta firmarlo")
+    print(f"{os.path.basename(path)}: archivos (mod+resto) {', '.join(counts)}; {mod_blob.name} "
+          f"{len(mod_blob.data) // 1024} KB, {libs_blob.name} {len(libs_blob.data) // 1024} KB; BepInEx {loader}, "
+          f"Silksong {', '.join(games)}; falta firmarlo")
 
 
 if __name__ == "__main__":

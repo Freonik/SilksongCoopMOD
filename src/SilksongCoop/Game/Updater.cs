@@ -22,9 +22,12 @@ namespace SilksongCoop.Game;
 /// Actualizar desde el juego (botón de Multijugador): baja los archivos que cambiaron, del mod y de BepInEx, no el paquete
 /// entero.
 /// <list type="bullet">
-/// <item>Cada versión publica un manifiesto por sistema (<c>SilksongCoop-update-windows.json</c>...) con la versión, la del
-/// juego y la de BepInEx para las que es, cada archivo publicado con su tamaño y su SHA-256, y dónde va cada archivo
-/// instalado; y su firma Ed25519 (<c>.sig</c>). Solo se acepta firmado con la clave cuya parte pública va aquí: un archivo
+/// <item>Cada versión publica un solo manifiesto para todos los sistemas (<c>SilksongCoop-update-all.json</c>) con la
+/// versión, las del juego con las que funciona y la de BepInEx, cada archivo publicado con su tamaño y su SHA-256, y por
+/// sistema dónde va cada archivo instalado y de qué parte de qué archivo publicado sale; y su firma Ed25519 (<c>.sig</c>).
+/// Los archivos publicados son dos: lo del mod, que cambia en cada versión, y lo que casi nunca cambia (BouncyCastle y
+/// BepInEx de los tres sistemas), que solo se baja si algo de ello cambió. Hasta la 0.65.0 había un manifiesto, una firma y
+/// archivos sueltos por sistema (18 archivos en la release). Solo se acepta firmado con la clave cuya parte pública va aquí: un archivo
 /// cambiado en la descarga o colado en una versión no se instala.</item>
 /// <item>Solo se cambian archivos <c>.dll</c>, <c>.pdb</c> y <c>.xml</c> de la carpeta del mod
 /// (<c>BepInEx/plugins/SilksongCoop</c>) y de <c>BepInEx/core</c>, y los del cargador de BepInEx en la carpeta del juego
@@ -118,7 +121,11 @@ internal static class Updater {
         _ => null
     };
 
-    private static string ManifestName => $"{ModName}-update-{Platform}.json";
+    /// <summary>
+    /// El manifiesto de todos los sistemas. Lleva «-update-» y termina en «.json», como lo busca el firmador
+    /// (<c>Modding/tools/sign-update.sh</c>).
+    /// </summary>
+    private const string ManifestName = ModName + "-update-all.json";
 
     /// <summary>Si la versión nueva publicada se puede instalar desde el juego (trae manifiesto y firma para este sistema).</summary>
     public static bool Available =>
@@ -283,7 +290,7 @@ internal static class Updater {
 
         Manifest manifest;
         try {
-            manifest = Manifest.Parse(manifestBytes);
+            manifest = Manifest.Parse(manifestBytes, Platform);
         } catch (Exception e) when (e is JsonException or InvalidCastException or FormatException or ArgumentException or OverflowException) {
             Fail(Lang.T("la lista de archivos está dañada", "the file list is damaged"), $"manifiesto ilegible: {e.Message}");
             yield break;
@@ -295,9 +302,10 @@ internal static class Updater {
             yield break;
         }
 
-        // 2. Para otra versión del juego: con el instalador (el mod se compila contra una versión del juego)
-        if (manifest.Game != CoopPlugin.GameLabel) {
-            Log.Info($"Actualizar: la {version} es para Silksong {manifest.Game} y este es {CoopPlugin.GameLabel}: hace falta el instalador");
+        // 2. Para otra versión del juego: con el instalador (la nueva solo sirve con las versiones del juego que dice)
+        if (!manifest.Games.Contains(CoopPlugin.GameLabel)) {
+            Log.Info($"Actualizar: la {version} es para Silksong {string.Join(", ", manifest.Games)} y este es {CoopPlugin.GameLabel}: " +
+                     "hace falta el instalador");
             Set(Stage.NeedsInstaller);
             yield break;
         }
@@ -626,12 +634,20 @@ internal static class Updater {
         public string Version;
         public string Platform;
         public string Game;
+
+        /// <summary>Las versiones del juego con las que funciona (<c>games</c>; si no viene, solo <see cref="Game"/>).</summary>
+        public readonly List<string> Games = new();
+
         public string BepInEx;
         public readonly Dictionary<string, UpdateAsset> Assets = new(StringComparer.Ordinal);
         public readonly List<UpdateFile> Files = new();
         private int _assetCount;
 
-        public static Manifest Parse(byte[] bytes) {
+        /// <summary>
+        /// Lee el manifiesto con los archivos de <paramref name="platform"/>: de <c>platforms.&lt;sistema&gt;.files</c>, o de
+        /// <c>files</c> en uno de un solo sistema (el formato de antes, con <c>platform</c>).
+        /// </summary>
+        public static Manifest Parse(byte[] bytes, string platform) {
             var json = JObject.Parse(Encoding.UTF8.GetString(bytes));
             var manifest = new Manifest {
                 Mod = json["mod"]?.Value<string>(),
@@ -640,6 +656,24 @@ internal static class Updater {
                 Game = json["game"]?.Value<string>(),
                 BepInEx = json["bepinex"]?.Value<string>()
             };
+            if (json["games"] is JArray games) {
+                foreach (var game in games) {
+                    var label = game?.Value<string>();
+                    if (!string.IsNullOrEmpty(label) && !manifest.Games.Contains(label)) {
+                        manifest.Games.Add(label);
+                    }
+                }
+            } else if (!string.IsNullOrEmpty(manifest.Game)) {
+                manifest.Games.Add(manifest.Game);
+            }
+
+            var fileList = json["files"];
+            if (json["platforms"] is JObject platforms) {
+                // Todos los sistemas en uno: si no trae este, Platform queda en null y Problem lo dice
+                manifest.Platform = platform != null && platforms[platform] is JObject ? platform : null;
+                fileList = manifest.Platform != null ? platforms[platform]["files"] : null;
+            }
+
             if (json["assets"] is JArray assets) {
                 foreach (var asset in assets) {
                     manifest._assetCount++;
@@ -652,7 +686,7 @@ internal static class Updater {
                 }
             }
 
-            if (json["files"] is JArray files) {
+            if (fileList is JArray files) {
                 foreach (var file in files) {
                     manifest.Files.Add(new UpdateFile {
                         Path = file["path"]?.Value<string>(),
@@ -678,10 +712,10 @@ internal static class Updater {
             }
 
             if (Platform != platform) {
-                return $"es para {Platform}, no para {platform}";
+                return Platform == null ? $"no trae archivos para {platform}" : $"es para {Platform}, no para {platform}";
             }
 
-            if (string.IsNullOrEmpty(Game) || string.IsNullOrEmpty(BepInEx) || Files.Count == 0 || Files.Count > MaxFiles ||
+            if (Games.Count == 0 || string.IsNullOrEmpty(BepInEx) || Files.Count == 0 || Files.Count > MaxFiles ||
                 Assets.Count == 0 || Assets.Count != _assetCount) {
                 return "sin versión del juego o de BepInEx, sin archivos o con archivos publicados repetidos";
             }

@@ -133,19 +133,17 @@ fi
 rm -rf "$STAGE"
 [ -f "$ZIP" ] || fail "no se creó el zip"
 
-# Archivos del botón «Actualizar» del juego (tools/make-update.py), uno por sistema, en out/package/<nombre>-update. Se
-# suben a la release junto con los zips después de firmar cada manifiesto (Modding/tools/sign-update.sh silksong <carpeta>)
+# Archivos del botón «Actualizar» del juego (tools/make-update.py), los de todos los sistemas juntos, en
+# out/package/<nombre>-update: un manifiesto y dos .bin. Se suben a la release junto con los zips después de firmar el
+# manifiesto (Modding/tools/sign-update.sh silksong <carpeta>), que añade su .sig
 UPDATE_DIR="$PACKAGE_DIR/$NAME-update"
 rm -rf "$UPDATE_DIR"
 mkdir -p "$UPDATE_DIR"
-make_update() {
-  python -I "$(cygpath -w "$ROOT/tools/make-update.py")" "$(cygpath -w "$1")" "$(cygpath -w "$UPDATE_DIR")" "$2" "$VERSION" ||
-    fail "no se armaron los archivos de Actualizar para $2"
-}
-make_update "$ZIP" windows
+UPDATE_SOURCES=("windows=$(cygpath -w "$ZIP")")
 if [ -n "$BEPINEX_LINUX_ZIP" ]; then
-  make_update "$PACKAGE_DIR/$NAME-Linux.zip" linux
-  make_update "$PACKAGE_DIR/$NAME-macOS.zip" macos
+  UPDATE_SOURCES+=("macos=$(cygpath -w "$PACKAGE_DIR/$NAME-macOS.zip")" "linux=$(cygpath -w "$PACKAGE_DIR/$NAME-Linux.zip")")
 fi
+python -I "$(cygpath -w "$ROOT/tools/make-update.py")" "$(cygpath -w "$UPDATE_DIR")" "$VERSION" "${UPDATE_SOURCES[@]}" ||
+  fail "no se armaron los archivos de Actualizar"
 echo "out/package/$NAME.zip ($(( $(stat -c %s "$ZIP") / 1024 )) KB)"
 echo "SHA-256: $(sha256sum "$ZIP" | cut -d' ' -f1)"
