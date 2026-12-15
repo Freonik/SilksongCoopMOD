@@ -2,7 +2,7 @@
 
 [Español](CHANGELOG.es.md)
 
-## 0.68.0 (Unreleased: not published yet)
+## 0.68.0 (2026-12-14)
 
 - **Fixed: calling the Bell Beast.** When someone called it at a station, it only arrived on their screen: their
   partner kept seeing "Call" with an empty station. Now it arrives for everyone in the room, and anyone can use it to

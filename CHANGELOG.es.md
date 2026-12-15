@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md)
 
-## 0.68.0 (sin publicar todavía)
+## 0.68.0 (14/12/2026)
 
 - **Arreglado: llamar a la Bestia Campana.** Cuando alguien la llamaba en una estación, solo llegaba en su pantalla: el
   compañero seguía viendo «Llamar» con la estación vacía. Ahora llega para todos los de la sala, y cualquiera puede
