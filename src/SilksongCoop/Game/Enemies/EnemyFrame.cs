@@ -161,8 +161,20 @@ internal static class EnemyFrame {
     public struct RigState {
         public float X;
         public float Y;
+
+        /// <summary>Escala del armazón: el Cuarto Coro se voltea entero (SetScale x=±1) antes de cada barrido y golpe.</summary>
+        public float ScaleX;
+        public float ScaleY;
         public int Hash;
         public byte Time;
+
+        /// <summary>
+        /// Fundido del Animator hacia <see cref="Hash"/>: cuánto lleva (en 1/255) y cuánto dura (en milésimas del estado
+        /// del que sale; 0 = sin fundido). El dueño manda el estado siguiente en cuanto empieza el fundido; sin esto, la
+        /// marioneta saltaba a él de golpe y las manos del Cuarto Coro cruzaban la sala unos 300 ms antes que en el dueño.
+        /// </summary>
+        public byte Fade;
+        public ushort FadeLength;
         public byte Count;
         public ushort[] Clips;
     }
@@ -285,7 +297,7 @@ internal static class EnemyFrame {
         }
 
         if (hasRig) {
-            size += 4 + 4 + 4 + 1 + 1 + 2 * Math.Min((int) rig.Count, Math.Min(MaxRigPieces, rig.Clips?.Length ?? 0));
+            size += 4 + 4 + 4 + 4 + 4 + 1 + 1 + 2 + 1 + 2 * Math.Min((int) rig.Count, Math.Min(MaxRigPieces, rig.Clips?.Length ?? 0));
         }
 
         if (hasProps) {
@@ -299,8 +311,12 @@ internal static class EnemyFrame {
     public static void WriteRig(PacketWriter writer, in RigState rig) {
         writer.WriteFloat(rig.X);
         writer.WriteFloat(rig.Y);
+        writer.WriteFloat(rig.ScaleX);
+        writer.WriteFloat(rig.ScaleY);
         writer.WriteInt(rig.Hash);
         writer.WriteByte(rig.Time);
+        writer.WriteByte(rig.Fade);
+        writer.WriteUShort(rig.FadeLength);
         var count = Math.Min((int) rig.Count, Math.Min(MaxRigPieces, rig.Clips?.Length ?? 0));
         writer.WriteByte((byte) count);
         for (var i = 0; i < count; i++) {
@@ -389,10 +405,15 @@ internal static class EnemyFrame {
                 ref var rig = ref entry.Rig;
                 rig.X = reader.ReadFloat();
                 rig.Y = reader.ReadFloat();
+                rig.ScaleX = reader.ReadFloat();
+                rig.ScaleY = reader.ReadFloat();
                 rig.Hash = reader.ReadInt();
                 rig.Time = reader.ReadByte();
+                rig.Fade = reader.ReadByte();
+                rig.FadeLength = reader.ReadUShort();
                 rig.Count = reader.ReadByte();
-                if (rig.Count > MaxRigPieces || !Finite(rig.X) || !Finite(rig.Y)) {
+                if (rig.Count > MaxRigPieces || !Finite(rig.X) || !Finite(rig.Y) || !Finite(rig.ScaleX) || !Finite(rig.ScaleY) ||
+                    Math.Abs(rig.ScaleX) > 100f || Math.Abs(rig.ScaleY) > 100f) {
                     return false;
                 }
 
@@ -1066,7 +1087,8 @@ internal static class EnemyFrame {
             Kind = (RoomEventKind) kind;
             var action = Kind >= RoomEventKind.Action;
             ActionIndex = action ? reader.ReadByte() : (byte) 0;
-            // (ToOwner y FinalSequence llevan el byte de acción, sin uso, por tener el mismo formato que las acciones)
+            // (ToOwner lleva el byte de acción sin uso, por tener el mismo formato que las acciones; FinalSequence, si el jefe
+            // ya estaba marcado muerto en el dueño)
             Text = Kind is RoomEventKind.Action or RoomEventKind.DirectorValue ? reader.ReadName(MaxNameBytes) : string.Empty;
             Reentry = false;
             if (Kind == RoomEventKind.Director) {

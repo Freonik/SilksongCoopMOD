@@ -60,9 +60,15 @@ internal sealed class SharedScenes {
     private static readonly Regex CaptureName = new("take control|capture hero|disable control|capture|grab hero",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    /// <summary>Eventos con los que una zona despierta a un jefe o arranca su pelea.</summary>
+    /// <summary>
+    /// Eventos con los que una zona despierta a un jefe o arranca su pelea. Los del Cuarto Coro (Bone_East_08) van por
+    /// registro: en el reencuentro, «Remeet Ready» -ENTER-> «Remeet 1» manda GOLEM FIGHT START y, 3 s después, ACTIVATE
+    /// GOLEM, que enciende al jefe saliendo de la lava. Sin reconocerlos, cada PC lo empezaba cuando su Hornet pisaba la
+    /// zona: el invitado no veía la lava ni al jefe subir, y el jefe le aparecía de golpe ya rugiendo.
+    /// </summary>
     private static readonly HashSet<string> BossEvents = new(StringComparer.OrdinalIgnoreCase) {
-        "WAKE", "BATTLE START", "START BATTLE", "BOSS START", "CHALLENGE", "REFIGHT", "BATTLE START REFIGHT", "PHANTOM START"
+        "WAKE", "BATTLE START", "START BATTLE", "BOSS START", "CHALLENGE", "REFIGHT", "BATTLE START REFIGHT", "PHANTOM START",
+        "GOLEM FIGHT START", "ACTIVATE GOLEM"
     };
 
     /// <summary>Lo que un estado manda (o llama) cuando arranca la pelea de un jefe: cerrar las rejas o empezar la arena.</summary>
@@ -248,6 +254,13 @@ internal sealed class SharedScenes {
 
         /// <summary>Despierta a un jefe (no toma el control): al estar todos solo empieza aquí, la pelea ya la reparte el coop.</summary>
         public bool IsBossStart;
+
+        /// <summary>
+        /// El arranque del jefe lo lleva una FSM de la sala, no la del jefe (el reencuentro del Cuarto Coro: «Boss
+        /// Scene/Control» saca al jefe de la lava). La sincronía de enemigos no la lleva a los demás: cada PC la empezaba
+        /// cuando su Hornet pisaba la zona, segundos después. Esta sí se manda a todos al empezar.
+        /// </summary>
+        public bool RoomIntro;
 
         /// <summary>Si es una arena o un jefe en vez de una escena de FSM.</summary>
         public BattleScene Battle;
@@ -613,7 +626,8 @@ internal sealed class SharedScenes {
                     Id = LootSeeds.Fnv(path), Fsm = fsm, State = state.Name, Event = transition.EventName,
                     Label = (boss ? "jefe " : "") +
                             $"{fsm.gameObject.name}/{fsm.FsmName} {state.Name} -{transition.EventName}-> {transition.ToState}",
-                    Zones = zones ?? ZonesOf(fsm, zoneAction), IsBossStart = boss, ToState = transition.ToState,
+                    Zones = zones ?? ZonesOf(fsm, zoneAction), IsBossStart = boss, RoomIntro = boss && health == null,
+                    ToState = transition.ToState,
                     ReachBelow = zones != null ? TriggerReachBelow : 0f,
                     Gates = boss ? GatesOf(fsm.Fsm, transition.ToState) : null
                 };
@@ -1237,7 +1251,7 @@ internal sealed class SharedScenes {
         _lastStartLoggedAt = Time.unscaledTime;
         // Si alguien esperaba a este jugador para algo de esta sala, ya empezó con todos
         _waitingForMe.Clear();
-        if (!start.IsBattle && !start.IsBossStart) {
+        if (!start.IsBattle && (!start.IsBossStart || start.RoomIntro)) {
             SendStart(start);
         }
 
@@ -1317,9 +1331,13 @@ internal sealed class SharedScenes {
                 _startedFsms.Add(start.Fsm);
             }
 
-            // Solo aquí: el coop ya lleva la pelea del jefe a los demás de la sala
+            // Solo aquí: el coop ya lleva la pelea del jefe a los demás de la sala, salvo la intro de una FSM de la sala
             if (broadcast) {
-                SendSimple(KindClear);
+                if (start.RoomIntro) {
+                    SendStart(start);
+                } else {
+                    SendSimple(KindClear);
+                }
             }
 
             _firing = true;

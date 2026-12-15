@@ -21,13 +21,46 @@ internal sealed class SnapshotBuffer {
     /// <summary>Retraso mínimo y máximo de dibujo, en ticks.</summary>
     private const double MinDelay = 1.5;
 
+    /// <summary>Retraso mínimo de este búfer: el de los jugadores o, si el remitente manda menos a menudo, más.</summary>
+    private readonly double _minDelay;
+
+    /// <param name="minDelay">
+    /// Retraso mínimo de dibujo, en ticks. Tiene que pasar del intervalo entre estados: los enemigos llegan cada 2 ticks y
+    /// con 1,5 el dibujo adelantaba al último, seguía su velocidad y luego corregía de golpe.
+    /// </param>
+    /// <param name="waitForLate">
+    /// Si el siguiente estado tarda en pleno movimiento, el dibujo espera en el último (hasta <see cref="MaxWait"/> ticks)
+    /// y luego recupera el retraso un 10 % más rápido, en vez de seguir su velocidad. Para los enemigos: un golpe que los
+    /// frena o los hace volver de golpe no se adivina, y al seguir la velocidad la cabeza del Cuarto Coro se pasaba hasta
+    /// 1,5 unidades del sitio donde paró y volvía (el tirón).
+    /// </param>
+    public SnapshotBuffer(double minDelay = MinDelay, bool waitForLate = false) {
+        _minDelay = Math.Max(MinDelay, Math.Min(MaxDelay, minDelay));
+        _delay = Math.Max(3, _minDelay);
+        _waitForLate = waitForLate;
+    }
+
+    private readonly bool _waitForLate;
+
+    /// <summary>Ticks que el dibujo espera en el último estado, en pleno movimiento, a que llegue el siguiente.</summary>
+    private const double MaxWait = 6;
+
+    /// <summary>Margen, en ticks, que se suma al retraso tras esperar a un estado tardío.</summary>
+    private const double WaitMargin = 0.5;
+
     private const double MaxDelay = 12;
 
     /// <summary>Más allá de esta diferencia, el reloj de dibujo salta en vez de acercarse poco a poco.</summary>
     private const double SnapThreshold = 30;
 
-    /// <summary>Distancia entre dos estados seguidos a partir de la cual es un salto (no se interpola).</summary>
+    /// <summary>Distancia entre dos estados seguidos a partir de la cual puede ser un salto (no se interpola).</summary>
     private const float TeleportDistance = 4f;
+
+    /// <summary>
+    /// Velocidad (unidades por tick) que nada recorre andando: entre estados separados por un hueco (un parón del
+    /// remitente), el salto se mide con ella y no solo con <see cref="TeleportDistance"/>.
+    /// </summary>
+    private const float TeleportSpeed = 1.5f;
 
     /// <summary>Ticks que se puede adelantar el dibujo al último estado conocido, siguiendo su velocidad.</summary>
     private const double MaxExtrapolation = 3;
@@ -39,6 +72,7 @@ internal sealed class SnapshotBuffer {
     private double _offset;
     private double _jitterPeak;
     private double _delay = 3;
+    private bool _startAtNewest;
     private double _renderTick;
     private double _lastTime;
 
@@ -62,6 +96,9 @@ internal sealed class SnapshotBuffer {
     /// <summary>Diagnóstico: veces que se dibujó más allá del último estado (siguiendo su velocidad o parado).</summary>
     public int BeyondNewest { get; private set; }
 
+    /// <summary>Diagnóstico: cuadros en los que el dibujo esperó a un estado que llegaba tarde.</summary>
+    public int Waits { get; private set; }
+
     /// <summary>Diagnóstico: veces que el reloj de dibujo saltó.</summary>
     public int Snaps { get; private set; }
 
@@ -72,11 +109,17 @@ internal sealed class SnapshotBuffer {
         return _count > 0;
     }
 
-    public void Clear() {
+    /// <summary>Vacía el búfer (otro remitente, otra sala, otro dueño).</summary>
+    /// <param name="startAtNewest">
+    /// Empezar a dibujar en el primer estado que llegue, no un poco antes, y quedarse atrás poco a poco (un 10 % más lento
+    /// durante medio segundo): un enemigo que este PC movía y pasa al otro no retrocede de golpe al pasado del otro PC.
+    /// </param>
+    public void Clear(bool startAtNewest = false) {
         _count = 0;
         _hasClock = false;
+        _startAtNewest = startAtNewest;
         _jitterPeak = 0;
-        _delay = 3;
+        _delay = Math.Max(3, _minDelay);
     }
 
     /// <summary>
@@ -84,15 +127,34 @@ internal sealed class SnapshotBuffer {
     /// <paramref name="timingReliable"/> en false (el frame local fue un parón, p. ej. al cargar una sala) la llegada no
     /// cuenta como variación de la red: el retraso lo causó este PC, no la conexión.
     /// </summary>
-    public void Add(in PlayerSnapshot snapshot, double time, bool timingReliable = true) {
+    public void Add(in PlayerSnapshot snapshot, double time, bool timingReliable = true, uint holdGapTicks = 0) {
         // El remitente volvió a empezar (reinició el juego): se descarta lo anterior
         if (_count > 0 && snapshot.Tick + 600 < _items[_count - 1].Tick) {
             Clear();
         }
 
-        UpdateClock(snapshot.Tick, time, timingReliable);
+        // Un remitente que no manda lo que no cambia (los enemigos): un hueco antes del nuevo es que estuvo quieto. Sin
+        // un estado quieto justo antes, se interpolaba todo el hueco y, como se dibuja casi al final, recorría de golpe
+        // casi todo el camino en un cuadro (la cabeza del Cuarto Coro al empezar un ataque tras estar quieta)
+        // Solo si estaba quieto de verdad: los dos últimos en el mismo sitio (el remitente manda siempre el primer estado
+        // quieto). Un hueco en pleno movimiento (un parón del remitente) no es quietud: meter ahí el último lo hacía volver
+        // atrás
+        if (holdGapTicks > 0 && _count > 1) {
+            ref var last = ref _items[_count - 1];
+            if (snapshot.Tick > last.Tick + holdGapTicks && Distance(_items[_count - 2], last) < 0.001f &&
+                Distance(last, snapshot) > 0.001f) {
+                var held = last;
+                held.Tick = snapshot.Tick - holdGapTicks;
+                AddOrdered(held);
+            }
+        }
 
-        // Inserción ordenada (los no fiables pueden llegar desordenados); los repetidos se ignoran
+        UpdateClock(snapshot.Tick, time, timingReliable);
+        AddOrdered(snapshot);
+    }
+
+    /// <summary>Inserción ordenada (los no fiables pueden llegar desordenados); los repetidos se ignoran.</summary>
+    private void AddOrdered(in PlayerSnapshot snapshot) {
         var index = _count;
         while (index > 0 && _items[index - 1].Tick > snapshot.Tick) {
             index--;
@@ -125,7 +187,8 @@ internal sealed class SnapshotBuffer {
         if (!_hasClock) {
             _hasClock = true;
             _offset = sample;
-            _renderTick = tick - _delay;
+            _renderTick = _startAtNewest ? tick : tick - _delay;
+            _startAtNewest = false;
             _lastTime = time;
             return;
         }
@@ -143,7 +206,7 @@ internal sealed class SnapshotBuffer {
         // Pico de variación con olvido lento
         var late = sample - _offset;
         _jitterPeak = late > _jitterPeak ? late : _jitterPeak * 0.995;
-        var targetDelay = Math.Min(MaxDelay, Math.Max(MinDelay, 1 + _jitterPeak * 1.25));
+        var targetDelay = Math.Min(MaxDelay, Math.Max(_minDelay, 1 + _jitterPeak * 1.25));
         _delay += (targetDelay - _delay) * 0.05;
     }
 
@@ -170,6 +233,22 @@ internal sealed class SnapshotBuffer {
             _renderTick += dt * TickRate * rate;
         }
 
+        if (_waitForLate && _count > 1 && _renderTick > _items[_count - 1].Tick) {
+            ref var newest = ref _items[_count - 1];
+            // Solo en pleno movimiento (quieto, los dos últimos son el mismo sitio y no hay nada que esperar) y no para
+            // siempre: un remitente parado mucho rato sigue sin estados
+            if (Distance(_items[_count - 2], newest) > 0.001f && target - newest.Tick < MaxWait) {
+                _renderTick = newest.Tick;
+                Waits++;
+                // El retraso no bastaba: más margen ya (como un estado tardío), para esperar una vez y no a cada estado
+                var needed = _delay + (target - newest.Tick) + WaitMargin;
+                if (needed > _delay) {
+                    _delay = Math.Min(MaxDelay, needed);
+                    _jitterPeak = Math.Max(_jitterPeak, (_delay - 1) / 1.25);
+                }
+            }
+        }
+
         var render = _renderTick;
 
         // Se descartan los estados que ya no hacen falta: queda uno anterior al de dibujo, y siempre dos para poder
@@ -192,7 +271,12 @@ internal sealed class SnapshotBuffer {
         ref var a = ref _items[0];
         ref var b = ref _items[1];
         result = a;
-        if (Distance(a, b) > TeleportDistance) {
+        var span = (double) (b.Tick - a.Tick);
+        // Un salto es mucha distancia en poco tiempo. Con un umbral fijo, un parón del remitente en pleno movimiento (la
+        // cabeza del Cuarto Coro recorre 6 en 12 ticks) se tomaba por salto: se quedaba en el de antes y luego avanzaba
+        // de golpe, volviendo atrás si iba adelantado
+        var gap = Distance(a, b);
+        if (gap > TeleportDistance && gap > span * TeleportSpeed) {
             // Pasado el salto, el estado nuevo aunque no lleguen más (se quedan dos para seguir la velocidad y no se
             // descarta el anterior). Antes se quedaba en el de antes del salto hasta que llegara otro: un Mantis Lord
             // que se va y se esconde no cambia y no envía nada, y en el otro PC su último cuadro (la raya al irse) se
@@ -204,14 +288,13 @@ internal sealed class SnapshotBuffer {
             return true;
         }
 
-        var span = (double) (b.Tick - a.Tick);
         var t = (render - a.Tick) / span;
         if (t > 1) {
             // Sin estados más nuevos: seguir un poco su velocidad si venían seguidos, y luego quedarse ahí (volver
             // atrás al último estado real sería un tirón)
             result = b;
             BeyondNewest++;
-            if (span <= 3) {
+            if (span <= 3 && !_waitForLate) {
                 var ahead = Math.Min(t - 1, MaxExtrapolation / span);
                 result.X = (float) (b.X + (b.X - a.X) * ahead);
                 result.Y = (float) (b.Y + (b.Y - a.Y) * ahead);

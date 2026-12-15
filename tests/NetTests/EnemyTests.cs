@@ -196,7 +196,8 @@ public static partial class Program {
         writer = NewReviveWriter(buffer);
         EnemyFrame.WriteStatesHeader(writer, 77, 5, 2);
         var rig = new EnemyFrame.RigState {
-            X = 80.5f, Y = -7.25f, Hash = -123456789, Time = 200, Count = 3,
+            X = 80.5f, Y = -7.25f, ScaleX = -1f, ScaleY = 1.5f, Hash = -123456789, Time = 200, Fade = 90, FadeLength = 250,
+            Count = 3,
             Clips = new ushort[] { 4, EnemyFrame.NoClip, 0 }
         };
         EnemyFrame.WriteState(writer, 21, looked, 3, 0, hasEmitting: true, emitting: 5, hasRig: true);
@@ -204,7 +205,9 @@ public static partial class Program {
         EnemyFrame.WriteState(writer, 22, looked, 3);
         Assert(EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries) && entries.Count == 2 &&
                entries[0].HasRig && entries[0].Emitting == 5 && entries[0].Rig.X == 80.5f && entries[0].Rig.Y == -7.25f &&
-               entries[0].Rig.Hash == -123456789 && entries[0].Rig.Time == 200 && entries[0].Rig.Count == 3 &&
+               entries[0].Rig.ScaleX == -1f && entries[0].Rig.ScaleY == 1.5f &&
+               entries[0].Rig.Hash == -123456789 && entries[0].Rig.Time == 200 && entries[0].Rig.Fade == 90 &&
+               entries[0].Rig.FadeLength == 250 && entries[0].Rig.Count == 3 &&
                entries[0].Rig.Clips[0] == 4 && entries[0].Rig.Clips[1] == EnemyFrame.NoClip && entries[0].Rig.Clips[2] == 0 &&
                !entries[1].HasRig && entries[1].Id == 22,
             "el armazón del enemigo no llegó igual");
@@ -214,8 +217,12 @@ public static partial class Program {
         EnemyFrame.WriteState(writer, 21, looked, 3, 0, hasRig: true);
         writer.WriteFloat(1f);
         writer.WriteFloat(float.PositiveInfinity);
+        writer.WriteFloat(1f);
+        writer.WriteFloat(1f);
         writer.WriteInt(1);
         writer.WriteByte(0);
+        writer.WriteByte(0);
+        writer.WriteUShort(0);
         writer.WriteByte(0);
         Assert(!EnemyFrame.ReadStates(NewReviveReader(buffer, writer.Length), out scene, entries),
             "un armazón con una posición que no es un número no se rechazó");

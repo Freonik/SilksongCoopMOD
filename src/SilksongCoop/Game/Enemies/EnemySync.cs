@@ -56,6 +56,19 @@ internal sealed partial class EnemySync {
     /// <summary>Estados por segundo del dueño.</summary>
     private const float StatesPerSecond = 30f;
 
+    /// <summary>
+    /// Ticks entre dos estados de un enemigo que se mueve (60 ticks por segundo, 30 estados): un hueco mayor es que estuvo
+    /// quieto (no se manda lo que no cambia), y la marioneta lo deja quieto hasta este tanto antes del estado nuevo.
+    /// </summary>
+    private const uint HoldGapTicks = 3;
+
+    /// <summary>
+    /// Retraso mínimo de dibujo de las marionetas: los 2 ticks entre estados más uno y medio de margen por los cuadros del
+    /// juego. Con 2,5 la cabeza del Cuarto Coro, que se mueve en arco y rápido, a veces adelantaba al último estado, seguía
+    /// su velocidad en línea recta, se pasaba y volvía.
+    /// </summary>
+    private const double EnemyMinDelayTicks = 3.5;
+
     /// <summary>Un enemigo quieto se reenvía igual cada tanto (por si se perdió el último).</summary>
     private const double KeepAliveSeconds = 1;
 
@@ -192,8 +205,17 @@ internal sealed partial class EnemySync {
         public ushort Controller;
 
         public bool Puppet;
-        public readonly SnapshotBuffer Buffer = new();
+        public readonly SnapshotBuffer Buffer = new(EnemyMinDelayTicks, waitForLate: true);
         public bool HasState;
+
+        /// <summary>Recién hecho marioneta, sin estados aún del dueño: se queda donde estaba (ver <see cref="HoldReleased"/>).</summary>
+        public bool HoldRelease;
+        public float ReleaseAt;
+        public Vector3 ReleasePosition;
+        public Vector3 ReleaseRigPosition;
+        public float ReleaseBest;
+        public int LoggedWaits;
+        public int LoggedSnaps;
 
         /// <summary>Lo que se apagó al hacerlo marioneta, para encenderlo igual.</summary>
         public readonly List<Behaviour> Disabled = new();
@@ -244,6 +266,9 @@ internal sealed partial class EnemySync {
         /// <summary>Dueño: la capa de la raíz que se envió la última vez (viaja en cada estado; ver EnemyFrame.Entry.HasLayer).</summary>
         public int LayerSent = -1;
 
+        /// <summary>Dueño: si el último estado enviado se había movido respecto al anterior (el primero quieto sale igual).</summary>
+        public bool LastSentMoving;
+
         /// <summary>Armazón del que cuelga (ver EnemySync.Rigs; null si no tiene), su Animator y sus piezas animadas.</summary>
         public Transform Rig;
         public Animator RigAnimator;
@@ -253,6 +278,30 @@ internal sealed partial class EnemySync {
         public EnemyFrame.RigState RigSent;
         public int RigAppliedHash;
         public float RigAppliedAt = -10f;
+
+        /// <summary>
+        /// Marioneta: dónde estaba el armazón en los últimos estados del dueño, con su tick, para dibujarlo en el mismo
+        /// instante del pasado que la pieza con la vida (ver EnemySync.Rigs).
+        /// </summary>
+        public readonly uint[] RigTicks = new uint[RigHistory];
+        public readonly Vector2[] RigPositions = new Vector2[RigHistory];
+        public readonly Vector2[] RigScales = new Vector2[RigHistory];
+
+        /// <summary>
+        /// Marioneta: la pose de cada uno de esos estados (estado y momento del Animator, clip de cada pieza; los clips en
+        /// filas de <see cref="EnemyFrame.MaxRigPieces"/>). Se pone en el mismo instante que la cabeza: puesta al llegar, el
+        /// cuerpo iba unos 100 ms por delante de la cabeza.
+        /// </summary>
+        public readonly int[] RigHashes = new int[RigHistory];
+        public readonly byte[] RigTimes = new byte[RigHistory];
+        public readonly byte[] RigFades = new byte[RigHistory];
+        public readonly ushort[] RigFadeLengths = new ushort[RigHistory];
+        public readonly byte[] RigClipCounts = new byte[RigHistory];
+        public readonly ushort[] RigClips = new ushort[RigHistory * EnemyFrame.MaxRigPieces];
+        public int RigCount;
+
+        /// <summary>Marioneta: el tick de la pose del armazón que está puesta (para ponerla una sola vez).</summary>
+        public uint RigPoseTick = uint.MaxValue;
 
         /// <summary>Sus objetos sueltos (ver EnemySync.Props; null si no tiene), con su animador, su cuerpo y su tipo.</summary>
         public Transform[] Props;
@@ -439,6 +488,7 @@ internal sealed partial class EnemySync {
         MessageRoutes.Register(HitMessage, Route.SameScene, reliable: true);
         MessageRoutes.Register(Health, Route.SameScene, reliable: true);
         MessageRoutes.Register(Handover, Route.SameScene, reliable: true);
+        MessageRoutes.Register(HandoverVarsMessage, Route.SameScene, reliable: true);
         MessageRoutes.Register(Sounds, Route.SameScene, reliable: true);
         MessageRoutes.Register(Spawns, Route.SameScene, reliable: true);
         MessageRoutes.Register(LaunchedEvent, Route.SameScene, reliable: true);
@@ -464,6 +514,7 @@ internal sealed partial class EnemySync {
         session.On(HitMessage, OnHit);
         session.On(Health, OnHealth);
         session.On(Handover, OnHandover);
+        session.On(HandoverVarsMessage, OnHandoverVars);
         session.On(Sounds, OnSounds);
         session.On(Spawns, OnSpawns);
         session.On(LaunchedEvent, OnLaunched);
@@ -485,6 +536,7 @@ internal sealed partial class EnemySync {
             _session.On(HitMessage, null);
             _session.On(Health, null);
             _session.On(Handover, null);
+            _session.On(HandoverVarsMessage, null);
             _session.On(Sounds, null);
             _session.On(Spawns, null);
             _session.On(LaunchedEvent, null);
@@ -528,6 +580,7 @@ internal sealed partial class EnemySync {
         _joinCatchUpAt = -1f;
         _layoutResends.Clear();
         _savedHandovers.Clear();
+        _handoverVars.Clear();
         _enemies.Clear();
         _pausedNpcFsms.Clear();
         _npcEventsLogged.Clear();
@@ -1181,7 +1234,17 @@ internal sealed partial class EnemySync {
         enemy.HasState = false;
         enemy.HasParts = false;
         enemy.HasEmitting = false;
-        enemy.Buffer.Clear();
+        // Lo movía este PC (lo dibujaba en el presente): sin volver de golpe al pasado del otro PC
+        enemy.Buffer.Clear(startAtNewest: true);
+        enemy.RigCount = 0;
+        enemy.RigPoseTick = uint.MaxValue;
+        if (enemy.Transform != null) {
+            enemy.HoldRelease = true;
+            enemy.ReleaseAt = Time.unscaledTime;
+            enemy.ReleasePosition = enemy.Transform.position;
+            enemy.ReleaseRigPosition = enemy.Rig != null ? enemy.Rig.position : Vector3.zero;
+            enemy.ReleaseBest = float.MaxValue;
+        }
 
         ReleaseSilkUse(enemy);
         PauseFsms(enemy);
@@ -1333,6 +1396,7 @@ internal sealed partial class EnemySync {
         enemy.Disabled.Clear();
         RestorePropBodies(enemy);
         QueueAlertRefresh(enemy);
+        ApplySavedHandoverVars(enemy);
         var setStates = 0;
         foreach (var pair in enemy.Paused) {
             var fsm = pair.Key;
@@ -1408,7 +1472,14 @@ internal sealed partial class EnemySync {
         var states = handover != null && handover.States.Count > 0
             ? ": " + string.Join(", ", handover.States.ConvertAll(s => $"{s.Key}={s.Value}"))
             : string.Empty;
-        Log.Info($"Muevo {enemy.Root.name} ({why}{(handover != null ? $", {setStates} FSM cambiadas{states}" : string.Empty)})");
+        // Cómo se dibujó mientras era marioneta (para ver tirones en el registro de un jugador)
+        var buffer = enemy.Buffer;
+        var drawing = buffer.Waits != enemy.LoggedWaits || buffer.Snaps != enemy.LoggedSnaps
+            ? $"; de marioneta esperó {buffer.Waits - enemy.LoggedWaits} cuadros, {buffer.Snaps - enemy.LoggedSnaps} saltos del reloj, retraso {buffer.Delay:0.0} ticks, variación {buffer.Jitter:0.0}"
+            : $"; de marioneta, retraso {buffer.Delay:0.0} ticks";
+        enemy.LoggedWaits = buffer.Waits;
+        enemy.LoggedSnaps = buffer.Snaps;
+        Log.Info($"Muevo {enemy.Root.name} ({why}{(handover != null ? $", {setStates} FSM cambiadas{states}" : string.Empty)}{drawing})");
         ApplyPendingHits(enemy);
     }
 
@@ -1416,6 +1487,15 @@ internal sealed partial class EnemySync {
     private void UpdatePuppets() {
         var time = Time.unscaledTimeAsDouble;
         foreach (var enemy in _enemies.Values) {
+            if (enemy.HoldRelease) {
+                if (!enemy.Puppet || Time.unscaledTime - enemy.ReleaseAt > ReleaseHoldSeconds) {
+                    enemy.HoldRelease = false;
+                } else if (!enemy.Dead && enemy.Root != null) {
+                    HoldReleased(enemy);
+                    continue;
+                }
+            }
+
             if (!enemy.Puppet || enemy.Dead || enemy.Root == null || !enemy.HasState) {
                 continue;
             }
@@ -1425,11 +1505,57 @@ internal sealed partial class EnemySync {
             }
 
             try {
+                // Primero el armazón: la pieza con la vida cuelga de él y moverlo después la desplazaría
+                PlaceRig(enemy);
                 Apply(enemy, state);
             } catch (Exception e) {
                 Log.Error($"Dibujar el enemigo {enemy.Path}", e);
                 enemy.HasState = false;
             }
+        }
+    }
+
+    /// <summary>Lo más que una marioneta recién hecha espera quieta a que su nuevo dueño llegue a donde la dejó.</summary>
+    private const float ReleaseHoldSeconds = 0.5f;
+
+    /// <summary>A esta distancia del sitio donde se soltó, el nuevo dueño ya llegó.</summary>
+    private const float ReleaseMatchDistance = 0.35f;
+
+    /// <summary>A menos de esta distancia, que vuelva a alejarse es que pasó por el sitio (entre dos estados).</summary>
+    private const float ReleasePassDistance = 1.5f;
+
+    /// <summary>
+    /// ¿El nuevo dueño llegó a donde este PC dejó el enemigo? Quien lo toma lo mostraba un poco en el pasado (como toda
+    /// marioneta) y sigue desde ahí: sus primeros estados son lo que este PC ya enseñó. Dibujarlos hacía volver atrás y
+    /// repetir el último movimiento (la cabeza del Cuarto Coro bajaba 2 unidades y volvía a subir al traspasarse).
+    /// </summary>
+    private static bool CaughtUp(Enemy enemy, in PlayerSnapshot state) {
+        var distance = Vector2.Distance(new Vector2(state.X, state.Y), enemy.ReleasePosition);
+        var caught = distance < ReleaseMatchDistance || (distance > enemy.ReleaseBest && enemy.ReleaseBest < ReleasePassDistance);
+        enemy.ReleaseBest = Math.Min(enemy.ReleaseBest, distance);
+        if (caught) {
+            enemy.HoldRelease = false;
+        }
+
+        return caught;
+    }
+
+    /// <summary>
+    /// Al pasar el enemigo al otro PC, hasta que el nuevo dueño llega a donde estaba (<see cref="CaughtUp"/>): ahí, quieto.
+    /// Sin nada que lo pusiera, su animación lo movía sola (la cabeza del Cuarto Coro iba casi una unidad a un lado un
+    /// cuadro y volvía).
+    /// </summary>
+    private static void HoldReleased(Enemy enemy) {
+        if (enemy.Rig != null) {
+            var rig = enemy.Rig.position;
+            if ((Vector2) rig != (Vector2) enemy.ReleaseRigPosition) {
+                enemy.Rig.position = new Vector3(enemy.ReleaseRigPosition.x, enemy.ReleaseRigPosition.y, rig.z);
+            }
+        }
+
+        var t = enemy.Transform;
+        if (t != null && (Vector2) t.position != (Vector2) enemy.ReleasePosition) {
+            t.position = new Vector3(enemy.ReleasePosition.x, enemy.ReleasePosition.y, t.position.z);
         }
     }
 
@@ -1562,13 +1688,18 @@ internal sealed partial class EnemySync {
             }
 
             var sameLook = !enemy.LookTouched || color == enemy.LastSentColor && Mathf.Abs(z - enemy.LastSentZ) < 0.001f;
-            if (!_forceSend && enemy.HasSent && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
+            // Si el último que salió aún se movía, el primero quieto también sale: sin él, la marioneta sigue la velocidad
+            // de los dos últimos, se pasa y vuelve de golpe (la cabeza del Cuarto Coro, cuando su golpe congela el juego
+            // un instante en este PC)
+            if (!_forceSend && enemy.HasSent && !enemy.LastSentMoving && SameLook(state, enemy.LastSent) && parts == enemy.LastSentParts &&
                 emitting == enemy.LastSentEmitting && !rigChanged && !propsChanged && !damageChanged && !layerChanged && guard == enemy.LastSentGuard && sameLook && time - enemy.LastSentAt < KeepAliveSeconds) {
                 continue;
             }
 
             enemy.LastSentColor = color;
             enemy.LastSentZ = z;
+            enemy.LastSentMoving = enemy.HasSent &&
+                                   (Mathf.Abs(state.X - enemy.LastSent.X) >= 0.001f || Mathf.Abs(state.Y - enemy.LastSent.Y) >= 0.001f);
             enemy.LastSent = state;
             enemy.LastSentParts = parts;
             enemy.LastSentEmitting = emitting;
@@ -2052,7 +2183,12 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            enemy.Buffer.Add(entry.State, time);
+            if (enemy.HoldRelease && !CaughtUp(enemy, in entry.State)) {
+                // Lo que el nuevo dueño hace antes de llegar a donde lo dejó este PC no se dibuja: se empieza en el que llegue
+                enemy.Buffer.Clear(startAtNewest: true);
+            }
+
+            enemy.Buffer.Add(entry.State, time, holdGapTicks: HoldGapTicks);
             enemy.HasState = true;
             try {
                 ApplyParts(enemy, entry.Parts);
@@ -2061,7 +2197,7 @@ internal sealed partial class EnemySync {
                 }
 
                 if (entry.HasRig) {
-                    ApplyRig(enemy, entry.Rig);
+                    ApplyRig(enemy, entry.Rig, entry.State.Tick);
                 }
 
                 if (entry.HasProps) {
@@ -2305,6 +2441,9 @@ internal sealed partial class EnemySync {
                     fsm.ActiveStateName ?? string.Empty));
             }
         }
+
+        // Las variables de sus FSM van antes, para que el nuevo dueño las tenga al tomarlo
+        SendHandoverVars(enemy);
 
         // Lo último del estado y la vida antes de soltarlo, para que el nuevo dueño parta de lo mismo
         handover.Write(_session.Begin(Handover));

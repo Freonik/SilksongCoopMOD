@@ -420,10 +420,16 @@ internal static class RoomIndex {
         var limit = start + (long) (BudgetMs * TicksPerMs);
         var visited = 0;
         while (true) {
-            if (Stack.Count == 0 && !NextRoot()) {
-                Account(start);
-                Finish();
-                return;
+            if (Stack.Count == 0) {
+                if (!NextRoot()) {
+                    Account(start);
+                    Finish();
+                    return;
+                }
+
+                // La raíz pudo destruirse entre cuadros (al cargar una sala): NextRoot no puso nada y se pasa a la
+                // siguiente. Antes se leía Stack[-1] y el recorrido entero se descartaba
+                continue;
             }
 
             var last = Stack.Count - 1;

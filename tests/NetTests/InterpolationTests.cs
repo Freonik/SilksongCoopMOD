@@ -18,6 +18,162 @@ public static partial class Program {
         Run("Interpolación: un salto (cambio de puerta) no se interpola", InterpolationTeleport);
         Run("Interpolación: un salto como último estado se aplica sin esperar a otro", InterpolationTeleportLast);
         Run("Interpolación: desordenados y repetidos", InterpolationOutOfOrder);
+        Run("Interpolación: un enemigo quieto que vuelve a moverse no salta", InterpolationHoldGap);
+        Run("Interpolación: un hueco en pleno movimiento no hace volver atrás", InterpolationMovingGap);
+        Run("Interpolación: un enemigo que frena de golpe con estados tardíos no se pasa ni vuelve", InterpolationLateStop);
+        Run("Interpolación: un enemigo con estados tardíos a menudo no avanza a escalones", InterpolationLateOften);
+    }
+
+    /// <summary>
+    /// Estados de un enemigo en movimiento que llegan tarde a menudo: el dibujo espera una vez y gana margen, no se para a
+    /// cada estado (la cabeza del Cuarto Coro iba a escalones: quieta dos o tres cuadros y un salto).
+    /// </summary>
+    private static void InterpolationLateOften() {
+        var buffer = new SnapshotBuffer(3.5, waitForLate: true);
+        var pending = new List<(double Time, PlayerSnapshot State)>();
+        float? lastX = null;
+        var stalls = 0;
+        var lateStalls = 0;
+        for (uint tick = 2; tick <= 600; tick += 2) {
+            // A 0,5 por tick siempre; uno de cada cinco estados llega 5 ticks tarde
+            var late = tick % 10 == 0 ? 5 / 60.0 : 0;
+            pending.Add((tick / 60.0 + 0.005 + late, new PlayerSnapshot { Tick = tick, X = tick * 0.5f, Y = 0, Visible = true, SceneHash = 1 }));
+            for (var frame = 0; frame < 4; frame++) {
+                var now = tick / 60.0 + 0.005 + frame / 120.0;
+                pending.Sort((l, r) => l.Time.CompareTo(r.Time));
+                while (pending.Count > 0 && pending[0].Time <= now) {
+                    buffer.Add(pending[0].State, pending[0].Time, holdGapTicks: 3);
+                    pending.RemoveAt(0);
+                }
+
+                if (!buffer.Sample(now, out var drawn)) {
+                    continue;
+                }
+
+                if (lastX is { } previous && Math.Abs(previous - drawn.X) < 0.0001) {
+                    stalls++;
+                    if (tick > 200) {
+                        lateStalls++;
+                    }
+                }
+
+                lastX = drawn.X;
+            }
+        }
+
+        // Al principio puede esperar mientras gana margen; después, no
+        Assert(lateStalls <= 2, $"se paró {lateStalls} cuadros después de ganar margen ({stalls} en total)");
+    }
+
+    /// <summary>
+    /// Un enemigo que va rápido y frena en seco (un golpe), con estados que llegan tarde: el dibujo no pasa del sitio donde
+    /// paró ni vuelve atrás. Siguiendo la velocidad, se pasaba y volvía (el tirón de la cabeza del Cuarto Coro).
+    /// </summary>
+    private static void InterpolationLateStop() {
+        var buffer = new SnapshotBuffer(3.5, waitForLate: true);
+        float? lastX = null;
+        var backwards = 0.0;
+        var beyond = 0.0;
+        var at = string.Empty;
+        var pending = new List<(double Time, PlayerSnapshot State)>();
+        const float stopX = 94;
+        for (uint tick = 2; tick <= 200; tick += 2) {
+            // A 1 por tick hasta el tick 94 y quieto después; el remitente se traba justo al frenar: los dos estados
+            // siguientes llegan 6 ticks tarde
+            var x = Math.Min(tick, 94) * 1f;
+            var late = tick is 96 or 98 ? 6 / 60.0 : 0;
+            pending.Add((tick / 60.0 + 0.005 + late, new PlayerSnapshot { Tick = tick, X = x, Y = 0, Visible = true, SceneHash = 1 }));
+            for (var frame = 0; frame < 4; frame++) {
+                var now = tick / 60.0 + 0.005 + frame / 120.0;
+                pending.Sort((l, r) => l.Time.CompareTo(r.Time));
+                while (pending.Count > 0 && pending[0].Time <= now) {
+                    buffer.Add(pending[0].State, pending[0].Time, holdGapTicks: 3);
+                    pending.RemoveAt(0);
+                }
+
+                if (!buffer.Sample(now, out var drawn)) {
+                    continue;
+                }
+
+                beyond = Math.Max(beyond, drawn.X - stopX);
+                if (lastX is { } previous && previous - drawn.X > backwards) {
+                    backwards = previous - drawn.X;
+                    at = $"tick {tick} frame {frame}: {previous:0.00} → {drawn.X:0.00}";
+                }
+
+                lastX = drawn.X;
+            }
+        }
+
+        Assert(beyond < 0.01, $"se pasó {beyond:0.00} del sitio donde paró");
+        Assert(backwards < 0.01, $"volvió atrás {backwards:0.00} ({at})");
+    }
+
+    /// <summary>Un parón del remitente en pleno movimiento (sin estados unos ticks) no es quietud: no se vuelve atrás.</summary>
+    private static void InterpolationMovingGap() {
+        var buffer = new SnapshotBuffer(3.5);
+        float? lastX = null;
+        var backwards = 0.0;
+        var backAt = string.Empty;
+        for (uint tick = 2; tick <= 160; tick += 2) {
+            if (tick < 80 || tick > 88) {
+                buffer.Add(new PlayerSnapshot { Tick = tick, X = tick * 0.5f, Y = 0, Visible = true, SceneHash = 1 }, tick / 60.0 + 0.005,
+                    holdGapTicks: 3);
+            }
+
+            for (var frame = 0; frame < 4; frame++) {
+                if (buffer.Sample(tick / 60.0 + 0.005 + frame / 120.0, out var drawn)) {
+                    if (lastX is { } previous && previous - drawn.X > backwards) {
+                        backwards = previous - drawn.X;
+                        backAt = $"tick {tick} frame {frame}: {previous:0.00} → {drawn.X:0.00}";
+                    }
+
+                    lastX = drawn.X;
+                }
+            }
+        }
+
+        Assert(backwards < 0.05, $"volvió atrás {backwards:0.00} ({backAt})");
+    }
+
+    /// <summary>
+    /// Un enemigo quieto no manda estados; al moverse otra vez, el primer estado llega tras un hueco largo. Sin rellenar el
+    /// hueco, el dibujo recorría casi todo el camino en un cuadro.
+    /// </summary>
+    private static void InterpolationHoldGap() {
+        var buffer = new SnapshotBuffer(2.5);
+        var time = 0.0;
+        float? lastX = null;
+        var worst = 0.0;
+        var worstAt = string.Empty;
+        // Quieto en x=0 hasta el tick 60 (los últimos estados salen en 58 y 60), luego a 0,5 por tick; a 30 estados por segundo
+        for (uint tick = 2; tick <= 160; tick += 2) {
+            if (tick > 60 && tick < 100) {
+                // Quieto: no se manda nada
+            }
+
+            var x = tick <= 100 ? 0f : (tick - 100) * 0.5f;
+            if (tick <= 60 || tick >= 102) {
+                buffer.Add(new PlayerSnapshot { Tick = tick, X = x, Y = 0, Visible = true, SceneHash = 1 }, tick / 60.0 + 0.005,
+                    holdGapTicks: 3);
+            }
+
+            // Cuatro frames de 120 fps por estado (cada uno cubre 2 ticks)
+            for (var frame = 0; frame < 4; frame++) {
+                time = tick / 60.0 + 0.005 + frame / 120.0;
+                if (buffer.Sample(time, out var drawn)) {
+                    if (lastX is { } previous && Math.Abs(drawn.X - previous) > worst) {
+                        worst = Math.Abs(drawn.X - previous);
+                        worstAt = $"tick {tick} frame {frame}: {previous:0.00} → {drawn.X:0.00}";
+                    }
+
+                    lastX = drawn.X;
+                }
+            }
+        }
+
+        // A 0,5 por tick y 120 fps son 0,25 por frame; un salto de varias unidades es el fallo
+        Assert(worst < 0.6, $"salto de {worst:0.00} en un frame al volver a moverse ({worstAt})");
     }
 
     private sealed class Arrival {

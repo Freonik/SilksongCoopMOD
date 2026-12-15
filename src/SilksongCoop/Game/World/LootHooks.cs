@@ -34,7 +34,7 @@ namespace SilksongCoop.Game.World;
 /// <c>BreakablePole</c>, <c>BreakableHolder</c> y <c>BreakableObject</c> se siembran en <see cref="SceneryBreaks"/>.
 /// </summary>
 internal static class LootHooks {
-    private static readonly string[] ActionPrefixes = { "FlingObjectsFromGlobalPool", "SpawnRandomObjects" };
+    private static readonly string[] ActionPrefixes = { "FlingObjects", "SpawnRandomObjects" };
     /// <summary>Puesto del delegado <c>Action&lt;Transform&gt;</c> (onCorpseBegin) en la sobrecarga larga de <c>ReceiveDeathEvent</c>.</summary>
     private const int DeathCallbackIndex = 6;
 

@@ -88,6 +88,9 @@ internal sealed partial class EnemySync {
         return null;
     }
 
+    /// <summary>En el aviso del final: el jefe ya estaba marcado muerto (<c>isDead</c>) en el PC que lo movía.</summary>
+    private const byte FinalDeadMark = 1;
+
     /// <summary>Avisa a la sala de que el jefe sigue el final de su FSM desde <paramref name="state"/>.</summary>
     private void SendFinalSequence(Enemy enemy, string state) {
         enemy.Released = true;
@@ -97,7 +100,8 @@ internal sealed partial class EnemySync {
         _finalsSent++;
         Log.Info($"{enemy.Root.name} sin vida entra en {enemy.MainFsm.FsmName}/{state}: cada PC sigue su final por su cuenta");
         if (_session != null && _session.CanSend) {
-            _writeRoomEvent.ActionIndex = 0;
+            // 1 si el juego ya lo da por muerto aquí (su FSM lo marcó al morir): los demás lo marcan igual
+            _writeRoomEvent.ActionIndex = (byte) (enemy.Health != null && enemy.Health.isDead ? FinalDeadMark : 0);
             SendRoomEvent(EnemyFrame.RoomEventKind.FinalSequence, enemy.Id, state, enemy.MainFsm.FsmName);
         }
     }
@@ -123,6 +127,13 @@ internal sealed partial class EnemySync {
         enemy.FinalFollow = true;
         if (enemy.Health != null && enemy.Health.hp > 0) {
             enemy.Health.hp = 0;
+        }
+
+        // Muerto también para el juego, como en el dueño. Si no, el siguiente daño volvía a mandar ZERO HP y el final
+        // empezaba otra vez: al morir el Cuarto Coro, sus rocas explotan y le quitan 500 a la cabeza, y en el otro PC moría
+        // dos veces
+        if (received.ActionIndex == FinalDeadMark && enemy.Health != null) {
+            enemy.Health.isDead = true;
         }
 
         try {
@@ -153,7 +164,7 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            Vector2 position = enemy.Transform.position;
+            Vector2 position = FinalMover(enemy).position;
             if ((position - enemy.FinalPoseSent).sqrMagnitude < FinalPoseStep * FinalPoseStep && now - enemy.FinalPoseAt < 1f) {
                 continue;
             }
@@ -194,6 +205,12 @@ internal sealed partial class EnemySync {
         enemy.HasFinalTarget = true;
     }
 
+    /// <summary>
+    /// Lo que se mueve durante el final: el armazón si el jefe es de piezas (la cabeza del Cuarto Coro cuelga de él y su
+    /// animación de muerte la coloca), o el propio enemigo. Mover la cabeza la separaba del cuerpo al morir.
+    /// </summary>
+    private static Transform FinalMover(Enemy enemy) => enemy.Rig != null ? enemy.Rig : enemy.Transform;
+
     /// <summary>Cada frame: los jefes que siguen su final van hacia donde están en el PC que los movía.</summary>
     private void UpdateFinalFollow() {
         var blend = 1f - Mathf.Exp(-FinalFollowRate * Time.unscaledDeltaTime);
@@ -202,7 +219,7 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            var t = enemy.Transform;
+            var t = FinalMover(enemy);
             Vector2 current = t.position;
             if ((current - enemy.FinalTarget).sqrMagnitude < 0.0001f) {
                 continue;
@@ -210,7 +227,7 @@ internal sealed partial class EnemySync {
 
             var next = Vector2.Lerp(current, enemy.FinalTarget, blend);
             t.position = new Vector3(next.x, next.y, t.position.z);
-            if (enemy.Body != null) {
+            if (enemy.Body != null && t == enemy.Transform) {
                 enemy.Body.position = next;
             }
         }

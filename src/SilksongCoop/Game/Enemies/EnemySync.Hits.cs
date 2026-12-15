@@ -159,6 +159,12 @@ internal sealed partial class EnemySync {
             return true;
         }
 
+        // Un jefe sin vida que sigue aquí el final del dueño ya no recibe golpes: uno más volvía a mandar ZERO HP y su
+        // muerte empezaba otra vez (las rocas del Cuarto Coro explotan al morir y le quitan 500 a la cabeza)
+        if (enemy.FinalFollow && __instance.hp <= 0) {
+            return false;
+        }
+
         if (_applyingRemote) {
             // Golpe de otro PC en un enemigo que muevo: los demás también ven sus efectos
             __state = new HitState { Hp = __instance.hp, Owner = true, Hitter = _remoteHitter };

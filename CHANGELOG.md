@@ -2,6 +2,27 @@
 
 [Español](CHANGELOG.es.md)
 
+## 0.69.0 (2026-12-15)
+
+- **Fourth Chorus (the lava boss), the same on both screens:**
+  - **The head no longer shows up away from the body.** The body moves smoothly and turns around together with the head
+    on every screen. That was also what looked like the boss lagging.
+  - **The hand flash, the punch and the updrafts** show up in the same place for everyone.
+  - **The phase no longer goes back** when another PC starts moving the boss. Before, it kept attacking as in an earlier
+    phase and the floor broke differently for each player.
+  - **The entrance:** the lava bursts and the boss rises out of it at the same time on every screen. Before, your partner
+    saw it pop in, already roaring.
+  - **The death:** it no longer dies twice on your partner's screen. The rocks that blow up at the end took its health
+    again and the death started over.
+  - **The pieces of the rocks** that blow up land in the same place for everyone.
+  - **The arms and hands move with the body.** Before, on your partner's screen, the hands shot across the room ahead of
+    the swipe.
+- **Enemies and bosses no longer jerk on your partner's screen.** Before, they jumped ahead and came back when a hit
+  froze the game for a moment, when they stopped short, when they started moving after standing still and when another
+  PC started moving them.
+- Fixed an error while checking a room's objects.
+- Network protocol 38: everyone needs 0.69.0.
+
 ## 0.68.0 (2026-12-14)
 
 - **Fixed: calling the Bell Beast.** When someone called it at a station, it only arrived on their screen: their

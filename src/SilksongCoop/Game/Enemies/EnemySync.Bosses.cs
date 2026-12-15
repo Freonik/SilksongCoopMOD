@@ -238,6 +238,14 @@ internal sealed partial class EnemySync {
             return true;
         }
 
+        // Ni con el armazón a mitad de un fundido de animaciones (del ataque al reposo): la marioneta no lo repite (pone la
+        // animación de destino) y quien lo tomaba saltaba de golpe a la pose final (la cabeza del Cuarto Coro, 3 unidades)
+        var rigAnimator = enemy.RigAnimator;
+        if (rigAnimator != null && rigAnimator.isActiveAndEnabled && rigAnimator.runtimeAnimatorController != null &&
+            rigAnimator.IsInTransition(0)) {
+            return true;
+        }
+
         var state = enemy.MainFsm.ActiveStateName;
         if (string.IsNullOrEmpty(state) || enemy.CalmStates.Contains(state)) {
             return false;

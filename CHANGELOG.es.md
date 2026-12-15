@@ -2,6 +2,27 @@
 
 [English](CHANGELOG.md)
 
+## 0.69.0 (15/12/2026)
+
+- **Cuarto Coro (el jefe de la lava), igual en las dos pantallas:**
+  - **La cabeza ya no sale lejos del cuerpo.** El cuerpo se mueve suave y se da la vuelta a la vez que la cabeza en
+    todas las pantallas. Eso también era lo que parecía lag del jefe.
+  - **El destello de las manos, el puñetazo y las corrientes de aire** salen en el mismo sitio para todos.
+  - **La fase no vuelve atrás** cuando el jefe pasa a moverlo otro PC. Antes seguía atacando como en una fase anterior y
+    el suelo se rompía distinto para cada uno.
+  - **La entrada:** la lava estalla y el jefe sale de ella a la vez en todas las pantallas. Antes el compañero lo veía
+    aparecer de golpe, ya rugiendo.
+  - **La muerte:** ya no muere dos veces en la pantalla del compañero. Las rocas que explotan al final le volvían a
+    quitar vida y la muerte empezaba de nuevo.
+  - **Los trozos de las rocas** que explotan caen en el mismo sitio para todos.
+  - **Los brazos y las manos van con el cuerpo.** Antes, en la pantalla del compañero, las manos cruzaban la sala de golpe
+    antes del barrido.
+- **Los enemigos y los jefes ya no dan tirones en la pantalla del compañero.** Antes saltaban hacia delante y volvían
+  cuando el golpe congelaba el juego un instante, al frenar en seco, al moverse tras estar quietos y al pasar a moverlos
+  otro PC.
+- Arreglado un error al revisar los objetos de una sala.
+- Protocolo de red 38: todos necesitan la 0.69.0.
+
 ## 0.68.0 (14/12/2026)
 
 - **Arreglado: llamar a la Bestia Campana.** Cuando alguien la llamaba en una estación, solo llegaba en su pantalla: el

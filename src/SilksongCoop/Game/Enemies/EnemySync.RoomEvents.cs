@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using HarmonyLib;
 using HutongGames.PlayMaker;
 using SilksongCoop.Game.Players.Visuals;
@@ -49,10 +50,18 @@ internal sealed partial class EnemySync {
     /// empezar); en el PC que no lo mueve no salían.
     /// <c>StartRoarEmitterV2</c>: el rugido de los jefes de Sea of Sorrow (la gaviota gigante al llamar a las pequeñas,
     /// «Summon Roar»); con solo la primera versión, su onda no salía en el PC que no lo mueve.
+    /// <c>SetPosition</c>, <c>SetPositionToObject</c>, <c>SetScale</c> y <c>SetMeshRenderer</c>: lo que el Cuarto Coro coloca
+    /// fuera de su cabeza. El destello de la mano («Hand Burst», que el jefe pone sobre su mano o a su lado antes de
+    /// encenderlo), las corrientes de la última fase («Updrafts», que sube a la sala con SetPosition y=0) y el puño de la
+    /// mano derecha (esconde la mano, la estira y enciende el puño). Antes solo se repetía el encendido: el destello salía
+    /// donde quedó la vez anterior y las corrientes no subían en el PC que no lo mueve.
+    /// <c>SetParent</c>: en el barrido, el Cuarto Coro cuelga el destello de su cuerpo y luego lo coloca en coordenadas
+    /// locales; sin colgarlo, en el otro PC esas coordenadas iban al mundo (11,5; 2,3) y el destello salía fuera de la sala.
     private static readonly string[] MirroredActions = {
         "DisplayBossTitle", "StartRoarEmitter", "StartRoarEmitterV2", "StopRoarEmitter", "ApplyMusicCue", "TransitionToAudioSnapshot",
         "ActivateGameObject", "ActivateAllChildren", "AnimatorPlay", "Tk2dPlayAnimationChildren", "SetDarknessLevel",
-        "ActivateGameObjectDelay", "SetPositionToObject2D"
+        "ActivateGameObjectDelay", "SetPositionToObject2D", "SetPositionToObject", "SetPosition", "SetScale", "SetMeshRenderer",
+        "SetParent"
     };
 
     /// <summary>
@@ -64,18 +73,80 @@ internal sealed partial class EnemySync {
     /// el suelo; sin repetirla no salían en el PC que no la mueve.
     private static readonly string[] SceneActions = {
         "ActivateGameObject", "ActivateAllChildren", "AnimatorPlay", "Tk2dPlayAnimationChildren", "ActivateGameObjectDelay",
-        "SetPositionToObject2D"
+        "SetPositionToObject2D", "SetPositionToObject", "SetPosition", "SetScale", "SetMeshRenderer", "SetParent"
+    };
+
+    /// <summary>
+    /// De esas, las que mueven o escalan: no se repiten sobre el armazón del jefe, que ya llega con su posición y su escala
+    /// en cada estado (y su FSM las saca de variables que en la marioneta están viejas, como «Slam Pos»).
+    /// </summary>
+    private static readonly string[] RigPlacingActions = {
+        "SetPositionToObject2D", "SetPositionToObject", "SetPosition", "SetScale", "SetParent"
     };
 
     /// <summary>
     /// Si la acción coloca algo junto a una Hornet: eso es de cada PC (en el otro sería su Hornet), no se repite.
     /// </summary>
-    private static bool PlacesAtHero(FsmStateAction action) =>
-        action is HutongGames.PlayMaker.Actions.SetPositionToObject2D place &&
-        (place.targetObject?.Value == null || HeroOwnership.IsOwned(place.targetObject.Value.transform) ||
-         place.targetObject.Value.GetComponentInParent<HeroController>(true) != null);
+    private static bool PlacesAtHero(FsmStateAction action) {
+        if (action is HutongGames.PlayMaker.Actions.SetParent parenting) {
+            // Descolgarlo (sin padre) vale en todos los PC; colgarlo de una Hornet, no
+            var parent = parenting.parent?.Value;
+            return parent != null && (HeroOwnership.IsOwned(parent.transform) || parent.GetComponentInParent<HeroController>(true) != null);
+        }
+
+        var target = action switch {
+            HutongGames.PlayMaker.Actions.SetPositionToObject2D place => place.targetObject,
+            HutongGames.PlayMaker.Actions.SetPositionToObject place => place.targetObject,
+            _ => null
+        };
+        if (target == null) {
+            return action is HutongGames.PlayMaker.Actions.SetPositionToObject2D or HutongGames.PlayMaker.Actions.SetPositionToObject;
+        }
+
+        return target.Value == null || HeroOwnership.IsOwned(target.Value.transform) ||
+               target.Value.GetComponentInParent<HeroController>(true) != null;
+    }
 
     private static readonly Dictionary<Type, System.Reflection.FieldInfo> TargetFields = new();
+
+    /// <summary>El objeto que coloca, escala o esconde la acción (para el registro).</summary>
+    private static string PlacedName(Fsm fsm, FsmStateAction action) {
+        var target = TargetOf(fsm, action);
+        return target != null ? target.name : "?";
+    }
+
+    /// <summary>El objeto sobre el que actúa la acción (su campo «gameObject»), o null.</summary>
+    private static GameObject TargetOf(Fsm fsm, FsmStateAction action) {
+        try {
+            var value = AccessTools.Field(action.GetType(), "gameObject")?.GetValue(action);
+            return value switch {
+                FsmOwnerDefault owner => fsm.GetOwnerDefaultTarget(owner),
+                FsmGameObject variable => variable.Value,
+                _ => null
+            };
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Si la acción de colocar o escalar saca su valor de una variable de la FSM: en la marioneta esa variable está vieja
+    /// (la FSM no corre), y repetirla dejaría el objeto en otro sitio que en el dueño. Solo se repiten las de valores fijos,
+    /// como las corrientes del Cuarto Coro (y=0) o su destello junto a la mano.
+    /// </summary>
+    private static bool PlacesFromVariables(FsmStateAction action) {
+        static bool Variable(NamedVariable value) => value != null && value.UseVariable && !value.IsNone;
+        return action switch {
+            HutongGames.PlayMaker.Actions.SetPosition set =>
+                Variable(set.vector) || Variable(set.x) || Variable(set.y) || Variable(set.z),
+            HutongGames.PlayMaker.Actions.SetScale scale =>
+                Variable(scale.vector) || Variable(scale.x) || Variable(scale.y) || Variable(scale.z),
+            HutongGames.PlayMaker.Actions.SetPositionToObject place =>
+                Variable(place.xOffset) || Variable(place.yOffset) || Variable(place.zOffset),
+            HutongGames.PlayMaker.Actions.SetMeshRenderer mesh => Variable(mesh.active),
+            _ => false
+        };
+    }
 
     /// <summary>Dentro de una de esas acciones en el dueño: lo que mande a los registros ya lo hará la marioneta.</summary>
     private static int _inMirroredAction;
@@ -226,6 +297,7 @@ internal sealed partial class EnemySync {
             Log.Error("No se encontró EventRegister.SendEvent: los registros de los jefes no llegarán a los otros PC");
         }
 
+        PatchDelayedActivation(harmony);
         foreach (var name in MirroredActions) {
             var type = AccessTools.TypeByName("HutongGames.PlayMaker.Actions." + name);
             var enter = type != null ? AccessTools.DeclaredMethod(type, "OnEnter") : null;
@@ -242,6 +314,15 @@ internal sealed partial class EnemySync {
                 harmony.Patch(exit, prefix: new HarmonyMethod(typeof(EnemySync), nameof(MirroredExitPrefix)),
                     finalizer: new HarmonyMethod(typeof(EnemySync), nameof(MirroredActionFinalizer)));
             }
+        }
+    }
+
+    private static void PatchDelayedActivation(Harmony harmony) {
+        var activate = AccessTools.DeclaredMethod(typeof(HutongGames.PlayMaker.Actions.ActivateGameObjectDelay), "DoActivateGameObject");
+        if (activate != null) {
+            harmony.Patch(activate, postfix: new HarmonyMethod(typeof(EnemySync), nameof(DelayedActivationPostfix)));
+        } else {
+            Log.Warn("No se encontró ActivateGameObjectDelay.DoActivateGameObject: lo que se enciende con retraso no se repetirá en los otros PC");
         }
     }
 
@@ -263,7 +344,7 @@ internal sealed partial class EnemySync {
         }
 
         if (Array.IndexOf(SceneActions, __instance.GetType().Name) >= 0 && !sync.ChangesRoom(__instance, enemy, kind) ||
-            PlacesAtHero(__instance)) {
+            PlacesAtHero(__instance) || PlacesFromVariables(__instance)) {
             return;
         }
 
@@ -277,8 +358,16 @@ internal sealed partial class EnemySync {
                 return;
             }
 
+            if (kind == EnemyFrame.RoomEventKind.Action && !_sendingActivation &&
+                __instance is HutongGames.PlayMaker.Actions.ActivateGameObjectDelay { delay: { Value: > 0f } }) {
+                // Con retraso se avisa cuando de verdad se enciende (DelayedActivationPostfix), con dónde quedó
+                return;
+            }
+
             sync._writeRoomEvent.ActionIndex = (byte) index;
-            sync._writeRoomEvent.Text = kind == EnemyFrame.RoomEventKind.Action ? TitleOf(__instance) : string.Empty;
+            sync._writeRoomEvent.Text = kind != EnemyFrame.RoomEventKind.Action ? string.Empty
+                : _sendingActivation ? ActivationText(__instance)
+                : TitleOf(__instance);
             if (sync._writeRoomEvent.Text.Length > 0 && IsTitleKey(sync._writeRoomEvent.Text)) {
                 BossTitleKey = sync._writeRoomEvent.Text;
             }
@@ -291,12 +380,71 @@ internal sealed partial class EnemySync {
         }
     }
 
-    private static Exception MirroredActionFinalizer(Exception __exception, bool __state) {
+    private static Exception MirroredActionFinalizer(FsmStateAction __instance, Exception __exception, bool __state) {
         if (__state && --_inMirroredAction < 0) {
             _inMirroredAction = 0;
         }
 
         return __exception;
+    }
+
+    /// <summary>
+    /// Un <c>ActivateGameObjectDelay</c> con retraso se avisa cuando enciende el objeto, no al entrar en el estado: el
+    /// destello del barrido del Cuarto Coro se pone junto al cuerpo, el cuerpo se da la vuelta en el mismo estado y a los
+    /// 0,2 s el destello se enciende y se suelta del cuerpo (<c>DeactivateAfterDelay.deparent</c>), quedándose donde
+    /// estaba. En el otro PC se encendía al momento, con el cuerpo aún sin girar, y salía al otro lado (93,4 en uno, 70,6
+    /// en el otro). Si el objeto queda suelto en la sala, el aviso lleva dónde quedó.
+    /// </summary>
+    private static void DelayedActivationPostfix(HutongGames.PlayMaker.Actions.ActivateGameObjectDelay __instance) {
+        if (__instance?.delay == null || __instance.delay.Value <= 0f || _sendingActivation) {
+            // Sin retraso se enciende dentro de OnEnter, que ya se avisó
+            return;
+        }
+
+        _sendingActivation = true;
+        try {
+            MirrorAction(__instance, EnemyFrame.RoomEventKind.Action, out var mirrored);
+            MirroredActionFinalizer(__instance, null, mirrored);
+        } finally {
+            _sendingActivation = false;
+        }
+    }
+
+    private static bool _sendingActivation;
+
+    /// <summary>Marca del texto del aviso de un encendido con retraso («A:», y «A:x;y;z» si el objeto quedó suelto).</summary>
+    private const string ActivationMark = "A:";
+
+    private static string ActivationText(FsmStateAction action) {
+        var target = action.Fsm != null ? TargetOf(action.Fsm, action) : null;
+        if (target == null || target.transform.parent != null) {
+            // Si sigue colgado de algo, va con su padre (que ya se coloca en cada PC)
+            return ActivationMark;
+        }
+
+        var at = target.transform.position;
+        return string.Format(CultureInfo.InvariantCulture, "{0}{1:F3};{2:F3};{3:F3}", ActivationMark, at.x, at.y, at.z);
+    }
+
+    /// <summary>En el otro PC: deja el objeto encendido donde quedó en el dueño (si el aviso lo trae).</summary>
+    private static void ApplyActivationPlace(GameObject target, string text) {
+        if (target == null || text == null || !text.StartsWith(ActivationMark, StringComparison.Ordinal) ||
+            text.Length == ActivationMark.Length) {
+            return;
+        }
+
+        var parts = text.Substring(ActivationMark.Length).Split(';');
+        if (parts.Length != 3 ||
+            !float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ||
+            !float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var y) ||
+            !float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var z) ||
+            !IsSane(x) || !IsSane(y) || !IsSane(z)) {
+            return;
+        }
+
+        if (target.transform.parent == null) {
+            target.transform.position = new Vector3(x, y, z);
+        }
     }
 
     /// <summary>La clave del título que va a mostrar una acción <c>DisplayBossTitle</c> (vacío en las demás).</summary>
@@ -494,6 +642,11 @@ internal sealed partial class EnemySync {
             // Sus objetos sueltos (la aguja del Fantasma) se encienden con su estado, junto con dónde están: repetir la
             // acción los encendía un instante en su sitio viejo
             if (target != null && enemy.Props != null && Array.IndexOf(enemy.Props, target.transform) >= 0) {
+                return false;
+            }
+
+            if (target != null && enemy.Rig != null && target.transform == enemy.Rig &&
+                Array.IndexOf(RigPlacingActions, type.Name) >= 0) {
                 return false;
             }
 
@@ -900,6 +1053,13 @@ internal sealed partial class EnemySync {
     }
 
     /// <summary>Hace con la marioneta la acción que hizo el jefe en el PC que lo mueve (título, rugido, música).</summary>
+    /// <summary>Lo que <c>ActivateGameObjectDelay</c> apunta al encender (lo lee su OnExit con «resetOnExit»).</summary>
+    private static readonly System.Reflection.FieldInfo DelayActivated =
+        AccessTools.Field(typeof(HutongGames.PlayMaker.Actions.ActivateGameObjectDelay), "activatedGameObject");
+
+    private static readonly System.Reflection.FieldInfo DelayInitialActive =
+        AccessTools.Field(typeof(HutongGames.PlayMaker.Actions.ActivateGameObjectDelay), "initialActiveState");
+
     private void ApplyAction(SessionPlayer from, EnemyFrame.RoomEvent received) {
         if (!_enemies.TryGetValue(received.FsmId, out var enemy) || !enemy.Puppet || enemy.Dead || enemy.Root == null) {
             return;
@@ -908,6 +1068,18 @@ internal sealed partial class EnemySync {
         foreach (var fsm in FsmsOf(enemy)) {
             if (fsm.Fsm == null || fsm.FsmName != received.Event) {
                 continue;
+            }
+
+            // El dueño la está corriendo, así que allí su objeto está encendido. Aquí el cuerpo del Cuarto Coro seguía
+            // apagado al empezar la pelea (se enciende medio segundo después, al ver al jefe en pantalla del dueño): su
+            // título y su rugido fallaban y no salían en este PC
+            if (!fsm.gameObject.activeInHierarchy) {
+                for (var node = fsm.transform; node != null; node = node.parent) {
+                    if (!node.gameObject.activeSelf) {
+                        node.gameObject.SetActive(true);
+                        Log.Info($"{enemy.Root.name}: se enciende {node.name} para repetir {received.FromState} del PC de {from.Id}");
+                    }
+                }
             }
 
             var state = fsm.Fsm.GetState(received.FromState);
@@ -935,11 +1107,15 @@ internal sealed partial class EnemySync {
             }
 
             if (!exit && action is HutongGames.PlayMaker.Actions.ActivateGameObjectDelay delayed) {
-                // Su retraso corre en OnUpdate, y la FSM de la marioneta está apagada: se hace ya (el aviso llega con un
-                // retraso parecido)
+                // Con retraso, el dueño avisa al encenderlo (DelayedActivationPostfix): se hace ya, y donde quedó allí
                 var target = fsm.Fsm.GetOwnerDefaultTarget(delayed.gameObject);
                 if (target != null) {
+                    // Como su DoActivateGameObject: apunta el objeto y cómo estaba, para que su OnExit lo devuelva. Sin
+                    // esto el destello del barrido del Cuarto Coro se quedaba encendido y el siguiente ya no salía
+                    DelayInitialActive?.SetValue(delayed, target.activeSelf);
+                    DelayActivated?.SetValue(delayed, target);
                     target.SetActive(delayed.activate.Value);
+                    ApplyActivationPlace(target, received.Text);
                 }
             } else if (exit) {
                 action.OnExit();
@@ -953,7 +1129,10 @@ internal sealed partial class EnemySync {
 
             RememberAudio(action, received.Kind, enemy.Id, received.FromState, received.Event, received.ActionIndex);
             _roomEventsApplied++;
-            Log.Info($"{action.GetType().Name}{(exit ? " (salida)" : string.Empty)} de {enemy.Root.name} ({received.FromState}), del PC de {from.Id}: se hace aquí también");
+            var placed = Array.IndexOf(RigPlacingActions, action.GetType().Name) >= 0 || action is HutongGames.PlayMaker.Actions.SetMeshRenderer
+                ? $" sobre {PlacedName(fsm.Fsm, action)}"
+                : string.Empty;
+            Log.Info($"{action.GetType().Name}{placed}{(exit ? " (salida)" : string.Empty)} de {enemy.Root.name} ({received.FromState}), del PC de {from.Id}: se hace aquí también");
             return;
         }
     }
