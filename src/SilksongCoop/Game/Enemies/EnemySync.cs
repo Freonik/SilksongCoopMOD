@@ -2297,6 +2297,13 @@ internal sealed partial class EnemySync {
             return;
         }
 
+        // Final compartido sin resolver: cada PC lo mueve con su Hornet. El reparto ya no lo cambia (Assign), pero un
+        // dueño de la sala que no está en el final (llegó tarde, o caído) sí puede: volverlo marioneta congelaba aquí la
+        // escena y el parry. Al terminar, UpdateSharedFinal lo devuelve a quien toque
+        if (InSharedFinal(enemy)) {
+            return;
+        }
+
         if (previous == me && controller != me && !enemy.Puppet) {
             // El traspaso lleva el número de la asignación en la que este PC lo movía: la anterior a la que empieza
             SendHandoverTo(enemy, controller, enemy.Ownership.PreviousKnown, enemy.Ownership.Previous);
