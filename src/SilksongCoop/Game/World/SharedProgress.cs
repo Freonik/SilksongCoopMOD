@@ -98,7 +98,11 @@ internal sealed partial class SharedProgress {
         // Sea of Sorrow: solo en memoria ([NonSerialized]). El último punto de reaparición es un componente de la sala de
         // cada uno, los líquidos de herramientas «prestados» los pone el juego un momento y la puntuación del juego de
         // pesca del bote es la de quien está jugando
-        "lastMarker", "ToolLiquidsOverride", "BoatbugGameScore"
+        "lastMarker", "ToolLiquidsOverride", "BoatbugGameScore",
+        // Si cada uno ya vio la intro que enciende su HUD: en un invitado lo vuelve a poner en true HudGuard (se quedaba sin
+        // HUD fuera de las intros) y, compartido, llegaba al anfitrión en mitad de su despertar del acto 3 (StartAct3 lo
+        // pone en false hasta que acaba la intro)
+        "bindCutscenePlayed"
     };
 
     /// <summary>
