@@ -647,10 +647,17 @@ internal sealed class WorldSync {
             // El nombre lo pone el anfitrión (el que viniera en el personaje ya lo descartó Sanitize)
             // El tiempo jugado antes de entregarlo: desde ahí el texto se arma en otro hilo y el objeto ya no se toca aquí
             var playTime = CharacterData.PlayTimeOf(character);
-            WorldStore.SaveCharacter(world.Id, key, character, from.Name, handOver: true);
+            var saved = WorldStore.SaveCharacter(world.Id, key, character, from.Name, handOver: true);
+            _awaitingSave.Remove(from.Id);
+            if (!saved) {
+                // El del mundo es de una versión más nueva del mod: no se guardó y no se confirma (el invitado conserva su
+                // copia local). Antes se confirmaba igual y el invitado la borraba
+                Log.Warn($"Personaje del jugador {from.Id} no guardado en el mundo: sin confirmar, conserva su copia local");
+                return;
+            }
+
             SavedSummaries[world.Id + "/" + key] = (summary, WorldStore.CharacterStamp(world.Id, key));
             FrameCost.Probe("Character.Save", step);
-            _awaitingSave.Remove(from.Id);
             Log.Info($"Personaje del jugador {from.Id} guardado en el mundo ({watch.Elapsed.TotalMilliseconds:0.0} ms: {summary.ToLog()})");
             // La confirmación al invitado (con el tiempo jugado guardado, para que sepa qué copia local ya no hace falta) sale
             // cuando el hilo de escritura ya lo dejó en el disco, no al encolarlo: si el anfitrión se caía entremedias, el
@@ -811,6 +818,12 @@ internal sealed class WorldSync {
             _confirmations.RemoveAt(i);
             if (expired) {
                 Log.Warn($"El personaje del jugador {c.PlayerId} tardó más de {ConfirmationTimeoutSeconds:0} s en llegar al disco: no se confirma");
+                continue;
+            }
+
+            if (WorldStore.CharacterWriteFailed(c.WorldId, c.Key)) {
+                // Salió de la cola, pero la escritura falló: lo del disco no es lo que mandó (conserva su copia local)
+                Log.Warn($"El personaje del jugador {c.PlayerId} no se pudo escribir en el disco: no se confirma");
                 continue;
             }
 
