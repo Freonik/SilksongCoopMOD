@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SilksongCoop.Plugin;
@@ -169,8 +170,10 @@ internal static class UpdateCheck {
                     continue;
                 }
 
-                var tag = release["tag_name"]?.Value<string>()?.TrimStart('v', 'V');
-                if (tag != null && Version.TryParse(tag, out _) && (best == null || IsNewer(tag, best))) {
+                // «v0.70.0-hotfix» cuenta como 0.70.0, como en el instalador; con el mismo número gana la primera de la lista
+                // (la más reciente). Solo se ofrece si el número es mayor que el instalado: nunca se baja de versión
+                var tag = TagVersion(release["tag_name"]?.Value<string>());
+                if (tag != null && (best == null || IsNewer(tag, best))) {
                     best = tag;
                     bestUrl = release["html_url"]?.Value<string>();
                     bestRelease = release;
@@ -259,6 +262,15 @@ internal static class UpdateCheck {
         if (_announcement != null) {
             UI.Notice.Hide(_announcement);
         }
+    }
+
+    /// <summary>
+    /// Los números del principio de una etiqueta de GitHub, igual que el instalador (<c>Releases.ParseVersion</c>):
+    /// «v0.70.0-hotfix» es «0.70.0». Null si no empieza por una versión.
+    /// </summary>
+    public static string TagVersion(string tag) {
+        var match = Regex.Match(tag ?? string.Empty, @"^[vV]?(\d+(\.\d+){1,3})");
+        return match.Success && Version.TryParse(match.Groups[1].Value, out _) ? match.Groups[1].Value : null;
     }
 
     /// <summary>Si la versión <paramref name="a"/> es más nueva que <paramref name="b"/> ("0.25.0" &gt; "0.24.1").</summary>
