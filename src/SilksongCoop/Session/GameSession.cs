@@ -340,6 +340,34 @@ public sealed class GameSession : INetListener, IDisposable {
         return true;
     }
 
+    /// <summary>
+    /// Segundos desde lo último que llegó de un jugador remoto (en el host). Una conexión viva recibe varias veces por
+    /// segundo (el latido de la red); infinito si no está conectada o no hay conexión.
+    /// </summary>
+    public double SilentSeconds(ushort playerId) {
+        if (_server == null || playerId == LocalId || !_players.TryGetValue(playerId, out var player) ||
+            player.Connection == null || player.Connection.State != ConnectionState.Connected) {
+            return double.PositiveInfinity;
+        }
+
+        return NetPeer.Now - player.Connection.LastReceive;
+    }
+
+    /// <summary>
+    /// El host no admite a un jugador ya conectado (no es una expulsión: no queda vetado). Se cierra su conexión diciéndole
+    /// por qué. False si no se puede (no es el host, es él mismo o ya no está).
+    /// </summary>
+    public bool Refuse(ushort playerId, DisconnectReason reason) {
+        if (_server == null || playerId == LocalId || !_players.TryGetValue(playerId, out var player) ||
+            player.Connection == null) {
+            return false;
+        }
+
+        _log($"{player}: no se le admite ({reason})");
+        player.Connection.Disconnect(reason);
+        return true;
+    }
+
     /// <summary>Procesa la red. Llamar una vez por frame.</summary>
     public void Update() {
         var start = Stopwatch.GetTimestamp();

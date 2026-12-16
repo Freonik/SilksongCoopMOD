@@ -102,5 +102,11 @@ public enum DisconnectReason : byte {
     Rejected = 5,
 
     /// <summary>El host expulsó a este jugador de la partida.</summary>
-    Kicked = 6
+    Kicked = 6,
+
+    /// <summary>
+    /// La clave de personaje de este jugador es la del anfitrión o la de otro jugador conectado (ajustes del mod copiados de
+    /// otro PC): los dos guardarían el mismo personaje.
+    /// </summary>
+    DuplicateKey = 7
 }

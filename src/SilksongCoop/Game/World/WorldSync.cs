@@ -478,13 +478,35 @@ internal sealed class WorldSync {
             return;
         }
 
+        // La clave del anfitrión (ajustes del mod copiados de su PC): su personaje es el de la partida y, si el mundo pasa a
+        // otro PC, se aparta con esta clave en players/. Admitido, el invitado guardaba ahí el suyo y se mezclaban
+        if (key == Settings.Current.PlayerKey) {
+            RefuseKey(from, "es la del anfitrión");
+            return;
+        }
+
         // La misma clave en otra conexión es el mismo jugador reconectándose antes de que se corte la vieja: gana la
-        // nueva (lo que guarde la vieja ya no cuenta). Si no, las dos guardaban el mismo personaje y se pisaban
+        // nueva (lo que guarde la vieja ya no cuenta). Si no, las dos guardaban el mismo personaje y se pisaban. Pero si la
+        // vieja sigue viva (le llega el latido de la red, varias veces por segundo) no es él volviendo: es otro jugador con
+        // los ajustes copiados, y se le rechaza a él (antes se echaban el uno al otro cada vez que entraban)
         _staleKeys.Clear();
+        ushort? liveHolder = null;
         foreach (var pair in _keys) {
-            if (pair.Value == key) {
+            if (pair.Value != key) {
+                continue;
+            }
+
+            if (_session.SilentSeconds(pair.Key) < LiveConnectionSilence) {
+                liveHolder = pair.Key;
+            } else {
                 _staleKeys.Add(pair.Key);
             }
+        }
+
+        if (liveHolder.HasValue) {
+            // Fuera del recorrido: cerrar la conexión puede avisar ya de su salida (y tocar _keys)
+            RefuseKey(from, $"ya la usa el jugador {liveHolder.Value}, que sigue conectado");
+            return;
         }
 
         foreach (var stale in _staleKeys) {
@@ -512,6 +534,20 @@ internal sealed class WorldSync {
         _preloaded[from.Id] = (key, WorldStore.LoadCharacter(CoopSaves.ActiveWorld.Id, key));
         _waitingForWorld.Add(from.Id);
         _busyFrame = Time.frameCount;
+    }
+
+    /// <summary>
+    /// Segundos sin recibir nada a partir de los que la conexión que ya tenía una clave se da por la vieja de un jugador que
+    /// vuelve a entrar (como <c>NetServer.SilentBeforeReconnect</c>): una viva recibe el latido de la red cada 0,1 s.
+    /// </summary>
+    private const double LiveConnectionSilence = 3;
+
+    /// <summary>No se admite a quien se identificó con una clave de personaje que no puede usar: se le dice por qué.</summary>
+    private void RefuseKey(SessionPlayer from, string why) {
+        Log.Warn($"El jugador {from.Id} se identificó con una clave de personaje que {why}: no se le admite (¿ajustes del mod copiados de otro PC?)");
+        Notice.Show(Lang.F("{0} no pudo entrar: su clave de personaje es la tuya o la de otro jugador (¿copió los ajustes del mod?)",
+            "{0} couldn't join: their character key is yours or another player's (did they copy the mod settings?)", from.Name), 8f);
+        _session.Refuse(from.Id, DisconnectReason.DuplicateKey);
     }
 
     private void SendWorld(SessionPlayer target, CoopWorldInfo world, string key) {

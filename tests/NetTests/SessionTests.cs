@@ -39,6 +39,7 @@ public static partial class Program {
         Run("Sesión: el expulsado no vuelve con el mismo nombre", SessionKickedByName);
         Run("Expulsiones: por IP la pareja dirección + nombre, por Steam el jugador, en local el nombre", KickListScopes);
         Run("Sesión: la conexión cerrada entre Begin y End no tumba el End del invitado", SessionEndAfterConnectionClosed);
+        Run("Sesión: rechazar por clave repetida dice el motivo y no veta", SessionRefuseDuplicateKey);
         Run("Sesión: nombres repetidos llevan número y caben en el largo máximo", SessionDuplicateNames);
     }
 
@@ -482,6 +483,21 @@ public static partial class Program {
         Assert(!list.IsKicked(System.Net.IPAddress.Loopback, "Bea"), "se bloqueó a otra copia local");
         Assert(!list.IsKicked(elsewhere, "Ana"), "un nombre expulsado en local bloquea por IP");
         Assert(!list.IsKicked(otherSteam, "Ana"), "un nombre expulsado en local bloquea por Steam");
+    }
+
+    private static void SessionRefuseDuplicateKey() {
+        var world = new World();
+        var a = world.JoinOrFail("Ana", "Town");
+        world.Settle();
+        var silent = world.Host.SilentSeconds(a.LocalId);
+        Assert(silent >= 0 && silent < 3, $"una conexión viva lleva {silent:0.00} s sin recibir");
+        Assert(double.IsPositiveInfinity(world.Host.SilentSeconds(world.Host.LocalId)), "el host no cuenta como conexión remota");
+        Assert(double.IsPositiveInfinity(a.SilentSeconds(a.LocalId)), "un invitado no sabe de las conexiones del host");
+
+        Assert(world.Host.Refuse(a.LocalId, DisconnectReason.DuplicateKey), "no se pudo rechazar");
+        Assert(world.Pump(() => world.Inbox[a].Disconnects.Contains(DisconnectReason.DuplicateKey), 5), "no llegó el motivo");
+        Assert(double.IsPositiveInfinity(world.Host.SilentSeconds(a.LocalId)), "la conexión rechazada sigue contando como viva");
+        world.JoinOrFail("Ana", "Town");
     }
 
     private static void SessionDuplicateNames() {
