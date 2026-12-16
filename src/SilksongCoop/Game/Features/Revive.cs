@@ -1434,7 +1434,16 @@ internal sealed partial class Revive {
             Notice.Info(Lang.F("{0} te levantó", "{0} revived you", byName));
         } catch (Exception e) {
             Log.Error("Al levantarse", e);
-            FinishWake(true);
+            // No vale FinishWake: si el fallo llegó antes de apuntar _wakeUntil, sale sin hacer nada y el jugador se queda
+            // sin control y quizá invulnerable para siempre. Se deshace directamente, como al cancelar la caída
+            _wakeUntil = 0f;
+            try {
+                hero.RemoveInvulnerabilitySource(InvulnerabilitySource);
+                hero.StartAnimationControl();
+                hero.RegainControl();
+            } catch (Exception again) {
+                Log.Warn($"Al devolver el control tras fallar al levantarse: {again.Message}");
+            }
         }
     }
 
