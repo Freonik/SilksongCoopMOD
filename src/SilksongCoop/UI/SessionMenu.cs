@@ -131,6 +131,20 @@ internal sealed class SessionMenu : GameStyledMenu {
     private readonly Text[] _partnerTexts = new Text[MaxPartnerRows];
     private readonly GameObject[] _partnerRows = new GameObject[MaxPartnerRows];
     private readonly GameObject[] _partnerGaps = new GameObject[MaxPartnerRows];
+
+    /// <summary>La lista de compañeros (su hueco entre filas se aprieta con más de dos, ver <see cref="CompactPartners"/>).</summary>
+    private VerticalLayoutGroup _partnersLayout;
+
+    /// <summary>Si la lista de compañeros está apretada ahora (para no tocar el diseño en cada refresco).</summary>
+    private bool _partnersCompact;
+
+    /// <summary>Hueco entre filas y letra del estado de cada compañero con la lista apretada (más de dos compañeros).</summary>
+    private const float CompactPartnerGap = 12f;
+
+    private const float CompactPartnerTextScale = 30f / 35f;
+
+    /// <summary>Letra del estado de cada compañero tal como se armó (para volver a ella).</summary>
+    private int _partnerTextSize;
     private readonly MenuButton[] _giveButtons = new MenuButton[MaxPartnerRows];
     private readonly MenuButton[] _goToButtons = new MenuButton[MaxPartnerRows];
     private readonly MenuButton[] _kickButtons = new MenuButton[MaxPartnerRows];
@@ -558,6 +572,7 @@ internal sealed class SessionMenu : GameStyledMenu {
         _amountButton = AddButton(top, string.Empty, NextAmount);
         // Los compañeros, una lista: su estado a la izquierda y, debajo, sus botones
         var partners = AddList(page, "Partners");
+        _partnersLayout = partners.GetComponent<VerticalLayoutGroup>();
         for (var i = 0; i < MaxPartnerRows; i++) {
             var row = i;
             // El aire entre bloques (arriba de cada compañero) se oculta con el compañero que no está
@@ -565,6 +580,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnerGaps[i] = partners.transform.GetChild(partners.transform.childCount - 1).gameObject;
             // Su estado cabe en una línea casi siempre; si no, el texto parte en dos
             _partnerTexts[i] = AddParagraph(partners, InfoSize, natural: true);
+            _partnerTextSize = _partnerTexts[i].fontSize;
             _partnerRows[i] = AddMenuRow(partners, $"Partner{i + 1}", spacing: PartnerSpacing);
             // Sin el nombre: va en la línea de encima, y con él los botones no cabían en la fila
             _giveButtons[i] = AddButton(_partnerRows[i], Lang.T("Dar rosarios", "Give rosaries"), () => Give(row));
@@ -976,6 +992,8 @@ internal sealed class SessionMenu : GameStyledMenu {
             _kickArmed = -1;
         }
 
+        // Con más de dos compañeros la lista va apretada (sin el hueco entre compañeros, solo el de arriba del primero)
+        CompactPartners(session.Players.Count(p => !p.IsLocal) > 2);
         var row = 0;
         foreach (var player in session.Players.OrderBy(p => p.Id)) {
             if (player.IsLocal || row >= MaxPartnerRows) {
@@ -1010,7 +1028,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnerTexts[row].text = line.ToString();
             _partnerTexts[row].gameObject.SetActive(true);
             _partnerRows[row].SetActive(true);
-            _partnerGaps[row].SetActive(true);
+            _partnerGaps[row].SetActive(row == 0 || !_partnersCompact);
             SetButtonText(_giveButtons[row], Lang.T("Dar rosarios", "Give rosaries"));
             SetEnabled(_giveButtons[row], HostSettings.RosaryGifts);
             // Si acaba de viajar desde esta sala, el botón lleva al mismo destino; si está viendo un final, a verlo con él
@@ -1036,6 +1054,27 @@ internal sealed class SessionMenu : GameStyledMenu {
         RefreshLevelRow(session);
         // El mensaje de abajo solo ocupa sitio si dice algo
         _partnersMessage.gameObject.SetActive(!string.IsNullOrEmpty(_partnersMessage.text));
+    }
+
+    /// <summary>
+    /// Con cuatro jugadores (tres compañeros) la página sale unos 240 px más alta que con dos (cuentas sobre las medidas de
+    /// GameStyledMenu, sin comprobarlo en pantalla): cada compañero suma su hueco de bloque, su estado y su fila de botones,
+    /// y Unity deja sin alto (invisibles) los textos cuando no caben. Con más de dos se quitan los huecos entre compañeros,
+    /// se aprieta el aire entre filas y el estado va con letra algo más pequeña, y la página queda más o menos como con
+    /// dos; con uno o dos, como siempre.
+    /// </summary>
+    private void CompactPartners(bool compact) {
+        if (compact == _partnersCompact || _partnersLayout == null) {
+            return;
+        }
+
+        _partnersCompact = compact;
+        _partnersLayout.spacing = compact ? CompactPartnerGap : RowGap;
+        foreach (var text in _partnerTexts) {
+            if (text != null && _partnerTextSize > 0) {
+                text.fontSize = compact ? Mathf.RoundToInt(_partnerTextSize * CompactPartnerTextScale) : _partnerTextSize;
+            }
+        }
     }
 
     /// <summary>Los textos de la página «Tu Hornet» (ajustes de este PC).</summary>
