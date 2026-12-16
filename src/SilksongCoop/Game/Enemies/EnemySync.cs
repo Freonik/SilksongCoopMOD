@@ -2375,8 +2375,10 @@ internal sealed partial class EnemySync {
         if (enemy.Dead || enemy.Health == null || enemy.Health.isDead) {
             // Lo mató este PC justo antes de enterarse del reparto: sin traspaso, el nuevo dueño lo tomaba vivo al acabar
             // la espera (si no le valía la muerte). Se le dice que murió. Una muerte de FSM que puede volver no cuenta
+            // Tampoco durante el parry final compartido: allí todos los PC mueven al jefe con su propia escena de muerte, y el
+            // traspaso «muerto» lo mataba de golpe en el otro PC en mitad de esa escena
             if (previous == me && controller != me && !enemy.Puppet && enemy.Dead && !enemy.SpecialDying &&
-                enemy.Health != null) {
+                enemy.Health != null && !InSharedFinal(enemy)) {
                 SendDeadHandover(enemy, controller);
             }
 
@@ -2589,7 +2591,7 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        if (enemy.Controller != _session.LocalId ||
+        if (enemy.Controller != _session.LocalId || InSharedFinal(enemy) ||
             !enemy.Ownership.AcceptsHandover(_readHandover.EpochKnown, _readHandover.Epoch)) {
             return;
         }
