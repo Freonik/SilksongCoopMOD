@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using Newtonsoft.Json.Linq;
+using SilksongCoop.Game.World;
 using SilksongCoop.Util;
 
 namespace SilksongCoop.Tests;
@@ -14,6 +16,22 @@ public static partial class Program {
         Run("Texto comprimido: ida y vuelta con tildes", GzipRoundTrip);
         Run("Texto comprimido: una bomba de descompresión pasa del tope y se rechaza", GzipRejectsBomb);
         Run("Texto comprimido: datos que no son gzip se rechazan sin colgarse", GzipRejectsGarbage);
+        Run("Misiones: un CompletedCount enorme o raro se acota sin lanzar", QuestCountClamped);
+    }
+
+    private static void QuestCountClamped() {
+        var data = JObject.Parse("{\"a\":5,\"b\":4294967296,\"c\":-4294967296,\"d\":123456789012345678901234567890," +
+                                 "\"e\":-123456789012345678901234567890,\"f\":\"7\",\"g\":2.5,\"h\":null}");
+        Assert(QuestJson.ReadInt(data["a"], 0, 1000) == 5, "un valor normal cambió");
+        Assert(QuestJson.ReadInt(data["b"], 0, 1000) == 1000, "más que un int no se acotó al máximo");
+        Assert(QuestJson.ReadInt(data["c"], 0, 1000) == 0, "menos que un int no se acotó al mínimo");
+        Assert(QuestJson.ReadInt(data["d"], 0, 1000) == 1000, "más que un long no se acotó al máximo");
+        Assert(QuestJson.ReadInt(data["e"], 0, 1000) == 0, "menos que un long no se acotó al mínimo");
+        Assert(QuestJson.ReadInt(data["f"], 0, 1000) == 0, "un texto no valió el mínimo");
+        Assert(QuestJson.ReadInt(data["g"], 0, 1000) == 0, "un decimal no valió el mínimo");
+        Assert(QuestJson.ReadInt(data["h"], 0, 1000) == 0, "null no valió el mínimo");
+        Assert(QuestJson.ReadInt(data["falta"], 0, 1000) == 0, "lo que falta no valió el mínimo");
+        Assert(QuestJson.ReadInt(data["b"], 0, int.MaxValue) == int.MaxValue, "sin tope propio no se quedó en int.MaxValue");
     }
 
     private static void CharacterKeyIsValidAndRandom() {
