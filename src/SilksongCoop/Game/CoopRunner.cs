@@ -516,18 +516,49 @@ internal sealed class CoopRunner : MonoBehaviour {
         CoopSaves.ActiveWorld != null && CoopSaves.IsHostWorld && HeroController.instance != null;
 
     private IEnumerator CollectGuestsAndQuit() {
-        // Se mira antes de recoger: al terminar la recogida la sesión ya se cerró y, sin ella, no se sabe si hay pelea
-        var quietBefore = WorldSync.CanSaveOnQuit();
-        yield return World.CollectGuests(CollectTimeout);
-        var gm = GameManager.instance;
-        if (HostWorldOpen && gm != null && quietBefore && WorldSync.CanSaveOnQuit()) {
-            gm.SaveGame(null);
-        } else if (HostWorldOpen) {
-            // En una pelea, un fundido o una memoria el estado vivo está a medias (en la memoria lleva el de ella y no el
-            // del personaje): no se recoge y se conserva el último guardado bueno, que ya está en el disco
-            Log.Warn(gm != null && gm.IsMemoryScene()
-                ? "Cierre del juego dentro de una memoria: no se recoge el estado vivo, se conserva el último guardado bueno"
-                : "Cierre del juego en un momento no tranquilo (pelea, fundido o escena): no se recoge el estado vivo, se conserva el último guardado bueno");
+        // Cualquier fallo aquí se registra y el cierre sigue: si la corrutina muriera a medias, _quitting se quedaría en
+        // true sin _quitReady y wantsToQuit diría que no para siempre (el juego ya no se podría cerrar). Un iterador no
+        // puede hacer yield dentro de un try con catch, así que la recogida se avanza a mano, con cada paso protegido.
+        var quietBefore = false;
+        IEnumerator collect = null;
+        try {
+            // Se mira antes de recoger: al terminar la recogida la sesión ya se cerró y, sin ella, no se sabe si hay pelea
+            quietBefore = WorldSync.CanSaveOnQuit();
+            collect = World.CollectGuests(CollectTimeout);
+        } catch (Exception e) {
+            Log.Error("Preparando la recogida de personajes al cerrar el juego", e);
+        }
+
+        while (collect != null) {
+            bool more;
+            try {
+                more = collect.MoveNext();
+            } catch (Exception e) {
+                Log.Error("Recogiendo los personajes al cerrar el juego", e);
+                more = false;
+            }
+
+            if (!more) {
+                break;
+            }
+
+            yield return collect.Current;
+        }
+
+        try {
+            var gm = GameManager.instance;
+            if (HostWorldOpen && gm != null && quietBefore && WorldSync.CanSaveOnQuit()) {
+                gm.SaveGame(null);
+            } else if (HostWorldOpen) {
+                // En una pelea, un fundido o una memoria el estado vivo está a medias (en la memoria lleva el de ella y no el
+                // del personaje): no se recoge y se conserva el último guardado bueno, que ya está en el disco
+                Log.Warn(gm != null && gm.IsMemoryScene()
+                    ? "Cierre del juego dentro de una memoria: no se recoge el estado vivo, se conserva el último guardado bueno"
+                    : "Cierre del juego en un momento no tranquilo (pelea, fundido o escena): no se recoge el estado vivo, se conserva el último guardado bueno");
+            }
+        } catch (Exception e) {
+            // Sin guardar se conserva el último guardado bueno del disco; lo importante es que el juego se cierre
+            Log.Error("Guardando el mundo al cerrar el juego", e);
         }
 
         _quitReady = true;
