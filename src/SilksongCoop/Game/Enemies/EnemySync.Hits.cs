@@ -695,12 +695,17 @@ internal sealed partial class EnemySync {
 
         var writer = _session.Begin(Health);
         EnemyFrame.WriteHealthHeader(writer, _sceneHash, EnemyFrame.HealthKind.Died, 1);
-        EnemyFrame.WriteHealth(writer, EnemyFrame.HealthKind.Died, new EnemyFrame.Health {
+        // Con la asignación en la que lo movía: si el reparto ya se lo dio a otro, la muerte le vale igual (ver OnHealth)
+        var died = new EnemyFrame.Health {
             Id = enemy.Id,
             Hp = enemy.Health.hp,
             Direction = direction ?? float.NaN,
-            AttackType = (byte) attack
-        });
+            AttackType = (byte) attack,
+            EpochKnown = enemy.Ownership.Known,
+            Epoch = enemy.Ownership.Current
+        };
+        EnemyFrame.WriteHealth(writer, EnemyFrame.HealthKind.Died, died);
+        EnemyFrame.WriteHealthEpoch(writer, died);
         _session.End();
         Log.Info($"Murió {enemy.Root.name} (lo movía yo)");
     }
