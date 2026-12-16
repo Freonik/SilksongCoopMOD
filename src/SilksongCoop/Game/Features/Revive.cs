@@ -561,7 +561,11 @@ internal sealed partial class Revive {
         return false;
     }
 
-    /// <summary>Si queda algún compañero en pie (conectado y sin estar caído ni muerto).</summary>
+    /// <summary>
+    /// Si queda algún compañero en pie (conectado y sin estar caído ni muerto). El que Hornet local acaba de pedir levantar
+    /// cuenta como en pie: su «Revived» aún no ha llegado, y si el anfitrión al final no lo levanta, al llegarle esta caída
+    /// ve que no queda nadie y caen todos.
+    /// </summary>
     private bool OthersStanding() {
         foreach (var player in _session.Players) {
             if (player.IsLocal) {
@@ -569,7 +573,8 @@ internal sealed partial class Revive {
             }
 
             var vitals = _vitals?.Get(player.Id);
-            if (vitals == null || !vitals.Dead || RecentlyRevived(player.Id)) {
+            if (vitals == null || !vitals.Dead || RecentlyRevived(player.Id) ||
+                (_pendingTarget != 0 && player.Id == _pendingTarget)) {
                 return true;
             }
         }
@@ -1073,6 +1078,8 @@ internal sealed partial class Revive {
                 return;
             }
 
+            // Volvió a caer: ya no cuenta como recién levantado
+            _revivedAt.Remove(fallenId);
             AnnounceFall(fallen);
             return;
         }
@@ -1124,6 +1131,7 @@ internal sealed partial class Revive {
 
         _downed[from.Id] = new DownedPoint(scene, new Vector2(px, py), Time.unscaledTime);
         _standingSince.Remove(from.Id);
+        _revivedAt.Remove(from.Id);
         Log.Info($"Cayó {from.Id} en {scene} ({px:0.0}, {py:0.0}); caídos: {_downed.Count}");
         foreach (var player in _session.Players) {
             if (player.IsLocal || player.Id == from.Id) {
