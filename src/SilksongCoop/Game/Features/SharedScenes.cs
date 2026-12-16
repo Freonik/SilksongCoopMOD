@@ -434,6 +434,7 @@ internal sealed class SharedScenes {
             _starts.Clear();
             _byId.Clear();
             _startedFsms.Clear();
+            _gaveUpFsms.Clear();
             _scanned = string.Empty;
             _sweep.Stop();
             _followed = null;
@@ -1239,6 +1240,13 @@ internal sealed class SharedScenes {
             return true;
         }
 
+        if (missing.Count > 0 && start.Fsm != null && _gaveUpFsms.Contains(start.Fsm)) {
+            _started++;
+            Log.Info($"Escenas juntos: {start.Label} sigue en {_scene} sin esperar (ya se esperó el máximo en esta escena)");
+            SendStart(start);
+            return true;
+        }
+
         if (missing.Count > 0) {
             _pending = new Pending { Start = start, Since = Time.unscaledTime, Origin = origin };
             _held++;
@@ -1273,6 +1281,12 @@ internal sealed class SharedScenes {
     /// «Intro Pause» esperando a que el otro entrara en su zona).
     /// </summary>
     private readonly HashSet<PlayMakerFSM> _startedFsms = new();
+
+    /// <summary>
+    /// FSM de esta sala con la que ya se dejó de esperar por tiempo (<see cref="MaxWaitSeconds"/>): sus pasos siguientes no
+    /// vuelven a esperar otros 45 s cada uno mientras quien falta sigue sin llegar (una escena con varios estados retenidos).
+    /// </summary>
+    private readonly HashSet<PlayMakerFSM> _gaveUpFsms = new();
 
     private void UpdatePending() {
         if (_pending == null) {
@@ -1317,6 +1331,10 @@ internal sealed class SharedScenes {
                 // la siguen los que estén y a quien faltaba se le quita el «te espera»). Si otro PC esperaba lo mismo,
                 // su espera acaba al llegarle el arranque, como en el caso de todos presentes
                 var names = string.Join(", ", missing.Select(NameOf));
+                if (start.Fsm != null) {
+                    _gaveUpFsms.Add(start.Fsm);
+                }
+
                 _pending = null;
                 _started++;
                 Log.Info($"Escenas juntos: {start.Label} empieza en {_scene} sin esperar más a {names} " +
