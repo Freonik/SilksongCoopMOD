@@ -411,6 +411,24 @@ internal sealed partial class EnemySync {
         /// <summary>Ya se avisó en el registro de un golpe encolado o reenviado en este traspaso (para no inundarlo).</summary>
         public bool HandoverHitLogged;
 
+        /// <summary>
+        /// Golpes de otros PC que cuenta la vida de aquí (los aplicados como dueño y los que traía el traspaso): en un
+        /// traspaso un golpe puede llegar dos veces (el original y el reenvío) y solo se aplica la primera. Nulo si no hay.
+        /// </summary>
+        public HitWindow Hits;
+
+        /// <summary>
+        /// Quién lo movía antes del controlador actual (0 si no se sabe). Su muerte vale aunque llegue después del reparto:
+        /// lo mató justo antes de enterarse de que ya no era suyo.
+        /// </summary>
+        public ushort PreviousController;
+
+        /// <summary>
+        /// Este PC lo movía (o iba a moverlo) y lo soltó, y no lo ha vuelto a tomar: un golpe que aún le llega lo reenvía a
+        /// quien lo mueve ahora. Si no lo soltó, un golpe para él es que el que pegó vio el reparto antes: se guarda.
+        /// </summary>
+        public bool ReleasedHere;
+
         // Reparto (solo el dueño de la sala)
         public ushort Candidate;
         public float CandidateSince;
@@ -477,6 +495,25 @@ internal sealed partial class EnemySync {
     // Diagnóstico
     private int _hitsSent;
     private int _hitsApplied;
+
+    /// <summary>Golpes que llegaron dos veces (original y reenvío en un traspaso) y no se aplicaron la segunda.</summary>
+    private int _duplicateHits;
+
+    /// <summary>
+    /// Número del próximo golpe que manda este PC (a cualquier enemigo; 0 no se usa: es «sin número»). Empieza en el
+    /// reloj del sistema y no en 1: si este PC vuelve a conectarse, los demás aún recuerdan sus números de antes y unos
+    /// más bajos se tomarían por viejos (ver <see cref="HitWindow"/>).
+    /// </summary>
+    private uint _nextHitSeq = unchecked((uint) Environment.TickCount);
+
+    private uint NextHitSeq() {
+        if (_nextHitSeq == 0) {
+            _nextHitSeq = 1;
+        }
+
+        return _nextHitSeq++;
+    }
+
     private int _hitEffectsSent;
     private int _hitEffectsShown;
     private int _deathsReceived;
@@ -1304,6 +1341,34 @@ internal sealed partial class EnemySync {
         }
     }
 
+    /// <summary>
+    /// Al tomarlo, antes de aplicar los golpes guardados: la vida con la que lo soltó el dueño anterior y los golpes de
+    /// otros PC que ya cuenta (esos no se aplican otra vez aunque también estén guardados o lleguen reenviados). Solo de
+    /// un traspaso dirigido a este PC: el de quien se fue de la sala puede ser de hace unos segundos, con otro dueño en
+    /// medio, y su vida lo curaría.
+    /// </summary>
+    private void TakeHandoverHealth(Enemy enemy, EnemyFrame.Handover handover) {
+        if (_session == null || enemy.Health == null) {
+            return;
+        }
+
+        var me = _session.LocalId;
+        if (handover != null && handover.HasHp && handover.To == me) {
+            // Como la de las marionetas: sin bajar de 1 (la muerte la manda quien lo mata)
+            enemy.Health.hp = Math.Max(1, handover.Hp);
+            enemy.KnownHp = handover.Hp;
+            (enemy.Hits ??= new HitWindow()).Merge(handover.Hits);
+            return;
+        }
+
+        // Sin esa vida, la de aquí ya cuenta los golpes de mi Hornet a la marioneta (no se cura al tomarlo): si alguno
+        // vuelve guardado o reenviado, no se aplica otra vez. Como antes, se pierde si el dueño anterior no lo contó
+        var lastSent = unchecked(_nextHitSeq - 1);
+        if (lastSent != 0) {
+            (enemy.Hits ??= new HitWindow()).MarkThrough(me, lastSent);
+        }
+    }
+
     /// <summary>Este PC pasa a mover el enemigo: se enciende lo apagado y, con traspaso, cada FSM sigue en su estado.</summary>
     private void TakeControl(Enemy enemy, EnemyFrame.Handover handover, string why) {
         enemy.TakeDeadline = -1f;
@@ -1326,15 +1391,20 @@ internal sealed partial class EnemySync {
         // sigue desde el agarre: su FSM se llevaría a la Hornet de este PC a la boca. Sigue desde su estado de aquí.
         if (enemy.Holding && handover != null) {
             Log.Info($"{enemy.Path}: pasa a este PC con la Hornet de su dueño agarrada; no sigue desde el agarre");
+            var held = handover;
             handover = new EnemyFrame.Handover {
-                To = handover.To, VelocityX = 0f, VelocityY = 0f, BodyType = handover.BodyType, GravityScale = handover.GravityScale
+                To = held.To, VelocityX = 0f, VelocityY = 0f, BodyType = held.BodyType, GravityScale = held.GravityScale,
+                Hp = held.Hp
             };
+            handover.Hits.Merge(held.Hits);
         }
 
         enemy.Holding = false;
         if (enemy.Root == null) {
             return;
         }
+
+        TakeHandoverHealth(enemy, handover);
 
         // Aquí estaba escondido porque el dueño no lo veía (con 3 jugadores, el que lo toma puede verlo): ahora manda este PC
         if (enemy.HiddenByOwner) {
@@ -2280,15 +2350,31 @@ internal sealed partial class EnemySync {
 
         var previous = enemy.Controller;
         enemy.Controller = controller;
+        enemy.PreviousController = previous;
         var me = _session.LocalId;
         if (controller != me) {
             // Una espera de traspaso vieja (le tocó y enseguida pasó a otro): sin borrarla, este PC lo tomaba igual al
             // cumplirse y dos PC movían el mismo enemigo
             enemy.TakeDeadline = -1f;
-            enemy.PendingHits = null;
+            // Los golpes guardados que eran para este PC los aplica ya quien lo mueve ahora (antes se perdían); los que
+            // iban al dueño anterior los reenvía él
+            ForwardPendingHits(enemy, controller);
+            if (previous == me) {
+                enemy.ReleasedHere = true;
+            }
+        } else {
+            enemy.ReleasedHere = false;
         }
+
         enemy.HandoverHitLogged = false;
         if (enemy.Dead || enemy.Health == null || enemy.Health.isDead) {
+            // Lo mató este PC justo antes de enterarse del reparto: sin traspaso, el nuevo dueño lo tomaba vivo al acabar
+            // la espera (si no le valía la muerte). Se le dice que murió. Una muerte de FSM que puede volver no cuenta
+            if (previous == me && controller != me && !enemy.Puppet && enemy.Dead && !enemy.SpecialDying &&
+                enemy.Health != null) {
+                SendDeadHandover(enemy, controller);
+            }
+
             return;
         }
 
@@ -2355,7 +2441,8 @@ internal sealed partial class EnemySync {
     private void UpdateTakeovers(float now) {
         foreach (var enemy in _enemies.Values) {
             if (enemy.TakeDeadline >= 0f && now >= enemy.TakeDeadline) {
-                if (enemy.Controller != _session.LocalId) {
+                // Murió mientras se esperaba (el dueño anterior lo mató justo al soltarlo): no se toma un muerto
+                if (enemy.Controller != _session.LocalId || enemy.Dead) {
                     enemy.TakeDeadline = -1f;
                     enemy.PendingHits = null;
                     continue;
@@ -2449,12 +2536,62 @@ internal sealed partial class EnemySync {
             }
         }
 
+        // La vida al soltarlo y los golpes de otros PC que ya cuenta: el nuevo dueño parte de ella (la última que le llegó
+        // podía no tener el daño del último momento) y no aplica otra vez esos golpes si también le llegan
+        if (!enemy.Puppet && enemy.Health != null) {
+            handover.Hp = enemy.Health.hp;
+            handover.Hits.Merge(enemy.Hits);
+        }
+
         // Las variables de sus FSM van antes, para que el nuevo dueño las tenga al tomarlo
         SendHandoverVars(enemy);
 
         // Lo último del estado y la vida antes de soltarlo, para que el nuevo dueño parta de lo mismo
         handover.Write(_session.Begin(Handover));
         _session.End();
+    }
+
+    /// <summary>
+    /// Traspaso de un enemigo que este PC mató justo antes de enterarse del reparto: solo dice que murió (y con qué vida y
+    /// golpes), con el número de la asignación en la que lo movía. Su muerte ya salió antes por el mismo canal; esto es por
+    /// si al nuevo dueño no le valió (no sabía que este PC lo movía).
+    /// </summary>
+    private void SendDeadHandover(Enemy enemy, ushort to) {
+        if (_session == null || !_session.CanSend) {
+            return;
+        }
+
+        var handover = new EnemyFrame.Handover {
+            SceneHash = _sceneHash, Id = enemy.Id, To = to, EpochKnown = enemy.Ownership.PreviousKnown,
+            Epoch = enemy.Ownership.Previous, Dead = true, Hp = enemy.Health.hp
+        };
+        handover.Hits.Merge(enemy.Hits);
+        handover.Write(_session.Begin(Handover));
+        _session.End();
+        Log.Info($"Suelto {enemy.Path} → {to}, pero ya murió aquí: se lo digo en el traspaso");
+    }
+
+    /// <summary>El dueño anterior lo mató justo al soltarlo (ver <see cref="SendDeadHandover"/>): aquí también muere.</summary>
+    private void OnDeadHandover(SessionPlayer from, Enemy enemy) {
+        if (_readHandover.To != _session.LocalId) {
+            return;
+        }
+
+        if (enemy.Dead) {
+            enemy.TakeDeadline = -1f;
+            enemy.PendingHits = null;
+            return;
+        }
+
+        if (enemy.Controller != _session.LocalId ||
+            !enemy.Ownership.AcceptsHandover(_readHandover.EpochKnown, _readHandover.Epoch)) {
+            return;
+        }
+
+        Log.Info($"{enemy.Path}: {from.Id} lo mató justo al soltarlo; aquí también muere");
+        DieHere(enemy, new EnemyFrame.Health {
+            Id = enemy.Id, Hp = _readHandover.Hp, Direction = float.NaN, AttackType = (byte) AttackTypes.Generic
+        });
     }
 
     /// <summary>
@@ -2534,7 +2671,14 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        if (_readHandover.To == AnyTaker || enemy.Controller != _session.LocalId || !enemy.Puppet) {
+        // Un traspaso de un muerto no se guarda ni se toma: solo puede matarlo aquí también
+        if (_readHandover.Dead) {
+            OnDeadHandover(from, enemy);
+            return;
+        }
+
+        // Muerto aquí no se toma (moverlo un muerto lo dejaba vivo): se guarda como los demás, por si vuelve a la vida
+        if (_readHandover.To == AnyTaker || enemy.Controller != _session.LocalId || !enemy.Puppet || enemy.Dead) {
             // Aún no es de este PC (o es para quien lo tome): se guarda para cuando lo sea
             if (_savedHandovers.Count < 512) {
                 _savedHandovers[enemy.Id] = new KeyValuePair<EnemyFrame.Handover, float>(_readHandover.Clone(), Time.unscaledTime);
@@ -2594,6 +2738,12 @@ internal sealed partial class EnemySync {
                 case EnemyFrame.HealthKind.Died:
                     if (enemy.Controller == from.Id) {
                         DieHere(enemy, health);
+                    } else if (from.Id == enemy.PreviousController && !enemy.Dead &&
+                               enemy.Ownership.AcceptsHandover(health.EpochKnown, health.Epoch)) {
+                        // Lo mató el que lo movía antes, justo antes de enterarse del reparto: la muerte vale (sin esto
+                        // el nuevo dueño lo tomaba vivo al acabar la espera y seguía vivo para todos menos para él)
+                        Log.Info($"{enemy.Path}: lo mató {from.Id} (lo movía antes de {enemy.Controller}); muere aquí también");
+                        DieHere(enemy, health);
                     }
 
                     break;
@@ -2622,6 +2772,9 @@ internal sealed partial class EnemySync {
     /// <summary>Murió en el PC que lo mueve: aquí corre su propia muerte (cadáver, botín de este jugador, diario).</summary>
     private void DieHere(Enemy enemy, in EnemyFrame.Health health) {
         enemy.Dead = true;
+        // Si se esperaba su traspaso, ya no: un muerto no se toma, y sus golpes guardados ya no hacen nada
+        enemy.TakeDeadline = -1f;
+        enemy.PendingHits = null;
         _deathsReceived++;
         if (enemy.Health == null || enemy.Health.isDead || enemy.Root == null) {
             return;
@@ -2963,7 +3116,7 @@ internal sealed partial class EnemySync {
         }
 
         text.Append($"enemigos de {_scene}: {_enemies.Count}, muevo {mine}, marionetas {puppets}; golpes enviados {_hitsSent}, " +
-                    $"aplicados {_hitsApplied}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, golpes pasados al director {_directorEventsForwarded}, avisos a púas enviados {_partEventsSent}, repetidos {_partEventsApplied}, púas rotas avisadas {_localBreaksSent}, rotas aquí {_localBreaksApplied}, creados por directores seguidos {_directorSpawnsShown}, sobrantes {_directorSpawnsHidden}, muertes recibidas {_deathsReceived}, tomas {_takeovers}, jefes empezados por zona {_rangeStarts}, despertados por un compañero {_partnerWakes}, FSM de marionetas reapagadas {_puppetFsmsStopped}, carpetas encendidas como en el dueño {_ancestorsActivated}, escondidos como en el dueño {_hiddenByOwner}, traspasos viejos descartados {_staleHandovers}, elecciones de la sala avisadas {_choicesSent}, tomadas {_choicesApplied}; sonidos enviados {_soundsSent}, " +
+                    $"aplicados {_hitsApplied}, dobles descartados {_duplicateHits}, efectos avisados {_hitEffectsSent}, vistos {_hitEffectsShown}, agarres soltados {_grabsReleased}, golpes pasados al director {_directorEventsForwarded}, avisos a púas enviados {_partEventsSent}, repetidos {_partEventsApplied}, púas rotas avisadas {_localBreaksSent}, rotas aquí {_localBreaksApplied}, creados por directores seguidos {_directorSpawnsShown}, sobrantes {_directorSpawnsHidden}, muertes recibidas {_deathsReceived}, tomas {_takeovers}, jefes empezados por zona {_rangeStarts}, despertados por un compañero {_partnerWakes}, FSM de marionetas reapagadas {_puppetFsmsStopped}, carpetas encendidas como en el dueño {_ancestorsActivated}, escondidos como en el dueño {_hiddenByOwner}, traspasos viejos descartados {_staleHandovers}, elecciones de la sala avisadas {_choicesSent}, tomadas {_choicesApplied}; sonidos enviados {_soundsSent}, " +
                     $"oídos {_soundsPlayed}; creados enviados {_spawnsSent}, copiados {_spawnsMade}, piezas propias mandadas a quien entró {_layoutsSent}; invocaciones enviadas {_summonsSent}, adoptadas {_summonsMade}; entradas tarde {_lateJoins}; vuelven a la vida aquí {_revivesSent}, en otro PC {_revivesReceived}; hilo negro copiado {_threadsApplied}; explosiones avisadas {_launchedEnds}, forzadas {_launchedForced}; daño sin golpe enviado {_extraSent}, paradas {_parriesSent}; arenas empezadas {_battlesStarted}, seguidas {_battlesJoined}; eventos de sala enviados {_roomEventsSent}, repetidos {_roomEventsApplied}; de marionetas al dueño {_eventsToOwner}, recibidos {_eventsFromPuppets}; reclamos enviados {_claimsSent}, recibidos {_claimsReceived}; marcas de jefe enviadas {_flagsSent}, puestas {_flagsApplied}");
         foreach (var enemy in _enemies.Values) {
             if (enemy.Root == null) {
