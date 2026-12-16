@@ -118,6 +118,14 @@ internal sealed class QuestRewardSync {
 
     /// <summary>Segundos en los que el mismo premio no se da dos veces (repetir una misión lleva mucho más).</summary>
     private const float RepeatWindow = 60f;
+
+    /// <summary>
+    /// Invitado que entró con su copia local recuperada (<see cref="GuestPending.TakeRecoveredQuests"/>): misiones que ese
+    /// personaje ya tenía terminadas con su recompensa. Las perdidas que manda el anfitrión salen de su copia, más vieja, y
+    /// pueden traer alguna de estas: se descarta una vez cada una. Vale solo para las que esperan al entrar (se borra en
+    /// cuanto no queda ninguna), para no tapar después a una misión repetible que entregue un compañero.
+    /// </summary>
+    private HashSet<string> _alreadyRewarded;
     private readonly Dictionary<string, FullQuestBase> _quests = new();
     private int _given;
     private float _nextAbilityCheck;
@@ -184,6 +192,7 @@ internal sealed class QuestRewardSync {
         _pending.Clear();
         _givenAt.Clear();
         _orphaned.Clear();
+        _alreadyRewarded = null;
         _nextAbilityCheck = 0f;
         session.On(Message, OnMessage);
     }
@@ -205,6 +214,7 @@ internal sealed class QuestRewardSync {
 
         _pending.Clear();
         _givenAt.Clear();
+        _alreadyRewarded = null;
     }
 
     /// <summary>
@@ -323,6 +333,16 @@ internal sealed class QuestRewardSync {
             CheckAbilities();
         }
 
+        // Ya en el mundo, después de recuperar la copia local (si la hubo): lo que ese personaje tenía cobrado
+        if (GuestPending.TakeRecoveredQuests() is { } recovered) {
+            _alreadyRewarded = recovered;
+        }
+
+        if (_pending.Count == 0 && hero.acceptingInput) {
+            // Las perdidas que llegaron al entrar ya se repartieron: lo que llegue ahora es de una entrega nueva
+            _alreadyRewarded = null;
+        }
+
         if (_pending.Count == 0 || !hero.acceptingInput) {
             return;
         }
@@ -349,6 +369,11 @@ internal sealed class QuestRewardSync {
             }
 
             _pending.RemoveAt(i);
+            if (_alreadyRewarded != null && _alreadyRewarded.Remove(name)) {
+                Log.Info($"Recompensa de la misión «{name}» descartada: el personaje recuperado de la copia local ya la tenía");
+                return;
+            }
+
             if (_givenAt.TryGetValue(name, out var givenAt) && Time.unscaledTime - givenAt < RepeatWindow) {
                 Log.Info($"Recompensa de la misión «{name}» ya dada hace menos de {RepeatWindow:0} s: se ignora");
                 return;

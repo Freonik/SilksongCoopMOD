@@ -37,11 +37,17 @@ internal static class SafeFile {
 
     /// <summary>
     /// Dónde buscar lo guardado, en orden: el último, su copia anterior y el <c>.tmp</c> que pudo quedar si el juego se
-    /// cerró entre mover uno y otro. Espera antes a que se escriba lo pendiente de ese archivo (<see cref="WriteLater"/>).
+    /// cerró entre mover uno y otro. Si falta el último, el <c>.tmp</c> va antes que el <c>.bak</c>: <see cref="Write"/>
+    /// solo aparta el archivo a <c>.bak</c> después de forzar el <c>.tmp</c> entero al disco, así que un cierre entre los
+    /// dos movimientos deja en el <c>.tmp</c> lo más nuevo, completo, y en el <c>.bak</c> lo anterior. Si el <c>.tmp</c>
+    /// quedó a medias (cierre mientras se escribía), quien lee lo descarta al no poder leerlo y pasa al <c>.bak</c>.
+    /// Espera antes a que se escriba lo pendiente de ese archivo (<see cref="WriteLater"/>).
     /// </summary>
     public static string[] Candidates(string path) {
         WaitFor(path, WaitMilliseconds);
-        return new[] { path, path + ".bak", path + ".tmp" };
+        return File.Exists(path)
+            ? new[] { path, path + ".bak", path + ".tmp" }
+            : new[] { path, path + ".tmp", path + ".bak" };
     }
 
     // =====================================================================================================

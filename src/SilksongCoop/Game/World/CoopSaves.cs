@@ -483,6 +483,8 @@ internal static class CoopSaves {
         _enteredGame = false;
         GuestSendPending = false;
         GuestPending.Forget();
+        // Fuera del mundo ya no hay prólogo que ver: si quedara pendiente, desviaría la siguiente partida normal
+        GuestPrologue.Reset();
         ExitedWorld?.Invoke();
     }
 }
