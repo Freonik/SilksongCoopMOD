@@ -140,6 +140,12 @@ internal sealed class CaptureSync {
             return;
         }
 
+        // El host no recibe su propio aviso (el reenvío salta a quien lo manda): si lo atrapan a él, los caídos de la sala
+        // se levantan aquí, como en OnCaptured cuando atrapan a otro. Antes se quedaban caídos y no iban con el grupo
+        if (_session.IsHost) {
+            CoopRunner.Instance?.Revive.RaiseForCapture(scene, _session.LocalId);
+        }
+
         var writer = _session.Begin(Captured);
         ReviveFrame.WriteScene(writer, scene);
         _session.End();
