@@ -583,7 +583,7 @@ internal sealed class CoopRunner : MonoBehaviour {
             udp.Error += message => Log.Warn($"Red: {message}");
         } catch (SocketException e) {
             if (steam == null) {
-                SetStatus($"No se pudo abrir el puerto {port}: {e.Message}", $"Couldn't open port {port}: {e.Message}");
+                SetStatusF("No se pudo abrir el puerto {0}: {1}", "Couldn't open port {0}: {1}", port, e.Message);
                 return false;
             }
 
@@ -614,8 +614,11 @@ internal sealed class CoopRunner : MonoBehaviour {
         }
 
         // Sin el código: el registro lo adjunta el jugador a sus reportes
-        SetStatus(udp != null ? $"Partida abierta en el puerto {port}" : "Partida abierta solo por Steam",
-            udp != null ? $"Game open on port {port}" : "Game open on Steam only");
+        if (udp != null) {
+            SetStatusF("Partida abierta en el puerto {0}", "Game open on port {0}", port);
+        } else {
+            SetStatus("Partida abierta solo por Steam", "Game open on Steam only");
+        }
         return true;
     }
 
@@ -689,7 +692,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         try {
             transport = new UdpTransport(0);
         } catch (SocketException e) {
-            SetStatus($"No se pudo abrir la red: {e.Message}", $"Couldn't open the network: {e.Message}");
+            SetStatusF("No se pudo abrir la red: {0}", "Couldn't open the network: {0}", e.Message);
             return false;
         }
 
@@ -796,8 +799,8 @@ internal sealed class CoopRunner : MonoBehaviour {
 
             if (version != CoopPlugin.SessionVersion) {
                 steam.LeaveLobby();
-                SetStatus($"El host tiene la versión {version} y tú la {CoopPlugin.SessionVersion}: todos necesitan la misma",
-                    $"The host has version {version} and you have {CoopPlugin.SessionVersion}: everyone needs the same one");
+                SetStatusF("El host tiene la versión {0} y tú la {1}: todos necesitan la misma",
+                    "The host has version {0} and you have {1}: everyone needs the same one", version, CoopPlugin.SessionVersion);
                 return;
             }
 
@@ -1055,7 +1058,7 @@ internal sealed class CoopRunner : MonoBehaviour {
         Presence.Attach(session);
         Room.Attach(session);
         session.Connected += () => {
-            SetStatus($"Conectado como jugador {session.LocalId}", $"Connected as player {session.LocalId}");
+            SetStatusF("Conectado como jugador {0}", "Connected as player {0}", session.LocalId);
             RememberRecentGame(session);
             _connectedSession = session;
             OnReconnected(session);
@@ -1270,6 +1273,22 @@ internal sealed class CoopRunner : MonoBehaviour {
     private void SetStatus(string spanish, string english) {
         _status = Lang.T(spanish, english);
         Log.Info(spanish);
+    }
+
+    /// <summary>
+    /// Como <see cref="SetStatus(string, string)"/>, para un texto con datos (<c>{0}</c>, <c>{1}</c>...): con la cadena
+    /// interpolada la clave inglesa cambiaba con cada dato y nunca se encontraba su traducción.
+    /// </summary>
+    private void SetStatusF(string spanish, string english, params object[] values) {
+        _status = Lang.F(spanish, english, values);
+        string logged;
+        try {
+            logged = string.Format(spanish, values);
+        } catch (FormatException) {
+            logged = spanish;
+        }
+
+        Log.Info(logged);
     }
 
     // =====================================================================================================
