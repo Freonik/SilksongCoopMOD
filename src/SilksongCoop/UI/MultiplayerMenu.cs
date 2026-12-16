@@ -1142,12 +1142,37 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
     }
 
     private void DeleteConfirmed() {
-        if (_deleteTarget != null) {
-            Coop.DeleteWorld(_deleteTarget.Id);
-            _deleteTarget = null;
+        if (Busy) {
+            return;
         }
 
+        string failure = null;
+        if (_deleteTarget != null) {
+            var target = _deleteTarget;
+            _deleteTarget = null;
+            bool deleted;
+            try {
+                deleted = Coop.DeleteWorld(target.Id);
+            } catch (Exception e) {
+                // Un archivo abierto por otro programa o sin permiso: la carpeta puede quedar a medias
+                Log.Error($"No se pudo borrar el mundo {target.Id}", e);
+                deleted = false;
+            }
+
+            if (!deleted) {
+                failure = CoopSaves.ActiveWorld != null && CoopSaves.ActiveWorld.Id == target.Id
+                    ? Lang.F("No se borró «{0}»: el mundo está abierto. Cierra la partida y vuelve a intentarlo.",
+                        "\"{0}\" was not deleted: the world is open. Close the game and try again.", target.Name)
+                    : Lang.F("No se pudo borrar «{0}» (mira el registro del mod).",
+                        "Could not delete \"{0}\" (see the mod's log).", target.Name);
+            }
+        }
+
+        // La página de mundos limpia su estado al mostrarse: el motivo se pone después
         ShowPage(HostPage);
+        if (failure != null) {
+            _hostStatus.text = failure;
+        }
     }
 
     private void JoinGame() {
