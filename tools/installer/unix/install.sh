@@ -226,7 +226,8 @@ if $uninstall; then
 
     if manifest_has_loader; then
       # BepInEx solo se quita si lo puso el instalador y no queda otro plugin ni parche: puede ser de otros mods
-      users="$(find "$GAME/BepInEx/plugins" "$GAME/BepInEx/patchers" "$GAME/BepInEx/monomod" -mindepth 1 -maxdepth 1 2>/dev/null | head -n 5 || true)"
+      # La carpeta del mod no cuenta: puede quedar con las skins del jugador y no es otro plugin
+      users="$(find "$GAME/BepInEx/plugins" "$GAME/BepInEx/patchers" "$GAME/BepInEx/monomod" -mindepth 1 -maxdepth 1 ! -path "$MODDIR" 2>/dev/null | head -n 5 || true)"
       if [ -n "$users" ]; then
         say "BepInEx stays: there are other plugins or patchers in $GAME/BepInEx. Once you remove them, run the uninstaller again to remove BepInEx too." \
           "BepInEx se queda: hay otros plugins o parches en $GAME/BepInEx. Cuando los quites, vuelve a desinstalar para quitar también BepInEx."

@@ -19,8 +19,10 @@ namespace SilksongCoop.Game.World;
 /// <item><b>Péndulos de pinchos</b> (Dust_10 y el laberinto de Dust): el controlador («Spike Pendulum Controller», FSM
 /// «Tick», un solo estado que se repite cada segundo) manda a los péndulos (<c>TickedPendulum</c>) el aviso «TICK» y, medio
 /// segundo después, «TICK HALF»; cada aviso es medio vaivén. El dueño manda cuántos de cada uno lleva. Quien va fuera de
-/// fase vuelve a empezar el estado «Tick» al recibirlo, y si sus péndulos van al lado contrario (otra paridad) se salta un
-/// aviso: se quedan quietos un vaivén y desde ahí van igual.</item>
+/// fase vuelve a empezar el estado «Tick» al recibirlo, y si sus péndulos van al lado contrario se salta un aviso: se quedan
+/// quietos un vaivén y desde ahí van igual. El lado se mira en un péndulo de referencia (el de ruta menor de cada aviso):
+/// en qué extremo descansa justo antes de cada aviso. Contar avisos no bastaba: cada PC empieza a contar cuando encuentra el
+/// controlador (los primeros avisos de la sala no cuentan) y la mitad de las veces iban justo al revés.</item>
 /// <item><b>Chorros de vapor</b> (<c>steam_vent_*</c>, FSM «Control»: Idle → Antic → Attack → Re-Idle → Antic): el dueño
 /// avisa al entrar en «Antic»; quien está esperando (Idle o Re-Idle) pasa a «Antic» a la vez.</item>
 /// </list>
@@ -62,6 +64,30 @@ internal sealed class LoopPhaseSync {
     private float _lastTick = -100f;
     private bool _skipTick;
     private bool _skipHalf;
+
+    /// <summary>Lados de los péndulos de referencia (0: no se sabe, 1: en su ángulo de inicio, 2: en el otro extremo).</summary>
+    private const byte SideUnknown = 0;
+    private const byte SideStart = 1;
+    private const byte SideEnd = 2;
+
+    private TickedPendulum _refFull;
+    private TickedPendulum _refHalf;
+    private int _refFullId;
+    private int _refHalfId;
+    private bool _refsSearched;
+
+    /// <summary>El lado del péndulo de referencia justo antes del último aviso de aquí («TICK» y «TICK HALF»).</summary>
+    private byte _lastFullSide;
+    private byte _lastHalfSide;
+
+    private static readonly AccessTools.FieldRef<TickedPendulum, float> PendulumStart =
+        AccessTools.FieldRefAccess<TickedPendulum, float>("angleStart");
+
+    private static readonly AccessTools.FieldRef<TickedPendulum, float> PendulumEnd =
+        AccessTools.FieldRefAccess<TickedPendulum, float>("angleEnd");
+
+    private static readonly AccessTools.FieldRef<TickedPendulum, EventRegister> PendulumRegister =
+        AccessTools.FieldRefAccess<TickedPendulum, EventRegister>("tickRegister");
     private int _sent;
     private int _aligned;
     private int _skipped;
@@ -113,6 +139,67 @@ internal sealed class LoopPhaseSync {
         _lastTick = -100f;
         _skipTick = _skipHalf = false;
         _nextScan = 0f;
+        _refFull = _refHalf = null;
+        _refFullId = _refHalfId = 0;
+        _refsSearched = false;
+        _lastFullSide = _lastHalfSide = SideUnknown;
+    }
+
+    /// <summary>
+    /// Los péndulos de referencia de cada aviso: el activo de ruta menor de la sala, el mismo en todos los PC. Una sola
+    /// búsqueda al encontrar el controlador.
+    /// </summary>
+    private void FindReferences() {
+        _refsSearched = true;
+        string fullPath = null, halfPath = null;
+        try {
+            foreach (var pendulum in UnityEngine.Object.FindObjectsByType<TickedPendulum>(FindObjectsInactive.Exclude,
+                         FindObjectsSortMode.None)) {
+                if (pendulum == null || pendulum.gameObject.scene.name != _scene) {
+                    continue;
+                }
+
+                var register = PendulumRegister(pendulum);
+                var listens = register != null ? register.SubscribedEvent : null;
+                if (listens != TickEvent && listens != HalfEvent) {
+                    continue;
+                }
+
+                var path = LootSeeds.RoomPath(pendulum.transform);
+                if (listens == TickEvent) {
+                    if (fullPath == null || string.CompareOrdinal(path, fullPath) < 0) {
+                        fullPath = path;
+                        _refFull = pendulum;
+                    }
+                } else if (halfPath == null || string.CompareOrdinal(path, halfPath) < 0) {
+                    halfPath = path;
+                    _refHalf = pendulum;
+                }
+            }
+        } catch (Exception e) {
+            Log.Warn($"Trampas en bucle: no se pudieron buscar los péndulos de referencia ({e.GetType().Name}: {e.Message}); se cuentan los avisos");
+            _refFull = _refHalf = null;
+        }
+
+        _refFullId = fullPath != null ? LootSeeds.Fnv(fullPath) : 0;
+        _refHalfId = halfPath != null ? LootSeeds.Fnv(halfPath) : 0;
+        Log.Info($"Péndulos de {_scene}: referencia «TICK» {(fullPath ?? "ninguna")}, «TICK HALF» {(halfPath ?? "ninguna")}");
+    }
+
+    /// <summary>En qué extremo descansa el péndulo (o <see cref="SideUnknown"/> si va a medio vaivén o no está).</summary>
+    private static byte SideOf(TickedPendulum pendulum) {
+        if (pendulum == null || !pendulum.isActiveAndEnabled) {
+            return SideUnknown;
+        }
+
+        var angle = pendulum.transform.eulerAngles.z;
+        var toStart = Mathf.Abs(Mathf.DeltaAngle(angle, PendulumStart(pendulum)));
+        var toEnd = Mathf.Abs(Mathf.DeltaAngle(angle, PendulumEnd(pendulum)));
+        if (Mathf.Abs(toStart - toEnd) < 2f) {
+            return SideUnknown;
+        }
+
+        return toStart < toEnd ? SideStart : SideEnd;
     }
 
     private bool IsOwner => _session != null && _session.OwnerOf(_scene) == _session.LocalId;
@@ -230,6 +317,17 @@ internal sealed class LoopPhaseSync {
     }
 
     private bool OnLocalTick(bool full) {
+        if (!_refsSearched) {
+            FindReferences();
+        }
+
+        // Antes de que el aviso llegue a los péndulos: el extremo en que descansan
+        if (full) {
+            _lastFullSide = SideOf(_refFull);
+        } else {
+            _lastHalfSide = SideOf(_refHalf);
+        }
+
         if (full && _skipTick || !full && _skipHalf) {
             // Para igualar la paridad con el dueño: este aviso no llega a los péndulos
             if (full) {
@@ -266,22 +364,38 @@ internal sealed class LoopPhaseSync {
         writer.WriteString(_scene);
         writer.WriteInt(_ticks);
         writer.WriteInt(_halves);
+        writer.WriteInt(_refFullId);
+        writer.WriteByte(_lastFullSide);
+        writer.WriteInt(_refHalfId);
+        writer.WriteByte(_lastHalfSide);
         _session.End();
         _sent++;
     }
 
-    private void OnPendulums(int ticks, int halves) {
+    private void OnPendulums(int ticks, int halves, int fullId, byte fullSide, int halfId, byte halfSide) {
         if (!HasController || IsOwner || ticks < 0 || halves < 0) {
             return;
         }
 
+        if (!_refsSearched) {
+            FindReferences();
+        }
+
+        // El lado se compara solo con el mismo péndulo de referencia y si los dos se saben; si no, la paridad de la cuenta
+        var fullComparable = fullId != 0 && fullId == _refFullId && fullSide != SideUnknown;
         var now = Time.unscaledTime;
         if (now - _lastTick <= InPhaseSeconds) {
-            // En fase: solo la paridad (el «TICK» de aquí ya pasó)
-            _skipTick = (_ticks & 1) != (ticks & 1);
+            // En fase: el «TICK» de aquí ya pasó; ¿salió del mismo extremo que el del dueño?
+            _skipTick = fullComparable && _lastFullSide != SideUnknown
+                ? _lastFullSide != fullSide
+                : (_ticks & 1) != (ticks & 1);
         } else {
-            // Fuera de fase: el estado «Tick» vuelve a empezar ahora, con su «TICK» (saltado si la paridad no cuadra)
-            _skipTick = ((_ticks + 1) & 1) != (ticks & 1);
+            // Fuera de fase: el estado «Tick» vuelve a empezar ahora, con su «TICK»; si el péndulo de aquí descansa en el
+            // otro extremo que el del dueño, ese aviso se salta
+            var sideNow = SideOf(_refFull);
+            _skipTick = fullComparable && sideNow != SideUnknown
+                ? sideNow != fullSide
+                : ((_ticks + 1) & 1) != (ticks & 1);
             RestartController();
             _aligned++;
             if (_aligned == 1 || _aligned % 50 == 0) {
@@ -289,8 +403,10 @@ internal sealed class LoopPhaseSync {
             }
         }
 
-        // «TICK HALF» va medio segundo después del suyo: solo la paridad (si no cuadra, se salta el próximo)
-        _skipHalf = (_halves & 1) != (halves & 1);
+        // «TICK HALF» va medio segundo después del suyo: si el último salió del otro extremo, se salta el próximo
+        _skipHalf = halfId != 0 && halfId == _refHalfId && halfSide != SideUnknown && _lastHalfSide != SideUnknown
+            ? _lastHalfSide != halfSide
+            : (_halves & 1) != (halves & 1);
     }
 
     // =====================================================================================================
@@ -376,7 +492,8 @@ internal sealed class LoopPhaseSync {
         try {
             switch (kind) {
                 case KindPendulums:
-                    OnPendulums(reader.ReadInt(), reader.ReadInt());
+                    OnPendulums(reader.ReadInt(), reader.ReadInt(), reader.ReadInt(), reader.ReadByte(), reader.ReadInt(),
+                        reader.ReadByte());
                     break;
                 case KindVent:
                     OnVent(reader.ReadString(MaxPathBytes));
