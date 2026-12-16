@@ -1216,7 +1216,8 @@ internal static class WorldStore {
     /// Quien llama ya no usa <paramref name="character"/>: el texto se arma en el hilo del disco y el objeto se queda con la
     /// versión y el nombre puestos.
     /// </param>
-    public static void SaveCharacter(string worldId, string playerKey, JObject character, string name = null, bool handOver = false) {
+    /// <returns>false si no se guardó (el que hay es de una versión más nueva del mod).</returns>
+    public static bool SaveCharacter(string worldId, string playerKey, JObject character, string name = null, bool handOver = false) {
         var path = CharacterPath(worldId, playerKey) ?? throw new InvalidOperationException("Id o clave no válidos");
         var stampKey = worldId + "/" + playerKey;
         var clean = CleanName(name);
@@ -1228,7 +1229,7 @@ internal static class WorldStore {
             var existing = ReadCharacterFile(worldId, playerKey, out var newer);
             if (newer) {
                 ReportOnce(worldId, $"No se guarda el personaje {Short(playerKey)} del mundo {worldId}: el que hay se guardó con una versión más nueva del mod");
-                return;
+                return false;
             }
 
             if (clean.Length == 0) {
@@ -1247,7 +1248,7 @@ internal static class WorldStore {
         if (handOver) {
             // En segundo plano, también el texto: llega uno por invitado cada 30 s
             SafeFile.WriteLater(path, () => character.ToString(Formatting.None));
-            return;
+            return true;
         }
 
         // El texto se arma aquí y la versión se quita después: el objeto sigue siendo del que llama
@@ -1256,6 +1257,7 @@ internal static class WorldStore {
 
         // En segundo plano: llega uno por invitado cada 30 s y escribirlo en el hilo del juego era un tirón
         SafeFile.WriteLater(path, text);
+        return true;
     }
 
     // Escrituras de personajes desde este proceso: con ellas se sabe si un archivo sigue siendo el último que se guardó aquí
@@ -1278,6 +1280,15 @@ internal static class WorldStore {
     public static bool IsCharacterWritten(string worldId, string playerKey) {
         var path = CharacterPath(worldId, playerKey);
         return path != null && SafeFile.WaitFor(path, 0);
+    }
+
+    /// <summary>
+    /// Si la última escritura del personaje falló (tras <see cref="IsCharacterWritten"/>: lo que quedó en el disco no es lo
+    /// último que se mandó). Falso si el id o la clave no valen.
+    /// </summary>
+    public static bool CharacterWriteFailed(string worldId, string playerKey) {
+        var path = CharacterPath(worldId, playerKey);
+        return path != null && SafeFile.HasFailed(path);
     }
 
     /// <summary>La clave debe ser hexadecimal (<see cref="CharacterKey"/>): no puede salirse de la carpeta del mundo.</summary>

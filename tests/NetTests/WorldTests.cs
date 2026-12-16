@@ -17,6 +17,7 @@ public static partial class Program {
         Run("Misiones: la mezcla une lo visto, aceptado y terminado de los dos lados", QuestMergeUnitesBothSides);
         Run("Misiones: la mezcla es conmutativa e idempotente (todos convergen)", QuestMergeIsCommutativeAndIdempotent);
         Run("Misiones: los contadores salvajes se acotan", QuestMergeClampsCounters);
+        Run("Misiones: una repetible ya terminada se puede volver a empezar", QuestMergeRestartsRepeatable);
     }
 
     private static void CharacterKeyIsValidAndRandom() {
@@ -95,5 +96,22 @@ public static partial class Program {
         Assert(SilksongCoop.Game.World.QuestMerge.Merge(wild, neg).CompletedCount == SilksongCoop.Game.World.QuestMerge.MaxCount,
             "un contador enorme no quedó en el tope");
         Assert(SilksongCoop.Game.World.QuestMerge.Merge(neg, neg).CompletedCount == 0, "un contador negativo no quedó en 0");
+    }
+
+    private static void QuestMergeRestartsRepeatable() {
+        // Terminada en los dos y vuelta a empezar en el otro PC: llega aceptada y sin terminar, y no vuelve a terminada
+        var done = new SilksongCoop.Game.World.QuestState(true, true, true, true, 3);
+        var restarted = new SilksongCoop.Game.World.QuestState(false, true, false, true, 3);
+        var m = SilksongCoop.Game.World.QuestMerge.Merge(done, restarted);
+        Assert(m.IsAccepted && !m.IsCompleted && m.WasEverCompleted, "la misión vuelta a empezar quedó terminada");
+        // Y quien la terminó otra vez gana al que aún la tiene empezada
+        m = SilksongCoop.Game.World.QuestMerge.Merge(restarted, done);
+        Assert(m.IsCompleted, "terminarla otra vez no contó");
+        // Con más progreso en este PC, una copia vieja que llega no la deshace
+        var ahead = new SilksongCoop.Game.World.QuestState(true, true, false, true, 4);
+        Assert(!SilksongCoop.Game.World.QuestMerge.Merge(ahead, done).IsCompleted, "una copia vieja deshizo la misión empezada");
+        // Repetir la mezcla con lo que llegó no cambia nada (no hay ida y vuelta sin fin)
+        m = SilksongCoop.Game.World.QuestMerge.Merge(done, restarted);
+        Assert(SilksongCoop.Game.World.QuestMerge.Merge(m, restarted).Equals(m), "mezclar otra vez cambió el resultado");
     }
 }

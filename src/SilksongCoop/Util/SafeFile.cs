@@ -121,6 +121,13 @@ internal static class SafeFile {
     public static bool WaitFor(string path, int milliseconds) => WaitUntil(() => !Pending.ContainsKey(path) &&
         !string.Equals(_writing, path, StringComparison.OrdinalIgnoreCase), milliseconds);
 
+    /// <summary>Si la última escritura de este archivo falló (vale hasta que otra salga bien).</summary>
+    public static bool HasFailed(string path) {
+        lock (Gate) {
+            return Failing.Contains(path);
+        }
+    }
+
     /// <summary>Espera a que todo lo pendiente esté en el disco (al cerrar el juego).</summary>
     public static bool Flush(int milliseconds) => WaitUntil(() => Order.Count == 0 && _writing == null, milliseconds);
 

@@ -75,9 +75,8 @@ internal sealed class FarLootSync {
     // En el PC que mata: lo que va soltando cada enemigo en este frame (se manda en el siguiente Update)
     private readonly Dictionary<HealthManager, Drop> _outgoing = new();
 
-    // En el anfitrión: lo pendiente de cada personaje, lo ya mandado y la sala que tenía cada jugador
+    // En el anfitrión: lo pendiente de cada personaje y la sala que tenía cada jugador
     private readonly Dictionary<string, List<Drop>> _pending = new();
-    private readonly HashSet<uint> _inFlight = new();
     private readonly Dictionary<ushort, string> _lastScene = new();
     private string _storeWorld;
     private uint _nextId = 1;
@@ -144,7 +143,6 @@ internal sealed class FarLootSync {
     private void ClearAll() {
         _outgoing.Clear();
         _pending.Clear();
-        _inFlight.Clear();
         _lastScene.Clear();
         _incoming.Clear();
         _storeWorld = null;
@@ -165,7 +163,10 @@ internal sealed class FarLootSync {
             var origin = spawnPoint != null ? spawnPoint : health.transform;
             var offset = _effectOrigin?.GetValue(health) is Vector3 local ? local : Vector3.zero;
             var position = origin.TransformPoint(offset);
-            drop = new Drop { Scene = health.gameObject.scene.name ?? string.Empty, X = position.x, Y = position.y };
+            // La sala de juego, no la escena de Unity del enemigo: puede estar en una subescena aditiva y el anfitrión la
+            // compara con la sala de cada jugador
+            var room = LootSeeds.SceneName();
+            drop = new Drop { Scene = room.Length > 0 ? room : health.gameObject.scene.name ?? string.Empty, X = position.x, Y = position.y };
             sync._outgoing[health] = drop;
         }
 
@@ -391,10 +392,6 @@ internal sealed class FarLootSync {
         }
 
         var removed = list.RemoveAll(drop => ids.Contains(drop.Id));
-        foreach (var id in ids) {
-            _inFlight.Remove(id);
-        }
-
         if (removed > 0) {
             MarkDirty();
         }
@@ -415,18 +412,10 @@ internal sealed class FarLootSync {
                 continue;
             }
 
-            // Lo mandado antes y no cobrado (salió de la sala antes de tiempo) se vuelve a poder mandar
-            foreach (var drop in list) {
-                _inFlight.Remove(drop.Id);
-            }
-
+            // Lo mandado antes y no cobrado (salió de la sala antes de tiempo) se vuelve a mandar: sigue en la lista
             var here = list.Where(drop => drop.Scene == scene).Take(MaxPerCollect).ToList();
             if (here.Count == 0) {
                 continue;
-            }
-
-            foreach (var drop in here) {
-                _inFlight.Add(drop.Id);
             }
 
             if (player.IsLocal) {
@@ -479,7 +468,6 @@ internal sealed class FarLootSync {
 
         _storeWorld = world.Id;
         _pending.Clear();
-        _inFlight.Clear();
         _nextId = 1;
         var data = WorldStore.LoadExtra(world.Id, StoreName);
         if (data?["players"] is not JObject players) {

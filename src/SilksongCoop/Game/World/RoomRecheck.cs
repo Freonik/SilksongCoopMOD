@@ -133,7 +133,10 @@ internal sealed partial class RoomRecheck {
         }
 
         // Mientras se recorre la sala las listas están a medias: el cambio espera en la cola igual
-        if (_scene.Length == 0 || _scanStage == 0 && !_toggles.ContainsKey(field) && !_startReaders.ContainsKey(field)) {
+        // Las palancas con su estado en un dato del mundo no se apuntan en el recorrido: se miran aquí, o su golpe no se
+        // repetía nunca en vivo (RecheckLevers solo se alcanza desde la cola)
+        if (_scene.Length == 0 || _scanStage == 0 && !_toggles.ContainsKey(field) && !_startReaders.ContainsKey(field) &&
+            !LeverUses(field)) {
             return;
         }
 
@@ -581,6 +584,26 @@ internal sealed partial class RoomRecheck {
                 Log.Warn($"Palanca {lever.name} ({field}): {e.GetType().Name}: {e.Message}");
             }
         }
+    }
+
+    /// <summary>Si alguna palanca de la sala (también apagada: puede encenderse antes de mirar la cola) guarda su estado en
+    /// <paramref name="field"/>.</summary>
+    private static bool LeverUses(string field) {
+        if (LeverPlayerDataBool == null || string.IsNullOrEmpty(field)) {
+            return false;
+        }
+
+        try {
+            foreach (var lever in RoomIndex.All<Lever>()) {
+                if (lever != null && LeverPlayerDataBool.GetValue(lever) as string == field) {
+                    return true;
+                }
+            }
+        } catch (Exception e) {
+            Log.Warn($"Palancas: no se pudo mirar si usan {field} ({e.GetType().Name}: {e.Message})");
+        }
+
+        return false;
     }
 
     private static readonly FieldInfo LeverPlayerDataBool = AccessTools.Field(typeof(Lever), "playerDataBool");
