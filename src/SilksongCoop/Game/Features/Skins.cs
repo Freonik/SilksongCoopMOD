@@ -630,6 +630,28 @@ internal sealed class Skins {
             }
         }
 
+        // El HUD propio que no llegó a tener sus texturas (la cola se acaba de vaciar) se vuelve a poner en cola en la próxima
+        // partida: antes seguía marcado como en cola y esas hojas no se cargaban nunca más
+        if (_local != null && _local.LocalQueued) {
+            var missing = false;
+            foreach (var sheet in _local.LocalSheets.Values) {
+                if (sheet.Texture != null || sheet.Failed) {
+                    continue;
+                }
+
+                missing = true;
+                DropRaw(sheet);
+                if (sheet.Png != null) {
+                    // Se decodifica otra vez en el hilo de fondo (lo decodificado se acaba de soltar)
+                    sheet.Prep = PrepPending;
+                }
+            }
+
+            if (missing) {
+                _local.LocalQueued = false;
+            }
+        }
+
         // Lo que estaba decodificado y no llegó a textura ya no se crea: el hilo de fondo no debe esperar por ello
         System.Threading.Volatile.Write(ref _preparedAhead, 0);
         _rejected.Clear();
