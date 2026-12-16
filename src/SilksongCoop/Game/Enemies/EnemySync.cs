@@ -417,6 +417,12 @@ internal sealed partial class EnemySync {
         /// </summary>
         public HitWindow Hits;
 
+        /// <summary>
+        /// Este PC lo movía (o iba a moverlo) y lo soltó, y no lo ha vuelto a tomar: un golpe que aún le llega lo reenvía a
+        /// quien lo mueve ahora. Si no lo soltó, un golpe para él es que el que pegó vio el reparto antes: se guarda.
+        /// </summary>
+        public bool ReleasedHere;
+
         // Reparto (solo el dueño de la sala)
         public ushort Candidate;
         public float CandidateSince;
@@ -2348,8 +2354,16 @@ internal sealed partial class EnemySync {
             // Una espera de traspaso vieja (le tocó y enseguida pasó a otro): sin borrarla, este PC lo tomaba igual al
             // cumplirse y dos PC movían el mismo enemigo
             enemy.TakeDeadline = -1f;
-            enemy.PendingHits = null;
+            // Los golpes guardados que eran para este PC los aplica ya quien lo mueve ahora (antes se perdían); los que
+            // iban al dueño anterior los reenvía él
+            ForwardPendingHits(enemy, controller);
+            if (previous == me) {
+                enemy.ReleasedHere = true;
+            }
+        } else {
+            enemy.ReleasedHere = false;
         }
+
         enemy.HandoverHitLogged = false;
         if (enemy.Dead || enemy.Health == null || enemy.Health.isDead) {
             return;

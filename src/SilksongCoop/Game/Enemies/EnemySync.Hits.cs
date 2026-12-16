@@ -456,24 +456,22 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        if (enemy.Puppet) {
-            if (enemy.Controller == me && enemy.TakeDeadline >= 0f) {
-                // Espero el traspaso: el golpe se guarda y se aplica al tomar el control
+        // Qué hacer lo decide HitRouting (sin Unity, probado con un simulador de todos los órdenes); que no se aplique dos
+        // veces lo asegura la ventana de golpes al aplicarlo
+        switch (HitRouting.Decide(me, _readHit.Controller, enemy.Controller, enemy.Puppet, enemy.ReleasedHere)) {
+            case HitRoute.Queue:
+                // Espero el traspaso (o el reparto que me lo da): el golpe se guarda y se aplica al tomar el control
                 QueueHit(enemy, origin);
-            } else if (_readHit.Controller == me && enemy.Controller != me && enemy.Controller != from.Id) {
-                // Ya soltó el enemigo y el que pegó aún lo creía mío: se lo paso a quien lo mueve ahora
+                break;
+            case HitRoute.Forward:
+                // Ya lo solté y el que pegó aún lo creía mío: se lo paso a quien lo mueve ahora. También si es el mismo que
+                // pegó: antes se descartaba y ese daño se perdía (su vida la pisaba la del traspaso)
                 ForwardHit(enemy, from.Id);
-            }
-
-            return;
+                break;
+            case HitRoute.Apply:
+                ApplyReadHit(enemy, origin);
+                break;
         }
-
-        // Si el que pegó tenía al dueño anterior pero ahora lo muevo yo, el golpe vale igual
-        if (_readHit.Controller != me && enemy.Controller != me) {
-            return;
-        }
-
-        ApplyReadHit(enemy, origin);
     }
 
     /// <summary>Golpe o parada recibido durante un traspaso, con quién lo mandó y cuándo llegó.</summary>
@@ -502,7 +500,40 @@ internal sealed partial class EnemySync {
         enemy.PendingHits.Add(new PendingHit { Frame = frame, From = from, At = Time.unscaledTime });
         if (!enemy.HandoverHitLogged) {
             enemy.HandoverHitLogged = true;
-            Log.Info($"{enemy.Root.name}: espero el traspaso; guardo los golpes de {from} para aplicarlos al tomarlo");
+            Log.Info(enemy.Controller == _session.LocalId
+                ? $"{enemy.Root.name}: espero el traspaso; guardo los golpes de {from} para aplicarlos al tomarlo"
+                : $"{enemy.Root.name}: golpe de {from} para mí, que aún no tengo el reparto; lo guardo hasta que llegue");
+        }
+    }
+
+    /// <summary>
+    /// Pasa a otro el control de un enemigo con golpes guardados: los que eran para este PC (los suyos mientras esperaba el
+    /// traspaso, o los de quien vio el reparto antes) se reenvían a quien lo mueve ahora; antes se borraban y ese daño se
+    /// perdía. Los que iban al dueño anterior los reenvía él.
+    /// </summary>
+    private void ForwardPendingHits(Enemy enemy, ushort controller) {
+        var pending = enemy.PendingHits;
+        enemy.PendingHits = null;
+        if (pending == null || pending.Count == 0 || _session == null || !_session.CanSend) {
+            return;
+        }
+
+        var me = _session.LocalId;
+        var now = Time.unscaledTime;
+        var forwarded = 0;
+        foreach (var item in pending) {
+            if (item.Frame.Controller != me || now - item.At > PendingHitSeconds) {
+                continue;
+            }
+
+            item.Frame.Controller = controller;
+            item.Frame.Write(_session.Begin(HitMessage));
+            _session.End();
+            forwarded++;
+        }
+
+        if (forwarded > 0 && enemy.Root != null) {
+            Log.Info($"{enemy.Root.name}: pasa a {controller} con {forwarded} golpes guardados para mí; se los reenvío");
         }
     }
 
