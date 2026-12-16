@@ -1,0 +1,218 @@
+﻿Komunitní překlad do češtiny. Pokud se od anglického README.txt v něčem liší, platí README.txt.
+
+SilksongCoop @VERSION@ - co-op mod pro Hollow Knight: Silksong
+==============================================================
+
+Jeden hráč hostuje co-op svět a jeho kamarádi se připojí přes Steam (pozvánkou, bez otevírání portů)
+nebo pomocí adresy hostitele a kódu hry: sdílíte jeden svět, vidíte se navzájem v reálném čase
+a bojujete spolu se stejnými nepřáteli a bossy. Až 4 hráči. Jde o plugin pro BepInEx 5.
+
+Potřebuješ:
+  - Hollow Knight: Silksong 1.1.33339 (Sea of Sorrow) na Windows (ověřená verze).
+    S jinou verzí hry se mod sám vypne a hra běží normálně, bez chyb.
+    Hru nemusíš spouštět ze Steamu.
+    macOS a Linux mají vlastní balíčky (zipy končící na -macOS.zip a -Linux.zip). Na Linuxu
+    s Protonem (Steam Play) použij tenhle balíček, nainstalovaný ručně (kapitola 2), s možností
+    spuštění ve Steamu WINEDLLOVERRIDES="winhttp=n,b" %command%. Zatím to nikdo nevyzkoušel.
+  - Všichni hráči musí mít nainstalovanou STEJNOU verzi SilksongCoop.
+
+Mod používá jazyk hry (stejných 11 jazyků jako hra). Hra nemá češtinu, takže nabídky hry i modu
+jsou v angličtině (nebo v jiném jazyce, který máš ve hře nastavený); v tomto návodu proto
+nechávám jejich názvy anglicky, tak jak je uvidíš na obrazovce.
+
+(Instrucciones en español: LEEME.txt; English instructions: README.txt)
+
+
+1. INSTALACE (instalátorem)
+---------------------------
+
+  1. Zavři Hollow Knight: Silksong.
+  2. Rozbal celý .zip do libovolné složky (pravé tlačítko > Extrahovat vše). Nespouštěj ho přímo
+     ze .zipu.
+  3. Otevři složku a dvakrát klikni na "SilksongCoop Setup.exe".
+  4. Otevře se instalátor (je v angličtině). Zkontroluj, že je vybraná správná složka hry (pokud
+     ji nenajde, klikni na "Browse…" = Procházet) a klikni na "Install" (Nainstalovat).
+
+Instalátor:
+  - Hledá složku hry (Steam, jeho knihovny a obvyklá umístění). Pokud jich najde víc, vyber
+    ze seznamu tu svou. Ručně ji najdeš takhle: ve Steamu pravým tlačítkem na Hollow Knight:
+    Silksong > Spravovat > Procházet místní soubory.
+  - Ověří, že je balíček kompletní a nezměněný (SHA256SUMS.txt), a na konci i to, že zkopírované
+    soubory jsou shodné.
+  - Nainstaluje BepInEx 5.4.23.6 (oficiální vydání, bez úprav), pokud nemáš žádný loader modů.
+    Pokud už BepInEx 5 máš, nechá ho, jak je, a dá ti vědět. Pokud zůstaly jen zbytky BepInExu,
+    jehož složka byla smazána (winhttp.dll, doorstop_config.ini), nahradí je svými. Pokud najde
+    BepInEx 6 nebo jiný loader (MelonLoader...), nic nenainstaluje a řekne ti, co našel: dva
+    loadery se nemíchají.
+  - Zkopíruje mod do <složka hry>\BepInEx\plugins\SilksongCoop.
+  - Zapíše si, co kam dal, do složky "SilksongCoop-install" ve složce hry. Nemaž ji: odinstalace
+    ji potřebuje.
+  - Nemění žádný soubor hry.
+
+Pak spusť Hollow Knight: Silksong: v hlavním menu se objeví "Multiplayer".
+
+Windows tě při otevření "SilksongCoop Setup.exe" může varovat ("Chcete spustit tento soubor?" nebo
+"Systém Windows ochránil váš počítač"): to se stává u každého nepodepsaného souboru staženého
+z internetu. Klikni na "Spustit" (nebo "Další informace" > "Přesto spustit"). Instalátor je open
+source: jeho kód je na GitHubu (tools/installer/launcher). Pokud ho nechceš použít, nainstaluj mod
+ručně (kapitola 2).
+
+Pokud Windows instalátoru nedovolí zapisovat do složky hry, klikni pravým tlačítkem na
+"SilksongCoop Setup.exe" a zvol "Spustit jako správce".
+
+Na novou verzi modu aktualizuješ tak, že otevřeš instalátor z nového balíčku a klikneš na "Update"
+(Aktualizovat): nainstaluje novou verzi přes starou a ponechá tvoje skiny i nastavení.
+
+Vyšla nová verze? Instalátor to při spuštění zkontroluje na GitHubu, a pokud ano, objeví se nahoře
+pruh s odkazem ke stažení; "What's new" (Co je nového, vpravo dole) ukáže, co přináší. Bez
+internetu se nic nestane. Abyste mohli hrát spolu, musíte mít všichni stejnou verzi.
+
+
+2. RUČNÍ INSTALACE (bez instalátoru)
+------------------------------------
+
+Pokud nechceš použít instalátor nebo ti na tvém PC nefunguje:
+
+  1. Zavři Hollow Knight: Silksong.
+  2. Najdi složku hry: ve Steamu pravým tlačítkem na Hollow Knight: Silksong > Spravovat >
+     Procházet místní soubory. Uvnitř je "Hollow Knight Silksong.exe".
+  3. Pokud NEMÁŠ BepInEx 5: zkopíruj obsah složky "files" z balíčku (winhttp.dll,
+     doorstop_config.ini, .doorstop_version, changelog.txt a složku BepInEx) do složky hry, vedle
+     "Hollow Knight Silksong.exe". Až se Windows zeptají, zvol "Nahradit soubory v cílovém
+     umístění".
+  4. Pokud UŽ MÁŠ BepInEx 5: zkopíruj jen složku "files\BepInEx\plugins\SilksongCoop" z balíčku
+     do <složka hry>\BepInEx\plugins. BepInEx 6 s tímhle modem nemíchej.
+  5. Spusť hru: v hlavním menu se objeví "Multiplayer".
+
+Ruční odebrání: smaž složku <složka hry>\BepInEx\plugins\SilksongCoop (pokud je v ní složka Skins
+s tvými vlastními skiny, nejdřív si je zazálohuj). Pokud nepoužíváš žádné jiné mody pro BepInEx,
+smaž ze složky hry i složku BepInEx a soubory winhttp.dll, doorstop_config.ini, .doorstop_version
+a changelog.txt.
+
+
+3. HOSTOVÁNÍ SVĚTA (ten, kdo zve)
+---------------------------------
+
+  1. Hlavní menu > Multiplayer. Napiš své jméno.
+  2. "Host a game" (Hostovat hru) > "New world" (Nový svět; nebo vyber některý, který už máš) >
+     "Create" (Vytvořit).
+  3. Přes Steam se tví přátelé ze Steamu můžou rovnou připojit. Pozvání: menu pauzy >
+     Multiplayer > "Invite via Steam".
+  4. Přes IP dej kamarádům:
+       - svou adresu (IP),
+       - port (26960),
+       - kód hry, který se zobrazí na obrazovce.
+     Kód i IP najdeš také v menu pauzy > Multiplayer.
+
+Jakou adresu dát:
+  - Stejná domácnost (stejná síť nebo wifi): IP zobrazenou v menu pauzy > Multiplayer (obvykle
+    192.168.x.x).
+  - Přes internet: nejjednodušší je Steam. Přes IP použijte program pro virtuální LAN (kapitola 5)
+    a dej IP, kterou ti ten program přidělí.
+
+
+4. PŘIPOJENÍ KE SVĚTU (připojený hráč)
+--------------------------------------
+
+Přes Steam (bez otevírání portů):
+  - Přijmi pozvánku od hostitele nebo klikni na "Připojit se ke hře" v seznamu přátel ve Steamu.
+    Případně v Multiplayer > "Join a game" (Připojit se ke hře) > "Steam friends" (přátelé
+    ze Steamu).
+
+Přes IP:
+  - Hlavní menu > Multiplayer > "Join a game": zadej adresu hostitele, port a kód hry.
+    Příště to najdeš v "Recent games" (nedávné hry).
+
+Do jedné hry se můžou někteří hráči připojit přes Steam a jiní přes IP.
+
+Tvoje postava se ukládá do světa hostitele, na jeho PC. Když se do toho světa znovu připojíš,
+dostaneš ji zpátky.
+
+
+5. HRANÍ PŘES INTERNET PŘES IP (bez Steamu)
+-------------------------------------------
+
+Přes Steam nic z toho není potřeba: tahle kapitola je jen pro ty, kdo se připojují přes IP.
+
+Nepřesměrovávej porty na routeru: vystavíš tím svůj PC internetu. Místo toho si oba nainstalujte
+stejný program pro virtuální LAN, například Radmin VPN, ZeroTier nebo Tailscale, a připojte se v něm
+do stejné sítě. Připojený hráč se pak připojí pomocí IP, kterou ten program přidělí hostiteli.
+
+Když budeš poprvé hostovat, Windows se můžou zeptat, jestli hra smí používat síť: zaškrtni
+"Privátní sítě" i "Veřejné sítě" (programy pro virtuální LAN se většinou hlásí jako veřejné)
+a klikni na "Povolit přístup".
+
+Ve stejné síti (ve stejné domácnosti) nic z toho není potřeba.
+
+
+6. KDE SE UKLÁDAJÍ SVĚTY A NASTAVENÍ
+------------------------------------
+
+Co-op světy (až 4) se ukládají jen na PC hostitele, odděleně od tvých běžných uložených her,
+do datové složky hry:
+
+  C:\Users\<tvůj uživatel>\AppData\LocalLow\Team Cherry\Hollow Knight Silksong\SilksongCoop\Worlds
+
+Pro zálohu nebo přesun světa na jiný PC zkopíruj jeho složku. Nastavení modu je v
+<složka hry>\BepInEx\SilksongCoop.settings.json.
+
+
+7. BARVA PLÁŠTĚ A SKINY
+-----------------------
+
+V menu pauzy > Multiplayer > "Your Hornet" (Tvoje Hornet): "Cape color" (barva pláště) pro výběr barvy
+a "Shade" (odstín) pro zesvětlení nebo ztmavení. Vidí ji všichni.
+
+Skiny: každý skin (složku s jeho spritesheety) dej do
+  <složka hry>\BepInEx\plugins\SilksongCoop\Skins
+(otevře ji tlačítko "Open the skins folder" ve stejném menu) a vyber ho v "Skin". Ostatní ho vidí,
+i když ho nemají: dostanou ho automaticky, když se připojí do hry.
+
+
+8. ODINSTALACE
+--------------
+
+Zavři hru, otevři "SilksongCoop Setup.exe" (ze stejného balíčku) a klikni na "Uninstall"
+(Odinstalovat). Odebere mod a jen to, co tam dal instalátor:
+  - BepInEx se odebere, jen pokud ho tam dal instalátor a nezůstaly žádné jiné pluginy. Pokud
+    zůstaly, BepInEx zůstane a instalátor ti to řekne (až je odebereš, další "Uninstall" odebere
+    i BepInEx).
+  - Pokud jsi BepInEx měl už před instalací, zůstane tak, jak byl.
+  - Tvoje skiny, nastavení, co-op světy a uložené hry se nemažou.
+
+Pokud něco zůstane rozbité, Steam to opraví: pravým tlačítkem na Hollow Knight: Silksong >
+Vlastnosti > Nainstalované soubory > Ověřit integritu herních souborů.
+
+
+9. KDYŽ NĚCO NEFUNGUJE
+----------------------
+
+  - Instalátor se neotevře: pravým tlačítkem na "SilksongCoop Setup.exe" > "Spustit jako správce",
+    nebo nainstaluj mod ručně (kapitola 2).
+  - V menu se neobjeví "Multiplayer": zkontroluj, že máš hru ve verzi 1.1.33339, a nainstaluj mod
+    znovu. V logu modu je napsané, jestli se vypnul kvůli verzi hry.
+  - Spoluhráč se nemůže připojit: zkontrolujte adresu, port a kód; že máte oba stejnou verzi
+    modu; a při hraní přes internet, že jste oba ve stejné virtuální LAN (kapitola 5), nebo se
+    připojte přes Steam.
+  - Pokud Steam aktualizuje hru na jinou verzi, mod se sám vypne, dokud nevyjde verze modu pro
+    tu novou (hra dál běží normálně).
+
+Log modu je tady:
+  <složka hry>\BepInEx\SilksongCoop.log
+(a log z předchozího spuštění, SilksongCoop.prev.log, ve stejné složce). Neobsahuje tvoje
+uživatelské jméno, název PC, IP adresy ani kódy her.
+
+Nahlášení problému: ve hře Multiplayer > "Report a problem" (v hlavním menu nebo v menu pauzy)
+otevře Discord server a složku s vyčištěnou kopií logu, připravenou k přiložení. Nic se neodešle,
+dokud to sám nepošleš. Server je v angličtině:
+  https://discord.gg/xAa9xr9P8h
+Můžeš tam také požádat o pomoc nebo najít lidi, se kterými hrát.
+
+
+10. LICENCE A ZÁRUKA
+--------------------
+
+SilksongCoop je pod licencí MIT (LICENSE.txt). Poskytuje se tak, jak je, BEZ JAKÉKOLI ZÁRUKY: používáš
+ho na vlastní riziko a před hraním si zazálohuj uložené hry. Jde o neoficiální fanouškovský projekt,
+který nemá nic společného s Team Cherry. Komponenty třetích stran (BepInEx, HarmonyX, BouncyCastle)
+a jejich licence najdeš v THIRD_PARTY_NOTICES.txt.

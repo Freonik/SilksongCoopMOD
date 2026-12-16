@@ -13,7 +13,7 @@
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-apoya%20el%20proyecto-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/yesidrobayo)
 [![Discord](https://img.shields.io/badge/Discord-%C3%BAnete%20al%20servidor-5865F2?logo=discord&logoColor=white)](https://discord.gg/xAa9xr9P8h)
 
-**Español** · [English](README.md) · [Cambios por versión](CHANGELOG.es.md)
+**Español** · [English](README.md) · [Čeština](README.cs.md) · [Cambios por versión](CHANGELOG.es.md)
 
 <img src="docs/media/coop-phantom.png" alt="Dos jugadores en la misma partida peleando contra el Fantasma" width="966">
 

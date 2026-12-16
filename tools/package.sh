@@ -95,9 +95,9 @@ for file in "${MOD_FILES[@]}"; do
   cp "$BUILD_DIR/$file" "$PLUGIN/"
 done
 
-# Instalador e instrucciones (en español y en inglés)
+# Instalador e instrucciones (en español, en inglés y en checo)
 cp "$SETUP_OUT/$MOD_NAME Setup.exe" "$STAGE/$MOD_NAME Setup.exe"
-for readme in LEEME.txt README.txt; do
+for readme in LEEME.txt README.txt CTIMNE.txt; do
   sed "s/@VERSION@/$VERSION/g" "$ROOT/tools/installer/$readme" > "$STAGE/$readme"
 done
 # Licencia del mod y avisos de los componentes de terceros que van en el paquete (sus licencias lo piden)
