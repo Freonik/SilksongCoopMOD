@@ -1065,11 +1065,19 @@ internal sealed partial class SharedProgress {
         try {
             var token = JToken.Parse(json);
             var current = field.GetValue(playerData);
+            var knewMore = false;
             if (fieldName == IndividualQuests.Field) {
+                var mine = current != null ? JToken.FromObject(current, CharacterData.Serializer) : null;
+                if (mine != null) {
+                    // Las del grupo se juntan misión a misión con las de este PC en lugar de reemplazarlas: si dos jugadores
+                    // las cambiaban a la vez, el último borraba lo del otro (ver QuestJson.Merge)
+                    var group = mine.DeepClone();
+                    IndividualQuests.Strip(group);
+                    knewMore = QuestJson.Merge(token, group);
+                }
+
                 // Las de cada jugador vienen quitadas: se conservan las de este PC
-                IndividualQuests.Put(token, current != null
-                    ? IndividualQuests.Extract(JToken.FromObject(current, CharacterData.Serializer))
-                    : new JArray());
+                IndividualQuests.Put(token, mine != null ? IndividualQuests.Extract(mine) : new JArray());
             }
 
             if (current != null && token is JObject) {
@@ -1081,6 +1089,13 @@ internal sealed partial class SharedProgress {
 
             _jsons[index] = ToJson(field.GetValue(playerData));
             Log.Info($"Mundo: {fieldName} recibido ({json.Length} caracteres)");
+            if (knewMore && _jsons[index] != null) {
+                // Este PC tenía algo que la copia recibida no: se manda lo juntado para que el otro (y los demás) también
+                // lo tengan. Sin esto se quedaba apuntado como ya conocido y el otro seguía con su copia sin ello (y el
+                // anfitrión, al corregir una desincronía, le volvía a mandar lo suyo sin juntar)
+                Log.Info($"Mundo: {fieldName} recibido sin cambios que tenía este PC; se juntan y se manda el resultado");
+                SendJson(fieldName, _jsons[index], null);
+            }
         } catch (Exception e) {
             Log.Warn($"Mundo: no se pudo poner {fieldName} recibido ({e.GetType().Name}: {e.Message})");
         }

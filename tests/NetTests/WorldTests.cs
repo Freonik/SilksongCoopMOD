@@ -17,6 +17,99 @@ public static partial class Program {
         Run("Texto comprimido: una bomba de descompresión pasa del tope y se rechaza", GzipRejectsBomb);
         Run("Texto comprimido: datos que no son gzip se rechazan sin colgarse", GzipRejectsGarbage);
         Run("Misiones: un CompletedCount enorme o raro se acota sin lanzar", QuestCountClamped);
+        Run("Misiones: cambios a la vez en dos PC se juntan, misión a misión", QuestMergeKeepsBoth);
+        Run("Misiones: una terminada no vuelve a aceptada con una copia vieja", QuestMergeKeepsCompletion);
+        Run("Misiones repetibles: la copia más adelantada manda y lo dudoso queda como llegó", QuestMergeRepeatable);
+        Run("Misiones: juntar dos veces no cambia nada (no rebota entre los PC)", QuestMergeConverges);
+    }
+
+    private static JObject Quest(string name, bool seen, bool accepted, int count, bool completed, bool ever) => new() {
+        ["Name"] = name,
+        ["Data"] = new JObject {
+            ["HasBeenSeen"] = seen, ["IsAccepted"] = accepted, ["CompletedCount"] = count, ["IsCompleted"] = completed,
+            ["WasEverCompleted"] = ever
+        }
+    };
+
+    // Sin JToken.ToString: en el mono de las pruebas falta System.Runtime.Serialization y JsonWriter no arranca
+    private static string Show(JObject data) => string.Join(" ", data.Properties().Select(p => $"{p.Name}={((JValue) p.Value).Value}"));
+
+    private static JObject Quests(params JObject[] entries) => new() { ["savedData"] = new JArray(entries) };
+
+    private static JObject QuestData(JToken quests, string name) =>
+        (JObject) ((JArray) quests["savedData"]).First(e => (string) e["Name"] == name)["Data"];
+
+    private static void QuestMergeKeepsBoth() {
+        // Este PC aceptó A; el otro, a la vez, B. Llega la copia del otro (sin A aceptada y con C, que aquí no está)
+        var mine = Quests(Quest("A", true, true, 0, false, false), Quest("B", false, false, 0, false, false),
+            Quest("Solo aquí", true, false, 0, false, false));
+        var incoming = Quests(Quest("A", true, false, 0, false, false), Quest("B", true, true, 0, false, false),
+            Quest("C", true, true, 0, false, false));
+        Assert(QuestJson.Merge(incoming, mine), "no avisó de que este PC sabía más");
+        Assert((bool) QuestData(incoming, "A")["IsAccepted"], "se perdió la aceptación de este PC");
+        Assert((bool) QuestData(incoming, "B")["IsAccepted"], "se perdió la aceptación del otro PC");
+        Assert((bool) QuestData(incoming, "C")["IsAccepted"], "se perdió la misión que solo tenía el otro");
+        Assert((bool) QuestData(incoming, "Solo aquí")["HasBeenSeen"], "se perdió la misión que solo tenía este PC");
+        Assert(((JArray) incoming["savedData"]).Count == 4, "entradas repetidas o perdidas");
+    }
+
+    private static void QuestMergeKeepsCompletion() {
+        // Este PC entregó A (terminada, cuenta 1); llega una copia vieja del otro con A aceptada
+        var mine = Quests(Quest("A", true, true, 1, true, true));
+        var incoming = Quests(Quest("A", true, true, 0, false, false));
+        Assert(QuestJson.Merge(incoming, mine), "no avisó de que este PC sabía más");
+        var a = QuestData(incoming, "A");
+        Assert((bool) a["IsCompleted"] && (bool) a["WasEverCompleted"] && (int) a["CompletedCount"] == 1, $"se perdió la entrega: {Show(a)}");
+
+        // Igual si el juego no sube la cuenta al terminar: basta con WasEverCompleted
+        mine = Quests(Quest("A", true, true, 0, true, true));
+        incoming = Quests(Quest("A", true, true, 0, false, false));
+        QuestJson.Merge(incoming, mine);
+        Assert((bool) QuestData(incoming, "A")["IsCompleted"], "se perdió la entrega sin cuenta");
+
+        // Al revés: la que llega va más adelante y la de este PC es la vieja: queda la que llega
+        mine = Quests(Quest("A", true, true, 0, false, false));
+        incoming = Quests(Quest("A", true, true, 1, true, true));
+        Assert(!QuestJson.Merge(incoming, mine), "avisó de algo más sin tenerlo");
+        Assert((bool) QuestData(incoming, "A")["IsCompleted"], "se deshizo la entrega que llegó");
+    }
+
+    private static void QuestMergeRepeatable() {
+        // Un encargo: el otro lo volvió a aceptar tras la 2.ª entrega (cuenta 2, no terminado); aquí sigue la 1.ª
+        var mine = Quests(Quest("Encargo", true, false, 1, true, true));
+        var incoming = Quests(Quest("Encargo", true, true, 2, false, true));
+        Assert(!QuestJson.Merge(incoming, mine), "una copia más atrasada avisó de algo más");
+        var e = QuestData(incoming, "Encargo");
+        Assert(!(bool) e["IsCompleted"] && (bool) e["IsAccepted"] && (int) e["CompletedCount"] == 2, $"no mandó la más adelantada: {Show(e)}");
+
+        // Aquí va más adelante (cuenta 3): manda esta aunque la otra diga aceptada
+        mine = Quests(Quest("Encargo", true, false, 3, true, true));
+        incoming = Quests(Quest("Encargo", true, true, 2, false, true));
+        Assert(QuestJson.Merge(incoming, mine), "no avisó de la entrega de este PC");
+        e = QuestData(incoming, "Encargo");
+        Assert((bool) e["IsCompleted"] && !(bool) e["IsAccepted"] && (int) e["CompletedCount"] == 3, $"no mandó la de este PC: {Show(e)}");
+
+        // Las dos terminadas alguna vez con la misma cuenta: no se sabe si es nueva la reiniciada o la terminada
+        mine = Quests(Quest("Encargo", true, true, 2, false, true));
+        incoming = Quests(Quest("Encargo", true, true, 2, true, true));
+        Assert(!QuestJson.Merge(incoming, mine), "lo dudoso no se quedó como llegó");
+        Assert((bool) QuestData(incoming, "Encargo")["IsCompleted"], "lo dudoso cambió");
+    }
+
+    private static void QuestMergeConverges() {
+        var a = Quests(Quest("A", true, true, 1, true, true), Quest("B", false, false, 0, false, false),
+            Quest("R", true, true, 2, false, true));
+        var b = Quests(Quest("A", true, true, 0, false, false), Quest("B", true, true, 0, false, false),
+            Quest("R", true, false, 2, true, true), Quest("C", true, false, 0, false, false));
+
+        // A recibe lo de B, lo junta y, como sabía más, se lo manda; B lo junta con lo suyo
+        var atA = (JObject) b.DeepClone();
+        Assert(QuestJson.Merge(atA, a), "A no avisó de lo que sabía");
+        var atB = (JObject) atA.DeepClone();
+        Assert(!QuestJson.Merge(atB, b), "B volvió a avisar (rebotaría)");
+        Assert(JToken.DeepEquals(atA, atB), "A y B no acabaron con lo mismo");
+        var again = (JObject) atA.DeepClone();
+        Assert(!QuestJson.Merge(again, atA), "juntar con lo mismo avisó de un cambio");
     }
 
     private static void QuestCountClamped() {
