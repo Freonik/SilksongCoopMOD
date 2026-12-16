@@ -563,5 +563,22 @@
  "What's new in {0}": "Neu in {0}",
  "What was left open was closed and you have control again. If you're still stuck, press \"Unstuck\" again.": "Was offen geblieben war, wurde geschlossen, und du hast wieder die Kontrolle. Wenn du noch feststeckst, drücke erneut „Befreien“.",
  "Nothing was stuck": "Es steckte nichts fest",
- "Keep holding pause to get unstuck...": "Halte Pause gedrückt, um dich zu befreien..."
+ "Keep holding pause to get unstuck...": "Halte Pause gedrückt, um dich zu befreien...",
+ "Free": "Kostenlos",
+ "Couldn't open port {0}: {1}": "Port {0} konnte nicht geöffnet werden: {1}",
+ "Game open on port {0}": "Spiel offen auf Port {0}",
+ "Game open on Steam only": "Spiel nur über Steam offen",
+ "Couldn't open the network: {0}": "Das Netzwerk konnte nicht geöffnet werden: {0}",
+ "The host has version {0} and you have {1}: everyone needs the same one": "Der Host hat Version {0} und du {1}: Alle brauchen dieselbe",
+ "Connected as player {0}": "Verbunden als Spieler {0}",
+ "That game is invite-only: ask the host to invite you from the game (Pause > Multiplayer)": "Dieses Spiel ist nur mit Einladung: Bitte den Host, dich aus dem Spiel einzuladen (Pause > Mehrspieler)",
+ "The Steam game is full": "Das Steam-Spiel ist voll",
+ "That Steam game isn't open anymore": "Dieses Steam-Spiel ist nicht mehr offen",
+ "Couldn't join the Steam game": "Dem Steam-Spiel konnte nicht beigetreten werden",
+ "The fight starts without {0}": "Der Kampf beginnt ohne {0}",
+ "The scene starts without {0}": "Die Szene beginnt ohne {0}",
+ "Could not create the world (see the mod's log).": "Die Welt konnte nicht erstellt werden (siehe das Log des Mods).",
+ "Could not create the world from that save (see the mod's log).": "Aus diesem Spielstand konnte keine Welt erstellt werden (siehe das Log des Mods).",
+ "\"{0}\" was not deleted: the world is open. Close the game and try again.": "„{0}“ wurde nicht gelöscht: Die Welt ist geöffnet. Schließe das Spiel und versuche es erneut.",
+ "Could not delete \"{0}\" (see the mod's log).": "„{0}“ konnte nicht gelöscht werden (siehe das Log des Mods)."
 }

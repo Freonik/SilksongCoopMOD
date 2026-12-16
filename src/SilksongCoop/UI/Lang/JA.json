@@ -563,5 +563,22 @@
  "What's new in {0}": "{0} の新機能",
  "What was left open was closed and you have control again. If you're still stuck, press \"Unstuck\" again.": "開いたままだったものを閉じ、操作が戻りました。まだ動けない場合は、もう一度「脱出」を押してください。",
  "Nothing was stuck": "引っかかっているものはありませんでした",
- "Keep holding pause to get unstuck...": "脱出するにはポーズを押し続けてください..."
+ "Keep holding pause to get unstuck...": "脱出するにはポーズを押し続けてください...",
+ "Free": "無料",
+ "Couldn't open port {0}: {1}": "ポート{0}を開けませんでした：{1}",
+ "Game open on port {0}": "ポート{0}でゲームを公開中",
+ "Game open on Steam only": "Steamのみでゲームを公開中",
+ "Couldn't open the network: {0}": "ネットワークを開けませんでした：{0}",
+ "The host has version {0} and you have {1}: everyone needs the same one": "ホストのバージョンは{0}、あなたは{1}です。全員が同じバージョンである必要があります",
+ "Connected as player {0}": "プレイヤー{0}として接続しました",
+ "That game is invite-only: ask the host to invite you from the game (Pause > Multiplayer)": "そのゲームは招待制です。ホストにゲーム内から招待してもらってください（ポーズ > マルチプレイ）",
+ "The Steam game is full": "Steamのゲームは満員です",
+ "That Steam game isn't open anymore": "そのSteamのゲームはもう公開されていません",
+ "Couldn't join the Steam game": "Steamのゲームに参加できませんでした",
+ "The fight starts without {0}": "{0}を待たずに戦闘が始まります",
+ "The scene starts without {0}": "{0}を待たずにシーンが始まります",
+ "Could not create the world (see the mod's log).": "ワールドを作成できませんでした（Modのログを確認してください）。",
+ "Could not create the world from that save (see the mod's log).": "そのセーブからワールドを作成できませんでした（Modのログを確認してください）。",
+ "\"{0}\" was not deleted: the world is open. Close the game and try again.": "「{0}」は削除されませんでした：ワールドが開いています。ゲームを閉じてからもう一度お試しください。",
+ "Could not delete \"{0}\" (see the mod's log).": "「{0}」を削除できませんでした（Modのログを確認してください）。"
 }

@@ -563,5 +563,22 @@
  "What's new in {0}": "Nouveautés de la {0}",
  "What was left open was closed and you have control again. If you're still stuck, press \"Unstuck\" again.": "Ce qui était resté ouvert a été fermé et tu as repris le contrôle. Si tu es encore bloquée, appuie de nouveau sur « Débloquer ».",
  "Nothing was stuck": "Rien n'était bloqué",
- "Keep holding pause to get unstuck...": "Maintiens pause pour te débloquer..."
+ "Keep holding pause to get unstuck...": "Maintiens pause pour te débloquer...",
+ "Free": "Gratuit",
+ "Couldn't open port {0}: {1}": "Impossible d'ouvrir le port {0} : {1}",
+ "Game open on port {0}": "Partie ouverte sur le port {0}",
+ "Game open on Steam only": "Partie ouverte sur Steam uniquement",
+ "Couldn't open the network: {0}": "Impossible d'ouvrir le réseau : {0}",
+ "The host has version {0} and you have {1}: everyone needs the same one": "L'hôte a la version {0} et toi la {1} : tout le monde doit avoir la même",
+ "Connected as player {0}": "Connecté en tant que joueur {0}",
+ "That game is invite-only: ask the host to invite you from the game (Pause > Multiplayer)": "Cette partie est sur invitation uniquement : demande à l'hôte de t'inviter depuis le jeu (Pause > Multijoueur)",
+ "The Steam game is full": "La partie Steam est pleine",
+ "That Steam game isn't open anymore": "Cette partie Steam n'est plus ouverte",
+ "Couldn't join the Steam game": "Impossible de rejoindre la partie Steam",
+ "The fight starts without {0}": "Le combat commence sans {0}",
+ "The scene starts without {0}": "La scène commence sans {0}",
+ "Could not create the world (see the mod's log).": "Impossible de créer le monde (voir le journal du mod).",
+ "Could not create the world from that save (see the mod's log).": "Impossible de créer le monde à partir de cette sauvegarde (voir le journal du mod).",
+ "\"{0}\" was not deleted: the world is open. Close the game and try again.": "«{0}» n'a pas été supprimé : le monde est ouvert. Ferme la partie et réessaie.",
+ "Could not delete \"{0}\" (see the mod's log).": "Impossible de supprimer «{0}» (voir le journal du mod)."
 }
