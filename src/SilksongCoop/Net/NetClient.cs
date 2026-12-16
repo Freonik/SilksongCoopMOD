@@ -34,6 +34,9 @@ public sealed class NetClient : NetPeer {
     // Se vio algún Challenge que no pasó la verificación (código distinto, retrasado de otro intento o falsificado)
     private bool _sawInvalidChallenge;
 
+    // Alguno de esos Challenges sin verificar traía otra versión del protocolo
+    private bool _sawOtherVersion;
+
     // Instante límite para el ConnectAccept tras aceptar el Challenge (0 = sin plazo)
     private double _acceptDeadline;
     private volatile NetConnection _connection;
@@ -98,6 +101,7 @@ public sealed class NetClient : NetPeer {
         _connectStarted = now;
         _nextHello = 0;
         _sawInvalidChallenge = false;
+        _sawOtherVersion = false;
         _acceptDeadline = 0;
         _waitingChallenge = true;
     }
@@ -117,8 +121,11 @@ public sealed class NetClient : NetPeer {
         }
 
         if (now - _connectStarted > ConnectTimeout) {
-            // Si solo llegaron Challenges que no verifican, lo más probable es un código equivocado
-            Fail(_sawInvalidChallenge ? DisconnectReason.WrongCode : DisconnectReason.Timeout, now);
+            // Si solo llegaron Challenges que no verifican, lo más probable es un código equivocado (u otra versión del
+            // protocolo, cuyo Challenge no se puede comprobar)
+            Fail(_sawOtherVersion ? DisconnectReason.VersionMismatch
+                : _sawInvalidChallenge ? DisconnectReason.WrongCode
+                : DisconnectReason.Timeout, now);
             return;
         }
 
@@ -142,12 +149,10 @@ public sealed class NetClient : NetPeer {
 
         var reader = ScratchReader;
         reader.Reset(buffer, 5, length);
+        // La versión se comprueba después de la prueba: va en la cabecera, que son los datos asociados del cifrado, así que
+        // solo es auténtica si la prueba pasa. Antes, un Challenge falsificado o alterado con otra versión cerraba el intento
+        // al momento con VersionMismatch
         var version = reader.ReadUShort();
-        if (version != NetConstants.ProtocolVersion) {
-            Fail(DisconnectReason.VersionMismatch, now);
-            return;
-        }
-
         var serverPublic = new byte[KeyExchange.PublicKeySize];
         reader.ReadBytes(serverPublic, 0, serverPublic.Length);
         var serverRandom = new byte[KeyExchange.RandomSize];
@@ -158,7 +163,7 @@ public sealed class NetClient : NetPeer {
             serverRandom);
         if (keys == null) {
             // Clave pública inválida: se ignora como cualquier Challenge que no verifica
-            _sawInvalidChallenge = true;
+            InvalidChallenge(version);
             return;
         }
 
@@ -170,15 +175,21 @@ public sealed class NetClient : NetPeer {
         // Un Challenge que no verifica se ignora (puede ser de un intento anterior o falsificado) y se sigue esperando
         // hasta el plazo; solo entonces, si no llegó ninguno válido, se informa de código equivocado
         if (proofLength != NetServer.ChallengeProof.Length) {
-            _sawInvalidChallenge = true;
+            InvalidChallenge(version);
             return;
         }
 
         for (var i = 0; i < proofLength; i++) {
             if (proof[i] != NetServer.ChallengeProof[i]) {
-                _sawInvalidChallenge = true;
+                InvalidChallenge(version);
                 return;
             }
+        }
+
+        // Auténtico y de otra versión: es el host de verdad con otra versión, se avisa ya
+        if (version != NetConstants.ProtocolVersion) {
+            Fail(DisconnectReason.VersionMismatch, now);
+            return;
         }
 
         _waitingChallenge = false;
@@ -197,6 +208,14 @@ public sealed class NetClient : NetPeer {
         _writer.WriteString(_name);
         _writer.WriteString(_version);
         connection.EnqueueControlReliable(_buffer, _writer.Length, ReliableChannel.World);
+    }
+
+    /// <summary>Apunta un Challenge que no verificó (y si traía otra versión) para el motivo al agotar el plazo.</summary>
+    private void InvalidChallenge(ushort version) {
+        _sawInvalidChallenge = true;
+        if (version != NetConstants.ProtocolVersion) {
+            _sawOtherVersion = true;
+        }
     }
 
     private void Fail(DisconnectReason reason, double now) {
