@@ -200,6 +200,10 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         SwitchTo(page);
         yield return ui.StartCoroutine(ui.FadeInCanvasGroup(_contentGroup));
         Busy = false;
+        // SwitchTo corrió con el contenido fundido (sin nada que se pueda usar): la navegación de la página nueva y el
+        // resaltado por defecto se calculaban sin sus piezas y quedaban los de antes hasta la siguiente comprobación
+        Screen.defaultHighlight = FirstSelectable(page);
+        UpdateNavigation();
         SelectFirst();
     }
 
@@ -384,8 +388,20 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         }
 
         var all = pageObject.GetComponentsInChildren<Selectable>(false);
-        return all.FirstOrDefault(s => s.IsInteractable() && s is not InputField) ??
-               all.FirstOrDefault(s => s.IsInteractable()) ?? all.FirstOrDefault();
+        var usable = all.FirstOrDefault(s => s.IsInteractable() && s is not InputField) ??
+                     all.FirstOrDefault(s => s.IsInteractable());
+        if (usable != null) {
+            return usable;
+        }
+
+        // Una página sin nada que usar (todo oculto o desactivado) deja el mando en «Volver». Solo con la página a la vista:
+        // a mitad de un cambio de página el contenido está fundido y no hay nada usable, y se resaltaría «Volver» un momento
+        if (pageObject.activeInHierarchy && (_contentGroup == null || _contentGroup.interactable) && BackButton != null &&
+            BackButton.gameObject.activeInHierarchy && BackButton.IsInteractable()) {
+            return BackButton;
+        }
+
+        return all.FirstOrDefault();
     }
 
     protected void SelectFirst() {
