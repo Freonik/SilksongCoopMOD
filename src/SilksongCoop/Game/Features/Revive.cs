@@ -80,6 +80,13 @@ internal sealed partial class Revive {
 
     private const float DownedNoticeSeconds = 6f;
 
+    /// <summary>
+    /// Tras levantarse, cuánto vale el «Revived» por encima de su estado (que sigue diciendo caído hasta que llega el
+    /// siguiente, unos 0,25 s más la latencia). Sin esto, un golpe letal justo después de levantar a alguien contaba con
+    /// que no quedaba nadie en pie: muerte de verdad o, en el anfitrión, caían todos.
+    /// </summary>
+    private const float RevivedGrace = 1.5f;
+
     /// <summary>Si Hornet local está caída ahora (para el estado que se envía y para cancelar la muerte).</summary>
     public static bool LocalDowned { get; private set; }
 
@@ -204,6 +211,9 @@ internal sealed partial class Revive {
     private float _swimHoldSince = -1f;
     private readonly Dictionary<ushort, Reviver> _revivers = new();
 
+    /// <summary>Cuándo se levantó cada compañero (por el «Revived»), para no fiarse de su estado aún sin actualizar.</summary>
+    private readonly Dictionary<ushort, float> _revivedAt = new();
+
     /// <summary>Cuándo termina la animación de levantarse (0: no hay).</summary>
     private float _wakeUntil;
 
@@ -211,7 +221,19 @@ internal sealed partial class Revive {
     public bool Waking => _wakeUntil > 0f;
 
     /// <summary>Si un compañero está caído o sin vida (lo que se sepa en este PC: la lista del anfitrión o su vida).</summary>
-    public bool IsDowned(ushort id) => _downed.ContainsKey(id) || _vitals?.Get(id) is { Dead: true };
+    public bool IsDowned(ushort id) => _downed.ContainsKey(id) || SeenDown(id);
+
+    /// <summary>
+    /// Si el estado de ese jugador lo da por caído o muerto, salvo que se acabe de levantar: su estado tarda en enterarse
+    /// (ver <see cref="RevivedGrace"/>).
+    /// </summary>
+    private bool SeenDown(ushort id) {
+        if (_vitals?.Get(id) is not { Dead: true }) {
+            return false;
+        }
+
+        return !(_revivedAt.TryGetValue(id, out var at) && Time.unscaledTime - at < RevivedGrace);
+    }
 
     static Revive() {
         RoomIndex.Track<DarknessRegion>();
@@ -374,6 +396,7 @@ internal sealed partial class Revive {
         _instance = this;
         _downed.Clear();
         _revivers.Clear();
+        _revivedAt.Clear();
         _pendingTarget = 0;
         _pendingAmount = 0;
         _reviveWasOn = true;
@@ -427,6 +450,7 @@ internal sealed partial class Revive {
 
         _downed.Clear();
         _revivers.Clear();
+        _revivedAt.Clear();
         _pendingTarget = 0;
         _pendingAmount = 0;
     }
@@ -490,15 +514,17 @@ internal sealed partial class Revive {
         return false;
     }
 
-    /// <summary>Si queda algún compañero en pie (conectado y sin estar caído ni muerto).</summary>
+    /// <summary>
+    /// Si queda algún compañero en pie (conectado y sin estar caído ni muerto). El que Hornet local acaba de pedir levantar
+    /// cuenta como en pie: si el anfitrión al final no lo levanta, al llegarle esta caída ve que no queda nadie y caen todos.
+    /// </summary>
     private bool OthersStanding() {
         foreach (var player in _session.Players) {
             if (player.IsLocal) {
                 continue;
             }
 
-            var vitals = _vitals?.Get(player.Id);
-            if (vitals == null || !vitals.Dead) {
+            if (player.Id == _pendingTarget || !SeenDown(player.Id)) {
                 return true;
             }
         }
@@ -804,7 +830,7 @@ internal sealed partial class Revive {
 
         var mine = (Vector2) hero.transform.position;
         foreach (var player in _session.Players) {
-            if (player.IsLocal || player.Scene != scene || _vitals?.Get(player.Id) is not { Dead: true } ||
+            if (player.IsLocal || player.Scene != scene || !SeenDown(player.Id) ||
                 !_players.TryGetAvatarPosition(player.Id, out var position)) {
                 continue;
             }
@@ -926,6 +952,7 @@ internal sealed partial class Revive {
                 return;
             }
 
+            _revivedAt.Remove(fallenId);
             AnnounceFall(fallen);
             return;
         }
@@ -950,6 +977,7 @@ internal sealed partial class Revive {
         }
 
         _downed[from.Id] = new DownedPoint(scene, new Vector2(px, py));
+        _revivedAt.Remove(from.Id);
         Log.Info($"Cayó {from.Id} en {scene} ({px:0.0}, {py:0.0}); caídos: {_downed.Count}");
         foreach (var player in _session.Players) {
             if (player.IsLocal || player.Id == from.Id) {
@@ -971,11 +999,14 @@ internal sealed partial class Revive {
         }
     }
 
-    /// <summary>Cuántos jugadores siguen en pie (sin contar a <paramref name="except"/>, el que se fue).</summary>
+    /// <summary>
+    /// Cuántos jugadores siguen en pie (sin contar a <paramref name="except"/>, el que se fue). Manda la lista de caídos del
+    /// anfitrión; el estado de cada uno solo añade a los que mueren de verdad, y no cuenta para quien se acaba de levantar.
+    /// </summary>
     private int CountStanding(ushort except) {
         var count = 0;
         foreach (var player in _session.Players) {
-            if (player.Id == except || _downed.ContainsKey(player.Id) || _vitals?.Get(player.Id) is { Dead: true }) {
+            if (player.Id == except || _downed.ContainsKey(player.Id) || SeenDown(player.Id)) {
                 continue;
             }
 
@@ -1098,6 +1129,7 @@ internal sealed partial class Revive {
 
     private void OnPlayerLeft(SessionPlayer player) {
         _revivers.Remove(player.Id);
+        _revivedAt.Remove(player.Id);
         if (_pendingTarget == player.Id) {
             GiveBackHeal();
         }
@@ -1157,6 +1189,11 @@ internal sealed partial class Revive {
 
     private void HandleRevived(ushort target, bool full, ushort by) {
         _revivers.Remove(target);
+        if (_session != null && target != _session.LocalId) {
+            // Ya está en pie aunque su estado aún diga caído
+            _revivedAt[target] = Time.unscaledTime;
+        }
+
         // Terminó el revivir: suena la segunda parte a quien levantó y al levantado
         if (_session != null && (by == _session.LocalId || target == _session.LocalId)) {
             ReviveAudio.Done();
