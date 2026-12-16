@@ -543,8 +543,10 @@ internal static class CharacterData {
     public static JObject CreateNew(PlayerData host) {
         WarmNew();
         var data = (JObject) _freshTemplate.DeepClone();
-        // Lo único del personaje nuevo que cambia con la partida: los objetos individuales recogidos en ella
-        data[ItemsProperty] = new JArray(IndividualItemsTaken().Cast<object>().ToArray());
+        // Sin objetos individuales recogidos: cada uno recoge los suyos. Antes se tomaban de los datos de sala en marcha, que
+        // son los del anfitrión (o los de la última partida, desde el menú), y el personaje nuevo ya no podía recoger esos
+        // fragmentos de máscara y de carrete
+        data[ItemsProperty] = new JArray();
         if (host != null) {
             foreach (var name in FromHostForNew) {
                 if (Fields.TryGetValue(name, out var field)) {
