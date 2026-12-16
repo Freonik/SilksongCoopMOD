@@ -668,6 +668,13 @@ internal sealed class LavaSync {
             return;
         }
 
+        // Solo la del dueño de esta sala y desde esta sala: si no, otro jugador (o uno que aún no sabe que cambió de sala)
+        // movía la lava de este PC a la altura de la suya
+        if (_session == null || _hazard == null || _scene == null || from.Scene != _scene || IsOwner ||
+            from.Id != _session.OwnerOf(_scene)) {
+            return;
+        }
+
         if (_lastState < 0f || Time.unscaledTime - _lastState > StateTimeout) {
             Log.Info($"{Label}: se sigue la del jugador {from.Id} (y={y:0.0})");
         }
