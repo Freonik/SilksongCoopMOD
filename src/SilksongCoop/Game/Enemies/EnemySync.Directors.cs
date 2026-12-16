@@ -291,6 +291,7 @@ internal sealed partial class EnemySync {
     private static void DirectorEnterPrefix(Fsm __instance, FsmState state) {
         if (SpawningStack.Count < 64) {
             SpawningStack.Push(_spawningDirector);
+            SpawningDepthStack.Push(_spawningDepth);
         }
 
         var sync = _current;
@@ -306,6 +307,7 @@ internal sealed partial class EnemySync {
 
             // Lo que se cree al entrar es suyo (en todos los PC: quien lo sigue también lo crea)
             _spawningDirector = director;
+            _spawningDepth = ContextStack.Count;
             _spawningState = state.Name;
             if (_applyingDirector || !sync.Leads(director)) {
                 return;
@@ -336,8 +338,10 @@ internal sealed partial class EnemySync {
     /// Postfijo y no finalizador: Fsm.EnterState ya tiene el de los sonidos, y juntos con estado no compilan.
     /// Si el estado lanzara una excepción, el siguiente frame lo deja limpio (<see cref="UpdateDirectors"/>).
     /// </summary>
-    private static void DirectorEnterPostfix() =>
+    private static void DirectorEnterPostfix() {
         _spawningDirector = SpawningStack.Count > 0 ? SpawningStack.Pop() : null;
+        _spawningDepth = SpawningDepthStack.Count > 0 ? SpawningDepthStack.Pop() : -1;
+    }
 
     /// <summary>El director de fuera, para volver a él al salir de un estado anidado (sin __state: no compila junto al
     /// finalizador de los sonidos).</summary>
@@ -699,29 +703,60 @@ internal sealed partial class EnemySync {
     private static string ActiveMask(Transform[] children) {
         var text = new char[(children.Length + 3) / 4];
         for (var i = 0; i < text.Length; i++) {
-            var nibble = 0;
-            for (var bit = 0; bit < 4; bit++) {
-                var index = i * 4 + bit;
-                if (index < children.Length && children[index] != null && children[index].gameObject.activeSelf) {
-                    nibble |= 1 << bit;
-                }
-            }
-
-            text[i] = "0123456789abcdef"[nibble];
+            text[i] = MaskChar(children, i);
         }
 
         return new string(text);
     }
+
+    /// <summary>El carácter <paramref name="i"/> de <see cref="ActiveMask"/>.</summary>
+    private static char MaskChar(Transform[] children, int i) {
+        var nibble = 0;
+        for (var bit = 0; bit < 4; bit++) {
+            var index = i * 4 + bit;
+            if (index < children.Length && children[index] != null && children[index].gameObject.activeSelf) {
+                nibble |= 1 << bit;
+            }
+        }
+
+        return "0123456789abcdef"[nibble];
+    }
+
+    /// <summary>Si <see cref="ActiveMask"/> daría ahora ese texto, sin crearlo (se mira cada frame).</summary>
+    private static bool MaskIs(Transform[] children, string mask) {
+        if (mask == null || mask.Length != (children.Length + 3) / 4) {
+            return false;
+        }
+
+        for (var i = 0; i < mask.Length; i++) {
+            if (mask[i] != MaskChar(children, i)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Un dígito hexadecimal, como Convert.ToInt32(c.ToString(), 16) pero sin crear un texto.</summary>
+    private static int HexDigit(char c) => c switch {
+        >= '0' and <= '9' => c - '0',
+        >= 'a' and <= 'f' => c - 'a' + 10,
+        >= 'A' and <= 'F' => c - 'A' + 10,
+        _ => Convert.ToInt32(c.ToString(), 16)
+    };
 
     private void SendActiveChildren(Director director, float now) {
         if (director.Children == null || director.Children.Length == 0 || !_session.CanSend) {
             return;
         }
 
-        var mask = ActiveMask(director.Children);
-        if (mask == director.ActiveSent && now < director.NextActiveSend) {
+        // Sin cambios no se crea el texto: esto corre cada frame
+        var same = MaskIs(director.Children, director.ActiveSent);
+        if (same && now < director.NextActiveSend) {
             return;
         }
+
+        var mask = same ? director.ActiveSent : ActiveMask(director.Children);
 
         director.ActiveSent = mask;
         director.NextActiveSend = now + ActiveRefresh;
@@ -743,7 +778,7 @@ internal sealed partial class EnemySync {
         }
 
         for (var i = 0; i < director.Children.Length && i / 4 < mask.Length; i++) {
-            var nibble = Convert.ToInt32(mask[i / 4].ToString(), 16);
+            var nibble = HexDigit(mask[i / 4]);
             var on = (nibble & (1 << (i % 4))) != 0;
             var child = director.Children[i];
             if (child != null && child.gameObject.activeSelf != on) {
@@ -840,6 +875,8 @@ internal sealed partial class EnemySync {
     private void UpdateDirectors() {
         _spawningDirector = null;
         SpawningStack.Clear();
+        _spawningDepth = -1;
+        SpawningDepthStack.Clear();
         if (_session == null || _directors.Count == 0) {
             return;
         }

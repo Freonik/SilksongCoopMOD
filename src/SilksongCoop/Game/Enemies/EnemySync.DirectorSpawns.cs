@@ -121,6 +121,21 @@ internal sealed partial class EnemySync {
     /// <summary>El director de la sala que está entrando en un estado (lo que se cree ahora es suyo).</summary>
     private static Director _spawningDirector;
 
+    /// <summary>
+    /// Cuántos contextos de enemigo había (<see cref="ContextStack"/>) al entrar <see cref="_spawningDirector"/> en su
+    /// estado. Si sigue igual, lo que pasa lo hace el propio estado del director y no una FSM de enemigo que corre dentro.
+    /// </summary>
+    private static int _spawningDepth = -1;
+
+    /// <summary>Lo de <see cref="_spawningDepth"/> de fuera, junto a <see cref="SpawningStack"/>.</summary>
+    private static readonly Stack<int> SpawningDepthStack = new();
+
+    /// <summary>
+    /// Lo hace ahora el propio estado de un director de la sala. Quien lo sigue entra en el mismo estado y lo hace también,
+    /// así que no es del enemigo de <see cref="_context"/> (el jefe que le mandó el evento): mandarlo como suyo lo duplicaba.
+    /// </summary>
+    private static bool InDirectorOwnState => _spawningDirector != null && ContextStack.Count == _spawningDepth;
+
     /// <summary>Lo creado que se apunta en el log por director (para comparar el orden entre los PC).</summary>
     private const int SpawnLogLimit = 40;
 
@@ -270,7 +285,7 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            director.Spawns.RemoveAll(s => Finished(s, now));
+            RemoveFinished(director.Spawns, now);
             foreach (var spawn in director.Spawns) {
                 if (spawn.Puppet && spawn.Go != null && spawn.Go.activeSelf && now - spawn.SampledAt > StalePuppetSpawnSeconds) {
                     spawn.Go.SetActive(false);
@@ -300,6 +315,32 @@ internal sealed partial class EnemySync {
     }
 
     /// <summary>Ya no existe, o lleva <see cref="FinishedSpawnSeconds"/> apagado (lo de quien lo creó también se mandó apagado).</summary>
+    /// <summary>Como RemoveAll con <see cref="Finished"/>, sin crear un delegado cada frame (mismo orden y mismas llamadas).</summary>
+    private static void RemoveFinished(List<DirectorSpawn> spawns, float now) {
+        var kept = 0;
+        for (var i = 0; i < spawns.Count; i++) {
+            var spawn = spawns[i];
+            if (!Finished(spawn, now)) {
+                spawns[kept++] = spawn;
+            }
+        }
+
+        if (kept < spawns.Count) {
+            spawns.RemoveRange(kept, spawns.Count - kept);
+        }
+    }
+
+    /// <summary>La copia de aquí ya emparejada con ese número de ese PC (como List.Find, sin crear un delegado).</summary>
+    private static DirectorSpawn FindPaired(List<DirectorSpawn> spawns, ushort seq, ushort from) {
+        foreach (var spawn in spawns) {
+            if (spawn.Remote == seq && spawn.RemoteFrom == from && spawn.Go != null) {
+                return spawn;
+            }
+        }
+
+        return null;
+    }
+
     private static bool Finished(DirectorSpawn spawn, float now) {
         if (spawn.Go == null) {
             return true;
@@ -355,7 +396,7 @@ internal sealed partial class EnemySync {
 
             // Lo ya emparejado sigue a su PC aunque el director haya cambiado de manos. Lo nuevo se empareja solo
             // siguiendo al director, y lo apagado allí (vuelto al pool) no: una copia nueva de aquí se iría con lo viejo
-            var spawn = director.Spawns.Find(s => s.Remote == seq && s.RemoteFrom == from.Id && s.Go != null);
+            var spawn = FindPaired(director.Spawns, seq, from.Id);
             if (spawn == null && active && director.Following && !Leads(director)) {
                 spawn = PairSpawn(director, seq, nameHash, from.Id);
             }

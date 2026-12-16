@@ -247,7 +247,8 @@ internal sealed partial class EnemySync {
                 if (index < enemy.Sources.Count) {
                     enemy.Sources[index].Value.LastShotAt = Time.unscaledTime;
                 }
-            } else if (_context != null && !HeroOwnership.IsOwned(__instance.transform)) {
+            } else if (_context != null && !InDirectorOwnState && !HeroOwnership.IsOwned(__instance.transform)) {
+                // Lo del propio estado de un director (InDirectorOwnState) suena también en quien lo sigue
                 enemy = _context;
                 index = LooseSource;
             } else {

@@ -49,6 +49,17 @@ internal sealed partial class EnemySync {
         return null;
     }
 
+    /// <summary>
+    /// Al dejar de seguir a un enemigo: su esqueleto ya no es suyo. Si no, al reutilizarse el objeto el enemigo nuevo no
+    /// registraba su esqueleto (ya estaba en la lista) y sus FSM se atribuían al viejo.
+    /// </summary>
+    private void ForgetRig(Enemy enemy) {
+        // «is not null» y no «!= null»: aunque el objeto ya esté destruido, su entrada se quita
+        if (enemy.Rig is not null && _rigs.TryGetValue(enemy.Rig, out var owner) && owner == enemy) {
+            _rigs.Remove(enemy.Rig);
+        }
+    }
+
     private void RegisterRig(Enemy enemy) {
         var rig = FindRig(enemy.Health);
         if (rig == null || _rigs.ContainsKey(rig)) {

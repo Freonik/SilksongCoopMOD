@@ -1076,6 +1076,7 @@ internal sealed partial class EnemySync {
             }
         }
 
+        ForgetRig(enemy);
         _fsmOwners.Clear();
     }
 
@@ -2291,6 +2292,12 @@ internal sealed partial class EnemySync {
             return;
         }
 
+        // Final compartido en curso: cada PC lo mueve con su Hornet. Volverlo marioneta congelaba aquí la escena; al
+        // terminar, UpdateSharedFinal lo devuelve a quien toque
+        if (InSharedFinal(enemy)) {
+            return;
+        }
+
         if (previous == me && controller != me && !enemy.Puppet) {
             // El traspaso lleva el número de la asignación en la que este PC lo movía: la anterior a la que empieza
             SendHandoverTo(enemy, controller, enemy.Ownership.PreviousKnown, enemy.Ownership.Previous);
@@ -2860,6 +2867,12 @@ internal sealed partial class EnemySync {
         if (claimed != 0) {
             enemy.Candidate = 0;
             return claimed;
+        }
+
+        // En pleno final compartido no se le cambia el dueño mientras siga en la sala
+        if (InSharedFinal(enemy) && InRoom(enemy.Controller)) {
+            enemy.Candidate = 0;
+            return enemy.Controller;
         }
 
         var at = (Vector2) enemy.Transform.position;
