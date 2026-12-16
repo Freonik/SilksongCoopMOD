@@ -80,8 +80,17 @@ internal static class HostCharacters {
 
             world.OwnerKey = myKey;
             WorldStore.UpdateInfo(world);
+            // UpdateInfo y Save escriben en el hilo del disco: se espera a cada uno para que el orden en el disco sea de verdad
+            // ficha → partida y no quede nada a medias si el juego se cierra de golpe justo después de cargar
+            if (!SafeFile.Flush(SafeFile.WaitMilliseconds)) {
+                Log.Warn("Cambio de anfitrión: la ficha con el dueño nuevo aún no está en el disco; se sigue igualmente");
+            }
+
             try {
                 WorldStore.Save(world, onDisk);
+                if (!SafeFile.Flush(SafeFile.WaitMilliseconds)) {
+                    Log.Warn("Cambio de anfitrión: la partida con tu personaje aún no está en el disco; se sigue igualmente");
+                }
             } catch (Exception e) {
                 // La ficha ya dice que el dueño es quien abre: se carga su personaje igualmente (no el de antes) y la
                 // partida queda bien en el siguiente guardado, como antes de este cambio
