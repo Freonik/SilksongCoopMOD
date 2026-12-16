@@ -490,15 +490,21 @@ internal sealed class StandInSync {
     /// animación (FSM, colisiones, partículas, sonido, otros componentes), en ella y en sus hijos.
     /// </summary>
     private static GameObject VisualCopy(GameObject source, ushort owner) {
-        var wasActive = source.activeSelf;
-        source.SetActive(false);
-        GameObject copy;
+        // Se copia bajo un padre apagado (como Visuals.VisualCopy) en vez de apagar y encender el original: eso le disparaba
+        // OnDisable/OnEnable al objeto de la sala de este PC (FSM que se reinician, efectos que se cortan). El padre es
+        // nuevo, en la escena activa y sin mover, y la copia guarda su sitio en el mundo: acaba donde la dejaba
+        // Instantiate(source)
+        var holder = new GameObject("SilksongCoop doble de Hornet (inactivo)");
+        holder.SetActive(false);
         try {
-            copy = UnityEngine.Object.Instantiate(source);
+            return VisualCopyUnder(source, owner, holder.transform);
         } finally {
-            source.SetActive(wasActive);
+            UnityEngine.Object.Destroy(holder);
         }
+    }
 
+    private static GameObject VisualCopyUnder(GameObject source, ushort owner, Transform holder) {
+        var copy = UnityEngine.Object.Instantiate(source, holder, true);
         copy.name = $"SilksongCoop doble de Hornet {owner}";
         foreach (var component in copy.GetComponentsInChildren<Component>(true)) {
             if (component == null || component is Transform || component is tk2dBaseSprite || component is tk2dSpriteAnimator ||
