@@ -152,6 +152,11 @@ internal sealed partial class PlayerSync {
         }
 
         _remotes.Clear();
+        // Las posiciones de los compañeros de este frame (Needolin a dúo, puertas de canción, ascensor de las minas) solo se
+        // vaciaban en UpdateAvatars, que sin partida ya no corre: un Needolin que sonaba al cortarse seguía oyéndose en esas
+        // coordenadas en cualquier sala hasta la siguiente partida
+        PartnerNeedolin.BeginFrame();
+        SilksongCoop.Game.World.MinesLiftSync.BeginFrame();
         _hasLastSent = false;
         HeroOwnership.SetHero(null);
         _grass.Destroy();
