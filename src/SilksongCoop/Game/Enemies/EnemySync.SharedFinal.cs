@@ -213,6 +213,13 @@ internal sealed partial class EnemySync {
 
         if (current.Succeeded) {
             if (boss.Dead || now - current.ResolvedAt > 60f) {
+                // Sigue vivo pasado el plazo: si ya no lo mueve este PC, vuelve a ser marioneta (tras la escena aquí lo movía
+                // su FSM y quedaba así para siempre, con dos PC moviéndolo)
+                if (!boss.Dead && boss.Controller != _session.LocalId && !boss.Puppet) {
+                    MakePuppet(boss);
+                    Log.Info($"{boss.Root.name}: tras el remate vuelve a moverlo el PC de {boss.Controller}");
+                }
+
                 _shared = null;
             }
 
