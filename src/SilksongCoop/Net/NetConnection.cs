@@ -1238,6 +1238,12 @@ public sealed class NetConnection : ReliableReceiver.ISink {
             }
 
             if (_peer.IsThreaded) {
+                // Un registro no fiable puede ser más largo que un búfer de la reserva (cabe en el paquete, pero ningún
+                // emisor legítimo lo manda): sin esto, la copia fallaba tras alquilar el búfer y este no volvía nunca
+                if (length > _messagePool.Size) {
+                    return;
+                }
+
                 var copy = _messagePool.Rent();
                 System.Buffer.BlockCopy(buffer, offset, copy, 0, length);
                 _peer.EnqueueUserMessage(this, copy, length);
