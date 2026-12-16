@@ -547,6 +547,21 @@ internal static class EnemyFrame {
         /// <summary>En una parada: la parte del enemigo con la que chocó (0 = el enemigo, i = su parte i).</summary>
         public byte Part;
 
+        /// <summary>
+        /// Quién pegó de verdad (0 = no se sabe: se toma el remitente). Un reenvío lo conserva: antes el golpe reenviado
+        /// contaba como del dueño anterior (para el reparto y para dónde está «quien pega»).
+        /// </summary>
+        public ushort Origin;
+
+        /// <summary>
+        /// Número del golpe en el PC de <see cref="Origin"/> (0 = sin número: no se comprueba si se repite). Con él, el dueño
+        /// no aplica dos veces el mismo golpe cuando le llega por dos caminos en un traspaso (ver <c>HitWindow</c>).
+        /// </summary>
+        public uint Seq;
+
+        /// <summary>Bytes de <see cref="Origin"/> y <see cref="Seq"/>, al final del mensaje.</summary>
+        public const int IdentityBytes = 6;
+
         private const byte IgnoreInvulnerableBit = 1;
         private const byte NonLethalBit = 2;
         private const byte BlockedBit = 4;
@@ -567,6 +582,9 @@ internal static class EnemyFrame {
                                      (Blocked ? BlockedBit : 0) | (IgnoreBlock ? IgnoreBlockBit : 0)));
             writer.WriteByte((byte) Kind);
             writer.WriteByte(Part);
+            // Al final: un mensaje sin ellos (más corto) se lee igual, como golpe sin número
+            writer.WriteUShort(Origin);
+            writer.WriteUInt(Seq);
         }
 
         /// <returns>false si los valores no son de un golpe del juego.</returns>
@@ -588,6 +606,14 @@ internal static class EnemyFrame {
             IgnoreBlock = (flags & IgnoreBlockBit) != 0;
             Kind = (HitKind) reader.ReadByte();
             Part = reader.ReadByte();
+            if (reader.Remaining >= IdentityBytes) {
+                Origin = reader.ReadUShort();
+                Seq = reader.ReadUInt();
+            } else {
+                Origin = 0;
+                Seq = 0;
+            }
+
             return (Kind is HitKind.Hit or HitKind.Extra or HitKind.Parried or HitKind.Effect) && Damage >= 0 && Damage <= MaxDamage &&
                    Finite(Direction) && Math.Abs(Direction) <= 3600f &&
                    Finite(Magnitude) && Magnitude >= 0f && Magnitude <= 100f && Finite(StunDamage) &&

@@ -91,6 +91,18 @@ public static partial class Program {
                hitRead.NailElement == 1 && hitRead.SpecialType == 0x144 && hitRead.Direction == 180f && hitRead.Magnitude == 1.5f &&
                hitRead.IgnoreInvulnerable && !hitRead.NonLethal && hitRead.Blocked && hitRead.Kind == EnemyFrame.HitKind.Hit,
             "el golpe no llegó igual");
+        Assert(hitRead.Origin == 0 && hitRead.Seq == 0, "un golpe sin quién ni número llegó con ellos");
+
+        // Quién pegó y su número viajan al final; un mensaje de antes (sin ellos) se lee como golpe sin número
+        hit.Origin = 3;
+        hit.Seq = uint.MaxValue - 2;
+        writer = NewReviveWriter(buffer);
+        hit.Write(writer);
+        Assert(hitRead.Read(NewReviveReader(buffer, writer.Length)) && hitRead.Origin == 3 && hitRead.Seq == uint.MaxValue - 2 &&
+               hitRead.Damage == 13 && hitRead.Kind == EnemyFrame.HitKind.Hit, "quién pegó o su número no llegaron igual");
+        Assert(hitRead.Read(NewReviveReader(buffer, writer.Length - EnemyFrame.Hit.IdentityBytes)) && hitRead.Origin == 0 &&
+               hitRead.Seq == 0 && hitRead.Damage == 13 && hitRead.Part == hit.Part,
+            "un golpe del formato de antes no se leyó como golpe sin número");
 
         foreach (var hitKind in new[] { EnemyFrame.HitKind.Extra, EnemyFrame.HitKind.Parried }) {
             var other = new EnemyFrame.Hit { SceneHash = 77, Id = 9, Controller = 2, Damage = 3, Kind = hitKind, Part = 41 };
