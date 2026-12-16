@@ -283,7 +283,7 @@ internal sealed partial class EnemySync {
                 continue;
             }
 
-            director.Spawns.RemoveAll(s => Finished(s, now));
+            RemoveFinished(director.Spawns, now);
             foreach (var spawn in director.Spawns) {
                 if (spawn.Puppet && spawn.Go != null && spawn.Go.activeSelf && now - spawn.SampledAt > StalePuppetSpawnSeconds) {
                     spawn.Go.SetActive(false);
@@ -310,6 +310,32 @@ internal sealed partial class EnemySync {
                 }
             }
         }
+    }
+
+    /// <summary>Como RemoveAll con <see cref="Finished"/>, sin crear un delegado cada frame (mismo orden y mismas llamadas).</summary>
+    private static void RemoveFinished(List<DirectorSpawn> spawns, float now) {
+        var kept = 0;
+        for (var i = 0; i < spawns.Count; i++) {
+            var spawn = spawns[i];
+            if (!Finished(spawn, now)) {
+                spawns[kept++] = spawn;
+            }
+        }
+
+        if (kept < spawns.Count) {
+            spawns.RemoveRange(kept, spawns.Count - kept);
+        }
+    }
+
+    /// <summary>La copia de aquí ya emparejada con ese número de ese PC (como List.Find, sin crear un delegado).</summary>
+    private static DirectorSpawn FindPaired(List<DirectorSpawn> spawns, ushort seq, ushort from) {
+        foreach (var spawn in spawns) {
+            if (spawn.Remote == seq && spawn.RemoteFrom == from && spawn.Go != null) {
+                return spawn;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Ya no existe, o lleva <see cref="FinishedSpawnSeconds"/> apagado (lo de quien lo creó también se mandó apagado).</summary>
@@ -368,7 +394,7 @@ internal sealed partial class EnemySync {
 
             // Lo ya emparejado sigue a su PC aunque el director haya cambiado de manos. Lo nuevo se empareja solo
             // siguiendo al director, y lo apagado allí (vuelto al pool) no: una copia nueva de aquí se iría con lo viejo
-            var spawn = director.Spawns.Find(s => s.Remote == seq && s.RemoteFrom == from.Id && s.Go != null);
+            var spawn = FindPaired(director.Spawns, seq, from.Id);
             if (spawn == null && active && director.Following && !Leads(director)) {
                 spawn = PairSpawn(director, seq, nameHash, from.Id);
             }
