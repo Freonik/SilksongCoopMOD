@@ -71,6 +71,25 @@ public sealed class PeerTransport : ITransport, IWakeableTransport {
         }
     }
 
+    /// <summary>
+    /// Si la dirección es una de las inventadas para un par (prefijo fd48:4b4d:5053:544d): cada una es un solo jugador, no
+    /// una red que puedan compartir varios.
+    /// </summary>
+    public static bool IsPeerAddress(IPAddress address) {
+        if (address == null || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) {
+            return false;
+        }
+
+        var bytes = address.GetAddressBytes();
+        for (var i = 0; i < Prefix.Length; i++) {
+            if (bytes[i] != Prefix[i]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>El par de esa dirección, si es una de las de este transporte.</summary>
     public bool TryGetPeer(IPEndPoint endPoint, out ulong peer) {
         lock (_mapLock) {

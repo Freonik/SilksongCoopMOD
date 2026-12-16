@@ -40,6 +40,12 @@ public sealed class SessionPlayer {
 
     internal double SceneTokensAt;
     internal bool SceneLimitLogged;
+
+    /// <summary>
+    /// Última sala que pidió por encima del límite (null si ninguna): el host la aplica en cuanto recupera una ficha. El
+    /// invitado no repite el cambio, así que tirarlo dejaba al host creyéndolo en otra sala para siempre.
+    /// </summary>
+    internal string DeferredScene;
     internal double FloodLoggedAt = double.MinValue;
 
     /// <summary>Mensajes de este jugador que el host tiró por pasarse del límite.</summary>
@@ -284,31 +290,11 @@ public sealed class GameSession : INetListener, IDisposable {
     /// <summary>Versión del mod: el host solo acepta la misma.</summary>
     private readonly string _version;
 
-    /// <summary>Nombres de los jugadores que el host expulsó: no vuelven a entrar mientras dure esta partida.</summary>
-    private readonly object _kickedLock = new();
-
-    private readonly HashSet<string> _kicked = new();
-
-    /// <summary>
-    /// Direcciones de los expulsados (para que no vuelvan con otro nombre). Nunca van al registro. Por Steam es la dirección
-    /// inventada del transporte (una por SteamID mientras dure la sesión). Las de bucle local no se guardan: varias copias
-    /// del juego en un mismo PC comparten 127.0.0.1 y expulsar a una bloquearía a todas.
-    /// </summary>
-    private readonly HashSet<string> _kickedAddresses = new();
+    /// <summary>Los que el host expulsó: no vuelven a entrar mientras dure esta partida (qué se bloquea, en <see cref="KickList"/>).</summary>
+    private readonly KickList _kicked = new();
 
     /// <summary>Dirección remota de la conexión como texto, o null si es de bucle local o no se conoce.</summary>
-    private static string RemoteAddressKey(NetConnection connection) {
-        var address = connection?.EndPoint?.Address;
-        if (address == null) {
-            return null;
-        }
-
-        if (address.IsIPv4MappedToIPv6) {
-            address = address.MapToIPv4();
-        }
-
-        return IPAddress.IsLoopback(address) ? null : address.ToString();
-    }
+    private static string RemoteAddressKey(NetConnection connection) => KickList.AddressKey(connection?.EndPoint?.Address);
 
     private DisconnectReason? ApproveConnection(NetConnection connection) {
         if (connection.RemoteVersion != _version) {
@@ -319,13 +305,7 @@ public sealed class GameSession : INetListener, IDisposable {
             return DisconnectReason.VersionMismatch;
         }
 
-        var clean = CleanName(connection.Name);
-        var address = RemoteAddressKey(connection);
-        lock (_kickedLock) {
-            return _kicked.Contains(clean) || address != null && _kickedAddresses.Contains(address)
-                ? DisconnectReason.Kicked
-                : null;
-        }
+        return _kicked.IsKicked(connection.EndPoint?.Address, CleanName(connection.Name)) ? DisconnectReason.Kicked : null;
     }
 
     /// <summary>
@@ -338,14 +318,8 @@ public sealed class GameSession : INetListener, IDisposable {
             return false;
         }
 
-        lock (_kickedLock) {
-            _kicked.Add(string.IsNullOrEmpty(player.RequestedName) ? player.Name : player.RequestedName);
-            var address = RemoteAddressKey(player.Connection);
-            if (address != null) {
-                _kickedAddresses.Add(address);
-            }
-        }
-
+        _kicked.Add(player.Connection.EndPoint?.Address,
+            string.IsNullOrEmpty(player.RequestedName) ? player.Name : player.RequestedName);
         _log($"{player} expulsado por el host");
         player.Connection.Disconnect(DisconnectReason.Kicked);
         return true;
@@ -399,14 +373,17 @@ public sealed class GameSession : INetListener, IDisposable {
         var start = Stopwatch.GetTimestamp();
         if (_server != null) {
             _server.Update();
+            ApplyDeferredScenes();
             var pingsStart = Stopwatch.GetTimestamp();
             BroadcastPings();
             _pingsTicks = Stopwatch.GetTimestamp() - pingsStart;
         } else {
             _client.Update();
             var local = LocalPlayer;
-            if (local != null && _client.Connection != null) {
-                local.Ping = (int) (_client.Connection.Rtt * 1000);
+            // El hilo de red puede dejar la conexión en null en cualquier momento: se lee una vez
+            var connection = _client.Connection;
+            if (local != null && connection != null) {
+                local.Ping = (int) (connection.Rtt * 1000);
             }
         }
 
@@ -582,6 +559,7 @@ public sealed class GameSession : INetListener, IDisposable {
         // empezado, y cada mensaje siguiente volvía a fallar al descartarlo (visto en HKMultiplayer)
         var connection = _client?.Connection ?? throw new InvalidOperationException("Sin conexión con el host");
         _writingLocal = true;
+        _localConnection = connection;
         _localType = (byte) type;
         // Se dejan 2 bytes: el host añade quién lo envía al reenviarlo. Sin ellos, uno de 998-999 bytes no cabía allí
         var writer = MessageRoutes.IsReliable(_localType)
@@ -595,6 +573,12 @@ public sealed class GameSession : INetListener, IDisposable {
 
     private PacketWriter _localStartWriter;
     private int _localStart;
+
+    /// <summary>
+    /// Conexión en la que el invitado empezó el mensaje local. <c>_client.Connection</c> la pone en null el hilo de red al
+    /// cerrarse: leerla otra vez en <see cref="End"/> daba un NullReferenceException y el búfer del mensaje no volvía.
+    /// </summary>
+    private NetConnection _localConnection;
 
     /// <summary>
     /// Bytes de cada tipo de mensaje que escribió el jugador local (sin cabeceras ni copias del reenvío): para medir qué
@@ -624,7 +608,9 @@ public sealed class GameSession : INetListener, IDisposable {
         }
 
         _writingLocal = false;
-        _client?.Connection?.CancelMessage();
+        var connection = _localConnection;
+        _localConnection = null;
+        connection?.CancelMessage();
         AbandonedMessages++;
         _log("Se descartó un mensaje a medio escribir (su escritor falló)");
     }
@@ -637,7 +623,10 @@ public sealed class GameSession : INetListener, IDisposable {
         _writingLocal = false;
         CountLocal();
         if (_server == null) {
-            _client.Connection.EndMessage();
+            // La misma conexión del Begin (si se cerró entretanto, EndMessage devuelve el búfer sin enviar)
+            var connection = _localConnection;
+            _localConnection = null;
+            connection?.EndMessage();
             return;
         }
 
@@ -737,12 +726,12 @@ public sealed class GameSession : INetListener, IDisposable {
             return;
         }
 
-        if (_client.IsConnected) {
+        if (_client.Connection is { State: ConnectionState.Connected } connection) {
             DiscardAbandoned();
-            var writer = _client.Connection.BeginReliable();
+            var writer = connection.BeginReliable();
             writer.WriteByte((byte) MessageType.EnterScene);
             writer.WriteString(scene);
-            _client.Connection.EndMessage();
+            connection.EndMessage();
         }
 
         // Se apunta ya en local (el servidor confirmará quién manda)
@@ -1125,6 +1114,20 @@ public sealed class GameSession : INetListener, IDisposable {
     /// segundo. Un cambio de sala real ocurre cada pocos segundos; los de más se ignoran y se avisa una vez por ráfaga.
     /// </summary>
     private bool AcceptSceneChange(SessionPlayer from) {
+        if (TakeSceneToken(from)) {
+            from.SceneLimitLogged = false;
+            return true;
+        }
+
+        if (!from.SceneLimitLogged) {
+            from.SceneLimitLogged = true;
+            _log($"{from} cambia de sala demasiado seguido: se aplica solo el último cuando se pueda");
+        }
+
+        return false;
+    }
+
+    private static bool TakeSceneToken(SessionPlayer from) {
         var now = NetPeer.Now;
         if (from.SceneTokensAt == 0) {
             from.SceneTokens = SceneChangeBurst;
@@ -1133,19 +1136,58 @@ public sealed class GameSession : INetListener, IDisposable {
         }
 
         from.SceneTokensAt = now;
-        if (from.SceneTokens >= 1) {
-            from.SceneTokens -= 1;
-            from.SceneLimitLogged = false;
-            return true;
+        if (from.SceneTokens < 1) {
+            return false;
         }
 
-        if (!from.SceneLimitLogged) {
-            from.SceneLimitLogged = true;
-            _log($"{from} cambia de sala demasiado seguido: se ignoran los cambios de más");
-        }
-
-        return false;
+        from.SceneTokens -= 1;
+        return true;
     }
+
+    /// <summary>
+    /// En el host, cada frame: los cambios de sala que se pasaron del límite se aplican (solo el último de cada jugador)
+    /// en cuanto vuelve a haber ficha.
+    /// </summary>
+    private void ApplyDeferredScenes() {
+        if (_deferredScenes == 0) {
+            return;
+        }
+
+        // Se apartan primero: quien escucha el cambio de sala podría tocar la lista de jugadores
+        _deferredBatch.Clear();
+        foreach (var player in _players.Values) {
+            if (player.DeferredScene != null) {
+                _deferredBatch.Add(player);
+            }
+        }
+
+        var left = 0;
+        foreach (var player in _deferredBatch) {
+            if (!_players.TryGetValue(player.Id, out var current) || current != player) {
+                // Se fue entretanto
+                player.DeferredScene = null;
+                continue;
+            }
+
+            if (!TakeSceneToken(player)) {
+                left++;
+                continue;
+            }
+
+            var scene = player.DeferredScene;
+            player.DeferredScene = null;
+            player.SceneLimitLogged = false;
+            MoveToScene(player, scene);
+        }
+
+        _deferredBatch.Clear();
+        _deferredScenes = left;
+    }
+
+    private readonly List<SessionPlayer> _deferredBatch = new();
+
+    /// <summary>Jugadores con un cambio de sala aplazado (para no recorrerlos a todos en cada frame si no hay ninguno).</summary>
+    private int _deferredScenes;
 
     void INetListener.OnMessage(NetConnection connection, PacketReader reader) {
         var type = reader.ReadByte();
@@ -1159,9 +1201,17 @@ public sealed class GameSession : INetListener, IDisposable {
                 if (!IsValidSceneName(scene)) {
                     _log($"{from} mandó un nombre de sala no válido; se ignora");
                 } else if (AcceptSceneChange(from)) {
+                    // Uno aplazado de antes ya no vale: este es más nuevo
+                    from.DeferredScene = null;
                     var moveStart = Stopwatch.GetTimestamp();
                     MoveToScene(from, scene);
                     CountFrame(type, Stopwatch.GetTimestamp() - moveStart);
+                } else {
+                    if (from.DeferredScene == null) {
+                        _deferredScenes++;
+                    }
+
+                    from.DeferredScene = scene;
                 }
 
                 return;
