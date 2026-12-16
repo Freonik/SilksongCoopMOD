@@ -136,7 +136,12 @@ internal struct RootRecord {
 /// </summary>
 internal sealed class VisualFrame {
     public const int MaxParts = 8;
-    public const int MaxRoots = 64;
+    /// <summary>
+    /// Raíces que se aceptan en un tick. Quien envía no las limita: Hornet (1) más lo que creó (hasta
+    /// HeroOwnership.MaxOwnedRoots, 96) más la cabecera repetida de una raíz partida entre partes (hasta MaxParts - 1). Con 64,
+    /// con más de 63 cosas suyas visibles el otro PC tiraba cada tick entero y la copia se quedaba congelada.
+    /// </summary>
+    public const int MaxRoots = 128;
     public const int MaxNodes = 512;
     public const int MaxPointsPerLine = 32;
     public const int MaxKeywords = 16;

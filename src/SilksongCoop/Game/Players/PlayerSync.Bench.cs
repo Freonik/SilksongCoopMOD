@@ -137,17 +137,23 @@ internal sealed partial class PlayerSync {
         }
     }
 
+    /// <summary>Capa «Terrain» (sin crear un array por frame con GetMask); -1 hasta la primera vez.</summary>
+    private static int _terrainMask = -1;
+
     /// <summary>
     /// Dónde se sienta la primera (la de número menor) y cuánto separa a cada una, sin meter a nadie en la pared (hay bancos
     /// en rincones). Si no caben con la separación normal, se juntan; si el banco está pegado a una pared, se corren hacia
     /// el otro lado.
     /// </summary>
     private static (float Start, float Gap) BenchSpread(Vector2 seat, int count) {
-        var mask = LayerMask.GetMask("Terrain");
-        if (mask == 0) {
-            mask = 1 << 8;
+        if (_terrainMask == -1) {
+            _terrainMask = LayerMask.GetMask("Terrain");
+            if (_terrainMask == 0) {
+                _terrainMask = 1 << 8;
+            }
         }
 
+        var mask = _terrainMask;
         var reach = (count - 1) * BenchGap + 1f;
         var left = Physics2D.Raycast(seat, Vector2.left, reach, mask);
         var right = Physics2D.Raycast(seat, Vector2.right, reach, mask);

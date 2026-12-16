@@ -162,6 +162,11 @@ internal sealed partial class PlayerSync {
         // Al volver a entrar en la misma sala hay que buscar otra vez pasto y demás (si no, no reaccionaban al compañero
         // hasta cambiar de sala), y un Needolin que sonaba no se queda sonando en su última posición
         _localScene = string.Empty;
+        // Las plataformas también: su sala seguía puesta y, al volver en la misma (recargada desde el menú), SetScene no
+        // hacía nada y se quedaban con las de la carga anterior, ya destruidas. Y sin sala no hay huella: mientras carga
+        // (sala vacía, SetLocalScene no hace nada) no se aceptan cuadros de quien sigue en la sala de antes
+        _platforms.SetScene(string.Empty);
+        _localSceneHash = 0;
         PartnerNeedolin.BeginFrame();
     }
 
@@ -201,6 +206,10 @@ internal sealed partial class PlayerSync {
         _hasLastSent = false;
         HeroOwnership.Clear();
         Sounds.Reset();
+        // Los nombres viajan solo a la misma sala: los que se anunciaron estando separados nunca llegaron a quien esté en
+        // la sala nueva (y antes solo se repetían cuando era el otro quien entraba en la de esta Hornet)
+        Visuals.ResetAnnouncements();
+        Visuals.ForgetDestroyed();
         foreach (var remote in _remotes.Values) {
             remote.Buffer.Clear();
             DestroyAvatar(remote);
@@ -421,7 +430,7 @@ internal sealed partial class PlayerSync {
         var count = reader.ReadByte();
         for (var i = 0; i < count; i++) {
             var hash = reader.ReadUInt();
-            var text = reader.ReadString(600);
+            var text = reader.ReadString(LocalVisuals.MaxNameBytes);
             if (remote.Names.Count < MaxNamesPerPlayer || remote.Names.ContainsKey(hash)) {
                 remote.Names[hash] = text;
             }
