@@ -2378,7 +2378,7 @@ internal sealed partial class EnemySync {
             // Tampoco durante el parry final compartido: allí todos los PC mueven al jefe con su propia escena de muerte, y el
             // traspaso «muerto» lo mataba de golpe en el otro PC en mitad de esa escena
             if (previous == me && controller != me && !enemy.Puppet && enemy.Dead && !enemy.SpecialDying &&
-                enemy.Health != null && !InSharedFinal(enemy)) {
+                enemy.Health != null && !InSharedFinalScene(enemy)) {
                 SendDeadHandover(enemy, controller);
             }
 
@@ -2579,6 +2579,13 @@ internal sealed partial class EnemySync {
         Log.Info($"Suelto {enemy.Path} → {to}, pero ya murió aquí: se lo digo en el traspaso");
     }
 
+    /// <summary>
+    /// Para el traspaso «muerto»: el final compartido de ese enemigo sigue en pantalla, también tras el parry de todos
+    /// (el remate, en el que cada PC lo mata con su propia escena) hasta que se cierra. <see cref="InSharedFinal"/> ya no
+    /// cuenta el remate (desde ahí el reparto vuelve a valer), pero matarlo de golpe en mitad de esa escena la cortaba.
+    /// </summary>
+    private bool InSharedFinalScene(Enemy enemy) => _shared is { Failed: false } run && run.Enemy == enemy;
+
     /// <summary>El dueño anterior lo mató justo al soltarlo (ver <see cref="SendDeadHandover"/>): aquí también muere.</summary>
     private void OnDeadHandover(SessionPlayer from, Enemy enemy) {
         if (_readHandover.To != _session.LocalId) {
@@ -2591,7 +2598,7 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        if (enemy.Controller != _session.LocalId || InSharedFinal(enemy) ||
+        if (enemy.Controller != _session.LocalId || InSharedFinalScene(enemy) ||
             !enemy.Ownership.AcceptsHandover(_readHandover.EpochKnown, _readHandover.Epoch)) {
             return;
         }
