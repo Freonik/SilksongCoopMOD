@@ -259,10 +259,12 @@ internal sealed class MinesLiftSync {
     /// Para la llamada sola del ascensor («TOUCHED» o «CANCEL» en reposo, con esta Hornet lejos de él): no se hace si un
     /// compañero lo está usando o esta Hornet está lejos del hueco. Pisarlo sí vale siempre.
     /// </summary>
-    private static bool ProcessEventPrefix(Fsm __instance, object[] __args) {
+    /// <remarks>El evento es el primer argumento (<c>__0</c>, como <c>object</c>: vale para ProcessEvent y para Event) sin el
+    /// array de argumentos que Harmony reservaría en cada evento de cada FSM del juego.</remarks>
+    private static bool ProcessEventPrefix(Fsm __instance, object __0) {
         var sync = _active;
-        if (sync == null || _applying || sync._lifts.Count == 0 || __instance == null || __args.Length == 0 ||
-            __args[0] is not FsmEvent fsmEvent || fsmEvent.Name is not ("TOUCHED" or "CANCEL")) {
+        if (sync == null || _applying || sync._lifts.Count == 0 || __instance == null ||
+            __0 is not FsmEvent fsmEvent || fsmEvent.Name is not ("TOUCHED" or "CANCEL")) {
             return true;
         }
 

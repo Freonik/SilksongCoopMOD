@@ -97,9 +97,10 @@ internal sealed class RingRideSync {
 
     /// <summary>Un enganche o suelta de la Hornet de este PC llega a la FSM «ride» (<c>Fsm.ProcessEvent</c>): se avisa a la sala.</summary>
     /// <returns>False si la suelta de este PC no debe bajar el aro (un compañero sigue colgado).</returns>
-    private static bool EventPrefix(Fsm __instance, object[] __args) {
-        if (_applying || __instance == null || __instance.Name != RideFsm || __args == null || __args.Length == 0 ||
-            __args[0] is not FsmEvent fsmEvent) {
+    /// <remarks>El evento es el primer argumento (<c>__0</c>, como <c>object</c>: vale para ProcessEvent y para Event) sin el
+    /// array de argumentos que Harmony reservaría en cada evento de cada FSM del juego.</remarks>
+    private static bool EventPrefix(Fsm __instance, object __0) {
+        if (_applying || __instance == null || __instance.Name != RideFsm || __0 is not FsmEvent fsmEvent) {
             return true;
         }
 

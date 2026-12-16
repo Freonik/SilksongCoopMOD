@@ -213,10 +213,11 @@ internal sealed class LoopPhaseSync {
     }
 
     /// <summary>Un aviso a los registros de la sala: los «TICK» del controlador se cuentan (y alguno se salta).</summary>
-    private static bool SendEventPrefix(object[] __args) {
+    /// <remarks>El nombre es el primer argumento (<c>__0</c>; Install solo parchea las que lo tienen de tipo string) sin el
+    /// array de argumentos que Harmony reservaría en cada llamada.</remarks>
+    private static bool SendEventPrefix(string __0) {
         var sync = _active;
-        if (sync == null || !sync.HasController || _applying || __args == null || __args.Length == 0 ||
-            __args[0] is not string name || name is not (TickEvent or HalfEvent)) {
+        if (sync == null || !sync.HasController || _applying || __0 is not { } name || name is not (TickEvent or HalfEvent)) {
             return true;
         }
 
