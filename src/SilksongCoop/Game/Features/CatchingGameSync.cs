@@ -155,6 +155,10 @@ internal sealed class CatchingGameSync {
     private uint _round;
 
     private bool _started;
+
+    /// <summary>Si en esta partida este PC siguió los peces de otro (su FSM de peces quieta en <see cref="InertState"/>).</summary>
+    private bool _ranAsPuppet;
+
     private bool _wasPlaying;
     private bool _localDone;
     private float _holdSince = -1f;
@@ -245,6 +249,11 @@ internal sealed class CatchingGameSync {
             _active = null;
         }
 
+        // Sin partida compartida la pesca sigue sola en este PC: con su FSM de peces quieta no saldría ninguno más
+        if (_scene == Room) {
+            ResumeLocalSpawner("se cierra la partida en coop");
+        }
+
         Reset();
         _pendingResult = null;
         _session = null;
@@ -259,6 +268,7 @@ internal sealed class CatchingGameSync {
         _catcher = null;
         _round = 0;
         _started = false;
+        _ranAsPuppet = false;
         _wasPlaying = false;
         _localDone = false;
         _holdSince = -1f;
@@ -467,6 +477,15 @@ internal sealed class CatchingGameSync {
                 return;
             }
 
+            if (_ranAsPuppet) {
+                // Quien mandaba se fue entre dos tandas (sin peces vivos aquí): este PC pasa a llevar los peces de la
+                // partida. Su FSM de peces estaba quieta en Inert; sin despertarla no salía ningún pez más
+                _ranAsPuppet = false;
+                if (playing && !_ownerEnded) {
+                    ResumeLocalSpawner("este PC pasa a llevar los peces");
+                }
+            }
+
             if (playing) {
                 _ownerTimer = CurrentTimer();
                 _ownerTimerAt = now;
@@ -481,6 +500,7 @@ internal sealed class CatchingGameSync {
             return;
         }
 
+        _ranAsPuppet = true;
         KeepSpawnerQuiet();
         if (playing && _ownerTimerAt >= 0f) {
             SetTimer(Mathf.Max(0f, _ownerTimer - (now - _ownerTimerAt)));
@@ -528,6 +548,17 @@ internal sealed class CatchingGameSync {
         if (_spawnFsm != null && _spawnFsm.ActiveStateName != InertState) {
             _spawnFsm.Fsm.SetState(InertState);
         }
+    }
+
+    /// <summary>Despierta la FSM de los peces de este PC si la partida propia va y el mod la dejó quieta.</summary>
+    private void ResumeLocalSpawner(string why) {
+        if (_gameFsm == null || _spawnFsm == null || _gameFsm.ActiveStateName != PlayingState ||
+            _spawnFsm.ActiveStateName != InertState) {
+            return;
+        }
+
+        Log.Info($"Pesca en coop: {why}; los peces vuelven a salir en este PC");
+        _spawnFsm.SendEvent("BEGIN GAME");
     }
 
     // =====================================================================================================
