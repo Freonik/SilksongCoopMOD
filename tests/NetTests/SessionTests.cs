@@ -25,6 +25,7 @@ public static partial class Program {
         Run("Sesión: el estado solo llega a quien está en la misma sala", SessionSameSceneRouting);
         Run("Sesión: dueño de la sala y traspaso al salir", SessionSceneOwner);
         Run("Sesión: mensajes al dueño y a todos", SessionOwnerAndEveryoneRouting);
+        Run("Sesión: un mensaje que el host no sabe leer se reenvía igual a los demás", SessionRelayAfterHostPacketError);
         Run("Sesión: salida de un jugador avisada a todos", SessionPlayerLeft);
         Run("Sesión: versión distinta rechazada", SessionVersionMismatch);
         Run("Sesión: memoria del reenvío en régimen estable", SessionRelayAllocations);
@@ -243,6 +244,20 @@ public static partial class Program {
         Assert(world.Pump(() => new[] { world.Host, a, b }.All(s => world.Inbox[s].Everyone.Any(e => e.From == c.LocalId)), 3),
             "no le llegó a todos");
         Assert(world.Inbox[c].Everyone.Count == 0, "el remitente recibió su propio mensaje");
+    }
+
+    private static void SessionRelayAfterHostPacketError() {
+        var world = new World();
+        var a = world.JoinOrFail("Ana", "Town");
+        var b = world.JoinOrFail("Beto", "Town");
+        var c = world.JoinOrFail("Caro", "Crossroads_01");
+        world.Settle();
+
+        // El host va primero en la lista de jugadores: si su manejador lanza PacketException, el reenvío no debe cortarse
+        world.Host.On(EveryoneType, (_, _) => throw new PacketException("prueba"));
+        Send(c, EveryoneType, 8);
+        Assert(world.Pump(() => new[] { a, b }.All(s => world.Inbox[s].Everyone.Any(e => e.From == c.LocalId && e.Value == 8)), 3),
+            "los demás no recibieron el mensaje tras el fallo del host");
     }
 
     private static void SessionPlayerLeft() {

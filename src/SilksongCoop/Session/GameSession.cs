@@ -753,10 +753,14 @@ public sealed class GameSession : INetListener, IDisposable {
                     reader.Reset(buffer, offset, offset + length);
                     try {
                         Dispatch(type, from, reader);
-                    } catch (Exception e) when (e is not PacketException) {
-                        // Un fallo del host al procesarlo no impide reenviarlo a los demás
+                    } catch (Exception e) {
+                        // Un fallo del host al procesarlo no impide reenviarlo a los demás. También si no lo sabe leer
+                        // (PacketException): si saliera de aquí, los que van después del host en la lista se quedarían sin
+                        // él, y quien lo envió no se entera ni se le corta por eso (el mensaje ya se reenvía tal cual)
                         if (++_relayErrors <= 20 || _relayErrors % 500 == 0) {
-                            _log($"Error al procesar el mensaje {type} de {from.Name} (van {_relayErrors}): {e}");
+                            _log(e is PacketException
+                                ? $"Mensaje {type} de {from.Name} mal formado para el host (van {_relayErrors}): {e.Message}"
+                                : $"Error al procesar el mensaje {type} de {from.Name} (van {_relayErrors}): {e}");
                         }
                     }
 
