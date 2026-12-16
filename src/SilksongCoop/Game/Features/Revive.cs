@@ -932,16 +932,21 @@ internal sealed partial class Revive {
 
         // Si el bind empezó junto al caído (ver Revive.Bind), algo más de margen: en el aire Hornet sube mientras ata
         var target = FindNearestDowned(hero, _reviveBind ? HelpReach + ReviveBindSlack : HelpReach, out _);
-        if (target == 0) {
+        // Si este bind ya devolvió su seda, una curación posterior tampoco levanta: sería levantar gratis
+        if (target == 0 || (_reviveBind && _reviveBindRefunded)) {
             if (_reviveBind) {
                 // El bind empezó para levantar a alguien que ya no está caído (lo levantó otro o se fue): no cura con el coste
-                // de revivir, que no es el de un bind normal; la seda vuelve entera
-                var silk = ReviveSilkCost();
-                Log.Info($"El bind de revivir se quedó sin caído: no cura y vuelven {silk} de seda");
-                try {
-                    hero.AddSilk(silk, false);
-                } catch (Exception e) {
-                    Log.Warn($"Al devolver la seda del bind sin caído: {e.Message}");
+                // de revivir, que no es el de un bind normal; la seda vuelve entera, una sola vez por bind (con varias
+                // curaciones en el mismo bind volvía en cada una)
+                if (!_reviveBindRefunded) {
+                    _reviveBindRefunded = true;
+                    var silk = ReviveSilkCost();
+                    Log.Info($"El bind de revivir se quedó sin caído: no cura y vuelven {silk} de seda");
+                    try {
+                        hero.AddSilk(silk, false);
+                    } catch (Exception e) {
+                        Log.Warn($"Al devolver la seda del bind sin caído: {e.Message}");
+                    }
                 }
 
                 return false;
