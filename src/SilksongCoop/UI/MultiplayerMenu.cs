@@ -578,7 +578,7 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
     /// </summary>
     private void ShowRoomToGuest(CoopRunner runner) {
         var session = runner.Session;
-        if (session == null || session.IsHost || !runner.Room.InRoom || Busy || CurrentPage == LobbyPage) {
+        if (session == null || session.IsHost || !runner.Room.InRoom || Busy) {
             return;
         }
 
@@ -590,11 +590,34 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
             return;
         }
 
+        // Con la pantalla cerrada, CurrentPage es la de la última vez (puede seguir siendo la sala si se cerró al entrar al
+        // mundo): no cuenta
+
         var ui = UIManager.instance;
         if (ui != null && ui.menuState == MainMenuState.MAIN_MENU && GameManager.instance != null &&
             GameManager.instance.GameState == GameState.MAIN_MENU) {
             Open(LobbyPage);
         }
+    }
+
+    /// <summary>
+    /// Desde <see cref="CoopRunner"/> cada frame. El <c>Update</c> de este menú solo corre con su pantalla abierta (el
+    /// componente va en ella), así que quien entraba desde una invitación de Steam estando en el título nunca veía la sala:
+    /// aquí se mira con la pantalla cerrada. Con ella abierta lo hace su propio <c>Update</c>.
+    /// </summary>
+    public static void TickClosed() {
+        var menu = Instance;
+        var runner = CoopRunner.Instance;
+        if (_buildFailed || menu == null || runner == null || menu.Screen == null || menu.Screen.gameObject.activeInHierarchy) {
+            return;
+        }
+
+        // Un intento de reconexión aún sin terminar: abrir el menú lo cancelaría (Open corta la reconexión automática)
+        if (runner.IsReconnecting) {
+            return;
+        }
+
+        menu.ShowRoomToGuest(runner);
     }
 
     // =====================================================================================================
