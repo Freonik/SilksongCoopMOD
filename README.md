@@ -14,7 +14,7 @@ internet.**
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support%20the%20project-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/yesidrobayo)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/xAa9xr9P8h)
 
-[Español](README.es.md) · **English** · [Changes per version](CHANGELOG.md)
+[Español](README.es.md) · **English** · [Čeština](README.cs.md) · [Changes per version](CHANGELOG.md)
 
 <img src="docs/media/coop-phantom.png" alt="Two players in the same game fighting the Phantom" width="966">
 

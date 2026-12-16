@@ -3,7 +3,7 @@
 #   SilksongCoop Setup.exe                     el instalador (ventana para instalar, actualizar o desinstalar;
 #                                              tools/installer/launcher). Es el mismo archivo en todas las versiones
 #                                              mientras no cambie su código: lee la versión del mod de su .dll
-#   LEEME.txt, README.txt                      instrucciones en español y en inglés (con la instalación a mano)
+#   LEEME.txt, README.txt, CTIMNE.txt          instrucciones en español, en inglés y en checo (con la instalación a mano)
 #   LICENSE.txt, THIRD_PARTY_NOTICES.txt       licencia del mod y avisos de los componentes de terceros
 #   files/                                     lo que se copia a la carpeta del juego: la release oficial de BepInEx 5
 #                                              (sin cambios) y BepInEx/plugins/SilksongCoop (el mod y su cifrado,
@@ -95,9 +95,9 @@ for file in "${MOD_FILES[@]}"; do
   cp "$BUILD_DIR/$file" "$PLUGIN/"
 done
 
-# Instalador e instrucciones (en español y en inglés)
+# Instalador e instrucciones (en español, en inglés y en checo)
 cp "$SETUP_OUT/$MOD_NAME Setup.exe" "$STAGE/$MOD_NAME Setup.exe"
-for readme in LEEME.txt README.txt; do
+for readme in LEEME.txt README.txt CTIMNE.txt; do
   sed "s/@VERSION@/$VERSION/g" "$ROOT/tools/installer/$readme" > "$STAGE/$readme"
 done
 # Licencia del mod y avisos de los componentes de terceros que van en el paquete (sus licencias lo piden)
