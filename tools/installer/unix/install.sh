@@ -4,7 +4,7 @@
 # Copia BepInEx 5 (la release oficial, sin cambios) y el mod en la carpeta del juego, junto al juego, y deja listo
 # run_bepinex.sh, que es lo que arranca el juego con BepInEx.
 # Uso: bash install.sh ["/ruta/a/Hollow Knight Silksong"]          instalar o actualizar
-#      bash install.sh --uninstall ["/ruta/a/Hollow Knight Silksong"] quitar el mod (y BepInEx, si no queda otro plugin)
+#      bash install.sh --uninstall ["/ruta/a/Hollow Knight Silksong"] quitar el mod (y BepInEx, si lo puso él y no queda otro plugin)
 set -euo pipefail
 
 MOD="SilksongCoop"
@@ -118,23 +118,51 @@ GAME="$(cd "$GAME" && pwd)"
 say "Game: $GAME/$EXE" "Juego: $GAME/$EXE"
 
 PLUGINS="$GAME/BepInEx/plugins"
+# Lista del instalador (el mismo nombre y formato que en Windows): con líneas «loader|<archivo>», BepInEx lo puso este
+# instalador y desinstalar puede quitarlo; sin ellas (o sin lista), BepInEx ya estaba y se deja. El botón «Actualizar» del
+# juego también la lee, para no cambiar un BepInEx que no es nuestro
+REGISTRY="$GAME/SilksongCoop-install"
+LIST="$REGISTRY/manifest.txt"
+bepinex_is_ours() { [ -f "$LIST" ] && grep -q '^loader|' "$LIST"; }
 
 if $uninstall; then
   rm -rf "$PLUGINS/$MOD"
+  # Lo que apartó el botón «Actualizar» del juego (Nombre.sscoop-old-<hora>...): es nuestro, se quita siempre
+  find "$GAME" "$GAME/BepInEx/core" -maxdepth 1 -type f -name '*.sscoop-*' -exec rm -f {} + 2>/dev/null || true
   say "Mod removed." "Mod quitado."
-  # BepInEx solo se quita si no queda otro plugin: puede ser de otros mods
-  if [ -z "$(ls -A "$PLUGINS" 2>/dev/null)" ]; then
-    # Los ajustes del jugador (con su PlayerKey) se quedan, como en Windows: sin ellos, al volver a instalar se crea otra
-    # clave y el host pierde su personaje en sus mundos (TakeOver lo aparta como de otro) y los de mundos ajenos quedan huérfanos
-    if [ -d "$GAME/BepInEx" ]; then
-      find "$GAME/BepInEx" -mindepth 1 -maxdepth 1 ! -name 'SilksongCoop.settings.json*' -exec rm -rf {} +
+  if bepinex_is_ours; then
+    # BepInEx solo se quita si no queda otro plugin ni parche: puede ser de otros mods
+    users="$(find "$PLUGINS" "$GAME/BepInEx/patchers" "$GAME/BepInEx/monomod" -mindepth 1 -maxdepth 1 2>/dev/null | head -n 1 || true)"
+    if [ -z "$users" ]; then
+      # Los ajustes del jugador (con su PlayerKey) se quedan, como en Windows: sin ellos, al volver a instalar se crea otra
+      # clave y el host pierde su personaje en sus mundos (TakeOver lo aparta como de otro) y los de mundos ajenos quedan
+      # huérfanos. Tampoco se toca lo que no es de BepInEx (la configuración de otros mods en BepInEx/config)
+      rm -rf "$GAME/BepInEx/core" "$GAME/BepInEx/cache"
+      rm -f "$GAME/BepInEx/LogOutput.log" "$GAME/BepInEx/SilksongCoop.log" "$GAME/BepInEx/SilksongCoop.prev.log" \
+        "$GAME/BepInEx/config/BepInEx.cfg"
+      for folder in plugins patchers monomod config; do
+        rmdir "$GAME/BepInEx/$folder" 2>/dev/null || true
+      done
       rmdir "$GAME/BepInEx" 2>/dev/null || true
+      # Los del cargador en la carpeta del juego, por su nombre (los mismos que puede cambiar el botón «Actualizar»)
+      rm -f "$GAME/libdoorstop.so" "$GAME/libdoorstop.dylib" "$GAME/run_bepinex.sh" "$GAME/.doorstop_version" \
+        "$GAME/changelog.txt"
+      rm -rf "$REGISTRY"
+      say "BepInEx removed too (the installer had put it there and there were no other plugins)." \
+        "BepInEx quitado también (lo había puesto el instalador y no había otros plugins)."
+      if [ -d "$GAME/BepInEx" ]; then
+        say "The BepInEx folder is kept with what the installer did not put there (your mod settings)." \
+          "Se deja la carpeta BepInEx con lo que no puso el instalador (tus ajustes del mod)."
+      fi
+    else
+      # La lista se queda: al quitar los otros plugins, desinstalar otra vez quita también BepInEx
+      say "BepInEx stays: there are other plugins or patchers. Once you remove them, uninstall again to remove BepInEx too." \
+        "BepInEx se queda: hay otros plugins o parches. Cuando los quites, desinstala otra vez para quitar también BepInEx."
     fi
-    rm -rf "$GAME/libdoorstop.so" "$GAME/libdoorstop.dylib" "$GAME/run_bepinex.sh" \
-      "$GAME/.doorstop_version" "$GAME/changelog.txt"
-    say "BepInEx removed too (there were no other plugins)." "BepInEx quitado también (no había otros plugins)."
   else
-    say "BepInEx stays: there are other plugins in $PLUGINS." "BepInEx se queda: hay otros plugins en $PLUGINS."
+    rm -rf "$REGISTRY"
+    say "BepInEx stays: it was already there before the mod (or the installer list $REGISTRY is missing)." \
+      "BepInEx se queda: ya estaba antes del mod (o falta la lista del instalador $REGISTRY)."
   fi
   echo
   say "In Steam, clear the launch options of Hollow Knight: Silksong (Properties > General)." \
@@ -169,6 +197,37 @@ fi
 # BepInEx: si ya hay un BepInEx 5, se deja su configuración y sus plugins; se pone el arranque de este paquete
 had_bepinex=false
 [ -f "$GAME/BepInEx/core/BepInEx.Preloader.dll" ] && had_bepinex=true
+
+# Se apunta antes de copiar si BepInEx lo pone este instalador: así desinstalar solo lo quita si es nuestro. Si ya lo
+# puso una instalación anterior (la lista ya tiene sus líneas), sigue siendo nuestro aunque ahora ya esté
+mkdir -p "$REGISTRY" ||
+  fail "could not write the installer list in $REGISTRY" "no se pudo escribir la lista del instalador en $REGISTRY"
+{
+  if [ ! -s "$LIST" ]; then
+    printf '%s\n' \
+      "# SilksongCoop: lo que puso el instalador en la carpeta del juego. La desinstalación lo quita." \
+      "# SilksongCoop: what the installer put in the game folder. Uninstalling removes it." \
+      "# No borres esta carpeta mientras el mod esté instalado. / Do not delete this folder while the mod is installed."
+  fi
+  if ! $had_bepinex && ! bepinex_is_ours; then
+    (cd "$PACKAGE/files" && find . -type f ! -path "./BepInEx/plugins/$MOD/*" | sed 's|^\./|loader\||' | LC_ALL=C sort)
+  fi
+} >> "$LIST" || fail "could not write the installer list in $REGISTRY" "no se pudo escribir la lista del instalador en $REGISTRY"
+
+# Al instalar encima de otra versión: lo suelto de la carpeta del mod que esta ya no trae se quita (BepInEx carga todos los
+# .dll de plugins), como hace el botón «Actualizar» del juego. Las skins (subcarpeta) y lo que apartó ese botón se quedan
+if [ -d "$PLUGINS/$MOD" ]; then
+  for old_file in "$PLUGINS/$MOD"/*.dll "$PLUGINS/$MOD"/*.pdb "$PLUGINS/$MOD"/*.xml; do
+    [ -f "$old_file" ] || continue
+    old_name="$(basename "$old_file")"
+    case "$old_name" in *.sscoop-*) continue ;; esac
+    if [ ! -f "$PACKAGE/files/BepInEx/plugins/$MOD/$old_name" ]; then
+      rm -f "$old_file"
+      say "Removed what this version no longer uses: $old_name" "Quitado lo que esta versión ya no usa: $old_name"
+    fi
+  done
+fi
+
 cp -R "$PACKAGE/files/." "$GAME/" ||
   fail "could not copy the files into $GAME" "no se pudieron copiar los archivos en $GAME"
 

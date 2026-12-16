@@ -109,6 +109,29 @@ internal sealed class Settings {
         EnsurePlayerKey();
     }
 
+    /// <summary>
+    /// Con el mod apagado (versión del juego no comprobada): solo se leen los ajustes, para saber si el jugador quiere que se
+    /// busquen versiones y de dónde. Ni se arreglan (eso toca partes del mod que con el mod apagado no se cargan), ni se crea
+    /// la clave, ni se guarda nada.
+    /// </summary>
+    public static void LoadReadOnly() {
+        foreach (var path in SafeFile.Candidates(FilePath)) {
+            try {
+                if (!File.Exists(path)) {
+                    continue;
+                }
+
+                var loaded = JsonConvert.DeserializeObject<Settings>(File.ReadAllText(path));
+                if (loaded != null) {
+                    Current = loaded;
+                    return;
+                }
+            } catch (Exception e) when (e is IOException or JsonException) {
+                Log.Warn($"No se pudieron leer los ajustes ({e.GetType().Name}): se prueba con la copia anterior");
+            }
+        }
+    }
+
     /// <summary>Crea la clave de personaje si falta o no es válida, y guarda los ajustes. Nunca se escribe en el registro.</summary>
     private static void EnsurePlayerKey() {
         if (CharacterKey.IsValid(Current.PlayerKey)) {
