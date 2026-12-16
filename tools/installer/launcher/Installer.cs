@@ -305,6 +305,8 @@ internal sealed class Installer {
         // Desde aquí sí se cambia el juego (el manifiesto ya está): un fallo antes no deja nada a medias
         Changing = true;
 
+        RemoveStaleModFiles(game, entries);
+
         Step(L("Copiando los archivos...", "Copying the files..."));
         var targets = (installLoader ? entries.Where(entry => !entry.IsMod) : Enumerable.Empty<Entry>())
             .Concat(entries.Where(entry => entry.IsMod)).ToList();
@@ -340,6 +342,34 @@ internal sealed class Installer {
 
         Note(L($"{targets.Count} archivos copiados y comprobados", $"{targets.Count} files copied and verified"));
         Changing = false;
+    }
+
+    /// <summary>
+    /// Al instalar encima de otra versión: los .dll, .pdb y .xml sueltos de la carpeta del mod que esta versión ya no trae se
+    /// borran, porque BepInEx carga todos los .dll de las carpetas de plugins (lo mismo que hace el botón «Actualizar» del
+    /// juego). Las subcarpetas (las skins) y lo que apartó ese botón (<c>.sscoop-</c>, lo limpia el mod) no se tocan.
+    /// </summary>
+    private void RemoveStaleModFiles(string game, List<Entry> entries) {
+        var modDir = Join(game, ModRelative);
+        if (!Directory.Exists(modDir)) {
+            return;
+        }
+
+        var keep = new HashSet<string>(entries.Where(entry => entry.IsMod && entry.Path.IndexOf('/', ModPrefix.Length) < 0)
+            .Select(entry => entry.Path.Substring(ModPrefix.Length)), StringComparer.OrdinalIgnoreCase);
+        var stale = Directory.GetFiles(modDir).Where(file => {
+            var name = Path.GetFileName(file);
+            var extension = Path.GetExtension(name).ToLowerInvariant();
+            return extension is ".dll" or ".pdb" or ".xml" && !keep.Contains(name) && !IsUpdaterLeftover(file);
+        }).ToList();
+        foreach (var file in stale) {
+            DeleteFile(file);
+        }
+
+        if (stale.Count > 0) {
+            Note(L($"Quitado lo que esta versión ya no usa: {string.Join(", ", stale.Select(Path.GetFileName))}",
+                $"Removed what this version no longer uses: {string.Join(", ", stale.Select(Path.GetFileName))}"));
+        }
     }
 
     /// <summary>La versión de BepInEx del paquete (la de su BepInEx.dll), para compararla con la que ya hay.</summary>

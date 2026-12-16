@@ -214,6 +214,20 @@ mkdir -p "$REGISTRY" ||
   fi
 } >> "$LIST" || fail "could not write the installer list in $REGISTRY" "no se pudo escribir la lista del instalador en $REGISTRY"
 
+# Al instalar encima de otra versión: lo suelto de la carpeta del mod que esta ya no trae se quita (BepInEx carga todos los
+# .dll de plugins), como hace el botón «Actualizar» del juego. Las skins (subcarpeta) y lo que apartó ese botón se quedan
+if [ -d "$PLUGINS/$MOD" ]; then
+  for old_file in "$PLUGINS/$MOD"/*.dll "$PLUGINS/$MOD"/*.pdb "$PLUGINS/$MOD"/*.xml; do
+    [ -f "$old_file" ] || continue
+    old_name="$(basename "$old_file")"
+    case "$old_name" in *.sscoop-*) continue ;; esac
+    if [ ! -f "$PACKAGE/files/BepInEx/plugins/$MOD/$old_name" ]; then
+      rm -f "$old_file"
+      say "Removed what this version no longer uses: $old_name" "Quitado lo que esta versión ya no usa: $old_name"
+    fi
+  done
+fi
+
 cp -R "$PACKAGE/files/." "$GAME/" ||
   fail "could not copy the files into $GAME" "no se pudieron copiar los archivos en $GAME"
 
