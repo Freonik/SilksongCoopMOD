@@ -71,6 +71,26 @@ internal sealed partial class EnemySync {
     private SharedFinalRun _shared;
 
     /// <summary>
+    /// Un inicio que llegó antes de que este PC registrara al jefe (la búsqueda de la sala sin terminar): se reintenta
+    /// unos segundos en vez de perderlo, que dejaba a este PC sin escena y a los demás esperando su parry.
+    /// </summary>
+    private sealed class PendingSharedStart {
+        public ushort From;
+        public uint FsmId;
+        public string State;
+        public string Fsm;
+        public string Scene;
+        public float Received;
+
+        /// <summary>Hasta cuándo se espera el registro; mientras la sala no está buscada, sin plazo (empieza al terminar).</summary>
+        public float Until;
+    }
+
+    private const float SharedStartRetrySeconds = 8f;
+    private PendingSharedStart _pendingSharedStart;
+    private readonly EnemyFrame.RoomEvent _pendingSharedEvent = new();
+
+    /// <summary>
     /// Si el enemigo está en un final compartido que no falló (en curso o ya con el remate): no se le cambia quién lo
     /// mueve ni se vuelve marioneta, porque aquí lo mueve la FSM de este PC con su Hornet.
     /// </summary>
@@ -124,7 +144,8 @@ internal sealed partial class EnemySync {
 
     private void FillSharedPlayers(SharedFinalRun run) {
         foreach (var player in _session.Players) {
-            if (player.Scene == _scene) {
+            // Como en el reparto: un caído o con la pausa no puede hacer el parry y no se le espera
+            if (player.Scene == _scene && Eligible(player.Id)) {
                 run.Players.Add(player.Id);
             }
         }
@@ -137,6 +158,7 @@ internal sealed partial class EnemySync {
         }
 
         var now = Time.unscaledTime;
+        RetryPendingSharedStart(now);
         if (_shared == null) {
             foreach (var enemy in _enemies.Values) {
                 if (enemy.Puppet || enemy.Dead || enemy.Controller != _session.LocalId || enemy.MainFsm == null ||
@@ -146,6 +168,8 @@ internal sealed partial class EnemySync {
 
                 var run = new SharedFinalRun { Enemy = enemy, Spec = spec, Started = now };
                 FillSharedPlayers(run);
+                // Quien lo mueve hace la escena con su Hornet aunque los avisos lo vean caído: cuenta siempre
+                run.Players.Add(_session.LocalId);
                 if (run.Players.Count <= 1) {
                     // Solo en la sala: el final de siempre
                     return;
@@ -219,8 +243,81 @@ internal sealed partial class EnemySync {
         }
     }
 
+    private void KeepPendingSharedStart(SessionPlayer from, EnemyFrame.RoomEvent received, bool scanned) {
+        var now = Time.unscaledTime;
+        _pendingSharedStart = new PendingSharedStart {
+            From = from.Id, FsmId = received.FsmId, State = received.FromState, Fsm = received.Event, Scene = _scene,
+            Received = now, Until = scanned ? now + SharedStartRetrySeconds : float.MaxValue
+        };
+    }
+
+    /// <summary>Un aviso que no se aplicó por llegar con la sala aún sin buscar: si es un inicio de final compartido, se guarda.</summary>
+    private void KeepEarlySharedStart(SessionPlayer from, EnemyFrame.RoomEvent received) {
+        if (from == null || received.Kind != EnemyFrame.RoomEventKind.SharedFinal || _scanned || _scene.Length == 0 ||
+            received.SceneHash != _sceneHash || from.Scene != _scene) {
+            return;
+        }
+
+        if (received.ActionIndex == SharedStart) {
+            KeepPendingSharedStart(from, received, false);
+        } else if (received.ActionIndex == SharedFailed && _pendingSharedStart?.FsmId == received.FsmId) {
+            _pendingSharedStart = null;
+        }
+    }
+
+    private void RetryPendingSharedStart(float now) {
+        var pending = _pendingSharedStart;
+        if (pending == null) {
+            return;
+        }
+
+        if (pending.Until == float.MaxValue) {
+            // La sala ya está buscada (esto solo corre entonces): desde ahora cuenta el plazo
+            pending.Until = now + SharedStartRetrySeconds;
+        }
+
+        // Tras el tiempo máximo del final, quien lo empezó ya lo dio por fallado
+        if (now > pending.Until || now - pending.Received > SharedFinalTimeout || pending.Scene != _scene ||
+            !_session.TryGetPlayer(pending.From, out var from) || from.Scene != _scene) {
+            _pendingSharedStart = null;
+            return;
+        }
+
+        if (!_enemies.ContainsKey(pending.FsmId)) {
+            return;
+        }
+
+        _pendingSharedStart = null;
+        var received = _pendingSharedEvent;
+        received.Kind = EnemyFrame.RoomEventKind.SharedFinal;
+        received.FsmId = pending.FsmId;
+        received.FromState = pending.State;
+        received.Event = pending.Fsm;
+        received.ActionIndex = SharedStart;
+        Log.Info($"Final compartido del PC de {pending.From}: el jefe ya está registrado; empieza aquí con retraso");
+        var applying = _applyingRoomEvent;
+        _applyingRoomEvent = true;
+        try {
+            ApplySharedFinal(from, received);
+        } finally {
+            _applyingRoomEvent = applying;
+        }
+    }
+
     /// <summary>Un aviso del final compartido de otro PC.</summary>
     private void ApplySharedFinal(SessionPlayer from, EnemyFrame.RoomEvent received) {
+        if (!_enemies.ContainsKey(received.FsmId)) {
+            if (received.ActionIndex == SharedStart) {
+                // Aún sin registrar: se guarda y se reintenta
+                KeepPendingSharedStart(from, received, true);
+            } else if (received.ActionIndex == SharedFailed && _pendingSharedStart?.FsmId == received.FsmId) {
+                // Ya falló antes de que llegara a empezar aquí
+                _pendingSharedStart = null;
+            }
+
+            return;
+        }
+
         if (!_enemies.TryGetValue(received.FsmId, out var enemy) || enemy.Root == null || enemy.Dead || enemy.MainFsm == null ||
             enemy.MainFsm.FsmName != received.Event) {
             return;
@@ -230,6 +327,13 @@ internal sealed partial class EnemySync {
             case SharedStart: {
                 var spec = SharedSpecFor(received.FromState);
                 if (spec == null || _shared != null && _shared.Enemy == enemy && !_shared.Failed) {
+                    return;
+                }
+
+                if (!Eligible(_session.LocalId)) {
+                    // Caída o con la pausa: no puede hacer el parry; los demás tampoco la cuentan (FillSharedPlayers) y
+                    // aquí sigue la marioneta del dueño
+                    Log.Info($"{enemy.Root.name}: escena de {spec.Start} en el PC de {from.Id}, pero estoy caída o en pausa; no me uno");
                     return;
                 }
 
