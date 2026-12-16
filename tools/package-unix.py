@@ -94,7 +94,7 @@ def build(system, version, plugin_dir, bepinex_zip, pin, out_dir):
     zip_path.unlink(missing_ok=True)
     with zipfile.ZipFile(zip_path, "w") as archive:
         add(archive, f"{name}/{INSTALLER[system]}", text(installer_dir / "install.sh", version), executable=True)
-        for readme in ("LEEME.txt", "README.txt"):
+        for readme in ("LEEME.txt", "README.txt", "CTIMNE.txt"):
             add(archive, f"{name}/{readme}", text(installer_dir / readme, version))
         add(archive, f"{name}/LICENSE.txt", text(ROOT / "LICENSE", version))
         add(archive, f"{name}/THIRD_PARTY_NOTICES.txt", text(ROOT / "THIRD_PARTY_NOTICES.txt", version))
