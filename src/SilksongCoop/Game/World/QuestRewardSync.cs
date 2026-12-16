@@ -114,9 +114,18 @@ internal sealed class QuestRewardSync {
     /// </summary>
     private static readonly HashSet<string> _alreadyHad = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Hasta cuándo vale <see cref="_alreadyHad"/>: solo para el lote de «terminadas sin ti», que el anfitrión manda junto al
+    /// mundo. Después, una misión repetible que el grupo termina en vivo (los encargos) vuelve a dar su premio.
+    /// </summary>
+    private static float _alreadyHadUntil;
+
+    private const float AlreadyHadSeconds = 30f;
+
     /// <summary>Marca las misiones que el personaje recuperado ya tenía cobradas (ver <see cref="_alreadyHad"/>).</summary>
     public static void SetAlreadyHad(IEnumerable<string> names) {
         _alreadyHad.Clear();
+        _alreadyHadUntil = Time.unscaledTime + AlreadyHadSeconds;
         if (names == null) {
             return;
         }
@@ -323,7 +332,8 @@ internal sealed class QuestRewardSync {
             return;
         }
 
-        if (!name.StartsWith(TradePrefix, StringComparison.Ordinal) && _alreadyHad.Remove(name)) {
+        if (!name.StartsWith(TradePrefix, StringComparison.Ordinal) && Time.unscaledTime < _alreadyHadUntil &&
+            _alreadyHad.Remove(name)) {
             Log.Info($"Recompensa de la misión «{name}» ignorada: el personaje recuperado de la copia local ya la había cobrado");
             return;
         }

@@ -207,11 +207,16 @@ internal sealed class KeyDoors {
         Log.Info($"Cerradura abierta aquí: {_scene}/{path} con {(item != null ? $"{count} × {itemName}" : "nada")}");
 
         if (_session.IsHost) {
-            // Si un jugador ya había abierto esta cerradura (los dos a la vez), su llave es la que cuenta: la del anfitrión,
-            // que llegó segunda, se devuelve y no se apunta otro gasto
+            // Si un jugador ya había abierto esta cerradura (los dos a la vez), no se apunta otro gasto: la llave del
+            // anfitrión, que llegó segundo, paga lo que él ya debía por esa apertura, y solo lo que sobre se devuelve
             if (EnsureLedger() && !MarkOpened(_scene, path)) {
-                Log.Info($"Cerradura {_scene}/{path}: ya la había abierto otro jugador, se devuelve la llave de aquí");
-                GiveBack(itemName, count);
+                var excess = SettleSecond(_session.LocalId, itemName, count);
+                Log.Info($"Cerradura {_scene}/{path}: ya la había abierto otro jugador; la llave de aquí paga lo debido" +
+                         (excess > 0 ? $" y se devuelven {excess}" : string.Empty));
+                if (excess > 0) {
+                    GiveBack(itemName, excess);
+                }
+
                 return;
             }
 
@@ -264,9 +269,15 @@ internal sealed class KeyDoors {
             // objeto posibles
             if (!ValidOpened(from, scene, path, item, count, out var duplicate)) {
                 if (duplicate && item.Length > 0 && count > 0) {
-                    // Dos abrieron la misma cerradura a la vez: el segundo ya gastó su llave en su PC, se le devuelve
-                    Log.Info($"Cerradura {scene}/{path}: el jugador {from.Id} llegó segundo, se le devuelve {count} × {item}");
-                    SendRefund(from, item, count);
+                    // Dos abrieron la misma cerradura a la vez: el segundo ya gastó su llave en su PC. Esa llave paga lo que
+                    // él ya debía por la apertura del primero (cada uno paga la suya) y solo lo que sobre se le devuelve. Así
+                    // no se le devuelve para cobrársela otra vez unos segundos después
+                    var excess = SettleSecond(from.Id, item, count);
+                    Log.Info($"Cerradura {scene}/{path}: el jugador {from.Id} llegó segundo; su llave paga lo debido" +
+                             (excess > 0 ? $" y se le devuelven {excess} × {item}" : string.Empty));
+                    if (excess > 0) {
+                        SendRefund(from, item, excess);
+                    }
                 }
 
                 return;
@@ -453,6 +464,27 @@ internal sealed class KeyDoors {
         } catch (Exception e) {
             Log.Warn($"No se pudo guardar lo gastado en cerraduras: {e.GetType().Name}: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// Host: quien abrió segundo una cerradura ya abierta gastó <paramref name="count"/> en su PC. Eso cuenta como pago de
+    /// lo que debe de ese objeto; devuelve lo que sobra (todo si no debía nada o no tiene cuenta).
+    /// </summary>
+    private int SettleSecond(ushort playerId, string item, int count) {
+        if (count <= 0 || KeyOf(playerId) is not { } key) {
+            return Math.Max(count, 0);
+        }
+
+        var paid = PaidBy(key);
+        var owed = (Spent.Value<int?>(item) ?? 0) - (paid.Value<int?>(item) ?? 0);
+        var used = Mathf.Clamp(owed, 0, count);
+        if (used > 0) {
+            paid[item] = (paid.Value<int?>(item) ?? 0) + used;
+            _debtSentAt.Remove((playerId, item));
+            SaveLedger();
+        }
+
+        return count - used;
     }
 
     private void Record(ushort openerId, string item, int count) {

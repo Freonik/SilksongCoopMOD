@@ -19,8 +19,15 @@
 - **Fixed: grass and platforms after reconnecting.** They could stop reacting to your partner after leaving and joining
   again.
 - **Fixed: quests.** When two players finished different parts of the same quest, the last one to save overwrote the
-  other. Now both count. A recovered character no longer gets a quest reward twice.
-- **Fixed: key doors.** Two players opening the same door at once used up two keys. Now the second key is given back.
+  other. Now both count. A recovered character no longer gets a quest reward twice, and after reconnecting a quest the
+  group finishes again (like a delivery) gives its reward again.
+- **Fixed: key doors.** Two players opening the same door at once used up two keys. Now each one pays a single key.
+- **Fixed: spike pendulums swinging the opposite way** on your partner's screen, about half of the time.
+- **Fixed: "Go to them" from the sea could leave the screen loading forever** when the fishing ended. From the sea you
+  now go back on the boat, as the game does.
+- **Fixed: the pause menu could not be closed** if something kept running behind it, like the boat bringing you back
+  from fishing.
+- **Being kicked shows "The host kicked you from the game"** again. A message about your character hid it.
 - **Fixed: rosary gifts** could create rosaries if you spent them while the gift was on its way.
 - **Fixed: saving.** The world is no longer saved while it is still loading, and the guest's character is only confirmed
   once it is really on disk. Changing hosts saves in order.

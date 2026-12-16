@@ -20,9 +20,17 @@
 - **Arreglado: la hierba y las plataformas tras reconectar.** Podían dejar de reaccionar a tu compañero después de salir y
   volver a entrar.
 - **Arreglado: misiones.** Si dos jugadores terminaban partes distintas de la misma misión, el último en guardar pisaba
-  lo del otro. Ahora cuentan las dos. Un personaje recuperado ya no recibe dos veces la recompensa de una misión.
-- **Arreglado: puertas con llave.** Si dos jugadores abrían la misma puerta a la vez, se gastaban dos llaves. Ahora se
-  devuelve la segunda.
+  lo del otro. Ahora cuentan las dos. Un personaje recuperado ya no recibe dos veces la recompensa de una misión, y tras
+  reconectar una misión que el grupo vuelve a terminar (como un encargo) vuelve a dar su recompensa.
+- **Arreglado: puertas con llave.** Si dos jugadores abrían la misma puerta a la vez, se gastaban dos llaves. Ahora cada
+  uno paga una sola.
+- **Arreglado: los péndulos con pinchos se balanceaban al revés** en la pantalla de tu compañero, más o menos la mitad
+  de las veces.
+- **Arreglado: «Ir con» desde el mar podía dejar la pantalla cargando para siempre** al acabar la pesca. Del mar se
+  vuelve en el bote, como en el juego.
+- **Arreglado: la pausa no se podía cerrar** si algo seguía en marcha detrás, como el bote que te trae de vuelta de la
+  pesca.
+- **Al expulsarte vuelve a salir «El host te sacó de la partida».** Lo tapaba un aviso sobre tu personaje.
 - **Arreglado: los regalos de rosarios** podían crear rosarios si los gastabas mientras el regalo iba de camino.
 - **Arreglado: el guardado.** El mundo ya no se guarda mientras aún está cargando, y el personaje del invitado se confirma
   solo cuando ya está en el disco. Al cambiar de anfitrión se guarda en orden.

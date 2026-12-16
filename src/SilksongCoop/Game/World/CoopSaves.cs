@@ -294,7 +294,8 @@ internal static class CoopSaves {
             GuestPending.Store(CharacterData.Extract(playerData));
         }
 
-        Notice.Show(Lang.T("No se pudo mandar tu personaje al anfitrión; se mandará la próxima vez que entres en su mundo",
+        // Espera su turno: al salir porque el host cerró o te sacó, el guardado llega con su aviso aún en pantalla y no lo tapa
+        Notice.Later(Lang.T("No se pudo mandar tu personaje al anfitrión; se mandará la próxima vez que entres en su mundo",
             "Your character could not be sent to the host; it will be sent the next time you enter their world"), 6f);
         GuestSendPending = true;
     }
