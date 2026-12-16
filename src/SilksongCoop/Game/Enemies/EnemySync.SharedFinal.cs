@@ -70,6 +70,12 @@ internal sealed partial class EnemySync {
 
     private SharedFinalRun _shared;
 
+    /// <summary>
+    /// Si el enemigo está en un final compartido que no falló (en curso o ya con el remate): no se le cambia quién lo
+    /// mueve ni se vuelve marioneta, porque aquí lo mueve la FSM de este PC con su Hornet.
+    /// </summary>
+    private bool InSharedFinal(Enemy enemy) => _shared is { Failed: false } run && run.Enemy == enemy;
+
     /// <summary>Tras fallar, lo que se deja correr al estado de fallo antes de devolver la marioneta al dueño.</summary>
     private const float FailSettleSeconds = 0.3f;
 
@@ -157,6 +163,11 @@ internal sealed partial class EnemySync {
         var current = _shared;
         var boss = current.Enemy;
         if (boss.Root == null || boss.MainFsm == null) {
+            // Se cortó a medias: la escena pudo dejar a la Hornet sin mando
+            if (!current.Succeeded) {
+                FreeLocalHero();
+            }
+
             _shared = null;
             return;
         }
@@ -170,10 +181,11 @@ internal sealed partial class EnemySync {
             } else if (current.SawFail || now - current.ResolvedAt > FailSettleSeconds) {
                 if (boss.Controller != _session.LocalId && !boss.Puppet && !boss.Dead) {
                     MakePuppet(boss);
-                    FreeLocalHero();
                     Log.Info($"{boss.Root.name}: tras fallar el parry vuelve a moverlo el PC de {boss.Controller}");
                 }
 
+                // También en quien lo mueve: si el estado de fallo no llegó a correr, la Hornet seguía sin mando
+                FreeLocalHero();
                 _shared = null;
             }
 
@@ -182,6 +194,12 @@ internal sealed partial class EnemySync {
 
         if (current.Succeeded) {
             if (boss.Dead || now - current.ResolvedAt > 60f) {
+                // Sigue vivo pasado el plazo: si ya no le toca a este PC, vuelve a ser marioneta (mientras duraba el final
+                // no se le cambiaba)
+                if (!boss.Dead && boss.Controller != _session.LocalId && !boss.Puppet) {
+                    MakePuppet(boss);
+                }
+
                 _shared = null;
             }
 
