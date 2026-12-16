@@ -124,7 +124,13 @@ if $uninstall; then
   say "Mod removed." "Mod quitado."
   # BepInEx solo se quita si no queda otro plugin: puede ser de otros mods
   if [ -z "$(ls -A "$PLUGINS" 2>/dev/null)" ]; then
-    rm -rf "$GAME/BepInEx" "$GAME/libdoorstop.so" "$GAME/libdoorstop.dylib" "$GAME/run_bepinex.sh" \
+    # Los ajustes del jugador (con su PlayerKey) se quedan, como en Windows: sin ellos, al volver a instalar se crea otra
+    # clave y el host pierde su personaje en sus mundos (TakeOver lo aparta como de otro) y los de mundos ajenos quedan huérfanos
+    if [ -d "$GAME/BepInEx" ]; then
+      find "$GAME/BepInEx" -mindepth 1 -maxdepth 1 ! -name 'SilksongCoop.settings.json*' -exec rm -rf {} +
+      rmdir "$GAME/BepInEx" 2>/dev/null || true
+    fi
+    rm -rf "$GAME/libdoorstop.so" "$GAME/libdoorstop.dylib" "$GAME/run_bepinex.sh" \
       "$GAME/.doorstop_version" "$GAME/changelog.txt"
     say "BepInEx removed too (there were no other plugins)." "BepInEx quitado también (no había otros plugins)."
   else
