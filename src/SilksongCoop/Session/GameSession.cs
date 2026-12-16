@@ -384,8 +384,10 @@ public sealed class GameSession : INetListener, IDisposable {
         } else {
             _client.Update();
             var local = LocalPlayer;
-            if (local != null && _client.Connection != null) {
-                local.Ping = (int) (_client.Connection.Rtt * 1000);
+            // El hilo de red puede dejar la conexión en null en cualquier momento: se lee una vez
+            var connection = _client.Connection;
+            if (local != null && connection != null) {
+                local.Ping = (int) (connection.Rtt * 1000);
             }
         }
 
@@ -561,6 +563,7 @@ public sealed class GameSession : INetListener, IDisposable {
         // empezado, y cada mensaje siguiente volvía a fallar al descartarlo (visto en HKMultiplayer)
         var connection = _client?.Connection ?? throw new InvalidOperationException("Sin conexión con el host");
         _writingLocal = true;
+        _localConnection = connection;
         _localType = (byte) type;
         // Se dejan 2 bytes: el host añade quién lo envía al reenviarlo. Sin ellos, uno de 998-999 bytes no cabía allí
         var writer = MessageRoutes.IsReliable(_localType)
@@ -574,6 +577,12 @@ public sealed class GameSession : INetListener, IDisposable {
 
     private PacketWriter _localStartWriter;
     private int _localStart;
+
+    /// <summary>
+    /// Conexión en la que el invitado empezó el mensaje local. <c>_client.Connection</c> la pone en null el hilo de red al
+    /// cerrarse: leerla otra vez en <see cref="End"/> daba un NullReferenceException y el búfer del mensaje no volvía.
+    /// </summary>
+    private NetConnection _localConnection;
 
     /// <summary>
     /// Bytes de cada tipo de mensaje que escribió el jugador local (sin cabeceras ni copias del reenvío): para medir qué
@@ -603,7 +612,9 @@ public sealed class GameSession : INetListener, IDisposable {
         }
 
         _writingLocal = false;
-        _client?.Connection?.CancelMessage();
+        var connection = _localConnection;
+        _localConnection = null;
+        connection?.CancelMessage();
         AbandonedMessages++;
         _log("Se descartó un mensaje a medio escribir (su escritor falló)");
     }
@@ -616,7 +627,10 @@ public sealed class GameSession : INetListener, IDisposable {
         _writingLocal = false;
         CountLocal();
         if (_server == null) {
-            _client.Connection.EndMessage();
+            // La misma conexión del Begin (si se cerró entretanto, EndMessage devuelve el búfer sin enviar)
+            var connection = _localConnection;
+            _localConnection = null;
+            connection?.EndMessage();
             return;
         }
 
@@ -716,12 +730,12 @@ public sealed class GameSession : INetListener, IDisposable {
             return;
         }
 
-        if (_client.IsConnected) {
+        if (_client.Connection is { State: ConnectionState.Connected } connection) {
             DiscardAbandoned();
-            var writer = _client.Connection.BeginReliable();
+            var writer = connection.BeginReliable();
             writer.WriteByte((byte) MessageType.EnterScene);
             writer.WriteString(scene);
-            _client.Connection.EndMessage();
+            connection.EndMessage();
         }
 
         // Se apunta ya en local (el servidor confirmará quién manda)
