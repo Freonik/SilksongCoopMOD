@@ -118,7 +118,7 @@ internal static class UpdateCheck {
     /// Con el mod apagado por una versión del juego no comprobada: mira si hay una versión nueva del mod (que quizá sí admita
     /// este juego), para que <see cref="UI.DisabledNotice"/> lo diga. Respeta «buscar actualizaciones» sin cargar los ajustes
     /// (con el mod apagado no se crea ni se guarda nada), y la consulta es la de siempre: en segundo plano, sin coste en el
-    /// hilo del juego. No actualiza ni avisa por otro lado.
+    /// hilo del juego. No actualiza ni avisa por otro lado; sí limpia lo que dejó una actualización (<see cref="Updater.CleanUp"/>).
     /// </summary>
     public static void BeginWhenDisabled(MonoBehaviour host) {
         if (_begun) {
@@ -126,6 +126,9 @@ internal static class UpdateCheck {
         }
 
         _begun = true;
+        // Lo que dejó una actualización (copias apartadas, o un cambio cortado a medias que devolver) se arregla igual: no
+        // depende de buscar actualizaciones ni usa nada del juego, y sin esto esperaría a que el mod vuelva a funcionar
+        Updater.CleanUp();
         if (!StoredCheckForUpdates()) {
             Log.Info("Buscar actualizaciones está apagado: no se mira si hay una versión nueva del mod");
             return;
