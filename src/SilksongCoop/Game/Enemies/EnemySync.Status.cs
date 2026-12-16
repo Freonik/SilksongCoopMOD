@@ -161,8 +161,7 @@ internal sealed partial class EnemySync {
             AttackType = (byte) attack,
             NailElement = (byte) element
         };
-        frame.Write(_session.Begin(HitMessage));
-        _session.End();
+        SendOwnHit(enemy, frame);
         _extraSent++;
         enemy.LastHitter = _session.LocalId;
         enemy.LastHitAt = Time.unscaledTime;
@@ -245,8 +244,7 @@ internal sealed partial class EnemySync {
             Direction = direction ?? 0f,
             Magnitude = direction.HasValue ? 1f : 0f
         };
-        frame.Write(_session.Begin(HitMessage));
-        _session.End();
+        SendOwnHit(enemy, frame);
         _parriesSent++;
         Log.Info($"Parada contra {enemy.Root.name} (parte {part}), se avisa a quien lo mueve");
     }

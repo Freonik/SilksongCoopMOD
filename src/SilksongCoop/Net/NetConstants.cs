@@ -24,6 +24,9 @@ public static class NetConstants {
     /// Fork de Freonik: 1000 + el protocolo del autor (1039 sobre su 39). El fork cambia mensajes que el autor no cambia
     /// (p. ej. el motivo de rechazo DuplicateKey), así que con el mismo número un PC del fork y uno del autor se unirían y
     /// se entenderían mal; con este no se unen. Al pasar a una versión nueva del autor: 1000 + su número.
+    /// Además, el combate del fork: cada golpe a un enemigo lleva quién pegó y su número, para no aplicarlo dos veces en
+    /// un traspaso; el traspaso lleva la vida, si ya murió y los golpes que esa vida cuenta; la muerte lleva la asignación
+    /// de quien lo mató. Todo va al final de cada mensaje y se lee solo si quedan bytes (Remaining).
     /// </para>
     public const ushort ProtocolVersion = 1039;
 

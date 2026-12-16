@@ -46,6 +46,7 @@ Terms: O = old owner, N = new owner, X = hitter, S = scene owner.
 Why each hit is applied exactly once: O applies a hit only while it is the controller, that is, before it handles Control. Its Handover then follows on the same FIFO channel and carries both that damage and that hit's id. N merges both before applying any hit as owner. If O did not apply the hit, O forwards it after the Handover, and N applies the first copy it sees. This holds for every placement of the host (O, N, S, X, or none of them).
 
 Compatibility: bump `NetConstants.ProtocolVersion` (38 → 39). All new fields are trailing and read only when `Remaining` allows.
+On the fork's 0.70.0 base the protocol is already the fork's own (1039) and stays so; its doc comment lists these combat changes.
 
 ## Tests
 
@@ -57,3 +58,8 @@ Compatibility: bump `NetConstants.ProtocolVersion` (38 → 39). All new fields a
   - the new owner hits during the swap, and the damage is not lost;
   - the old owner kills exactly at the swap; the enemy stays dead everywhere, with no "sin traspaso";
   - N's HP right after the takeover equals O's last HP.
+
+## Implementation notes (branch feat/enemy-exactly-once-hits)
+
+- When control is taken without a handover HP (timeout, previous owner left), the new owner marks its own earlier hits as already counted (`MarkThrough`). This is correct only because a puppet's local HP already includes local hits; if an owner status update had overwritten that HP after such a hit, that damage is lost (same as before this change). Step 6 (rebasing on a late handover) would close this gap.
+- A dead handover is neither sent nor accepted while the shared parry final is running, including the finishing blow after everyone parried, until the run closes (`InSharedFinalScene`): every PC runs the boss's own final scene there. On 0.70.0 the author's `InSharedFinal` no longer counts the finishing blow (`Succeeded`), so it is not used for this.
