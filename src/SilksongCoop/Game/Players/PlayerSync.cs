@@ -430,7 +430,7 @@ internal sealed partial class PlayerSync {
         var count = reader.ReadByte();
         for (var i = 0; i < count; i++) {
             var hash = reader.ReadUInt();
-            var text = reader.ReadString(600);
+            var text = reader.ReadString(LocalVisuals.MaxNameBytes);
             if (remote.Names.Count < MaxNamesPerPlayer || remote.Names.ContainsKey(hash)) {
                 remote.Names[hash] = text;
             }

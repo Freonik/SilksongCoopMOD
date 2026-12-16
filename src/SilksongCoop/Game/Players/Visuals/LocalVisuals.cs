@@ -817,10 +817,30 @@ internal sealed class LocalVisuals {
     private void Mix(uint value) => _signature = (_signature ^ value) * 16777619u;
 
     private void Announce(uint hash, string text) {
-        if (_announced.Add(hash)) {
-            _pendingNames.Add((hash, text ?? string.Empty));
+        if (!_announced.Add(hash)) {
+            return;
         }
+
+        text ??= string.Empty;
+        // La huella es del texto entero: recortado, el otro PC lo guardaría con un texto que no es el suyo y no encontraría
+        // la ruta ni el prefab. Lo que no cabe entero no se anuncia (no pasa con rutas normales)
+        var bytes = System.Text.Encoding.UTF8.GetByteCount(text);
+        if (bytes > MaxNameBytes) {
+            if (!_warnedLongName) {
+                _warnedLongName = true;
+                Util.Log.Warn($"Espejo: nombre demasiado largo para enviarlo ({bytes} bytes), no se anuncia: …{text.Substring(text.Length - 80)}");
+            }
+
+            return;
+        }
+
+        _pendingNames.Add((hash, text));
     }
+
+    /// <summary>Bytes (UTF-8) como mucho de un nombre anunciado; el que lee (PlayerSync.OnVisualNames) usa el mismo límite.</summary>
+    public const int MaxNameBytes = 600;
+
+    private static bool _warnedLongName;
 
     private void SendNames(GameSession session) {
         var index = 0;
@@ -831,12 +851,9 @@ internal sealed class LocalVisuals {
             var count = 0;
             while (index < _pendingNames.Count && count < 255) {
                 var (hash, text) = _pendingNames[index];
-                if (text.Length > 200) {
-                    text = text.Substring(text.Length - 200);
-                }
-
-                // Cota por lo alto: UTF-8 de hasta 3 bytes por carácter, más la longitud y la huella
-                if (writer.Remaining < 4 + 2 + text.Length * 3) {
+                var bytes = System.Text.Encoding.UTF8.GetByteCount(text);
+                // La huella, la longitud (varint de hasta 2 bytes para MaxNameBytes) y el texto
+                if (writer.Remaining < 4 + 2 + bytes) {
                     break;
                 }
 
