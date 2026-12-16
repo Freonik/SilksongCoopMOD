@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using SilksongCoop.Game.Enemies;
 using SilksongCoop.Game.Players;
+using SilksongCoop.Session;
 
 namespace SilksongCoop.Tests;
 
@@ -121,6 +122,30 @@ public static partial class Program {
         Assert(EnemyFrame.ReadHealth(NewReviveReader(buffer, writer.Length), out scene, out var kind, health) &&
                kind == EnemyFrame.HealthKind.Died && health.Count == 1 && health[0].Id == 3 && health[0].Hp == -4 &&
                float.IsNaN(health[0].Direction) && health[0].AttackType == 2, "la muerte no llegó igual");
+        Assert(!health[0].EpochKnown && health[0].Epoch == 0, "una muerte sin asignación llegó con ella");
+
+        // Con la asignación de quien lo mató (al final, después de todas las entradas)
+        writer = NewReviveWriter(buffer);
+        EnemyFrame.WriteHealthHeader(writer, 77, EnemyFrame.HealthKind.Died, 2);
+        var died = new[] {
+            new EnemyFrame.Health { Id = 3, Hp = 0, Direction = 90f, AttackType = 1, EpochKnown = true, Epoch = 41 },
+            new EnemyFrame.Health { Id = 4, Hp = -1, Direction = float.NaN, AttackType = 0, EpochKnown = false, Epoch = 0 }
+        };
+        foreach (var entry in died) {
+            EnemyFrame.WriteHealth(writer, EnemyFrame.HealthKind.Died, entry);
+        }
+
+        foreach (var entry in died) {
+            EnemyFrame.WriteHealthEpoch(writer, entry);
+        }
+
+        Assert(EnemyFrame.ReadHealth(NewReviveReader(buffer, writer.Length), out scene, out kind, health) && health.Count == 2 &&
+               health[0].Id == 3 && health[0].EpochKnown && health[0].Epoch == 41 && health[0].Direction == 90f &&
+               health[1].Id == 4 && !health[1].EpochKnown, "la asignación de la muerte no llegó igual");
+        // Del formato de antes (sin la asignación): se lee igual, sin número
+        Assert(EnemyFrame.ReadHealth(NewReviveReader(buffer, writer.Length - 2 * EnemyFrame.HealthEpochBytes), out scene,
+                   out kind, health) && health.Count == 2 && health[0].Id == 3 && !health[0].EpochKnown && health[0].Epoch == 0,
+            "una muerte del formato de antes no se leyó como muerte sin número");
 
         // Estado con color y Z (lo que la FSM cambió) y sin ellos, en el mismo mensaje
         writer = NewReviveWriter(buffer);
@@ -321,6 +346,51 @@ public static partial class Program {
                handoverRead.EpochKnown && handoverRead.Epoch == 41 && handoverRead.VelocityX == -4f && handoverRead.States.Count == 2 &&
                handoverRead.States[0].Value == "Attack Antic" && handoverRead.States[1].Value == "",
             "el traspaso no llegó igual");
+        Assert(!handoverRead.HasHp && !handoverRead.Dead && handoverRead.Hits.Count == 0, "un traspaso sin vida llegó con ella");
+
+        // Con la vida, la muerte y los golpes ya contados (al final)
+        handover.Hp = 37;
+        handover.Dead = true;
+        handover.Hits.Mark(2, 10);
+        handover.Hits.Mark(2, 12);
+        handover.Hits.Mark(3, 5);
+        writer = NewReviveWriter(buffer);
+        handover.Write(writer);
+        Assert(handoverRead.Read(NewReviveReader(buffer, writer.Length)) && handoverRead.HasHp && handoverRead.Hp == 37 &&
+               handoverRead.Dead && handoverRead.Hits.Count == 2 && handoverRead.Hits.Contains(2, 10) &&
+               handoverRead.Hits.Contains(2, 12) && !handoverRead.Hits.Contains(2, 11) && handoverRead.Hits.Contains(3, 5) &&
+               handoverRead.Layer == handover.Layer && handoverRead.States.Count == 2,
+            "la vida, la muerte o los golpes del traspaso no llegaron igual");
+        var savedCopy = handoverRead.Clone();
+        Assert(savedCopy.Hp == 37 && savedCopy.Dead && savedCopy.Hits.Contains(3, 5) && savedCopy.Hits != handoverRead.Hits,
+            "la copia guardada del traspaso perdió la vida o los golpes");
+
+        // Del formato de antes (sin vida, muerte ni golpes): se lee igual, sin vida
+        var trailing = 4 + 1 + 1 + 2 * HitWindow.LaneBytes;
+        Assert(handoverRead.Read(NewReviveReader(buffer, writer.Length - trailing)) && !handoverRead.HasHp &&
+               !handoverRead.Dead && handoverRead.Hits.Count == 0 && handoverRead.Layer == handover.Layer,
+            "un traspaso del formato de antes no se leyó sin vida");
+        // Con la ventana cortada: la vida sin saber qué golpes cuenta no vale
+        Assert(handoverRead.Read(NewReviveReader(buffer, writer.Length - 1)) && !handoverRead.HasHp &&
+               handoverRead.Hits.Count == 0, "un traspaso con la ventana cortada trajo la vida");
+
+        // Con el mensaje casi lleno: la vida va si cabe, y los golpes que quepan
+        var big = new EnemyFrame.Handover { SceneHash = 77, Id = 3, To = 2, Hp = 5 };
+        for (var i = 0; i < EnemyFrame.MaxHandoverFsms; i++) {
+            big.States.Add(new KeyValuePair<string, string>(new string('F', 32), new string('S', 32)));
+        }
+
+        for (ushort origin = 1; origin <= 6; origin++) {
+            big.Hits.Mark(origin, 1);
+        }
+
+        var small = new byte[1000];
+        writer = NewReviveWriter(small);
+        big.Write(writer);
+        var bigRead = new EnemyFrame.Handover();
+        Assert(bigRead.Read(NewReviveReader(small, writer.Length)) && bigRead.Hp == 5 &&
+               bigRead.Hits.Count == EnemyFrame.Handover.MaxHitters && bigRead.Hits.Contains(6, 1),
+            "el traspaso lleno no llevó la vida o llevó más golpes de los que caben");
     }
 
     private static void EnemyRejectsBadData() {

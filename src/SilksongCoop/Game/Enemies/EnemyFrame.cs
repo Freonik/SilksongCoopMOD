@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using SilksongCoop.Game.Players;
 using SilksongCoop.Net;
+using SilksongCoop.Session;
 
 namespace SilksongCoop.Game.Enemies;
 
@@ -650,7 +651,19 @@ internal static class EnemyFrame {
         public float Direction;
 
         public byte AttackType;
+
+        /// <summary>
+        /// Solo en <see cref="HealthKind.Died"/>: número de la asignación en la que lo movía quien lo mató, si lo sabía (ver
+        /// <c>OwnershipEpoch</c>). Si lo mata justo antes de enterarse de que ya no es suyo, el nuevo dueño ya no lo tiene
+        /// por quien lo mueve y descartaba la muerte; con el número sabe que es la del dueño anterior y la acepta.
+        /// </summary>
+        public bool EpochKnown;
+
+        public uint Epoch;
     }
+
+    /// <summary>Bytes de la asignación de cada muerte, al final del mensaje (después de todas las entradas).</summary>
+    public const int HealthEpochBytes = 5;
 
     public static void WriteHealthHeader(PacketWriter writer, ushort sceneHash, HealthKind kind, int count) {
         writer.WriteUShort(sceneHash);
@@ -665,6 +678,15 @@ internal static class EnemyFrame {
             writer.WriteFloat(health.Direction);
             writer.WriteByte(health.AttackType);
         }
+    }
+
+    /// <summary>
+    /// En una muerte, después de escribir todas las entradas: la asignación de cada una, en el mismo orden. Va al final
+    /// para que un mensaje sin ella (más corto) se lea igual, como muerte sin número.
+    /// </summary>
+    public static void WriteHealthEpoch(PacketWriter writer, in Health health) {
+        writer.WriteBool(health.EpochKnown);
+        writer.WriteUInt(health.Epoch);
     }
 
     public static bool ReadHealth(PacketReader reader, out ushort sceneHash, out HealthKind kind, List<Health> into) {
@@ -691,6 +713,15 @@ internal static class EnemyFrame {
             }
 
             into.Add(health);
+        }
+
+        if (kind == HealthKind.Died && count > 0 && reader.Remaining >= count * HealthEpochBytes) {
+            for (var i = 0; i < count; i++) {
+                var health = into[i];
+                health.EpochKnown = reader.ReadBool();
+                health.Epoch = reader.ReadUInt();
+                into[i] = health;
+            }
         }
 
         return true;
@@ -760,15 +791,40 @@ internal static class EnemyFrame {
         public byte Simulated = 255;
         public byte Layer = 255;
 
+        /// <summary>Vida que no se sabe (traspaso de un mensaje de antes, o de un PC que no lo movía).</summary>
+        public const int UnknownHp = int.MinValue;
+
+        /// <summary>Cuántos jugadores de la ventana de golpes caben en el traspaso (hasta 4 en la partida).</summary>
+        public const int MaxHitters = 4;
+
+        /// <summary>
+        /// La vida que tenía en el PC que lo movía al soltarlo. Antes el nuevo dueño partía de la última que le llegó (cada
+        /// poco) y el daño del último momento se perdía. Va con <see cref="Hits"/>: esta vida ya cuenta esos golpes.
+        /// </summary>
+        public int Hp = UnknownHp;
+
+        /// <summary>
+        /// Ya estaba muerto en el PC que lo movía cuando le llegó el reparto (lo mató justo antes): el nuevo dueño no lo
+        /// toma y lo da por muerto, en vez de seguir moviéndolo vivo tras esperar un traspaso que no llegaba.
+        /// </summary>
+        public bool Dead;
+
+        /// <summary>Golpes de otros PC que ya cuenta <see cref="Hp"/>: el nuevo dueño no los aplica otra vez.</summary>
+        public readonly HitWindow Hits = new();
+
+        /// <summary>Si trae la vida (y con ella la ventana de golpes).</summary>
+        public bool HasHp => Hp != UnknownHp;
+
         /// <summary>Una copia para guardarla (el que se lee se reutiliza en cada mensaje).</summary>
         public Handover Clone() {
             var copy = new Handover {
                 SceneHash = SceneHash, Id = Id, To = To, EpochKnown = EpochKnown, Epoch = Epoch, VelocityX = VelocityX,
                 VelocityY = VelocityY, BodyType = BodyType, GravityScale = GravityScale, RootCount = RootCount,
                 RootMask = RootMask, FsmCount = FsmCount, FsmMask = FsmMask, PositionX = PositionX, PositionY = PositionY,
-                Constraints = Constraints, Simulated = Simulated, Layer = Layer
+                Constraints = Constraints, Simulated = Simulated, Layer = Layer, Hp = Hp, Dead = Dead
             };
             copy.States.AddRange(States);
+            copy.Hits.Merge(Hits);
             return copy;
         }
 
@@ -798,6 +854,13 @@ internal static class EnemyFrame {
             writer.WriteByte(Constraints);
             writer.WriteByte(Simulated);
             writer.WriteByte(Layer);
+            // Al final: vida, muerte y golpes ya contados. Con muchas FSM de nombre largo el mensaje va justo: van los
+            // jugadores de la ventana que quepan (los que pegaron hace menos), y si ni la vida cabe, se lee como de antes
+            if (writer.Remaining >= 6) {
+                writer.WriteInt(Hp);
+                writer.WriteByte((byte) (Dead ? 1 : 0));
+                Hits.Write(writer, Math.Min(MaxHitters, (writer.Remaining - 1) / HitWindow.LaneBytes));
+            }
         }
 
         public bool Read(PacketReader reader) {
@@ -864,6 +927,25 @@ internal static class EnemyFrame {
                 }
             } else {
                 Constraints = Simulated = Layer = 255;
+            }
+
+            Hits.Clear();
+            if (reader.Remaining >= 5) {
+                Hp = reader.ReadInt();
+                Dead = reader.ReadByte() == 1;
+                if (Hp != UnknownHp && (Hp < -100000 || Hp > 100000000)) {
+                    Hp = UnknownHp;
+                }
+
+                // Una ventana que no se puede leer no invalida el traspaso, pero sin ella la vida no vale: no se sabría qué
+                // golpes ya cuenta
+                if (reader.Remaining < 1 || !Hits.Read(reader)) {
+                    Hits.Clear();
+                    Hp = UnknownHp;
+                }
+            } else {
+                Hp = UnknownHp;
+                Dead = false;
             }
 
             return true;
