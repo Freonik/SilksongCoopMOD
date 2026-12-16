@@ -114,6 +114,25 @@ internal static class UpdateCheck {
         }
     }
 
+    /// <summary>
+    /// Con el mod apagado por una versión del juego no comprobada: se limpia lo que dejó una actualización y se mira si hay
+    /// una versión nueva del mod (puede ser la que funciona con este juego), para decirlo en <see cref="UI.DisabledNotice"/>.
+    /// Nada más: no apunta la versión que corre (el aviso de «se actualizó» queda para cuando el mod funcione) ni usa nada
+    /// del juego. Respeta <see cref="Settings.CheckForUpdates"/>.
+    /// </summary>
+    public static void BeginDisabled(MonoBehaviour host) {
+        if (_begun) {
+            return;
+        }
+
+        _begun = true;
+        Updater.CleanUp();
+        Settings.LoadReadOnly();
+        if (Settings.Current.CheckForUpdates) {
+            host.StartCoroutine(Fetch());
+        }
+    }
+
     /// <summary>Consulta otra vez (al activar la opción en Multijugador).</summary>
     public static void CheckAgain(MonoBehaviour host) {
         if (!_checking && Settings.Current.CheckForUpdates) {

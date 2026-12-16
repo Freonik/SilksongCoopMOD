@@ -89,6 +89,14 @@ public sealed class CoopPlugin : BaseUnityPlugin {
                      "Busca una versión del mod para ella.");
             // Con el mod apagado «Multijugador» no aparece: un texto en el menú principal dice por qué
             UI.DisabledNotice.Create(gameObject);
+            // Aun apagado: se limpia lo que dejó una actualización y se busca una versión nueva (el aviso la dice); nada de
+            // esto usa el juego
+            try {
+                Game.UpdateCheck.BeginDisabled(this);
+            } catch (Exception e) {
+                Log.Error("La búsqueda de actualizaciones con el mod apagado", e);
+            }
+
             return;
         }
 
