@@ -287,6 +287,7 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
                 _startNotice = Lang.T("No se pudo abrir Discord. La invitación está en el README.",
                     "Couldn't open Discord. The invite link is in the README.");
                 _startNoticeUntil = Time.unscaledTime + StartNoticeSeconds;
+                RefreshStatusSoon();
             }
         });
         AddSpace(start, 10);
@@ -475,6 +476,7 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         }
 
         room.SetReady(!room.View.IsReady(session.LocalId));
+        RefreshStatusSoon();
     }
 
     /// <summary>Sale de la sala: el anfitrión la cierra para todos y el invitado se va; los dos vuelven a su página.</summary>
@@ -700,6 +702,7 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
     }
 
     protected override void OnPageShowing(int page) {
+        RefreshStatusSoon();
         if (page == HostPage) {
             _hostStatus.text = string.Empty;
             // Sin Steam, la opción no sale
@@ -1421,10 +1424,12 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
     private void LeaveGame() {
         Coop.Leave();
         _codeVisible = false;
+        RefreshStatusSoon();
     }
 
     private void ToggleCode() {
         _codeVisible = !_codeVisible;
+        RefreshStatusSoon();
     }
 
     private void CopyCode() {
@@ -1460,8 +1465,42 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
     // Estado
     // =====================================================================================================
 
+    /// <summary>Cuándo se vuelven a armar los textos de estado y de la sala (como el panel de la pausa, no en cada frame).</summary>
+    private float _nextStatusRefresh;
+
+    private const float StatusRefreshSeconds = 0.25f;
+
+    /// <summary>Para refrescar en cuanto termina un cambio de página (sin esperar al siguiente turno).</summary>
+    private bool _statusWasBusy;
+
+    /// <summary>Que el siguiente frame vuelva a armar los textos (tras pulsar algo que los cambia).</summary>
+    private void RefreshStatusSoon() => _nextStatusRefresh = 0f;
+
     private void Update() {
         var runner = CoopRunner.Instance;
+        // Armar los textos (estado, código, jugadores de la sala) hacía cadenas nuevas cada frame: cada cuarto de segundo, y
+        // en seguida al terminar un cambio de página o tras pulsar un botón que los cambia
+        var pageSettled = _statusWasBusy && !Busy;
+        _statusWasBusy = Busy;
+        if (pageSettled || Time.unscaledTime >= _nextStatusRefresh) {
+            _nextStatusRefresh = Time.unscaledTime + StatusRefreshSeconds;
+            RefreshStatus(runner);
+        }
+
+        if (runner != null) {
+            ShowRoomToGuest(runner);
+        }
+
+        // Con el mundo en marcha, la pantalla del mod se cierra para dejar paso al juego (hosteando o al entrar el invitado)
+        if (!Coop.InWorld) {
+            _hiddenForWorld = false;
+        } else if (!_hiddenForWorld && !Busy && Screen.gameObject.activeInHierarchy) {
+            _hiddenForWorld = true;
+            UIManager.instance.StartCoroutine(HideForWorld());
+        }
+    }
+
+    private void RefreshStatus(CoopRunner runner) {
         var session = runner?.Session;
         var status = runner != null ? runner.Status : string.Empty;
         if (CurrentPage == StartPage) {
@@ -1485,18 +1524,6 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
 
         if (CurrentPage == LobbyPage && !Busy) {
             RefreshLobby();
-        }
-
-        if (runner != null) {
-            ShowRoomToGuest(runner);
-        }
-
-        // Con el mundo en marcha, la pantalla del mod se cierra para dejar paso al juego (hosteando o al entrar el invitado)
-        if (!Coop.InWorld) {
-            _hiddenForWorld = false;
-        } else if (!_hiddenForWorld && !Busy && Screen.gameObject.activeInHierarchy) {
-            _hiddenForWorld = true;
-            UIManager.instance.StartCoroutine(HideForWorld());
         }
     }
 
