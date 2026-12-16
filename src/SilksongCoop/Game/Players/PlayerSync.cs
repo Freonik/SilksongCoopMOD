@@ -147,11 +147,21 @@ internal sealed partial class PlayerSync {
         }
 
         foreach (var remote in _remotes.Values) {
+            // Antes de destruir la marioneta: lo que pisaba se levanta (si no, una tilt_plat quedaba hundida y la TiltPlat
+            // con heroTrans apuntando a una raíz destruida) y el pasto que tocaba vuelve a su sitio
+            _grass.Forget(remote.Player.Id);
+            _platforms.Forget(remote.Player.Id, AvatarTransform(remote.Player.Id));
             DestroyAvatar(remote);
             remote.Sounds?.Destroy();
         }
 
         _remotes.Clear();
+        // Sin esto, al volver a hospedar o unirse en la misma sala SetLocalScene no hacía nada (misma sala) y ni el pasto
+        // ni las plataformas se volvían a buscar, ni se reiniciaba lo de Hornet local
+        _grass.SetScene(string.Empty);
+        _platforms.SetScene(string.Empty);
+        _localScene = string.Empty;
+        _localSceneHash = 0;
         // Las posiciones de los compañeros de este frame (Needolin a dúo, puertas de canción, ascensor de las minas) solo se
         // vaciaban en UpdateAvatars, que sin partida ya no corre: un Needolin que sonaba al cortarse seguía oyéndose en esas
         // coordenadas en cualquier sala hasta la siguiente partida
