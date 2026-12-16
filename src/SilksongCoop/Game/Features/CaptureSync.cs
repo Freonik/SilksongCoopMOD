@@ -343,8 +343,10 @@ internal sealed class CaptureSync {
         }
 
         var gm = GameManager.instance;
+        // Tampoco en mitad de una charla con una NPC (ni en el hueco entre dos seguidas): la captura la cortaba. Se espera
+        // dentro del mismo plazo de PendingSeconds
         if (gm == null || gm.IsInSceneTransition || PartnerTravel.LocalBusy() != null ||
-            CoopRunner.Instance?.Revive.Waking == true) {
+            CoopRunner.Instance?.Revive.Waking == true || LocalDialogue.OpenRecently(1f)) {
             return;
         }
 
