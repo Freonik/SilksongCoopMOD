@@ -40,6 +40,12 @@ public sealed class SessionPlayer {
 
     internal double SceneTokensAt;
     internal bool SceneLimitLogged;
+
+    /// <summary>
+    /// Última sala que pidió por encima del límite (null si ninguna): el host la aplica en cuanto recupera una ficha. El
+    /// invitado no repite el cambio, así que tirarlo dejaba al host creyéndolo en otra sala para siempre.
+    /// </summary>
+    internal string DeferredScene;
     internal double FloodLoggedAt = double.MinValue;
 
     /// <summary>Mensajes de este jugador que el host tiró por pasarse del límite.</summary>
@@ -371,6 +377,7 @@ public sealed class GameSession : INetListener, IDisposable {
         var start = Stopwatch.GetTimestamp();
         if (_server != null) {
             _server.Update();
+            ApplyDeferredScenes();
             var pingsStart = Stopwatch.GetTimestamp();
             BroadcastPings();
             _pingsTicks = Stopwatch.GetTimestamp() - pingsStart;
@@ -1094,9 +1101,24 @@ public sealed class GameSession : INetListener, IDisposable {
 
     /// <summary>
     /// Cubo de fichas por jugador: ráfaga de <see cref="SceneChangeBurst"/> y <see cref="SceneChangesPerSecond"/> por
-    /// segundo. Un cambio de sala real ocurre cada pocos segundos; los de más se ignoran y se avisa una vez por ráfaga.
+    /// segundo. Un cambio de sala real ocurre cada pocos segundos; los de más no se aplican uno a uno (solo el último, en
+    /// <see cref="ApplyDeferredScenes"/>) y se avisa una vez por ráfaga.
     /// </summary>
     private bool AcceptSceneChange(SessionPlayer from) {
+        if (TakeSceneToken(from)) {
+            from.SceneLimitLogged = false;
+            return true;
+        }
+
+        if (!from.SceneLimitLogged) {
+            from.SceneLimitLogged = true;
+            _log($"{from} cambia de sala demasiado seguido: se aplica solo el último cuando se pueda");
+        }
+
+        return false;
+    }
+
+    private static bool TakeSceneToken(SessionPlayer from) {
         var now = NetPeer.Now;
         if (from.SceneTokensAt == 0) {
             from.SceneTokens = SceneChangeBurst;
@@ -1105,19 +1127,58 @@ public sealed class GameSession : INetListener, IDisposable {
         }
 
         from.SceneTokensAt = now;
-        if (from.SceneTokens >= 1) {
-            from.SceneTokens -= 1;
-            from.SceneLimitLogged = false;
-            return true;
+        if (from.SceneTokens < 1) {
+            return false;
         }
 
-        if (!from.SceneLimitLogged) {
-            from.SceneLimitLogged = true;
-            _log($"{from} cambia de sala demasiado seguido: se ignoran los cambios de más");
-        }
-
-        return false;
+        from.SceneTokens -= 1;
+        return true;
     }
+
+    /// <summary>
+    /// En el host, cada frame: los cambios de sala que se pasaron del límite se aplican (solo el último de cada jugador)
+    /// en cuanto vuelve a haber ficha.
+    /// </summary>
+    private void ApplyDeferredScenes() {
+        if (_deferredScenes == 0) {
+            return;
+        }
+
+        // Se apartan primero: quien escucha el cambio de sala podría tocar la lista de jugadores
+        _deferredBatch.Clear();
+        foreach (var player in _players.Values) {
+            if (player.DeferredScene != null) {
+                _deferredBatch.Add(player);
+            }
+        }
+
+        var left = 0;
+        foreach (var player in _deferredBatch) {
+            if (!_players.TryGetValue(player.Id, out var current) || current != player) {
+                // Se fue entretanto
+                player.DeferredScene = null;
+                continue;
+            }
+
+            if (!TakeSceneToken(player)) {
+                left++;
+                continue;
+            }
+
+            var scene = player.DeferredScene;
+            player.DeferredScene = null;
+            player.SceneLimitLogged = false;
+            MoveToScene(player, scene);
+        }
+
+        _deferredBatch.Clear();
+        _deferredScenes = left;
+    }
+
+    private readonly List<SessionPlayer> _deferredBatch = new();
+
+    /// <summary>Jugadores con un cambio de sala aplazado (para no recorrerlos a todos en cada frame si no hay ninguno).</summary>
+    private int _deferredScenes;
 
     void INetListener.OnMessage(NetConnection connection, PacketReader reader) {
         var type = reader.ReadByte();
@@ -1131,9 +1192,17 @@ public sealed class GameSession : INetListener, IDisposable {
                 if (!IsValidSceneName(scene)) {
                     _log($"{from} mandó un nombre de sala no válido; se ignora");
                 } else if (AcceptSceneChange(from)) {
+                    // Uno aplazado de antes ya no vale: este es más nuevo
+                    from.DeferredScene = null;
                     var moveStart = Stopwatch.GetTimestamp();
                     MoveToScene(from, scene);
                     CountFrame(type, Stopwatch.GetTimestamp() - moveStart);
+                } else {
+                    if (from.DeferredScene == null) {
+                        _deferredScenes++;
+                    }
+
+                    from.DeferredScene = scene;
                 }
 
                 return;

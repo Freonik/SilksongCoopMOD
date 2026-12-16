@@ -383,14 +383,24 @@ public static partial class Program {
         Assert(world.Host.Players.First(p => p.Name == "Ana").Scene == "Town", "dos cambios seguidos no pasaron");
         Assert(!world.HostLog.Any(l => l.Contains("demasiado seguido")), "limitó un uso normal");
 
-        // Una ráfaga de 40 de golpe: pasa la ráfaga permitida y se avisa una sola vez
+        // Una ráfaga de 40 de golpe: pasa la ráfaga permitida y se avisa una sola vez. Los de más no se aplican uno a uno,
+        // pero el último sí, en cuanto hay ficha (el invitado no lo repite: antes el host se quedaba en otra sala)
+        var moves = new List<string>();
+        world.Host.PlayerSceneChanged += p => {
+            if (p.Name == "Ana") {
+                moves.Add(p.Scene);
+            }
+        };
         for (var i = 0; i < 40; i++) {
             a.SetLocalScene("S" + i);
         }
 
+        Assert(world.Pump(() => world.Host.Players.First(p => p.Name == "Ana").Scene == "S39", 5),
+            $"el host no llegó a la última sala (está en {world.Host.Players.First(p => p.Name == "Ana").Scene})");
         world.Settle();
         Assert(world.HostLog.Count(l => l.Contains("demasiado seguido")) == 1, "no se avisó una sola vez");
-        Assert(world.Host.Players.First(p => p.Name == "Ana").Scene != "S39", "no se ignoró ningún cambio");
+        Assert(moves.Count < 40 && moves.Last() == "S39", $"cambios aplicados: {string.Join(",", moves)}");
+        Assert(world.Host.Players.First(p => p.Name == "Ana").Scene == "S39", "el host volvió a otra sala");
         Assert(a.IsActive, "el invitado quedó fuera");
 
         // Una sala con caracteres de control o demasiado larga se ignora
