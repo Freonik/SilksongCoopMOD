@@ -855,6 +855,7 @@ internal sealed class SceneryBreaks {
         _fsmMap.Clear();
         Expected.Clear();
         BridgeSides.Clear();
+        PaidTollBenches.Clear();
         _mapStale = true;
         _indexStep = 0;
         _applying = false;
@@ -909,6 +910,9 @@ internal sealed class SceneryBreaks {
             Expected.Clear();
             _settling.Clear();
             Slides.Clear();
+            // Los bancos de peaje de salas ya descargadas (no todo: al reaparecer sentado en uno, «On Bench» puede entrar
+            // mientras carga, antes de que aquí cambie la sala)
+            PaidTollBenches.RemoveWhere(fsm => fsm == null || fsm.GameObject == null);
         }
 
         if (_settling.Count > 0) {
