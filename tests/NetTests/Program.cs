@@ -67,6 +67,7 @@ public static partial class Program {
         RunSkinImageTests();
         RunOwnershipEpochTests();
         RunHitWindowTests();
+        RunHandoverSimTests();
         RunDesyncTests();
         RunSoundTests();
         RunReviveTests();
