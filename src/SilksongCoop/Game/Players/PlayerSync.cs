@@ -162,6 +162,11 @@ internal sealed partial class PlayerSync {
         // Al volver a entrar en la misma sala hay que buscar otra vez pasto y demás (si no, no reaccionaban al compañero
         // hasta cambiar de sala), y un Needolin que sonaba no se queda sonando en su última posición
         _localScene = string.Empty;
+        // Las plataformas también: su sala seguía puesta y, al volver en la misma (recargada desde el menú), SetScene no
+        // hacía nada y se quedaban con las de la carga anterior, ya destruidas. Y sin sala no hay huella: mientras carga
+        // (sala vacía, SetLocalScene no hace nada) no se aceptan cuadros de quien sigue en la sala de antes
+        _platforms.SetScene(string.Empty);
+        _localSceneHash = 0;
         PartnerNeedolin.BeginFrame();
     }
 
