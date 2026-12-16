@@ -977,6 +977,13 @@ internal sealed partial class Revive {
             return true;
         }
 
+        if (_reviveBind) {
+            // Este bind ya usó su seda de revivir en esta petición: si después cura otra vez (herramienta de varias
+            // curaciones) y el caído ya está en pie, no se le devuelve (sería revivir gratis); si se rechaza, la devuelve
+            // HandleDenied una sola vez
+            _reviveBindRefunded = true;
+        }
+
         _pendingAmount = amount;
         _pendingSilk = _reviveBind ? ReviveSilkCost() : 0;
         _pendingTarget = target;

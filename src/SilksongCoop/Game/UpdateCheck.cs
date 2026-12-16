@@ -61,7 +61,7 @@ internal static class UpdateCheck {
     public static string LatestUrl { get; private set; } = ReleasesPage;
 
     /// <summary>Las novedades de la versión instalada (su página en GitHub).</summary>
-    public static string CurrentNotesUrl => $"{ReleasesPage}/tag/v{CoopPlugin.ModVersion}";
+    public static string CurrentNotesUrl => $"{ReleasesPage}/tag/v{CoopPlugin.DisplayVersion}";
 
     /// <summary>Si hay una versión publicada más nueva que la instalada.</summary>
     public static bool NewerAvailable => _newerAvailable;
@@ -97,16 +97,17 @@ internal static class UpdateCheck {
         _begun = true;
         Updater.CleanUp();
         var previous = Settings.Current.LastRunVersion ?? string.Empty;
-        if (previous != CoopPlugin.ModVersion) {
+        if (previous != CoopPlugin.DisplayVersion) {
             // Sin versión apuntada es la primera vez con esto (instalación nueva o de una versión que no la apuntaba): sin aviso.
-            // Volver a una anterior a mano tampoco es «se actualizó»
-            JustUpdated = previous.Length > 0 && IsNewer(CoopPlugin.ModVersion, previous);
-            Settings.Current.LastRunVersion = CoopPlugin.ModVersion;
+            // Volver a una anterior a mano tampoco es «se actualizó». Fork: se apunta la versión con su release
+            // («0.70.0-freonik.1») y se compara como etiqueta, así un cambio solo de release del fork también cuenta
+            JustUpdated = previous.Length > 0 && IsNewerRelease(CoopPlugin.DisplayVersion, previous);
+            Settings.Current.LastRunVersion = CoopPlugin.DisplayVersion;
             Settings.Save();
             if (JustUpdated) {
-                Log.Info($"SilksongCoop actualizado a {CoopPlugin.ModVersion} (antes {previous})");
+                Log.Info($"SilksongCoop actualizado a {CoopPlugin.DisplayVersion} (antes {previous})");
             } else if (previous.Length > 0) {
-                Log.Info($"SilksongCoop {CoopPlugin.ModVersion}: antes estaba la {previous}");
+                Log.Info($"SilksongCoop {CoopPlugin.DisplayVersion}: antes estaba la {previous}");
             }
         }
 
@@ -167,7 +168,7 @@ internal static class UpdateCheck {
     private static IEnumerator Fetch() {
         _checking = true;
         using var request = UnityWebRequest.Get(Feed);
-        request.SetRequestHeader("User-Agent", "SilksongCoop/" + CoopPlugin.ModVersion);
+        request.SetRequestHeader("User-Agent", "SilksongCoop/" + CoopPlugin.DisplayVersion);
         request.SetRequestHeader("Accept", "application/vnd.github+json");
         request.timeout = TimeoutSeconds;
         yield return request.SendWebRequest();
@@ -221,8 +222,8 @@ internal static class UpdateCheck {
                 ? bestUrl
                 : ReleasesPage;
             Log.Info(best == null ? "Sin versiones publicadas en GitHub"
-                : NewerAvailable ? $"Hay una versión nueva de SilksongCoop: {best} (instalada {CoopPlugin.ModVersion})"
-                : $"SilksongCoop {CoopPlugin.ModVersion} es la versión más nueva");
+                : NewerAvailable ? $"Hay una versión nueva de SilksongCoop: {best} (instalada {CoopPlugin.DisplayVersion})"
+                : $"SilksongCoop {CoopPlugin.DisplayVersion} es la versión más nueva");
         } catch (Exception e) when (e is JsonException or InvalidCastException or FormatException or ArgumentException) {
             Log.Info($"No se pudo leer la lista de versiones: {e.Message}");
         }
@@ -256,7 +257,7 @@ internal static class UpdateCheck {
         if (!_announcedUpdate) {
             _announcedUpdate = true;
             if (JustUpdated) {
-                _announcement = UI.Lang.F("SilksongCoop se actualizó a la {0}.", "SilksongCoop was updated to {0}.", CoopPlugin.ModVersion);
+                _announcement = UI.Lang.F("SilksongCoop se actualizó a la {0}.", "SilksongCoop was updated to {0}.", CoopPlugin.DisplayVersion);
                 UI.Notice.ShowLarge(_announcement, 8f);
                 // El de la versión nueva, si lo hay, cuando acabe este
                 _atMenuSince = Time.unscaledTime + 8f;
@@ -268,9 +269,9 @@ internal static class UpdateCheck {
             _announcedNewer = true;
             _announcement = Updater.Available
                 ? UI.Lang.F("Hay una versión nueva de SilksongCoop: la {0} (tienes la {1}). Actualízala desde Multijugador.",
-                    "A new SilksongCoop version is out: {0} (you have {1}). Update it from Multiplayer.", Latest, CoopPlugin.ModVersion)
+                    "A new SilksongCoop version is out: {0} (you have {1}). Update it from Multiplayer.", Latest, CoopPlugin.DisplayVersion)
                 : UI.Lang.F("Hay una versión nueva de SilksongCoop: la {0} (tienes la {1}). Descárgala desde Multijugador.",
-                    "A new SilksongCoop version is out: {0} (you have {1}). Get it from Multiplayer.", Latest, CoopPlugin.ModVersion);
+                    "A new SilksongCoop version is out: {0} (you have {1}). Get it from Multiplayer.", Latest, CoopPlugin.DisplayVersion);
             UI.Notice.ShowLarge(_announcement, 10f);
         }
     }
