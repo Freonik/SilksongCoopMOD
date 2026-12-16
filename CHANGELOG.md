@@ -2,7 +2,7 @@
 
 [Español](CHANGELOG.es.md)
 
-## 0.70.0 (Unreleased: not published yet)
+## 0.70.0 (2026-12-16)
 
 - **Fixed: reviving got stuck.** If a player died for real while the host still saw someone standing, the host kept them
   as "down" forever. After that, "X is reviving you" started and stopped over and over and never finished.

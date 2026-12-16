@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md)
 
-## 0.70.0 (sin publicar todavía)
+## 0.70.0 (16/12/2026)
 
 - **Arreglado: revivir se quedaba atascado.** Si un jugador moría de verdad mientras el anfitrión aún veía a alguien en
   pie, el anfitrión lo seguía teniendo como «caído» para siempre. Desde entonces, «X te está levantando» empezaba y se
