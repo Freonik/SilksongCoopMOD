@@ -266,6 +266,13 @@ internal sealed partial class EnemySync {
                     return;
                 }
 
+                if (!Eligible(_session.LocalId)) {
+                    // Caída o con la pausa: no puede hacer el parry y los demás ya no la esperan (FillSharedPlayers). Si se
+                    // uniera, su ventana acabaría sin parry y el fallo saldría para todos; aquí sigue la marioneta del dueño
+                    Log.Info($"{enemy.Root.name}: escena de {spec.Start} en el PC de {from.Id}, pero estoy caída o en pausa; no me uno");
+                    return;
+                }
+
                 var run = new SharedFinalRun { Enemy = enemy, Spec = spec, Started = Time.unscaledTime };
                 FillSharedPlayers(run);
                 _shared = run;
