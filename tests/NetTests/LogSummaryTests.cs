@@ -12,6 +12,7 @@ public static partial class Program {
         Run("Registro para pegar: si no cabe, versiones y final", ClipKeepsHeadAndTail);
         Run("Registro: fecha, nivel y hora común de la sesión en cada línea", LogLineFormat);
         Run("Registro: el del arranque anterior pasa a .prev y el nuevo empieza vacío", LogRotatesOnInit);
+        Run("Registro: un error repetido en cada fotograma sale entero pocas veces y luego contado", LogRateLimitsRepeatedErrors);
     }
 
     private static void LogLineFormat() {
@@ -43,6 +44,45 @@ public static partial class Program {
                 // Se limpia con la carpeta de compilación
             }
         }
+    }
+
+    private static void LogRateLimitsRepeatedErrors() {
+        var dir = System.IO.Path.Combine(System.AppContext.BaseDirectory, "log-test-" + System.Guid.NewGuid().ToString("N"));
+        try {
+            Log.Init(dir, null);
+            for (var i = 0; i < 200; i++) {
+                try {
+                    throw new System.InvalidOperationException("siempre igual");
+                } catch (System.Exception e) {
+                    Log.Error("Actualizando algo en cada fotograma", e);
+                }
+            }
+
+            Log.Error("Otro contexto", new System.InvalidOperationException("siempre igual"));
+            Log.Close();
+            var text = System.IO.File.ReadAllText(System.IO.Path.Combine(dir, Log.FileName));
+            var full = CountOf(text, "LogRateLimitsRepeatedErrors");
+            Assert(full == Log.FullRepeats, $"trazas enteras: {full}");
+            Assert(text.Contains($"se repitió {200 - Log.FullRepeats} veces más"), "falta el resumen de las repeticiones al cerrar");
+            Assert(text.Contains("Otro contexto: System.InvalidOperationException: siempre igual"), "otro contexto quedó silenciado");
+        } finally {
+            Log.Close();
+            try {
+                System.IO.Directory.Delete(dir, true);
+            } catch {
+                // Se limpia con la carpeta de compilación
+            }
+        }
+    }
+
+    private static int CountOf(string text, string part) {
+        var count = 0;
+        for (var at = text.IndexOf(part, System.StringComparison.Ordinal); at >= 0;
+             at = text.IndexOf(part, at + part.Length, System.StringComparison.Ordinal)) {
+            count++;
+        }
+
+        return count;
     }
 
     private static void ClipKeepsHeadAndTail() {
