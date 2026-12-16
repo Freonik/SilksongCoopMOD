@@ -305,8 +305,6 @@ internal sealed class Installer {
         // Desde aquí sí se cambia el juego (el manifiesto ya está): un fallo antes no deja nada a medias
         Changing = true;
 
-        RemoveStaleModFiles(game, entries);
-
         Step(L("Copiando los archivos...", "Copying the files..."));
         var targets = (installLoader ? entries.Where(entry => !entry.IsMod) : Enumerable.Empty<Entry>())
             .Concat(entries.Where(entry => entry.IsMod)).ToList();
@@ -341,13 +339,16 @@ internal sealed class Installer {
         }
 
         Note(L($"{targets.Count} archivos copiados y comprobados", $"{targets.Count} files copied and verified"));
+
+        // 5. Lo que una versión anterior dejó y la nueva ya no trae, y lo que apartó el actualizador del juego
+        RemoveStaleModFiles(game, entries);
+        CleanUpdaterLeftovers(game);
         Changing = false;
     }
 
     /// <summary>
-    /// Al instalar encima de otra versión: los .dll, .pdb y .xml sueltos de la carpeta del mod que esta versión ya no trae se
-    /// borran, porque BepInEx carga todos los .dll de las carpetas de plugins (lo mismo que hace el botón «Actualizar» del
-    /// juego). Las subcarpetas (las skins) y lo que apartó ese botón (<c>.sscoop-</c>, lo limpia el mod) no se tocan.
+    /// Ensamblados (.dll, .pdb, .xml) sueltos de la carpeta del mod que el paquete nuevo ya no trae: BepInEx carga todos los
+    /// .dll de plugins, así que uno viejo que sobra puede chocar con los nuevos. Solo esa carpeta y solo esas extensiones.
     /// </summary>
     private void RemoveStaleModFiles(string game, List<Entry> entries) {
         var modDir = Join(game, ModRelative);
@@ -355,20 +356,57 @@ internal sealed class Installer {
             return;
         }
 
-        var keep = new HashSet<string>(entries.Where(entry => entry.IsMod && entry.Path.IndexOf('/', ModPrefix.Length) < 0)
-            .Select(entry => entry.Path.Substring(ModPrefix.Length)), StringComparer.OrdinalIgnoreCase);
-        var stale = Directory.GetFiles(modDir).Where(file => {
+        var keep = new HashSet<string>(entries.Where(entry => entry.IsMod).Select(entry => entry.Path.Substring(ModPrefix.Length)),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.GetFiles(modDir)) {
             var name = Path.GetFileName(file);
             var extension = Path.GetExtension(name).ToLowerInvariant();
-            return extension is ".dll" or ".pdb" or ".xml" && !keep.Contains(name) && !IsUpdaterLeftover(file);
-        }).ToList();
-        foreach (var file in stale) {
-            DeleteFile(file);
+            if (extension is ".dll" or ".pdb" or ".xml" && !keep.Contains(name) && !UpdaterLeftover(name)) {
+                DeleteFile(file);
+                Note(L($"Se quitó {name}: la versión nueva ya no lo trae.", $"Removed {name}: the new version no longer ships it."));
+            }
+        }
+    }
+
+    /// <summary>Si el nombre es de un archivo temporal del actualizador del juego (<c>.sscoop-new</c>, <c>.sscoop-old-</c>, <c>.sscoop-gone-</c>).</summary>
+    private static bool UpdaterLeftover(string name) =>
+        name.EndsWith(".sscoop-new", StringComparison.OrdinalIgnoreCase) ||
+        name.IndexOf(".sscoop-old-", StringComparison.OrdinalIgnoreCase) > 0 ||
+        name.IndexOf(".sscoop-gone-", StringComparison.OrdinalIgnoreCase) > 0;
+
+    /// <summary>
+    /// Borra lo que deja el actualizador del juego (Updater.cs) en la carpeta del mod, en BepInEx\core y en la del juego:
+    /// lo que esperaba (<c>.sscoop-new</c>), lo que ya no se usa (<c>.sscoop-gone-</c>) y las copias apartadas
+    /// (<c>.sscoop-old-</c>), estas solo si el archivo con su nombre original está en su sitio (si no, es la única copia).
+    /// Solo archivos sueltos de esas tres carpetas.
+    /// </summary>
+    private void CleanUpdaterLeftovers(string game) {
+        var removed = 0;
+        foreach (var folder in new[] { Join(game, ModRelative), Join(game, "BepInEx/core"), game }) {
+            if (!Directory.Exists(folder)) {
+                continue;
+            }
+
+            foreach (var file in Directory.GetFiles(folder)) {
+                var name = Path.GetFileName(file);
+                if (!UpdaterLeftover(name)) {
+                    continue;
+                }
+
+                var oldAt = name.LastIndexOf(".sscoop-old-", StringComparison.OrdinalIgnoreCase);
+                if (oldAt > 0 && !name.EndsWith(".sscoop-new", StringComparison.OrdinalIgnoreCase) &&
+                    !File.Exists(Path.Combine(folder, name.Substring(0, oldAt)))) {
+                    continue;
+                }
+
+                DeleteFile(file);
+                removed++;
+            }
         }
 
-        if (stale.Count > 0) {
-            Note(L($"Quitado lo que esta versión ya no usa: {string.Join(", ", stale.Select(Path.GetFileName))}",
-                $"Removed what this version no longer uses: {string.Join(", ", stale.Select(Path.GetFileName))}"));
+        if (removed > 0) {
+            Note(L($"Se borraron {removed} archivos temporales del actualizador del juego.",
+                $"Deleted {removed} temporary files left by the in-game updater."));
         }
     }
 
@@ -396,17 +434,12 @@ internal sealed class Installer {
         return true;
     }
 
-    /// <summary>Lo que deja el botón «Actualizar» del juego (<c>Nombre.sscoop-old-&lt;hora&gt;</c>, <c>.sscoop-new</c>...).</summary>
-    private const string UpdaterMark = ".sscoop-";
-
-    private static bool IsUpdaterLeftover(string file) => Path.GetFileName(file).IndexOf(UpdaterMark, StringComparison.OrdinalIgnoreCase) > 0;
-
     /// <summary>
     /// Carpeta del mod. Los archivos del paquete ya los borraron sus líneas "added" del manifiesto; aquí se borra la caché de
-    /// skins de los compañeros (SkinCache, la crea el mod) y los .dll, .pdb y .xml sueltos que no están en la lista (los que
-    /// trajo una actualización desde el juego, o todos si se instaló a mano), y lo que apartó esa actualización. Lo demás se
-    /// queda: las skins del jugador (en su subcarpeta) y cualquier otro archivo que haya puesto ahí. Devuelve true si la
-    /// carpeta se queda.
+    /// skins de los compañeros (SkinCache, la crea el mod) y los .dll, .pdb y .xml sueltos que no están en la lista: los que
+    /// trajo el botón «Actualizar» del juego (no los apunta, solo apunta los de BepInEx) o todos si se instaló a mano. Sin
+    /// esto, un .dll así dejaba la carpeta del mod entre los plugins y BepInEx no se quitaba. Lo demás se queda: las skins
+    /// del jugador y cualquier archivo que haya puesto ahí. Devuelve true si la carpeta se queda.
     /// </summary>
     private bool RemoveModFolder(string modDir) {
         if (!Directory.Exists(modDir)) {
@@ -416,7 +449,7 @@ internal sealed class Installer {
         DeleteTree(Path.Combine(modDir, "SkinCache"));
         foreach (var file in Directory.GetFiles(modDir)) {
             var extension = Path.GetExtension(file).ToLowerInvariant();
-            if (extension is ".dll" or ".pdb" or ".xml" || IsUpdaterLeftover(file)) {
+            if (extension is ".dll" or ".pdb" or ".xml") {
                 DeleteFile(file);
             }
         }
@@ -430,22 +463,6 @@ internal sealed class Installer {
             "The mod folder is kept with what the installer did not put there (your skins and files): ") +
             $"{modDir} ({string.Join(", ", left)})");
         return true;
-    }
-
-    /// <summary>
-    /// Lo que apartó el botón «Actualizar» en BepInEx\core y en la carpeta del juego: son nombres del mod y no sirven sin él,
-    /// así que se borran aunque BepInEx se quede.
-    /// </summary>
-    private static void RemoveUpdaterLeftovers(string game) {
-        foreach (var folder in new[] { Join(game, "BepInEx/core"), game }) {
-            if (!Directory.Exists(folder)) {
-                continue;
-            }
-
-            foreach (var file in Directory.GetFiles(folder).Where(IsUpdaterLeftover)) {
-                DeleteFile(file);
-            }
-        }
     }
 
     /// <summary>Lo que queda en las carpetas de plugins y parches de BepInEx: si hay algo, BepInEx no se quita.</summary>
@@ -478,14 +495,15 @@ internal sealed class Installer {
                 return false;
             }
 
+            CleanUpdaterLeftovers(game);
             RemoveModFolder(modDir);
-            RemoveUpdaterLeftovers(game);
             Warn(L("Mod quitado. No había lista del instalador, así que BepInEx se deja donde está.",
                 "Mod removed. There was no installer list, so BepInEx is left where it is."));
             return true;
         }
 
         Step(L("Quitando lo que puso la instalación...", "Removing what the install put there..."));
+        CleanUpdaterLeftovers(game);
         var lines = File.ReadAllLines(manifest).Where(line => line.Length > 0 && !line.StartsWith("#", StringComparison.Ordinal))
             .Reverse().ToList();
         var problems = new List<string>();
@@ -525,8 +543,6 @@ internal sealed class Installer {
         if (!modFolderHandled) {
             RemoveModFolder(modDir);
         }
-
-        RemoveUpdaterLeftovers(game);
 
         // BepInEx: solo si lo puso el instalador (tiene líneas "loader") y no quedan otros plugins
         var loaderLines = lines.Where(line => line.StartsWith("loader", StringComparison.Ordinal)).ToList();

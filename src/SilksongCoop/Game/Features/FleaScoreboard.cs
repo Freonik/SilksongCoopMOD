@@ -64,13 +64,17 @@ internal sealed class FleaScoreboard {
     private bool _forceSend;
     private float _visibleUntil;
 
-    /// <summary>Si cambió algo del marcador desde que se escribió su texto.</summary>
-    private bool _dirty = true;
-
-    private readonly List<ushort> _stale = new();
-
     private RectTransform _panel;
     private Text _text;
+
+    // El marcador solo se vuelve a armar cuando algo cambia (y se revisan los plazos cada medio segundo): sin LINQ ni
+    // cadenas nuevas por fotograma
+    private bool _dirty = true;
+    private bool _shown;
+    private float _nextRefresh;
+    private readonly List<ushort> _stale = new();
+    private readonly List<KeyValuePair<ushort, Round>> _sorted = new();
+    private readonly StringBuilder _builder = new();
 
     static FleaScoreboard() {
         MessageRoutes.Register(Message, Route.Everyone, reliable: true);
@@ -96,7 +100,6 @@ internal sealed class FleaScoreboard {
 
         _session = null;
         _rounds.Clear();
-        _dirty = true;
         _fsms.Clear();
         _cachedScene = null;
         Hide();
@@ -121,7 +124,6 @@ internal sealed class FleaScoreboard {
     // =====================================================================================================
 
     private void Poll(string scene) {
-        PruneStale();
         var now = ReadLocal(scene);
         if (_session.LocalPlayer is { } local) {
             Track(local.Id, now.Game, now.Score, now.Playing);
@@ -230,10 +232,13 @@ internal sealed class FleaScoreboard {
             if (round == null) {
                 round = new Round();
                 _rounds[player] = round;
+                _dirty = true;
             }
 
-            // La propia se apunta cada poco aunque no cambie: el texto solo se rehace si cambió
-            _dirty |= !round.Playing || round.Game != game || round.Score != score;
+            if (round.Game != game || round.Score != score || !round.Playing) {
+                _dirty = true;
+            }
+
             round.Game = game;
             round.Score = score;
             round.Playing = true;
@@ -251,8 +256,8 @@ internal sealed class FleaScoreboard {
         }
 
         round.Playing = false;
-        round.EndedAt = Time.unscaledTime;
         _dirty = true;
+        round.EndedAt = Time.unscaledTime;
         _visibleUntil = Time.unscaledTime + ShowAfterSeconds;
         Decide(round.Game);
     }
@@ -288,8 +293,6 @@ internal sealed class FleaScoreboard {
         foreach (var entry in finished) {
             _rounds.Remove(entry.Key);
         }
-
-        _dirty = true;
     }
 
     private string NameOf(ushort player) {
@@ -321,74 +324,100 @@ internal sealed class FleaScoreboard {
     // Marcador en pantalla
     // =====================================================================================================
 
-    /// <summary>Las rondas acabadas hace rato ya no salen (cada <see cref="PollSeconds"/>, no cada frame).</summary>
-    private void PruneStale() {
-        if (_rounds.Count == 0) {
-            return;
-        }
-
-        _stale.Clear();
-        foreach (var entry in _rounds) {
-            if (!entry.Value.Playing && Time.unscaledTime - entry.Value.EndedAt > RoundWindowSeconds) {
-                _stale.Add(entry.Key);
-            }
-        }
-
-        foreach (var player in _stale) {
-            _rounds.Remove(player);
-            _dirty = true;
-        }
-    }
-
     private void Draw() {
-        // Se llama cada frame en todo el mundo: sin rondas no se hace nada más (antes, LINQ y cierres en cada frame)
-        if (_rounds.Count == 0) {
-            Hide();
+        var now = Time.unscaledTime;
+        if (!_dirty && now < _nextRefresh) {
             return;
         }
 
+        _nextRefresh = now + 0.5f;
+
+        // Las rondas acabadas hace rato ya no salen
+        _stale.Clear();
         var anyPlaying = false;
         var remote = false;
         foreach (var entry in _rounds) {
-            anyPlaying |= entry.Value.Playing;
+            var round = entry.Value;
+            if (!round.Playing && now - round.EndedAt > RoundWindowSeconds) {
+                _stale.Add(entry.Key);
+                continue;
+            }
+
+            anyPlaying |= round.Playing;
             remote |= entry.Key != _session.LocalId;
         }
 
-        if (!remote || (!anyPlaying && Time.unscaledTime >= _visibleUntil)) {
+        if (_stale.Count > 0) {
+            foreach (var key in _stale) {
+                _rounds.Remove(key);
+            }
+
+            _dirty = true;
+            _stale.Clear();
+        }
+
+        if (!remote || (!anyPlaying && now >= _visibleUntil)) {
             Hide();
             return;
         }
 
         if (_panel == null) {
             Create();
-            _dirty = true;
         }
 
-        if (_dirty) {
+        if (_dirty || !_shown) {
             _dirty = false;
             _text.text = BuildText();
         }
 
-        if (!_panel.gameObject.activeSelf) {
+        if (!_shown || !_panel.gameObject.activeSelf) {
             _panel.gameObject.SetActive(true);
+            _shown = true;
         }
     }
 
+    /// <summary>Una línea por juego (de menor a mayor), con los jugadores de más a menos puntos.</summary>
     private string BuildText() {
-        var text = new StringBuilder();
-        foreach (var game in _rounds.Values.Select(round => round.Game).Distinct().OrderBy(game => game)) {
-            if (text.Length > 0) {
-                text.Append('\n');
+        _builder.Length = 0;
+        for (var game = 1; game < Games.Length; game++) {
+            _sorted.Clear();
+            foreach (var entry in _rounds) {
+                if (entry.Value.Game != game) {
+                    continue;
+                }
+
+                // Inserción ordenada por puntos (de más a menos); a igualdad queda antes el que llegó antes
+                var at = _sorted.Count;
+                while (at > 0 && _sorted[at - 1].Value.Score < entry.Value.Score) {
+                    at--;
+                }
+
+                _sorted.Insert(at, entry);
             }
 
-            text.Append(Lang.T(Games[game].Es, Games[game].En)).Append(":  ");
-            text.Append(string.Join("   ", _rounds.Where(entry => entry.Value.Game == game)
-                .OrderByDescending(entry => entry.Value.Score)
-                .Select(entry => $"{NameOf(entry.Key)} {entry.Value.Score}" +
-                                 (entry.Value.Playing ? string.Empty : Lang.T(" (acabó)", " (done)")))));
+            if (_sorted.Count == 0) {
+                continue;
+            }
+
+            if (_builder.Length > 0) {
+                _builder.Append('\n');
+            }
+
+            _builder.Append(Lang.T(Games[game].Es, Games[game].En)).Append(":  ");
+            for (var i = 0; i < _sorted.Count; i++) {
+                if (i > 0) {
+                    _builder.Append("   ");
+                }
+
+                var entry = _sorted[i];
+                _builder.Append(NameOf(entry.Key)).Append(' ').Append(entry.Value.Score);
+                if (!entry.Value.Playing) {
+                    _builder.Append(Lang.T(" (acabó)", " (done)"));
+                }
+            }
         }
 
-        return text.ToString();
+        return _builder.ToString();
     }
 
     private void Create() {
@@ -401,6 +430,7 @@ internal sealed class FleaScoreboard {
     }
 
     private void Hide() {
+        _shown = false;
         if (_panel != null && _panel.gameObject.activeSelf) {
             _panel.gameObject.SetActive(false);
         }

@@ -492,7 +492,8 @@ internal sealed class StandInSync {
     private static GameObject VisualCopy(GameObject source, ushort owner) {
         // Se copia bajo un padre apagado (como Visuals.VisualCopy) en vez de apagar y encender el original: eso le disparaba
         // OnDisable/OnEnable al objeto de la sala de este PC (FSM que se reinician, efectos que se cortan). El padre es
-        // nuevo, en la escena activa y sin mover: la copia acaba donde la dejaba Instantiate(source), y se va con la sala
+        // nuevo, en la escena activa y sin mover, y la copia guarda su sitio en el mundo: acaba donde la dejaba
+        // Instantiate(source)
         var holder = new GameObject("SilksongCoop doble de Hornet (inactivo)");
         holder.SetActive(false);
         try {
@@ -503,9 +504,7 @@ internal sealed class StandInSync {
     }
 
     private static GameObject VisualCopyUnder(GameObject source, ushort owner, Transform holder) {
-        var copy = UnityEngine.Object.Instantiate(source, holder, false);
-        // Mismo sitio y giro que el original en el mundo y su misma escala local, como con Instantiate(source)
-        copy.transform.SetPositionAndRotation(source.transform.position, source.transform.rotation);
+        var copy = UnityEngine.Object.Instantiate(source, holder, true);
         copy.name = $"SilksongCoop doble de Hornet {owner}";
         foreach (var component in copy.GetComponentsInChildren<Component>(true)) {
             if (component == null || component is Transform || component is tk2dBaseSprite || component is tk2dSpriteAnimator ||
@@ -527,12 +526,71 @@ internal sealed class StandInSync {
         return copy;
     }
 
+    /// <summary>
+    /// El objeto de la sala con esa ruta (<see cref="LootSeeds.RoomPath(Transform)"/>), bajando por la jerarquía de las
+    /// escenas cargadas. Antes se recorrían todos los Transform del juego (<c>FindObjectsOfTypeAll</c>, recursos incluidos):
+    /// 59 ms en un frame al mostrar el doble del compañero en el final del Fantasma.
+    /// </summary>
     private static GameObject Find(string path) {
-        foreach (var t in Resources.FindObjectsOfTypeAll<Transform>()) {
-            if (t != null && t.gameObject.scene.IsValid() && t.gameObject.scene.isLoaded &&
-                (t.GetComponent<tk2dSpriteAnimator>() != null || t.GetComponent<Animator>() != null) &&
-                LootSeeds.RoomPath(t) == path) {
-                return t.gameObject;
+        if (string.IsNullOrEmpty(path)) {
+            return null;
+        }
+
+        var segments = path.Split('/');
+        for (var i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++) {
+            var scene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+            if (!scene.IsValid() || !scene.isLoaded) {
+                continue;
+            }
+
+            scene.GetRootGameObjects(SceneRoots);
+            foreach (var root in SceneRoots) {
+                if (root != null && root.name == segments[0] && Descend(root.transform, segments, 1) is { } found) {
+                    SceneRoots.Clear();
+                    return found.gameObject;
+                }
+            }
+        }
+
+        SceneRoots.Clear();
+        return null;
+    }
+
+    private static readonly List<GameObject> SceneRoots = new();
+
+    /// <summary>Baja un tramo de la ruta: «nombre» o «nombre[puesto]» entre los hermanos con el mismo nombre.</summary>
+    private static Transform Descend(Transform node, string[] segments, int index) {
+        if (index == segments.Length) {
+            return (node.GetComponent<tk2dSpriteAnimator>() != null || node.GetComponent<Animator>() != null) &&
+                   LootSeeds.RoomPath(node) == string.Join("/", segments)
+                ? node
+                : null;
+        }
+
+        var segment = segments[index];
+        var name = segment;
+        var rank = -1;
+        var open = segment.LastIndexOf('[');
+        if (open > 0 && segment[segment.Length - 1] == ']' &&
+            int.TryParse(segment.Substring(open + 1, segment.Length - open - 2), out var parsed)) {
+            name = segment.Substring(0, open);
+            rank = parsed;
+        }
+
+        var seen = 0;
+        for (var i = 0; i < node.childCount; i++) {
+            var child = node.GetChild(i);
+            if (child.name == segment && Descend(child, segments, index + 1) is { } exact) {
+                // Un nombre que ya trae corchetes, o único entre sus hermanos
+                return exact;
+            }
+
+            if (rank >= 0 && child.name == name) {
+                if (seen == rank) {
+                    return Descend(child, segments, index + 1);
+                }
+
+                seen++;
             }
         }
 

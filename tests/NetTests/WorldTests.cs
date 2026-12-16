@@ -2,8 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
-using Newtonsoft.Json.Linq;
-using SilksongCoop.Game.World;
 using SilksongCoop.Util;
 
 namespace SilksongCoop.Tests;
@@ -16,115 +14,10 @@ public static partial class Program {
         Run("Texto comprimido: ida y vuelta con tildes", GzipRoundTrip);
         Run("Texto comprimido: una bomba de descompresión pasa del tope y se rechaza", GzipRejectsBomb);
         Run("Texto comprimido: datos que no son gzip se rechazan sin colgarse", GzipRejectsGarbage);
-        Run("Misiones: un CompletedCount enorme o raro se acota sin lanzar", QuestCountClamped);
-        Run("Misiones: cambios a la vez en dos PC se juntan, misión a misión", QuestMergeKeepsBoth);
-        Run("Misiones: una terminada no vuelve a aceptada con una copia vieja", QuestMergeKeepsCompletion);
-        Run("Misiones repetibles: la copia más adelantada manda y lo dudoso queda como llegó", QuestMergeRepeatable);
-        Run("Misiones: juntar dos veces no cambia nada (no rebota entre los PC)", QuestMergeConverges);
-    }
-
-    private static JObject Quest(string name, bool seen, bool accepted, int count, bool completed, bool ever) => new() {
-        ["Name"] = name,
-        ["Data"] = new JObject {
-            ["HasBeenSeen"] = seen, ["IsAccepted"] = accepted, ["CompletedCount"] = count, ["IsCompleted"] = completed,
-            ["WasEverCompleted"] = ever
-        }
-    };
-
-    // Sin JToken.ToString: en el mono de las pruebas falta System.Runtime.Serialization y JsonWriter no arranca
-    private static string Show(JObject data) => string.Join(" ", data.Properties().Select(p => $"{p.Name}={((JValue) p.Value).Value}"));
-
-    private static JObject Quests(params JObject[] entries) => new() { ["savedData"] = new JArray(entries) };
-
-    private static JObject QuestData(JToken quests, string name) =>
-        (JObject) ((JArray) quests["savedData"]).First(e => (string) e["Name"] == name)["Data"];
-
-    private static void QuestMergeKeepsBoth() {
-        // Este PC aceptó A; el otro, a la vez, B. Llega la copia del otro (sin A aceptada y con C, que aquí no está)
-        var mine = Quests(Quest("A", true, true, 0, false, false), Quest("B", false, false, 0, false, false),
-            Quest("Solo aquí", true, false, 0, false, false));
-        var incoming = Quests(Quest("A", true, false, 0, false, false), Quest("B", true, true, 0, false, false),
-            Quest("C", true, true, 0, false, false));
-        Assert(QuestJson.Merge(incoming, mine), "no avisó de que este PC sabía más");
-        Assert((bool) QuestData(incoming, "A")["IsAccepted"], "se perdió la aceptación de este PC");
-        Assert((bool) QuestData(incoming, "B")["IsAccepted"], "se perdió la aceptación del otro PC");
-        Assert((bool) QuestData(incoming, "C")["IsAccepted"], "se perdió la misión que solo tenía el otro");
-        Assert((bool) QuestData(incoming, "Solo aquí")["HasBeenSeen"], "se perdió la misión que solo tenía este PC");
-        Assert(((JArray) incoming["savedData"]).Count == 4, "entradas repetidas o perdidas");
-    }
-
-    private static void QuestMergeKeepsCompletion() {
-        // Este PC entregó A (terminada, cuenta 1); llega una copia vieja del otro con A aceptada
-        var mine = Quests(Quest("A", true, true, 1, true, true));
-        var incoming = Quests(Quest("A", true, true, 0, false, false));
-        Assert(QuestJson.Merge(incoming, mine), "no avisó de que este PC sabía más");
-        var a = QuestData(incoming, "A");
-        Assert((bool) a["IsCompleted"] && (bool) a["WasEverCompleted"] && (int) a["CompletedCount"] == 1, $"se perdió la entrega: {Show(a)}");
-
-        // Igual si el juego no sube la cuenta al terminar: basta con WasEverCompleted
-        mine = Quests(Quest("A", true, true, 0, true, true));
-        incoming = Quests(Quest("A", true, true, 0, false, false));
-        QuestJson.Merge(incoming, mine);
-        Assert((bool) QuestData(incoming, "A")["IsCompleted"], "se perdió la entrega sin cuenta");
-
-        // Al revés: la que llega va más adelante y la de este PC es la vieja: queda la que llega
-        mine = Quests(Quest("A", true, true, 0, false, false));
-        incoming = Quests(Quest("A", true, true, 1, true, true));
-        Assert(!QuestJson.Merge(incoming, mine), "avisó de algo más sin tenerlo");
-        Assert((bool) QuestData(incoming, "A")["IsCompleted"], "se deshizo la entrega que llegó");
-    }
-
-    private static void QuestMergeRepeatable() {
-        // Un encargo: el otro lo volvió a aceptar tras la 2.ª entrega (cuenta 2, no terminado); aquí sigue la 1.ª
-        var mine = Quests(Quest("Encargo", true, false, 1, true, true));
-        var incoming = Quests(Quest("Encargo", true, true, 2, false, true));
-        Assert(!QuestJson.Merge(incoming, mine), "una copia más atrasada avisó de algo más");
-        var e = QuestData(incoming, "Encargo");
-        Assert(!(bool) e["IsCompleted"] && (bool) e["IsAccepted"] && (int) e["CompletedCount"] == 2, $"no mandó la más adelantada: {Show(e)}");
-
-        // Aquí va más adelante (cuenta 3): manda esta aunque la otra diga aceptada
-        mine = Quests(Quest("Encargo", true, false, 3, true, true));
-        incoming = Quests(Quest("Encargo", true, true, 2, false, true));
-        Assert(QuestJson.Merge(incoming, mine), "no avisó de la entrega de este PC");
-        e = QuestData(incoming, "Encargo");
-        Assert((bool) e["IsCompleted"] && !(bool) e["IsAccepted"] && (int) e["CompletedCount"] == 3, $"no mandó la de este PC: {Show(e)}");
-
-        // Las dos terminadas alguna vez con la misma cuenta: no se sabe si es nueva la reiniciada o la terminada
-        mine = Quests(Quest("Encargo", true, true, 2, false, true));
-        incoming = Quests(Quest("Encargo", true, true, 2, true, true));
-        Assert(!QuestJson.Merge(incoming, mine), "lo dudoso no se quedó como llegó");
-        Assert((bool) QuestData(incoming, "Encargo")["IsCompleted"], "lo dudoso cambió");
-    }
-
-    private static void QuestMergeConverges() {
-        var a = Quests(Quest("A", true, true, 1, true, true), Quest("B", false, false, 0, false, false),
-            Quest("R", true, true, 2, false, true));
-        var b = Quests(Quest("A", true, true, 0, false, false), Quest("B", true, true, 0, false, false),
-            Quest("R", true, false, 2, true, true), Quest("C", true, false, 0, false, false));
-
-        // A recibe lo de B, lo junta y, como sabía más, se lo manda; B lo junta con lo suyo
-        var atA = (JObject) b.DeepClone();
-        Assert(QuestJson.Merge(atA, a), "A no avisó de lo que sabía");
-        var atB = (JObject) atA.DeepClone();
-        Assert(!QuestJson.Merge(atB, b), "B volvió a avisar (rebotaría)");
-        Assert(JToken.DeepEquals(atA, atB), "A y B no acabaron con lo mismo");
-        var again = (JObject) atA.DeepClone();
-        Assert(!QuestJson.Merge(again, atA), "juntar con lo mismo avisó de un cambio");
-    }
-
-    private static void QuestCountClamped() {
-        var data = JObject.Parse("{\"a\":5,\"b\":4294967296,\"c\":-4294967296,\"d\":123456789012345678901234567890," +
-                                 "\"e\":-123456789012345678901234567890,\"f\":\"7\",\"g\":2.5,\"h\":null}");
-        Assert(QuestJson.ReadInt(data["a"], 0, 1000) == 5, "un valor normal cambió");
-        Assert(QuestJson.ReadInt(data["b"], 0, 1000) == 1000, "más que un int no se acotó al máximo");
-        Assert(QuestJson.ReadInt(data["c"], 0, 1000) == 0, "menos que un int no se acotó al mínimo");
-        Assert(QuestJson.ReadInt(data["d"], 0, 1000) == 1000, "más que un long no se acotó al máximo");
-        Assert(QuestJson.ReadInt(data["e"], 0, 1000) == 0, "menos que un long no se acotó al mínimo");
-        Assert(QuestJson.ReadInt(data["f"], 0, 1000) == 0, "un texto no valió el mínimo");
-        Assert(QuestJson.ReadInt(data["g"], 0, 1000) == 0, "un decimal no valió el mínimo");
-        Assert(QuestJson.ReadInt(data["h"], 0, 1000) == 0, "null no valió el mínimo");
-        Assert(QuestJson.ReadInt(data["falta"], 0, 1000) == 0, "lo que falta no valió el mínimo");
-        Assert(QuestJson.ReadInt(data["b"], 0, int.MaxValue) == int.MaxValue, "sin tope propio no se quedó en int.MaxValue");
+        Run("Misiones: la mezcla une lo visto, aceptado y terminado de los dos lados", QuestMergeUnitesBothSides);
+        Run("Misiones: la mezcla es conmutativa e idempotente (todos convergen)", QuestMergeIsCommutativeAndIdempotent);
+        Run("Misiones: los contadores salvajes se acotan", QuestMergeClampsCounters);
+        Run("Misiones: una repetible ya terminada se puede volver a empezar", QuestMergeRestartsRepeatable);
     }
 
     private static void CharacterKeyIsValidAndRandom() {
@@ -177,5 +70,48 @@ public static partial class Program {
         }
 
         Assert(rejected, "datos que no son gzip no lanzaron InvalidDataException");
+    }
+
+    private static void QuestMergeUnitesBothSides() {
+        var a = new SilksongCoop.Game.World.QuestState(true, true, false, false, 2);
+        var b = new SilksongCoop.Game.World.QuestState(true, false, true, true, 1);
+        var m = SilksongCoop.Game.World.QuestMerge.Merge(a, b);
+        Assert(m.HasBeenSeen && m.IsAccepted && m.IsCompleted && m.WasEverCompleted, "la unión de banderas falló");
+        Assert(m.CompletedCount == 2, "el contador debía tomar el mayor");
+    }
+
+    private static void QuestMergeIsCommutativeAndIdempotent() {
+        var a = new SilksongCoop.Game.World.QuestState(true, true, false, false, 5);
+        var b = new SilksongCoop.Game.World.QuestState(false, false, true, true, 9);
+        var ab = SilksongCoop.Game.World.QuestMerge.Merge(a, b);
+        var ba = SilksongCoop.Game.World.QuestMerge.Merge(b, a);
+        Assert(ab.Equals(ba), "la mezcla no es conmutativa");
+        Assert(SilksongCoop.Game.World.QuestMerge.Merge(ab, a).Equals(ab), "mezclar otra vez con un lado cambió el resultado");
+        Assert(SilksongCoop.Game.World.QuestMerge.Merge(ab, ab).Equals(ab), "la mezcla no es idempotente");
+    }
+
+    private static void QuestMergeClampsCounters() {
+        var wild = new SilksongCoop.Game.World.QuestState(false, false, false, false, int.MaxValue);
+        var neg = new SilksongCoop.Game.World.QuestState(false, false, false, false, int.MinValue);
+        Assert(SilksongCoop.Game.World.QuestMerge.Merge(wild, neg).CompletedCount == SilksongCoop.Game.World.QuestMerge.MaxCount,
+            "un contador enorme no quedó en el tope");
+        Assert(SilksongCoop.Game.World.QuestMerge.Merge(neg, neg).CompletedCount == 0, "un contador negativo no quedó en 0");
+    }
+
+    private static void QuestMergeRestartsRepeatable() {
+        // Terminada en los dos y vuelta a empezar en el otro PC: llega aceptada y sin terminar, y no vuelve a terminada
+        var done = new SilksongCoop.Game.World.QuestState(true, true, true, true, 3);
+        var restarted = new SilksongCoop.Game.World.QuestState(false, true, false, true, 3);
+        var m = SilksongCoop.Game.World.QuestMerge.Merge(done, restarted);
+        Assert(m.IsAccepted && !m.IsCompleted && m.WasEverCompleted, "la misión vuelta a empezar quedó terminada");
+        // Y quien la terminó otra vez gana al que aún la tiene empezada
+        m = SilksongCoop.Game.World.QuestMerge.Merge(restarted, done);
+        Assert(m.IsCompleted, "terminarla otra vez no contó");
+        // Con más progreso en este PC, una copia vieja que llega no la deshace
+        var ahead = new SilksongCoop.Game.World.QuestState(true, true, false, true, 4);
+        Assert(!SilksongCoop.Game.World.QuestMerge.Merge(ahead, done).IsCompleted, "una copia vieja deshizo la misión empezada");
+        // Repetir la mezcla con lo que llegó no cambia nada (no hay ida y vuelta sin fin)
+        m = SilksongCoop.Game.World.QuestMerge.Merge(done, restarted);
+        Assert(SilksongCoop.Game.World.QuestMerge.Merge(m, restarted).Equals(m), "mezclar otra vez cambió el resultado");
     }
 }

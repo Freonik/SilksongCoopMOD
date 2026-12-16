@@ -125,6 +125,13 @@ internal sealed partial class EnemySync {
         public GameObject Go;
         public PlayMakerFSM[] Fsms;
 
+        /// <summary>
+        /// El enemigo en cuyo contexto se entró en el último estado del director (puede ser alguno, si un evento de su FSM
+        /// lo disparó). Lo que se crea o suena con ese mismo contexto es del director, no del enemigo: ver
+        /// <see cref="InDirectorOwnState"/>.
+        /// </summary>
+        public Enemy EntryContext;
+
         /// <summary>El jefe que guía: lo mueve el mismo PC que corre el director. Nulo en uno de la sala.</summary>
         public Enemy Lead;
 
@@ -291,7 +298,6 @@ internal sealed partial class EnemySync {
     private static void DirectorEnterPrefix(Fsm __instance, FsmState state) {
         if (SpawningStack.Count < 64) {
             SpawningStack.Push(_spawningDirector);
-            SpawningDepthStack.Push(_spawningDepth);
         }
 
         var sync = _current;
@@ -307,7 +313,7 @@ internal sealed partial class EnemySync {
 
             // Lo que se cree al entrar es suyo (en todos los PC: quien lo sigue también lo crea)
             _spawningDirector = director;
-            _spawningDepth = ContextStack.Count;
+            director.EntryContext = _context;
             _spawningState = state.Name;
             if (_applyingDirector || !sync.Leads(director)) {
                 return;
@@ -338,10 +344,8 @@ internal sealed partial class EnemySync {
     /// Postfijo y no finalizador: Fsm.EnterState ya tiene el de los sonidos, y juntos con estado no compilan.
     /// Si el estado lanzara una excepción, el siguiente frame lo deja limpio (<see cref="UpdateDirectors"/>).
     /// </summary>
-    private static void DirectorEnterPostfix() {
+    private static void DirectorEnterPostfix() =>
         _spawningDirector = SpawningStack.Count > 0 ? SpawningStack.Pop() : null;
-        _spawningDepth = SpawningDepthStack.Count > 0 ? SpawningDepthStack.Pop() : -1;
-    }
 
     /// <summary>El director de fuera, para volver a él al salir de un estado anidado (sin __state: no compila junto al
     /// finalizador de los sonidos).</summary>
@@ -875,8 +879,6 @@ internal sealed partial class EnemySync {
     private void UpdateDirectors() {
         _spawningDirector = null;
         SpawningStack.Clear();
-        _spawningDepth = -1;
-        SpawningDepthStack.Clear();
         if (_session == null || _directors.Count == 0) {
             return;
         }

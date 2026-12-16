@@ -15,10 +15,7 @@ public sealed class NetClient : NetPeer {
     /// <summary>Sin respuesta al Hello en este tiempo, se abandona.</summary>
     private const double ConnectTimeout = 10;
 
-    /// <summary>
-    /// Tras un Challenge bueno, lo que se espera al ConnectAccept (o al rechazo). Sin esto, si se perdían los avisos de
-    /// rechazo del host, el invitado se quedaba «conectando» hasta el corte general de <see cref="NetConstants.TimeoutSeconds"/>.
-    /// </summary>
+    /// <summary>Tras aceptar el Challenge, plazo para que llegue el ConnectAccept o un rechazo.</summary>
     private const double AcceptTimeout = 10;
 
     private readonly PacketWriter _writer = new();
@@ -32,13 +29,17 @@ public sealed class NetClient : NetPeer {
     private KeyExchange _exchange;
     private double _connectStarted;
     private double _nextHello;
-    private double _challengeAccepted;
     private volatile bool _waitingChallenge;
-    private volatile NetConnection _connection;
 
-    // Challenges que llegaron en este intento sin pasar la prueba (código distinto, o restos de un intento anterior)
-    private bool _sawBadChallenge;
+    // Se vio algún Challenge que no pasó la verificación (código distinto, retrasado de otro intento o falsificado)
+    private bool _sawInvalidChallenge;
+
+    // Alguno de esos Challenges sin verificar traía otra versión del protocolo
     private bool _sawOtherVersion;
+
+    // Instante límite para el ConnectAccept tras aceptar el Challenge (0 = sin plazo)
+    private double _acceptDeadline;
+    private volatile NetConnection _connection;
 
     // Petición de conexión encolada desde el hilo principal cuando el hilo de red ya está en marcha
     private PendingConnect _pendingConnect;
@@ -99,31 +100,32 @@ public sealed class NetClient : NetPeer {
         _exchange = new KeyExchange();
         _connectStarted = now;
         _nextHello = 0;
-        _sawBadChallenge = false;
+        _sawInvalidChallenge = false;
         _sawOtherVersion = false;
+        _acceptDeadline = 0;
         _waitingChallenge = true;
     }
 
     protected override void UpdateHandshakes(double now) {
-        if (!_waitingChallenge) {
-            // Con el Challenge ya aceptado, el host tiene que responder a la petición en un tiempo razonable: o acepta o
-            // rechaza. Si no llega nada (o se perdieron todos los avisos del rechazo), el intento acaba por tiempo
+        if (_acceptDeadline > 0 && now > _acceptDeadline) {
+            _acceptDeadline = 0;
             var pending = _connection;
-            if (pending is { State: ConnectionState.Handshaking } && now - _challengeAccepted > AcceptTimeout) {
-                LogWarning($"El host no respondió a la petición de entrada en {AcceptTimeout:0} s");
+            if (pending is { State: ConnectionState.Handshaking }) {
+                LogWarning("El host no respondió a la solicitud de conexión a tiempo");
                 CloseConnection(pending, DisconnectReason.Timeout, true);
             }
+        }
 
+        if (!_waitingChallenge) {
             return;
         }
 
         if (now - _connectStarted > ConnectTimeout) {
-            // Solo llegaron Challenges que no pasan la prueba: entonces sí es otro código (u otra versión del protocolo,
-            // cuyo Challenge no se puede comprobar). Si no llegó ninguno, el host no responde
-            var reason = _sawOtherVersion ? DisconnectReason.VersionMismatch
-                : _sawBadChallenge ? DisconnectReason.WrongCode
-                : DisconnectReason.Timeout;
-            Fail(reason, now);
+            // Si solo llegaron Challenges que no verifican, lo más probable es un código equivocado (u otra versión del
+            // protocolo, cuyo Challenge no se puede comprobar)
+            Fail(_sawOtherVersion ? DisconnectReason.VersionMismatch
+                : _sawInvalidChallenge ? DisconnectReason.WrongCode
+                : DisconnectReason.Timeout, now);
             return;
         }
 
@@ -145,12 +147,11 @@ public sealed class NetClient : NetPeer {
             return;
         }
 
-        // Un Challenge no se da por bueno hasta que pasa la prueba con las claves de este intento: uno retrasado de un
-        // intento anterior (por Steam pueden llegar encolados, con las claves viejas), repetido o falsificado se ignora y
-        // se sigue esperando. Antes el primero que fallaba cerraba el intento con WrongCode (que no se reintenta). Si en
-        // todo el tiempo de espera solo llegan Challenges malos, se avisa entonces del código o la versión
         var reader = ScratchReader;
         reader.Reset(buffer, 5, length);
+        // La versión se comprueba después de la prueba: va en la cabecera, que son los datos asociados del cifrado, así que
+        // solo es auténtica si la prueba pasa. Antes, un Challenge falsificado o alterado con otra versión cerraba el intento
+        // al momento con VersionMismatch
         var version = reader.ReadUShort();
         var serverPublic = new byte[KeyExchange.PublicKeySize];
         reader.ReadBytes(serverPublic, 0, serverPublic.Length);
@@ -160,37 +161,38 @@ public sealed class NetClient : NetPeer {
 
         var keys = _exchange.Derive(serverPublic, _roomCode, _exchange.PublicKey, serverPublic, _exchange.RandomBytes,
             serverRandom);
-        PacketCipher receiveCipher = null;
-        var authentic = false;
-        if (keys != null) {
-            // Prueba: si el código es el mismo, la clave del servidor descifra la firma conocida. La cabecera (con la
-            // versión) va como datos asociados: si la prueba pasa, la versión también es auténtica
-            receiveCipher = new PacketCipher(keys.ServerToClient);
-            var proof = new byte[NetConstants.MaxDatagramSize];
-            var proofLength = receiveCipher.Decrypt(0, buffer, 0, headerLength, buffer, headerLength,
-                length - headerLength, proof, 0);
-            authentic = proofLength == NetServer.ChallengeProof.Length;
-            for (var i = 0; authentic && i < proofLength; i++) {
-                authentic = proof[i] == NetServer.ChallengeProof[i];
-            }
-        }
-
-        if (!authentic) {
-            _sawBadChallenge = true;
-            if (version != NetConstants.ProtocolVersion) {
-                _sawOtherVersion = true;
-            }
-
+        if (keys == null) {
+            // Clave pública inválida: se ignora como cualquier Challenge que no verifica
+            InvalidChallenge(version);
             return;
         }
 
+        // Prueba: si el código es el mismo, la clave del servidor descifra la firma conocida
+        var receiveCipher = new PacketCipher(keys.ServerToClient);
+        var proof = new byte[NetConstants.MaxDatagramSize];
+        var proofLength = receiveCipher.Decrypt(0, buffer, 0, headerLength, buffer, headerLength,
+            length - headerLength, proof, 0);
+        // Un Challenge que no verifica se ignora (puede ser de un intento anterior o falsificado) y se sigue esperando
+        // hasta el plazo; solo entonces, si no llegó ninguno válido, se informa de código equivocado
+        if (proofLength != NetServer.ChallengeProof.Length) {
+            InvalidChallenge(version);
+            return;
+        }
+
+        for (var i = 0; i < proofLength; i++) {
+            if (proof[i] != NetServer.ChallengeProof[i]) {
+                InvalidChallenge(version);
+                return;
+            }
+        }
+
+        // Auténtico y de otra versión: es el host de verdad con otra versión, se avisa ya
         if (version != NetConstants.ProtocolVersion) {
             Fail(DisconnectReason.VersionMismatch, now);
             return;
         }
 
         _waitingChallenge = false;
-        _challengeAccepted = now;
         var connection = new NetConnection(this, _server, MessagePool, now) {
             KeyExchange = _exchange,
             RemotePublicKey = serverPublic,
@@ -199,12 +201,21 @@ public sealed class NetClient : NetPeer {
         connection.SetCiphers(new PacketCipher(keys.ClientToServer), receiveCipher);
         Connections[_server] = connection;
         _connection = connection;
+        _acceptDeadline = now + AcceptTimeout;
 
         _writer.Reset(_buffer, 0, _buffer.Length);
         _writer.WriteByte(ControlMessage.ConnectRequest);
         _writer.WriteString(_name);
         _writer.WriteString(_version);
         connection.EnqueueControlReliable(_buffer, _writer.Length, ReliableChannel.World);
+    }
+
+    /// <summary>Apunta un Challenge que no verificó (y si traía otra versión) para el motivo al agotar el plazo.</summary>
+    private void InvalidChallenge(ushort version) {
+        _sawInvalidChallenge = true;
+        if (version != NetConstants.ProtocolVersion) {
+            _sawOtherVersion = true;
+        }
     }
 
     private void Fail(DisconnectReason reason, double now) {
@@ -217,6 +228,7 @@ public sealed class NetClient : NetPeer {
 
     protected override bool HandleControl(NetConnection connection, byte type, PacketReader reader) {
         if (type == ControlMessage.ConnectAccept && connection.State == ConnectionState.Handshaking) {
+            _acceptDeadline = 0;
             connection.Id = reader.ReadUShort();
             connection.State = ConnectionState.Connected;
             NotifyConnected(connection);
@@ -229,6 +241,7 @@ public sealed class NetClient : NetPeer {
     protected override void OnConnectionClosed(NetConnection connection, DisconnectReason reason, bool wasConnected) {
         if (connection == _connection) {
             _connection = null;
+            _acceptDeadline = 0;
         }
 
         // El cliente avisa siempre: también si se cerró durante el saludo (rechazo, partida llena...)

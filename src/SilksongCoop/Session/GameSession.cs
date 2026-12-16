@@ -1111,7 +1111,8 @@ public sealed class GameSession : INetListener, IDisposable {
 
     /// <summary>
     /// Cubo de fichas por jugador: ráfaga de <see cref="SceneChangeBurst"/> y <see cref="SceneChangesPerSecond"/> por
-    /// segundo. Un cambio de sala real ocurre cada pocos segundos; los de más se ignoran y se avisa una vez por ráfaga.
+    /// segundo. Un cambio de sala real ocurre cada pocos segundos; los de más no se aplican uno a uno (solo el último, en
+    /// <see cref="ApplyDeferredScenes"/>) y se avisa una vez por ráfaga.
     /// </summary>
     private bool AcceptSceneChange(SessionPlayer from) {
         if (TakeSceneToken(from)) {

@@ -6,8 +6,11 @@
     <PropertyGroup>
         <AssemblyName>SilksongCoop</AssemblyName>
         <RootNamespace>SilksongCoop</RootNamespace>
-        <AssemblyVersion>0.69.0.0</AssemblyVersion>
-        <Version>0.69.0</Version>
+        <AssemblyVersion>0.70.0.0</AssemblyVersion>
+        <Version>0.70.0</Version>
+        <!-- Fork de Freonik: el cuarto número es la release del fork (CoopPlugin.ForkRelease); el instalador la lee de aquí
+             y la enseña como «0.70.0-freonik.1». AssemblyVersion no cambia, para no romper nada que enlace por versión -->
+        <FileVersion>0.70.0.1</FileVersion>
         <TargetFramework>net472</TargetFramework>
         <LangVersion>latest</LangVersion>
         <Nullable>disable</Nullable>

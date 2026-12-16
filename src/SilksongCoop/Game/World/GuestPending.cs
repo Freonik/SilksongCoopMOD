@@ -23,14 +23,14 @@ internal static class GuestPending {
     /// <summary>Margen al comparar el tiempo jugado de la copia con el confirmado (segundos).</summary>
     private const float PlayTimeMargin = 0.5f;
 
+    /// <summary>
+    /// Misiones del grupo que el personaje recuperado de la copia local ya tenía terminadas (con su recompensa cobrada). El
+    /// anfitrión cuenta las perdidas con el personaje que él tenía guardado, que es más viejo: se las vuelve a mandar.
+    /// </summary>
+    public static List<string> RecoveredQuestsDone { get; private set; } = new();
+
     private static string _label;
     private static float _storedPlayTime = -1f;
-
-    /// <summary>
-    /// Misiones del grupo terminadas en el personaje recuperado de la copia local (su recompensa ya está en él). El
-    /// anfitrión calcula las perdidas con su copia, más vieja, y las manda igual: no se deben dar otra vez.
-    /// </summary>
-    private static HashSet<string> _recoveredQuests;
 
     private static string Dir => Path.Combine(Application.persistentDataPath, "SilksongCoop", "GuestPending");
 
@@ -54,24 +54,13 @@ internal static class GuestPending {
 
         _label = text.ToString();
         _storedPlayTime = -1f;
-        _recoveredQuests = null;
     }
 
     /// <summary>Se salió del mundo: la etiqueta ya no vale hasta que llegue la de otro mundo.</summary>
     public static void Forget() {
+        RecoveredQuestsDone = new List<string>();
         _label = null;
         _storedPlayTime = -1f;
-        _recoveredQuests = null;
-    }
-
-    /// <summary>
-    /// Las misiones terminadas del personaje recuperado en la última entrada (null si no se recuperó nada). Se entregan una
-    /// sola vez: quien las toma decide cuánto valen.
-    /// </summary>
-    public static HashSet<string> TakeRecoveredQuests() {
-        var quests = _recoveredQuests;
-        _recoveredQuests = null;
-        return quests;
     }
 
     /// <summary>Guarda la copia local del personaje que se va a enviar (en segundo plano, con <see cref="SafeFile"/>).</summary>
@@ -114,7 +103,6 @@ internal static class GuestPending {
         }
 
         var label = _label;
-        _recoveredQuests = null;
         try {
             var path = PathOf(label);
             JObject saved = null;
@@ -152,7 +140,7 @@ internal static class GuestPending {
                 return null;
             }
 
-            _recoveredQuests = CharacterData.QuestsDone(saved);
+            RecoveredQuestsDone = CharacterData.QuestsDoneOf(saved);
             Log.Info($"Se recuperó el personaje de la copia local ({WorldStore.Short(label)}): {mine:0} s jugados frente a {host:0} s del anfitrión");
             return result;
         } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or InvalidDataException) {

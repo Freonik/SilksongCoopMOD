@@ -86,19 +86,18 @@ internal sealed partial class EnemySync {
     }
 
     private static void SpawnPostfix(GameObject prefab, GameObject __result) {
-        if (_spawningDirector != null) {
-            NoteDirectorSpawn(__result);
-            if (InDirectorOwnState) {
-                // Lo crea el estado del director: quien lo sigue crea su copia; como creado por el jefe salía dos veces
-                return;
-            }
+        if (_spawningDirector != null && NoteDirectorSpawn(__result) && InDirectorOwnState()) {
+            // Ya es del director: apuntarlo también al enemigo en cuyo contexto corre lo duplicaba en quien sigue
+            return;
         }
 
         NoteCreated(prefab, __result, true);
     }
 
     private static void InstantiatePostfix(Object original, Object __result) {
-        if (_context == null || _spawningRemote || InDirectorOwnState) {
+        // Lo que instancia el estado propio de un director no es del jefe: quien lo sigue corre el mismo estado y crea su
+        // copia (como en SpawnPostfix y los sonidos); mandarlo como del jefe lo duplicaba
+        if (_context == null || _spawningRemote || InDirectorOwnState()) {
             return;
         }
 

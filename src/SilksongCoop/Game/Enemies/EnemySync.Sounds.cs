@@ -247,8 +247,8 @@ internal sealed partial class EnemySync {
                 if (index < enemy.Sources.Count) {
                     enemy.Sources[index].Value.LastShotAt = Time.unscaledTime;
                 }
-            } else if (_context != null && !InDirectorOwnState && !HeroOwnership.IsOwned(__instance.transform)) {
-                // Lo del propio estado de un director (InDirectorOwnState) suena también en quien lo sigue
+            } else if (_context != null && !HeroOwnership.IsOwned(__instance.transform) && !InDirectorOwnState()) {
+                // Lo que suena en el estado propio de un director no es del jefe: cada PC corre ese estado y lo oye
                 enemy = _context;
                 index = LooseSource;
             } else {

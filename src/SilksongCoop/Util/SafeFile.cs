@@ -36,18 +36,15 @@ internal static class SafeFile {
     }
 
     /// <summary>
-    /// Dónde buscar lo guardado, en orden: el último, su copia anterior y el <c>.tmp</c> que pudo quedar si el juego se
-    /// cerró entre mover uno y otro. Si falta el último, el <c>.tmp</c> va antes que el <c>.bak</c>: <see cref="Write"/>
-    /// solo aparta el archivo a <c>.bak</c> después de forzar el <c>.tmp</c> entero al disco, así que un cierre entre los
-    /// dos movimientos deja en el <c>.tmp</c> lo más nuevo, completo, y en el <c>.bak</c> lo anterior. Si el <c>.tmp</c>
-    /// quedó a medias (cierre mientras se escribía), quien lee lo descarta al no poder leerlo y pasa al <c>.bak</c>.
-    /// Espera antes a que se escriba lo pendiente de ese archivo (<see cref="WriteLater"/>).
+    /// Dónde buscar lo guardado, en orden: el último, el <c>.tmp</c> y la copia anterior (<c>.bak</c>). El <c>.tmp</c> es
+    /// completo y más nuevo que el <c>.bak</c> cuando falta el principal (el juego se cerró entre los dos Move de
+    /// <see cref="Write"/>, que solo ocurren con el <c>.tmp</c> ya forzado al disco); si el <c>.tmp</c> quedó a medias de una
+    /// escritura fallida, el principal sigue existiendo y gana, y quien lee descarta un archivo que no se puede leer y
+    /// pasa al siguiente. Espera antes a que se escriba lo pendiente de ese archivo (<see cref="WriteLater"/>).
     /// </summary>
     public static string[] Candidates(string path) {
         WaitFor(path, WaitMilliseconds);
-        return File.Exists(path)
-            ? new[] { path, path + ".bak", path + ".tmp" }
-            : new[] { path, path + ".tmp", path + ".bak" };
+        return new[] { path, path + ".tmp", path + ".bak" };
     }
 
     // =====================================================================================================
@@ -65,9 +62,6 @@ internal static class SafeFile {
     private static readonly Dictionary<string, Func<string>> Pending = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly List<string> Order = new();
-
-    /// <summary>A quién avisar cuando se escriba lo pendiente de cada archivo (ver la sobrecarga con aviso de <see cref="WriteLater(string, Func{string}, Action{bool})"/>).</summary>
-    private static readonly Dictionary<string, List<Action<bool>>> Callbacks = new(StringComparer.OrdinalIgnoreCase);
     private static string _writing;
     private static Thread _worker;
 
@@ -107,30 +101,13 @@ internal static class SafeFile {
     /// hilo del juego (más en un PC lento), un tirón cada 30 s en el anfitrión. El juego hace lo mismo con sus partidas
     /// (<c>SaveDataUtility.AddTaskToAsyncQueue</c> serializa la partida viva en otro hilo).
     /// </summary>
-    public static void WriteLater(string path, Func<string> produce) => WriteLater(path, produce, null);
-
-    /// <summary>
-    /// Como el otro, y al acabar se llama a <paramref name="written"/> en el hilo de escritura (quien toque el juego o la red
-    /// lo pasa al del juego): true si el archivo quedó en el disco, false si falló o un borrado posterior lo sustituyó. Si
-    /// antes de escribirse llega algo más nuevo para el mismo archivo, se avisa al escribir ese (lo que queda en el disco
-    /// es igual o más nuevo que lo de esta llamada).
-    /// </summary>
-    public static void WriteLater(string path, Func<string> produce, Action<bool> written) {
+    public static void WriteLater(string path, Func<string> produce) {
         lock (Gate) {
             if (!Pending.ContainsKey(path)) {
                 Order.Add(path);
             }
 
             Pending[path] = produce;
-            if (written != null) {
-                if (!Callbacks.TryGetValue(path, out var list)) {
-                    list = new List<Action<bool>>();
-                    Callbacks[path] = list;
-                }
-
-                list.Add(written);
-            }
-
             if (_worker == null) {
                 _worker = new Thread(WriteLoop) { IsBackground = true, Name = "SilksongCoop.SafeFile" };
                 _worker.Start();
@@ -143,6 +120,13 @@ internal static class SafeFile {
     /// <summary>Espera a que lo pendiente de este archivo esté en el disco (false si se pasó el tiempo).</summary>
     public static bool WaitFor(string path, int milliseconds) => WaitUntil(() => !Pending.ContainsKey(path) &&
         !string.Equals(_writing, path, StringComparison.OrdinalIgnoreCase), milliseconds);
+
+    /// <summary>Si la última escritura de este archivo falló (vale hasta que otra salga bien).</summary>
+    public static bool HasFailed(string path) {
+        lock (Gate) {
+            return Failing.Contains(path);
+        }
+    }
 
     /// <summary>Espera a que todo lo pendiente esté en el disco (al cerrar el juego).</summary>
     public static bool Flush(int milliseconds) => WaitUntil(() => Order.Count == 0 && _writing == null, milliseconds);
@@ -184,7 +168,6 @@ internal static class SafeFile {
         while (true) {
             string path;
             Func<string> produce;
-            List<Action<bool>> callbacks = null;
             lock (Gate) {
                 while (Order.Count == 0) {
                     Monitor.Wait(Gate);
@@ -195,12 +178,8 @@ internal static class SafeFile {
                 produce = Pending[path];
                 Pending.Remove(path);
                 _writing = path;
-                if (Callbacks.TryGetValue(path, out callbacks)) {
-                    Callbacks.Remove(path);
-                }
             }
 
-            var ok = false;
             try {
                 if (ReferenceEquals(produce, DeleteMarker)) {
                     foreach (var file in new[] { path, path + ".bak", path + ".tmp" }) {
@@ -225,7 +204,6 @@ internal static class SafeFile {
 
                 var produced = watch.ElapsedMilliseconds;
                 Write(path, text);
-                ok = true;
                 lock (Gate) {
                     Failing.Remove(path);
                 }
@@ -241,16 +219,6 @@ internal static class SafeFile {
                 lock (Gate) {
                     _writing = null;
                     Monitor.PulseAll(Gate);
-                }
-
-                if (callbacks != null) {
-                    foreach (var callback in callbacks) {
-                        try {
-                            callback(ok);
-                        } catch (Exception e) {
-                            Log.Warn($"Aviso tras guardar {Path.GetFileName(path)}: {e.GetType().Name}: {e.Message}");
-                        }
-                    }
                 }
             }
         }

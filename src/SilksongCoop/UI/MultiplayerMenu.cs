@@ -353,9 +353,9 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         AddSpace(confirm, 20);
         var confirmButtons = AddRow(confirm, "ConfirmButtons", 84, 30);
         AddButton(confirmButtons, Lang.T("Sí, borrar", "Yes, delete"), DeleteConfirmed, 34, 420);
-        // Con mando o teclado se empieza en «Cancelar»: borrar el mundo y sus copias no se puede deshacer, y con el primero
-        // seleccionado bastaba confirmar dos veces seguidas (como ya hacen las confirmaciones de restaurar y salir)
-        SetFirst(ConfirmPage, AddButton(confirmButtons, Lang.T("Cancelar", "Cancel"), () => ShowPage(HostPage), 34, 420));
+        var cancelDelete = AddButton(confirmButtons, Lang.T("Cancelar", "Cancel"), () => ShowPage(HostPage), 34, 420);
+        // Borrar no se puede deshacer: con el mando o el teclado queda seleccionado «Cancelar», no «Sí, borrar»
+        SetFirst(ConfirmPage, cancelDelete);
 
         var join = NewPage(JoinPage);
         AddText(join, Lang.T("Pide al host su dirección y el código de la partida.", "Ask the host for their address and the game code."), 38);
@@ -900,7 +900,7 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
             return;
         }
 
-        var current = Plugin.CoopPlugin.ModVersion;
+        var current = Plugin.CoopPlugin.DisplayVersion;
         string button = null;
         _updateUrl = null;
         _updateAction = UpdateAction.OpenPage;
@@ -986,53 +986,30 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         SetButtonText(_modeButton, ModeLabel());
     }
 
-    /// <summary>
-    /// Un mundo creándose (desde una partida se lee en segundo plano): otra pulsación no crea otro. Caduca por si la lectura
-    /// nunca avisa, para no dejar el botón muerto para siempre.
-    /// </summary>
-    private bool CreatingWorld => _creatingWorld && Time.unscaledTime - _creatingSince < CreatingTimeoutSeconds;
-
-    private bool _creatingWorld;
-    private float _creatingSince;
-    private const float CreatingTimeoutSeconds = 30f;
-
-    private static string WorldsFullText() => Lang.F("Ya hay {0} mundos: borra uno para crear otro",
-        "There are already {0} worlds: delete one to create another", WorldStore.MaxWorlds);
-
-    private static string CreateFailedText() => Lang.T("No se pudo crear el mundo (mira el registro del mod).",
-        "Could not create the world (see the mod's log).");
-
-    private static bool WorldsFull() {
-        try {
-            return WorldStore.List().Count >= WorldStore.MaxWorlds;
-        } catch (Exception) {
-            return false;
-        }
-    }
+    // Guardas contra la doble pulsación al crear (dos mundos iguales): la de crear nuevo, por tiempo, y la de crear desde
+    // una partida, hasta que llega la respuesta (con un plazo por si nunca llega)
+    private float _createWorldAt = -10f;
+    private float _createFromSlotAt = -100f;
+    private bool _creatingFromSlot;
 
     private void CreateWorld() {
-        // Durante el cambio de página una segunda pulsación creaba otro mundo igual
-        if (Busy || CreatingWorld) {
+        if (Time.unscaledTime - _createWorldAt < 1f) {
             return;
         }
 
-        if (WorldsFull()) {
-            _newStatus.text = WorldsFullText();
-            return;
-        }
-
+        _createWorldAt = Time.unscaledTime;
         CoopWorldInfo world;
         try {
             world = Coop.CreateWorld(_newName.text, _steelSoul);
         } catch (Exception e) {
-            // Sin permiso o sin espacio en la carpeta de los mundos: antes la excepción salía sin decir nada en el menú
             Log.Error("No se pudo crear el mundo", e);
-            _newStatus.text = CreateFailedText();
+            _newStatus.text = Lang.T("No se pudo crear el mundo (mira el registro)", "The world could not be created (see the log)");
             return;
         }
 
         if (world == null) {
-            _newStatus.text = WorldsFull() ? WorldsFullText() : CreateFailedText();
+            _newStatus.text = Lang.F("Ya hay {0} mundos: borra uno para crear otro",
+                "There are already {0} worlds: delete one to create another", WorldStore.MaxWorlds);
             return;
         }
 
@@ -1082,15 +1059,12 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
     }
 
     private void CreateFromSlot(int slot) {
-        // Mientras se lee la partida no hay nada más en marcha: una segunda pulsación creaba otro mundo igual
-        if (Busy || CreatingWorld) {
+        if (Busy || (_creatingFromSlot && Time.unscaledTime - _createFromSlotAt < 20f)) {
             return;
         }
 
-        if (WorldsFull()) {
-            _slotStatus.text = WorldsFullText();
-            return;
-        }
+        _creatingFromSlot = true;
+        _createFromSlotAt = Time.unscaledTime;
 
         var name = _slotName.text.Trim();
         if (name.Length == 0) {
@@ -1098,43 +1072,17 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         }
 
         _slotStatus.text = Lang.T("Creando el mundo...", "Creating the world...");
-        _creatingWorld = true;
-        _creatingSince = Time.unscaledTime;
-        try {
-            Coop.CreateWorldFromSlot(name, slot, world => {
-                _creatingWorld = false;
-                // Puede llegar con la pantalla ya en otra página (o cerrada): solo se cambia de página si se sigue en esta
-                var here = this != null && Screen != null && Screen.gameObject.activeInHierarchy && !Busy;
-                if (!here) {
-                    return;
-                }
+        Coop.CreateWorldFromSlot(name, slot, world => {
+            _creatingFromSlot = false;
+            if (world == null) {
+                _slotStatus.text = Lang.F("No se pudo crear el mundo (¿ya hay {0}?)",
+                    "Could not create the world (are there already {0}?)", WorldStore.MaxWorlds);
+                return;
+            }
 
-                if (CurrentPage == HostPage) {
-                    // Se volvió a la lista antes de terminar: que salga el mundo nuevo
-                    RebuildWorldList();
-                    return;
-                }
-
-                if (CurrentPage != FromSavePage) {
-                    return;
-                }
-
-                if (world == null) {
-                    _slotStatus.text = WorldsFull()
-                        ? WorldsFullText()
-                        : Lang.T("No se pudo crear el mundo desde esa partida (mira el registro del mod).",
-                            "Could not create the world from that save (see the mod's log).");
-                    return;
-                }
-
-                _slotName.text = string.Empty;
-                ShowPage(HostPage);
-            });
-        } catch (Exception e) {
-            _creatingWorld = false;
-            Log.Error("No se pudo crear el mundo desde una partida", e);
-            _slotStatus.text = CreateFailedText();
-        }
+            _slotName.text = string.Empty;
+            ShowPage(HostPage);
+        });
     }
 
     private void AskDelete(CoopWorldInfo world) {
@@ -1145,37 +1093,24 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
     }
 
     private void DeleteConfirmed() {
-        if (Busy) {
-            return;
-        }
-
-        string failure = null;
         if (_deleteTarget != null) {
             var target = _deleteTarget;
             _deleteTarget = null;
-            bool deleted;
             try {
-                deleted = Coop.DeleteWorld(target.Id);
+                if (!Coop.DeleteWorld(target.Id)) {
+                    _confirmText.text = Lang.F("No se borró el mundo «{0}» (¿está abierto?)",
+                        "The world \"{0}\" was not deleted (is it open?)", target.Name);
+                    return;
+                }
             } catch (Exception e) {
-                // Un archivo abierto por otro programa o sin permiso: la carpeta puede quedar a medias
                 Log.Error($"No se pudo borrar el mundo {target.Id}", e);
-                deleted = false;
-            }
-
-            if (!deleted) {
-                failure = CoopSaves.ActiveWorld != null && CoopSaves.ActiveWorld.Id == target.Id
-                    ? Lang.F("No se borró «{0}»: el mundo está abierto. Cierra la partida y vuelve a intentarlo.",
-                        "\"{0}\" was not deleted: the world is open. Close the game and try again.", target.Name)
-                    : Lang.F("No se pudo borrar «{0}» (mira el registro del mod).",
-                        "Could not delete \"{0}\" (see the mod's log).", target.Name);
+                _confirmText.text = Lang.F("No se pudo borrar el mundo «{0}» (mira el registro)",
+                    "The world \"{0}\" could not be deleted (see the log)", target.Name);
+                return;
             }
         }
 
-        // La página de mundos limpia su estado al mostrarse: el motivo se pone después
         ShowPage(HostPage);
-        if (failure != null) {
-            _hostStatus.text = failure;
-        }
     }
 
     private void JoinGame() {

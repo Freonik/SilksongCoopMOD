@@ -2,6 +2,76 @@
 
 [English](CHANGELOG.md)
 
+## 0.70.0 (16/12/2026)
+
+- **Arreglado: revivir se quedaba atascado.** Si un jugador moría de verdad mientras el anfitrión aún veía a alguien en
+  pie, el anfitrión lo seguía teniendo como «caído» para siempre. Desde entonces, «X te está levantando» empezaba y se
+  cortaba una y otra vez y nunca terminaba.
+- **Arreglado: flotar en el aire al volver del menú estando caído.** Hornet podía volver sin gravedad y volar por la
+  sala. Ahora recupera su física normal si algo la dejó así.
+- **Arreglado: un personaje nuevo empezaba con los fragmentos de máscara y de carrete del anfitrión ya recogidos.** Nunca
+  podía conseguirlos. Ahora un personaje nuevo empieza sin nada recogido.
+- **Arreglado: un bind que no levanta a nadie ya no gasta seda.** Si tu compañero se levantó antes de que terminara tu
+  bind, o el anfitrión dijo que no, recuperas la seda.
+- **Arreglado: un final con parry (el Fantasma) ya no espera a los caídos ni a quien tiene la pausa**, y Hornet siempre
+  recupera el mando si el parry falla. El jefe ya no cambia de manos a mitad del final, y el final ya no se pierde si
+  empieza mientras tu compañero aún carga la sala.
+- **Arreglado: capturar un enemigo siendo el anfitrión** ahora levanta la sala para todos, como con los invitados.
+- **Arreglado: la hierba y las plataformas tras reconectar.** Podían dejar de reaccionar a tu compañero después de salir y
+  volver a entrar.
+- **Arreglado: misiones.** Si dos jugadores terminaban partes distintas de la misma misión, el último en guardar pisaba
+  lo del otro. Ahora cuentan las dos. Un personaje recuperado ya no recibe dos veces la recompensa de una misión, y tras
+  reconectar una misión que el grupo vuelve a terminar (como un encargo) vuelve a dar su recompensa.
+- **Arreglado: puertas con llave.** Si dos jugadores abrían la misma puerta a la vez, se gastaban dos llaves. Ahora cada
+  uno paga una sola.
+- **Arreglado: los péndulos con pinchos se balanceaban al revés** en la pantalla de tu compañero, más o menos la mitad
+  de las veces.
+- **Arreglado: «Ir con» desde el mar podía dejar la pantalla cargando para siempre** al acabar la pesca. Del mar se
+  vuelve en el bote, como en el juego.
+- **Arreglado: la pausa no se podía cerrar** si algo seguía en marcha detrás, como el bote que te trae de vuelta de la
+  pesca.
+- **Al expulsarte vuelve a salir «El host te sacó de la partida».** Lo tapaba un aviso sobre tu personaje.
+- **Arreglado: los regalos de rosarios** podían crear rosarios si los gastabas mientras el regalo iba de camino.
+- **Arreglado: el guardado.** El mundo ya no se guarda mientras aún está cargando, y el personaje del invitado se confirma
+  solo cuando ya está en el disco. Al cambiar de anfitrión se guarda en orden.
+- **Arreglado: la pesca en el mar** ahora muestra los peces vivos a quien llega tarde. Si se va quien la empezó, la
+  ronda acaba para los demás y la siguiente vuelve a funcionar (antes ya no salían peces).
+- **Arreglado: sonidos y apariciones de algunas salas de jefe** podían salir dos veces en la pantalla de tu compañero.
+- **Arreglado: golpear un objeto que se rompe o un montón de botín a veces no hacía nada.**
+- **Arreglado: la primera escena del bind quedaba como vista para todos** cuando la veía un invitado.
+- **Arreglado: un tirón de 60 ms** al aparecer el doble de tu compañero (como en los dados o en el final del Fantasma).
+- **Actualizador e instaladores:**
+  - **El actualizador del juego ya no cambia BepInEx** si no lo puso nuestro instalador.
+  - **macOS y Linux: actualizar ya no estropea `run_bepinex.sh`.** El juego podía dejar de arrancar con el script.
+  - **Si el mod está apagado porque la versión del juego aún no está comprobada, igual avisa de una versión nueva del
+    mod.**
+  - Se reconocen las versiones con sufijo (como `v0.70.0-hotfix`).
+  - **Al instalar se quitan los archivos del mod que la versión nueva ya no trae**, y los restos del actualizador.
+  - **macOS y Linux: al desinstalar se conservan tus ajustes y skins**, y BepInEx solo se quita si lo puso nuestro
+    instalador.
+- **Conexión:**
+  - **Un mensaje equivocado o tardío durante el saludo ya no corta la conexión** con «código incorrecto».
+  - **Un saludo tardío ya no cierra una conexión que ya funcionaba.**
+  - Los mensajes grandes no fiables ya no pierden memoria.
+  - Al salir de una partida, la despedida se manda en unas pocas tandas cortas y no toda a la vez.
+- **Menús:**
+  - **Ya no se crea un mundo dos veces con doble clic**, y se muestran los errores al crear o borrar. «Sí, borrar» ya no
+    sale elegido de entrada.
+  - **Mando:** el menú ya no pierde la selección cuando se oculta el botón elegido. Llegar a un campo de texto ya no
+    empieza a escribir (se pulsa A), y B deja de escribir sin salir del menú. Antes, con el mando no se podía salir de un
+    campo de texto.
+  - **Expulsar vuelve a preguntar si cambia la lista de jugadores**, para no expulsar nunca a otro.
+  - **Las skins que nunca llegaron se vuelven a pedir.**
+- **Estabilidad:**
+  - Un arranque fallido ya no deja medio mod funcionando, y el juego siempre se puede cerrar.
+  - **El registro ya no se llena con el mismo error:** guarda las primeras copias y luego un resumen, hasta 10 MB.
+  - Si falta el archivo principal de guardado, se usa la copia completa más nueva.
+  - Menos trabajo en cada fotograma con los péndulos, el ascensor de las minas, los aros del raíl y el marcador de las
+    pulgas.
+- Protocolo de red 39: todos necesitan la 0.70.0.
+- **macOS y Linux:** si instalaste con un `install.sh` anterior, el actualizador del juego ya no actualiza BepInEx.
+  Ejecuta una vez el `install.sh` nuevo para arreglarlo.
+
 ## 0.69.0 (15/12/2026)
 
 - **Cuarto Coro (el jefe de la lava), igual en las dos pantallas:**

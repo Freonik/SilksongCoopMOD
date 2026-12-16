@@ -628,6 +628,7 @@ internal sealed partial class EnemySync {
         _fsmOwners.Clear();
         _rigs.Clear();
         _shared = null;
+        _pendingSharedStart = null;
         _directors.Clear();
         _directorChoices.Clear();
         _directorChoiceNames.Clear();
@@ -1113,7 +1114,11 @@ internal sealed partial class EnemySync {
             }
         }
 
-        ForgetRig(enemy);
+        // El armazón: si el objeto lo reutiliza el pool para otro enemigo, no debe seguir atribuido a este
+        if (enemy.Rig != null && _rigs.TryGetValue(enemy.Rig, out var rigOwner) && rigOwner == enemy) {
+            _rigs.Remove(enemy.Rig);
+        }
+
         _fsmOwners.Clear();
     }
 
@@ -2373,15 +2378,16 @@ internal sealed partial class EnemySync {
             // Tampoco durante el parry final compartido: allí todos los PC mueven al jefe con su propia escena de muerte, y el
             // traspaso «muerto» lo mataba de golpe en el otro PC en mitad de esa escena
             if (previous == me && controller != me && !enemy.Puppet && enemy.Dead && !enemy.SpecialDying &&
-                enemy.Health != null && !InSharedFinal(enemy)) {
+                enemy.Health != null && !InSharedFinalScene(enemy)) {
                 SendDeadHandover(enemy, controller);
             }
 
             return;
         }
 
-        // Final compartido en curso: cada PC lo mueve con su Hornet. Volverlo marioneta congelaba aquí la escena; al
-        // terminar, UpdateSharedFinal lo devuelve a quien toque
+        // Final compartido sin resolver: cada PC lo mueve con su Hornet. El reparto ya no lo cambia (Assign), pero un
+        // dueño de la sala que no está en el final (llegó tarde, o caído) sí puede: volverlo marioneta congelaba aquí la
+        // escena y el parry. Al terminar, UpdateSharedFinal lo devuelve a quien toque
         if (InSharedFinal(enemy)) {
             return;
         }
@@ -2573,6 +2579,13 @@ internal sealed partial class EnemySync {
         Log.Info($"Suelto {enemy.Path} → {to}, pero ya murió aquí: se lo digo en el traspaso");
     }
 
+    /// <summary>
+    /// Para el traspaso «muerto»: el final compartido de ese enemigo sigue en pantalla, también tras el parry de todos
+    /// (el remate, en el que cada PC lo mata con su propia escena) hasta que se cierra. <see cref="InSharedFinal"/> ya no
+    /// cuenta el remate (desde ahí el reparto vuelve a valer), pero matarlo de golpe en mitad de esa escena la cortaba.
+    /// </summary>
+    private bool InSharedFinalScene(Enemy enemy) => _shared is { Failed: false } run && run.Enemy == enemy;
+
     /// <summary>El dueño anterior lo mató justo al soltarlo (ver <see cref="SendDeadHandover"/>): aquí también muere.</summary>
     private void OnDeadHandover(SessionPlayer from, Enemy enemy) {
         if (_readHandover.To != _session.LocalId) {
@@ -2585,7 +2598,7 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        if (enemy.Controller != _session.LocalId || InSharedFinal(enemy) ||
+        if (enemy.Controller != _session.LocalId || InSharedFinalScene(enemy) ||
             !enemy.Ownership.AcceptsHandover(_readHandover.EpochKnown, _readHandover.Epoch)) {
             return;
         }
@@ -2941,7 +2954,11 @@ internal sealed partial class EnemySync {
             }
 
             ushort target;
-            if (nobodyUp) {
+            if (InSharedFinal(enemy)) {
+                // Durante el final compartido no cambia de dueño: cada PC sigue la escena con su Hornet y un traspaso a
+                // medias deja el parry de alguien sin jefe que lo reciba
+                target = enemy.Controller;
+            } else if (nobodyUp) {
                 target = InRoom(enemy.Controller) ? enemy.Controller : _session.LocalId;
             } else {
                 // Escondido aquí porque su dueño no lo tiene en su sala: también se reparte, para que lo mueva quien sí
@@ -3022,12 +3039,6 @@ internal sealed partial class EnemySync {
         if (claimed != 0) {
             enemy.Candidate = 0;
             return claimed;
-        }
-
-        // En pleno final compartido no se le cambia el dueño mientras siga en la sala
-        if (InSharedFinal(enemy) && InRoom(enemy.Controller)) {
-            enemy.Candidate = 0;
-            return enemy.Controller;
         }
 
         var at = (Vector2) enemy.Transform.position;

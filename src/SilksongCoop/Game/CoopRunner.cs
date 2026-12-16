@@ -195,20 +195,6 @@ internal sealed class CoopRunner : MonoBehaviour {
         Instance.Install(harmony);
     }
 
-    /// <summary>
-    /// Quita el objeto del mod (arranque fallido): sin él, nada del coop corre cada frame. <see cref="Instance"/> queda en
-    /// null ya, no al final del frame cuando Unity lo destruye.
-    /// </summary>
-    public static void Shutdown() {
-        var runner = Instance;
-        if (runner == null) {
-            return;
-        }
-
-        Instance = null;
-        Destroy(runner.gameObject);
-    }
-
     private void Install(Harmony harmony) {
         // Tipos del índice de sala que piden sistemas estáticos (sin constructor que corra al arrancar)
         RoomIndex.Track<RestBenchHelper>();
@@ -530,33 +516,38 @@ internal sealed class CoopRunner : MonoBehaviour {
         CoopSaves.ActiveWorld != null && CoopSaves.IsHostWorld && HeroController.instance != null;
 
     private IEnumerator CollectGuestsAndQuit() {
-        // Cualquier fallo aquí se registra y el cierre sigue: si la corrutina muriera a medias, _quitting se quedaría en
-        // true sin _quitReady y wantsToQuit diría que no para siempre (el juego ya no se podría cerrar). Un iterador no
-        // puede hacer yield dentro de un try con catch, así que la recogida se avanza a mano, con cada paso protegido.
+        // Se mira antes de recoger: al terminar la recogida la sesión ya se cerró y, sin ella, no se sabe si hay pelea
+        // Cada paso va protegido: si algo lanza, igual se pone _quitReady y el juego se puede cerrar
         var quietBefore = false;
-        IEnumerator collect = null;
         try {
-            // Se mira antes de recoger: al terminar la recogida la sesión ya se cerró y, sin ella, no se sabe si hay pelea
             quietBefore = WorldSync.CanSaveOnQuit();
-            collect = World.CollectGuests(CollectTimeout);
         } catch (Exception e) {
-            Log.Error("Preparando la recogida de personajes al cerrar el juego", e);
+            Log.Error("Cierre del juego: no se pudo comprobar si el momento es tranquilo", e);
         }
 
-        while (collect != null) {
-            bool more;
-            try {
-                more = collect.MoveNext();
-            } catch (Exception e) {
-                Log.Error("Recogiendo los personajes al cerrar el juego", e);
-                more = false;
-            }
+        // La recogida se avanza a mano: un yield no puede ir dentro de un try con catch. Además lleva su propio plazo
+        var deadline = Time.unscaledTime + CollectTimeout + 5f;
+        IEnumerator collect = null;
+        try {
+            collect = World.CollectGuests(CollectTimeout);
+        } catch (Exception e) {
+            Log.Error("Cierre del juego: no se pudo empezar a recoger los personajes de los invitados", e);
+        }
 
-            if (!more) {
+        while (collect != null && Time.unscaledTime < deadline) {
+            object current;
+            try {
+                if (!collect.MoveNext()) {
+                    break;
+                }
+
+                current = collect.Current;
+            } catch (Exception e) {
+                Log.Error("Cierre del juego: falló la recogida de los personajes de los invitados", e);
                 break;
             }
 
-            yield return collect.Current;
+            yield return current;
         }
 
         try {
@@ -571,8 +562,7 @@ internal sealed class CoopRunner : MonoBehaviour {
                     : "Cierre del juego en un momento no tranquilo (pelea, fundido o escena): no se recoge el estado vivo, se conserva el último guardado bueno");
             }
         } catch (Exception e) {
-            // Sin guardar se conserva el último guardado bueno del disco; lo importante es que el juego se cierre
-            Log.Error("Guardando el mundo al cerrar el juego", e);
+            Log.Error("Cierre del juego: no se pudo guardar el mundo", e);
         }
 
         _quitReady = true;
@@ -1357,6 +1347,13 @@ internal sealed class CoopRunner : MonoBehaviour {
         RoomIndex.Update();
         FrameCost.Probe("RoomIndex.Update", probeIndex);
         NoticeVersionRejections();
+        try {
+            // Con o sin partida: Hornet apartada por una caída que se canceló sin ella (al salir al menú) vuelve al mundo
+            Features.Revive.RestoreIfLeftHidden();
+        } catch (Exception e) {
+            Log.Error("Devolver a Hornet tras una caída cancelada", e);
+        }
+
         try {
             UpdateReconnect();
         } catch (Exception e) {

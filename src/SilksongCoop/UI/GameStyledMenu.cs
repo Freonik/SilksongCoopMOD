@@ -200,7 +200,7 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         SwitchTo(page);
         yield return ui.StartCoroutine(ui.FadeInCanvasGroup(_contentGroup));
         Busy = false;
-        // SwitchTo corrió con el contenido fundido (sin nada que se pueda usar): la navigación de la página nueva y el
+        // SwitchTo corrió con el contenido fundido (sin nada que se pueda usar): la navegación de la página nueva y el
         // resaltado por defecto se calculaban sin sus piezas y quedaban los de antes hasta la siguiente comprobación
         Screen.defaultHighlight = FirstSelectable(page);
         UpdateNavigation();
@@ -209,94 +209,83 @@ internal abstract class GameStyledMenu : MonoBehaviour {
 
     private float _nextNavigationCheck;
 
-    /// <summary>Lo último seleccionado dentro de esta pantalla (para devolverlo si la selección se pierde).</summary>
-    private GameObject _lastSelected;
+    private float _nextSelectionCheck;
+
+    /// <summary>
+    /// Con el mando, si la pieza seleccionada se oculta o se desactiva (cambia una lista, se agota un aviso) el menú se
+    /// queda sin selección y el mando no mueve nada. Solo se recupera cuando se pierde; la comprobación son dos lecturas
+    /// de propiedades, cuatro veces por segundo como mucho, sin buscar nada en la jerarquía.
+    /// </summary>
+    private void RecoverLostSelection() {
+        if (Busy || Time.unscaledTime < _nextSelectionCheck) {
+            return;
+        }
+
+        _nextSelectionCheck = Time.unscaledTime + 0.25f;
+        var system = EventSystem.current;
+        if (system == null) {
+            return;
+        }
+
+        var selected = system.currentSelectedGameObject;
+        if (selected != null && selected.activeInHierarchy) {
+            return;
+        }
+
+        SelectFirst();
+    }
+
+    /// <summary>
+    /// B del mando con un campo escribiendo: el módulo de entrada del juego le da antes el cuadro al campo, que lo consume, y
+    /// ya no manda Cancelar ni las direcciones. Sin esto, con el mando no se podía salir del campo (con el teclado sí: el
+    /// campo atiende Escape él mismo). Se lee la acción de Cancelar del propio módulo: son dos lecturas por cuadro.
+    /// </summary>
+    private void StopTypingOnPadCancel() {
+        var system = EventSystem.current;
+        var selected = system != null ? system.currentSelectedGameObject : null;
+        if (selected == null) {
+            return;
+        }
+
+        var input = selected.GetComponent<InputField>();
+        if (input == null || !input.isFocused || !selected.transform.IsChildOf(Screen.transform) ||
+            system.currentInputModule is not InControl.HollowKnightInputModule module || module.CancelAction == null ||
+            !module.CancelAction.WasPressed) {
+            return;
+        }
+
+        StopTyping(input);
+        // InControl pone la pulsación después del módulo de la interfaz: el cuadro siguiente el módulo aún la ve y la mandaría
+        // como Cancelar al campo, que ya no escribe, y el menú volvería atrás. Ese B solo deja de escribir
+        _padCancelUsedFrame = Time.frameCount;
+    }
+
+    /// <summary>Cuadro en que un B del mando dejó de escribir en un campo (su Cancelar del cuadro siguiente se ignora).</summary>
+    private static int _padCancelUsedFrame = -10;
+
+    /// <summary>Deja de escribir en el campo y la selección se queda en él, sin que vuelva a activarse.</summary>
+    private static void StopTyping(InputField input) {
+        input.DeactivateInputField();
+        var system = EventSystem.current;
+        if (system != null) {
+            system.SetSelectedGameObject(null);
+            system.SetSelectedGameObject(input.gameObject);
+        }
+    }
 
     private void LateUpdate() {
         if (Screen == null || !Screen.gameObject.activeInHierarchy) {
             return;
         }
 
-        StopEditingOnControllerCancel();
-        KeepSelection();
+        StopTypingOnPadCancel();
+        RecoverLostSelection();
         if (Time.unscaledTime < _nextNavigationCheck) {
             return;
         }
 
         _nextNavigationCheck = Time.unscaledTime + 0.5f;
         UpdateNavigation();
-    }
-
-    /// <summary>
-    /// Con un campo escribiendo, el campo se queda con la navegación y con Cancelar (no llegan a <see cref="CancelToBack"/>)
-    /// y con el mando no hay teclado en pantalla: sin esto quien juega con mando se quedaba atrapado en el campo. El botón
-    /// de cancelar del mando (B / círculo) deja de escribir; Escape ya lo atiende el propio campo.
-    /// </summary>
-    private void StopEditingOnControllerCancel() {
-        var eventSystem = EventSystem.current;
-        var selected = eventSystem != null ? eventSystem.currentSelectedGameObject : null;
-        if (selected == null || !selected.transform.IsChildOf(Screen.transform)) {
-            return;
-        }
-
-        var input = selected.GetComponent<InputField>();
-        if (input == null || !input.isFocused) {
-            return;
-        }
-
-        var device = InControl.InputManager.ActiveDevice;
-        if (device != null && device.Action2.WasPressed) {
-            input.DeactivateInputField();
-        }
-    }
-
-    /// <summary>
-    /// Que siempre haya algo seleccionado, como en los menús del juego: si lo seleccionado se oculta o deja de poderse usar
-    /// («Mostrar código» para el invitado, «Salir de la partida», «Estoy listo»...), el mando se quedaba sin nada que mover.
-    /// Se vuelve a lo último seleccionado si sigue usable (un clic del ratón en un hueco deja la selección vacía y así no salta
-    /// a otro botón) y si no, a la primera pieza de la página o a «Volver». No se toca mientras cambia de página o se abre o
-    /// cierra (esas rutinas eligen al terminar), ni si la selección es de otra pantalla.
-    /// </summary>
-    private void KeepSelection() {
-        var eventSystem = EventSystem.current;
-        if (Busy || eventSystem == null) {
-            return;
-        }
-
-        var current = eventSystem.currentSelectedGameObject;
-        if (current != null && !current.transform.IsChildOf(Screen.transform)) {
-            return;
-        }
-
-        if (Usable(current)) {
-            _lastSelected = current;
-            return;
-        }
-
-        var target = Usable(_lastSelected) ? _lastSelected : null;
-        if (target == null) {
-            var first = FirstSelectable(CurrentPage);
-            target = first != null && Usable(first.gameObject) ? first.gameObject : null;
-        }
-
-        // Sin nada usable (la pantalla misma fundiéndose) se espera: elegir algo que no se puede usar no sirve de nada
-        if (target == null || target == current) {
-            return;
-        }
-
-        eventSystem.SetSelectedGameObject(target);
-        _lastSelected = target;
-        // Lo que se ocultó cambió las filas: la navegación se rehace ya en vez de esperar a la siguiente comprobación
-        UpdateNavigation();
-    }
-
-    private static bool Usable(GameObject item) {
-        if (item == null || !item.activeInHierarchy) {
-            return false;
-        }
-
-        var selectable = item.GetComponent<Selectable>();
-        return selectable != null && selectable.IsInteractable();
     }
 
     /// <summary>
@@ -928,13 +917,12 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         input.selectionColor = new Color(1f, 1f, 1f, 0.25f);
         input.text = value ?? string.Empty;
         input.targetGraphic = background;
-        // Que se empiece a escribir al pulsar Aceptar (o al hacer clic), no solo con pasar por encima: escribiendo, el campo
-        // se queda con la navegación y con el mando no se podía seguir bajando ni volver
-        input.shouldActivateOnSelect = false;
         var colors = input.colors;
         colors.highlightedColor = new Color(1.3f, 1.3f, 1.3f);
         colors.selectedColor = new Color(1.5f, 1.5f, 1.5f);
         input.colors = colors;
+        // Con el mando, llegar al campo no lo activa solo (se abre el teclado sin querer): se activa con Aceptar
+        input.shouldActivateOnSelect = false;
         CancelGoesBack(input);
         return input;
     }
@@ -955,8 +943,12 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         public void OnCancel(BaseEventData eventData) {
             var input = GetComponent<InputField>();
             if (input != null && input.isFocused) {
-                // Con el campo escribiendo, Cancelar solo deja de escribir
-                input.DeactivateInputField();
+                // Con el campo escribiendo, Cancelar solo deja de escribir (el B del mando llega por StopTypingOnPadCancel)
+                StopTyping(input);
+                return;
+            }
+
+            if (Time.frameCount - _padCancelUsedFrame <= 2) {
                 return;
             }
 

@@ -21,8 +21,12 @@ internal sealed class Release {
 /// cartel de versión nueva y el botón "Novedades" de la ventana salen de aquí.
 /// </summary>
 internal static class Releases {
-    internal const string ApiUrl = "https://api.github.com/repos/Yesid-Robayo/SilksongCoopMOD/releases?per_page=20";
-    internal const string PageUrl = "https://github.com/Yesid-Robayo/SilksongCoopMOD/releases";
+    // Fork de Freonik: las versiones del fork, no las del autor (las suyas no llevan los arreglos del fork)
+    internal const string ApiUrl = "https://api.github.com/repos/Freonik/SilksongCoopMOD/releases?per_page=20";
+    internal const string PageUrl = "https://github.com/Freonik/SilksongCoopMOD/releases";
+
+    /// <summary>Nombre del fork en sus etiquetas: «v0.70.0-freonik.1».</summary>
+    internal const string ForkTag = "freonik";
 
     internal static WebClient NewClient(string packageVersion) {
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
@@ -32,10 +36,27 @@ internal static class Releases {
         return client;
     }
 
-    /// <summary>Los números del principio de la etiqueta: "v0.26.0-hotfix" cuenta como 0.26.0.</summary>
+    /// <summary>
+    /// Los números del principio de la etiqueta: "v0.26.0-hotfix" cuenta como 0.26.0. Fork: "v0.70.0-freonik.2" cuenta
+    /// como 0.70.0.2 (la release del fork va de cuarto número), igual que la versión de archivo del SilksongCoop.dll del fork.
+    /// </summary>
     internal static Version ParseVersion(string tag) {
-        var match = Regex.Match(tag ?? string.Empty, @"^[vV]?(\d+(\.\d+){1,3})");
-        return match.Success && Version.TryParse(match.Groups[1].Value, out var version) ? version : null;
+        var match = Regex.Match(tag ?? string.Empty, @"^[vV]?(\d+(\.\d+){1,3})(-" + ForkTag + @"\.(\d+))?", RegexOptions.IgnoreCase);
+        if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var version)) {
+            return null;
+        }
+
+        if (match.Groups[4].Success && version.Revision < 0 && int.TryParse(match.Groups[4].Value, out var fork)) {
+            return new Version(version.Major, version.Minor, Math.Max(version.Build, 0), fork);
+        }
+
+        return version;
+    }
+
+    /// <summary>Fork: la versión «0.70.0.2» (de archivo) se enseña como «0.70.0-freonik.2».</summary>
+    internal static string Display(string version) {
+        var match = Regex.Match(version ?? string.Empty, @"^(\d+\.\d+\.\d+)\.(\d+)$");
+        return match.Success && match.Groups[2].Value != "0" ? $"{match.Groups[1].Value}-{ForkTag}.{match.Groups[2].Value}" : version;
     }
 
     /// <summary>Las versiones publicadas (sin borradores ni etiquetas sin número) de la respuesta de GitHub.</summary>

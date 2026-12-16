@@ -58,9 +58,6 @@ internal static class HostCharacters {
                 return data;
             }
 
-            // La partida que se escribe es una copia: Save la pasa a texto en el hilo del disco y la que se devuelve la carga
-            // y la cambia el juego enseguida. Se hace antes de escribir nada, por si falla
-            var onDisk = SaveDataUtility.DeserializeSaveData<SaveGameData>(SaveDataUtility.SerializeSaveData(result));
             if (CharacterKey.IsValid(world.OwnerKey)) {
                 WorldStore.SaveCharacter(world.Id, world.OwnerKey, previous);
             } else {
@@ -69,32 +66,16 @@ internal static class HostCharacters {
 
             Log.Info($"Cambio de anfitrión en {world.Name}: el personaje de quien lo hospedaba se guardó aparte y se carga " +
                      $"el tuyo ({(mine != null ? "guardado" : "nuevo")})");
-            // Antes solo se escribía la ficha con el dueño nuevo y la partida seguía con el personaje del anterior hasta el
-            // siguiente guardado: un cierre de golpe entre medias hacía jugar al nuevo anfitrión con el personaje del
-            // anterior. Ahora todo se escribe ya y en este orden: el personaje apartado (ya en el disco), la ficha y la
-            // partida. Un corte entre la ficha y la partida deja el fallo de antes, pero con el apartado ya a salvo; al revés
-            // (partida nueva con la ficha vieja), al volver a abrir se apartaría el personaje propio encima del ajeno
-            if (!SafeFile.Flush(SafeFile.WaitMilliseconds)) {
-                Log.Warn("Cambio de anfitrión: el personaje apartado aún no está en el disco; se sigue igualmente");
-            }
-
             world.OwnerKey = myKey;
-            WorldStore.UpdateInfo(world);
-            // UpdateInfo y Save escriben en el hilo del disco: se espera a cada uno para que el orden en el disco sea de verdad
-            // ficha → partida y no quede nada a medias si el juego se cierra de golpe justo después de cargar
-            if (!SafeFile.Flush(SafeFile.WaitMilliseconds)) {
-                Log.Warn("Cambio de anfitrión: la ficha con el dueño nuevo aún no está en el disco; se sigue igualmente");
-            }
-
+            // La ficha por el mismo hilo de escritura que el personaje apartado: así no queda en el disco antes que él
+            WorldStore.UpdateInfoLater(world);
+            // Y la partida con tu personaje, en ese orden (el anterior apartado, la ficha, la partida) por el hilo de escritura,
+            // que respeta el orden. Si no, un cierre antes del primer guardado dejaba en el disco la partida con el personaje
+            // del anfitrión anterior y una ficha que dice que el dueño eres tú. No se espera: el hilo del juego sigue
             try {
-                WorldStore.Save(world, onDisk);
-                if (!SafeFile.Flush(SafeFile.WaitMilliseconds)) {
-                    Log.Warn("Cambio de anfitrión: la partida con tu personaje aún no está en el disco; se sigue igualmente");
-                }
-            } catch (Exception e) {
-                // La ficha ya dice que el dueño es quien abre: se carga su personaje igualmente (no el de antes) y la
-                // partida queda bien en el siguiente guardado, como antes de este cambio
-                Log.Warn($"Cambio de anfitrión: no se pudo guardar ya la partida con tu personaje ({e.Message}); se guardará en el próximo guardado");
+                WorldStore.Save(world, result);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) {
+                Log.Warn($"Cambio de anfitrión en {world.Name}: no se pudo encolar la partida con tu personaje: {e.Message}");
             }
 
             return result;

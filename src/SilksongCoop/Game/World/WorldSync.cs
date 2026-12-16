@@ -170,6 +170,7 @@ internal sealed class WorldSync {
         _awaitingSave.Clear();
         _lastCharacterAt.Clear();
         _deferredCharacter.Clear();
+        _confirmations.Clear();
         session.On(Identify, OnIdentify);
         session.On(SaveNow, OnSaveNow);
         session.On(WorldTagMessage, OnWorldTag);
@@ -209,6 +210,7 @@ internal sealed class WorldSync {
         _awaitingSave.Clear();
         _lastCharacterAt.Clear();
         _deferredCharacter.Clear();
+        _confirmations.Clear();
     }
 
     /// <summary>Si hay invitados jugando el mundo de este host cuyo personaje habría que recoger antes de cerrar.</summary>
@@ -261,10 +263,14 @@ internal sealed class WorldSync {
             return;
         }
 
-        // Con el mundo aún cargando (o en el título, donde Hornet puede seguir existiendo) la partida no es la del mundo
-        // del host: se mandaba un personaje a medio cargar que pisaba el guardado en el anfitrión
         if (_session == null || _session.IsHost || CoopSaves.ActiveWorld == null || CoopSaves.IsHostWorld ||
-            !CoopSaves.WorldEntered || gm == null || gm.playerData == null || HeroController.instance == null) {
+            gm == null || gm.playerData == null || HeroController.instance == null) {
+            return;
+        }
+
+        // Mientras el mundo carga, el personaje está a medias (sin la partida puesta): mandarlo pisaría el bueno del host
+        if (!CoopSaves.WorldEntered) {
+            Log.Info("El host pidió el personaje, pero el mundo aún está cargando: no se envía");
             return;
         }
 
@@ -381,6 +387,9 @@ internal sealed class WorldSync {
         if (recovered != null) {
             _recovered = true;
             _saveSoon = true;
+            // El anfitrión cuenta las recompensas perdidas con el personaje que él tenía; el recuperado es más nuevo y ya
+            // cobró algunas
+            QuestRewardSync.SetAlreadyHad(GuestPending.RecoveredQuestsDone);
         }
 
         GuestEntering?.Invoke();
@@ -674,15 +683,11 @@ internal sealed class WorldSync {
             // El nombre lo pone el anfitrión (el que viniera en el personaje ya lo descartó Sanitize)
             // El tiempo jugado antes de entregarlo: desde ahí el texto se arma en otro hilo y el objeto ya no se toca aquí
             var playTime = CharacterData.PlayTimeOf(character);
-            var session = _session;
-            // Confirmación al invitado, con el tiempo jugado guardado: así sabe qué copia local ya no hace falta. Solo
-            // cuando el archivo ya está en el disco (antes se confirmaba al ponerlo en la cola, y si el juego se cerraba
-            // o fallaba la escritura el invitado ya había borrado su copia)
-            var saved = WorldStore.SaveCharacter(world.Id, key, character, from.Name, handOver: true,
-                written: ok => MainThread.Post(() => ConfirmSaved(session, from, playTime, ok)));
+            var saved = WorldStore.SaveCharacter(world.Id, key, character, from.Name, handOver: true);
             _awaitingSave.Remove(from.Id);
             if (!saved) {
-                // El del mundo es de una versión más nueva del mod: no se guardó y no se confirma (el invitado conserva su copia)
+                // El del mundo es de una versión más nueva del mod: no se guardó y no se confirma (el invitado conserva su
+                // copia local). Antes se confirmaba igual y el invitado la borraba
                 Log.Warn($"Personaje del jugador {from.Id} no guardado en el mundo: sin confirmar, conserva su copia local");
                 return;
             }
@@ -690,6 +695,14 @@ internal sealed class WorldSync {
             SavedSummaries[world.Id + "/" + key] = (summary, WorldStore.CharacterStamp(world.Id, key));
             FrameCost.Probe("Character.Save", step);
             Log.Info($"Personaje del jugador {from.Id} guardado en el mundo ({watch.Elapsed.TotalMilliseconds:0.0} ms: {summary.ToLog()})");
+            // La confirmación al invitado (con el tiempo jugado guardado, para que sepa qué copia local ya no hace falta) sale
+            // cuando el hilo de escritura ya lo dejó en el disco, no al encolarlo: si el anfitrión se caía entremedias, el
+            // invitado ya había borrado su copia y el personaje se perdía. Sin esperar: se mira cada cuadro en Update
+            if (_confirmations.Count < MaxConfirmations) {
+                _confirmations.Add(new CharacterConfirmation {
+                    PlayerId = from.Id, WorldId = world.Id, Key = key, PlayTime = playTime, Since = Time.unscaledTime
+                });
+            }
             // El mundo se guarda pronto si hace rato que no: los personajes se guardan cada 30 s y el mundo cada 2 min, y
             // si el host se cerraba de golpe, los invitados conservaban objetos cuyos datos del mundo volvían atrás
             if (Time.unscaledTime - _lastWorldSave > CharacterWorldGap) {
@@ -700,26 +713,6 @@ internal sealed class WorldSync {
         } catch (Exception e) when (e is JsonException or InvalidDataException or IOException) {
             Log.Warn($"No se pudo guardar el personaje del jugador {from.Id}: {e.Message}");
         }
-    }
-
-    /// <summary>
-    /// El personaje de un invitado ya está en el disco: se le confirma con su tiempo jugado (si sigue en la misma sesión).
-    /// Si no se pudo escribir, no se confirma y el invitado conserva su copia local.
-    /// </summary>
-    private void ConfirmSaved(GameSession session, SessionPlayer target, float playTime, bool written) {
-        if (!written) {
-            Log.Warn($"El personaje del jugador {target.Id} no llegó al disco: no se confirma (conserva su copia local)");
-            return;
-        }
-
-        if (session == null || session != _session || !session.TryGetPlayer(target.Id, out var current) || current != target ||
-            target.Connection == null) {
-            return;
-        }
-
-        var confirm = session.BeginTo(target, CharacterSavedMessage);
-        confirm.WriteFloat(playTime);
-        session.EndTo();
     }
 
     /// <summary>
@@ -830,6 +823,55 @@ internal sealed class WorldSync {
         }
     }
 
+    private const int MaxConfirmations = 32;
+
+    /// <summary>Segundos que se espera a que un personaje llegue al disco antes de dejar de esperar su confirmación.</summary>
+    private const float ConfirmationTimeoutSeconds = 30f;
+
+    private sealed class CharacterConfirmation {
+        public ushort PlayerId;
+        public string WorldId;
+        public string Key;
+        public float PlayTime;
+        public float Since;
+    }
+
+    /// <summary>Personajes mandados a escribir cuya confirmación al invitado espera a que estén en el disco.</summary>
+    private readonly List<CharacterConfirmation> _confirmations = new();
+
+    /// <summary>
+    /// Host: confirma al invitado los personajes que ya están en el disco. Si pasan 30 s sin llegar (disco fallando), no se
+    /// confirma: el invitado conserva su copia local y la recupera al volver, que es lo seguro.
+    /// </summary>
+    private void SendConfirmations() {
+        for (var i = _confirmations.Count - 1; i >= 0; i--) {
+            var c = _confirmations[i];
+            var expired = Time.unscaledTime - c.Since > ConfirmationTimeoutSeconds;
+            if (!expired && !WorldStore.IsCharacterWritten(c.WorldId, c.Key)) {
+                continue;
+            }
+
+            _confirmations.RemoveAt(i);
+            if (expired) {
+                Log.Warn($"El personaje del jugador {c.PlayerId} tardó más de {ConfirmationTimeoutSeconds:0} s en llegar al disco: no se confirma");
+                continue;
+            }
+
+            if (WorldStore.CharacterWriteFailed(c.WorldId, c.Key)) {
+                // Salió de la cola, pero la escritura falló: lo del disco no es lo que mandó (conserva su copia local)
+                Log.Warn($"El personaje del jugador {c.PlayerId} no se pudo escribir en el disco: no se confirma");
+                continue;
+            }
+
+            if (_session != null && _session.TryGetPlayer(c.PlayerId, out var player) && !player.IsLocal &&
+                _keys.TryGetValue(c.PlayerId, out var key) && key == c.Key) {
+                var confirm = _session.BeginTo(player, CharacterSavedMessage);
+                confirm.WriteFloat(c.PlayTime);
+                _session.EndTo();
+            }
+        }
+    }
+
     /// <summary>Envía el mundo a quien lo esperaba y hace el guardado automático en un momento tranquilo.</summary>
     public void Update() {
         if (_session == null || CoopSaves.ActiveWorld == null) {
@@ -838,6 +880,7 @@ internal sealed class WorldSync {
 
         if (_session.IsHost) {
             SaveDeferredCharacters();
+            SendConfirmations();
         } else if (_finishGuestSave) {
             // Segunda mitad del guardado automático del invitado (la primera fue en el cuadro anterior)
             _finishGuestSave = false;

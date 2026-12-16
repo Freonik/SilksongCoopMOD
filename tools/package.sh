@@ -3,7 +3,7 @@
 #   SilksongCoop Setup.exe                     el instalador (ventana para instalar, actualizar o desinstalar;
 #                                              tools/installer/launcher). Es el mismo archivo en todas las versiones
 #                                              mientras no cambie su código: lee la versión del mod de su .dll
-#   LEEME.txt, README.txt                      instrucciones en español y en inglés (con la instalación a mano)
+#   LEEME.txt, README.txt, CTIMNE.txt          instrucciones en español, en inglés y en checo (con la instalación a mano)
 #   LICENSE.txt, THIRD_PARTY_NOTICES.txt       licencia del mod y avisos de los componentes de terceros
 #   files/                                     lo que se copia a la carpeta del juego: la release oficial de BepInEx 5
 #                                              (sin cambios) y BepInEx/plugins/SilksongCoop (el mod y su cifrado,
@@ -51,7 +51,15 @@ PROJECT_VERSION="$(grep -oE '<Version>[^<]+' "$ROOT/src/$MOD_NAME/$MOD_NAME.cspr
   fail "la versión del código ($VERSION) y la del .csproj (AssemblyVersion $ASSEMBLY_VERSION) no coinciden"
 [ "$PROJECT_VERSION" = "$VERSION" ] ||
   fail "la versión del código ($VERSION) y la del .csproj (Version $PROJECT_VERSION) no coinciden"
-NAME="$MOD_NAME-$VERSION"
+# Fork de Freonik: la release del fork va en el nombre del paquete, en los léeme y como cuarto número de FileVersion
+FORK="$(grep -oE 'const int ForkRelease = [0-9]+' "$ROOT/src/$MOD_NAME/Plugin/CoopPlugin.cs" | grep -oE '[0-9]+$')"
+FORK_TAG="$(grep -oE 'const string ForkTag = "[^"]+"' "$ROOT/src/$MOD_NAME/Plugin/CoopPlugin.cs" | cut -d'"' -f2)"
+[ -n "$FORK" ] && [ -n "$FORK_TAG" ] || fail "no se encontró la release del fork en src/$MOD_NAME/Plugin/CoopPlugin.cs"
+FILE_VERSION="$(grep -oE '<FileVersion>[^<]+' "$ROOT/src/$MOD_NAME/$MOD_NAME.csproj" | cut -d'>' -f2)"
+[ "$FILE_VERSION" = "$VERSION.$FORK" ] ||
+  fail "la release del fork ($VERSION.$FORK) y la FileVersion del .csproj ($FILE_VERSION) no coinciden"
+DISPLAY_VERSION="$VERSION-$FORK_TAG.$FORK"
+NAME="$MOD_NAME-$DISPLAY_VERSION"
 PACKAGE_DIR="$ROOT/out/package"
 STAGE="$PACKAGE_DIR/$NAME"
 ZIP="$PACKAGE_DIR/$NAME.zip"
@@ -98,7 +106,7 @@ done
 # Instalador e instrucciones (en español, en inglés y en checo)
 cp "$SETUP_OUT/$MOD_NAME Setup.exe" "$STAGE/$MOD_NAME Setup.exe"
 for readme in LEEME.txt README.txt CTIMNE.txt; do
-  sed "s/@VERSION@/$VERSION/g" "$ROOT/tools/installer/$readme" > "$STAGE/$readme"
+  sed "s/@VERSION@/$DISPLAY_VERSION/g" "$ROOT/tools/installer/$readme" > "$STAGE/$readme"
 done
 # Licencia del mod y avisos de los componentes de terceros que van en el paquete (sus licencias lo piden)
 sed 's/$/\r/' "$ROOT/LICENSE" > "$STAGE/LICENSE.txt"
@@ -116,7 +124,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$ROOT/too
 
 # macOS y Linux: los mismos archivos del mod, ya limpios, con la release de BepInEx de cada sistema
 if [ -n "$BEPINEX_LINUX_ZIP" ]; then
-  python -I "$(cygpath -w "$ROOT/tools/package-unix.py")" "$VERSION" "$(cygpath -w "$PLUGIN")" \
+  python -I "$(cygpath -w "$ROOT/tools/package-unix.py")" "$DISPLAY_VERSION" "$(cygpath -w "$PLUGIN")" \
     "$(cygpath -w "$BEPINEX_LINUX_ZIP")" "$(cygpath -w "$BEPINEX_MAC_ZIP")" ||
     fail "no se armaron los paquetes de macOS y Linux"
 fi

@@ -17,10 +17,6 @@ namespace SilksongCoop.Game.World;
 /// Hornet ya manejable unos segundos en una sala que no es una de esas intros ni una escena de vídeo, se pone en true y se
 /// manda lo mismo que mandan las intros.
 /// </para>
-/// <para>
-/// El bool no se comparte entre los PC (<c>SharedProgress.Excluded</c>): el true que pone esto en un invitado llegaba al
-/// anfitrión mientras su despertar del acto 3 lo tenía en false.
-/// </para>
 /// </summary>
 internal static class HudGuard {
     /// <summary>Las salas cuya intro enciende el HUD: allí se espera a que lo haga ella.</summary>

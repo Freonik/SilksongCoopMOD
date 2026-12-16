@@ -37,9 +37,9 @@ public static partial class Program {
         Run("Sesión: grupo de presencia al azar repartido en la bienvenida", SessionPresenceGroup);
         Run("Sesión: tipo de mensaje sin manejador se avisa una sola vez", SessionUnhandledTypeLoggedOnce);
         Run("Sesión: el expulsado no vuelve con el mismo nombre", SessionKickedByName);
-        Run("Sesión: rechazar por clave repetida dice el motivo y no veta", SessionRefuseDuplicateKey);
         Run("Expulsiones: por IP la pareja dirección + nombre, por Steam el jugador, en local el nombre", KickListScopes);
         Run("Sesión: la conexión cerrada entre Begin y End no tumba el End del invitado", SessionEndAfterConnectionClosed);
+        Run("Sesión: rechazar por clave repetida dice el motivo y no veta", SessionRefuseDuplicateKey);
         Run("Sesión: nombres repetidos llevan número y caben en el largo máximo", SessionDuplicateNames);
     }
 

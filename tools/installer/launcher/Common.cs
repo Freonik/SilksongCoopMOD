@@ -254,7 +254,8 @@ internal static class GameFiles {
         }
 
         var version = FileVersionInfo.GetVersionInfo(dll).FileVersion;
-        return string.IsNullOrEmpty(version) ? "?" : Regex.Replace(version, @"\.0$", string.Empty);
+        // Fork: el cuarto número es la release del fork («0.70.0.1» se enseña como «0.70.0-freonik.1»)
+        return string.IsNullOrEmpty(version) ? "?" : Releases.Display(Regex.Replace(version, @"\.0$", string.Empty));
     }
 
     /// <summary>Versión del mod instalada en esa carpeta (vacío si no está).</summary>

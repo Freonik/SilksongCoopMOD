@@ -1784,20 +1784,14 @@ internal sealed class SceneryBreaks {
         var sync = _active;
         if (_applying && fsm == _applyingFsm) {
             _applyingEntered = true;
-            // El estado esperado llegó ya durante el evento o el SetState: la marca de eco ya no hace falta, y si se quedaba
-            // se tragaba el siguiente golpe de verdad de este PC. Solo con marca puesta (Watch del banco de peaje apunta
-            // cosas y no debe llamarse al repetir)
-            if (sync != null && state != null && Expected.ContainsKey(fsm)) {
-                foreach (var kind in FsmKinds) {
-                    if (kind.Is(fsm) && kind.Watch(fsm, state)) {
-                        Expected.Remove(fsm);
-                        break;
-                    }
-                }
-            }
         }
 
         if (sync == null || fsm == null || state == null || _applying) {
+            // Mientras se aplica también se consume la marca de eco: si no, quedaba puesta y se tragaba el siguiente golpe real
+            if (_applying && fsm != null) {
+                ConsumeExpected(fsm);
+            }
+
             return;
         }
 

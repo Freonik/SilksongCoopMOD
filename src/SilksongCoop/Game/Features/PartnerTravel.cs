@@ -270,6 +270,13 @@ internal sealed class PartnerTravel {
             return Lang.T("Ahora no se puede: estás en una memoria", "Not now: you're in a memory");
         }
 
+        // Del mar de la pesca se sale en el bote: al acabar la ronda el juego ya tiene el muelle cargado para la vuelta, y un
+        // viaje a otra sala se quedaba cargando para siempre (comprobado con «Ir con» tras el final de la ronda)
+        if (leavesScene && IsMinigameRoom(CoopRunner.CurrentScene())) {
+            return Lang.T("Ahora no se puede: el bote te lleva de vuelta al acabar la pesca",
+                "Not now: the boat takes you back when the fishing ends");
+        }
+
         // Colgada de algo y sin mando: una jaula (la de la Losa, la del banco trampa) o un agarre
         if (hero.controlReqlinquished && hero.transform.parent != null) {
             return Lang.T("Ahora no se puede: estás atrapada", "Not now: you're trapped");

@@ -443,12 +443,11 @@ internal static class CharacterData {
         return missed;
     }
 
-    /// <summary>
-    /// Misiones del grupo que el personaje tenía terminadas (con su recompensa ya dada) la última vez que se guardó. Vacío
-    /// si no lleva la cuenta.
-    /// </summary>
-    public static HashSet<string> QuestsDone(JObject character) =>
-        new(CleanQuestNames(character?[QuestsDoneProperty]).Select(t => (string) t), StringComparer.Ordinal);
+    /// <summary>Las misiones del grupo que un personaje guardado ya tenía terminadas (vacío si no lleva la cuenta).</summary>
+    public static List<string> QuestsDoneOf(JObject character) =>
+        character?[QuestsDoneProperty] is JArray done
+            ? CleanQuestNames(done).Select(t => (string) t).ToList()
+            : new List<string>();
 
     /// <summary>Segundos jugados de un personaje guardado (0 si no los lleva).</summary>
     public static float PlayTimeOf(JObject character) =>
@@ -543,9 +542,9 @@ internal static class CharacterData {
     public static JObject CreateNew(PlayerData host) {
         WarmNew();
         var data = (JObject) _freshTemplate.DeepClone();
-        // Sin objetos individuales recogidos: cada uno recoge los suyos. Antes se tomaban de los datos de sala en marcha, que
-        // son los del anfitrión (o los de la última partida, desde el menú), y el personaje nuevo ya no podía recoger esos
-        // fragmentos de máscara y de carrete
+        // Sin objetos individuales recogidos: cada personaje recoge los suyos. Los datos de sala en marcha son los del
+        // anfitrión, y copiarlos daba por recogidos al nuevo los fragmentos de máscara y de carrete que ya tenía el
+        // anfitrión: nunca podía conseguirlos
         data[ItemsProperty] = new JArray();
         if (host != null) {
             foreach (var name in FromHostForNew) {
