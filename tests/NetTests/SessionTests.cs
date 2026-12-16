@@ -37,6 +37,7 @@ public static partial class Program {
         Run("Sesión: grupo de presencia al azar repartido en la bienvenida", SessionPresenceGroup);
         Run("Sesión: tipo de mensaje sin manejador se avisa una sola vez", SessionUnhandledTypeLoggedOnce);
         Run("Sesión: el expulsado no vuelve con el mismo nombre", SessionKickedByName);
+        Run("Expulsiones: por IP la pareja dirección + nombre, por Steam el jugador, en local el nombre", KickListScopes);
         Run("Sesión: la conexión cerrada entre Begin y End no tumba el End del invitado", SessionEndAfterConnectionClosed);
         Run("Sesión: nombres repetidos llevan número y caben en el largo máximo", SessionDuplicateNames);
     }
@@ -448,6 +449,39 @@ public static partial class Program {
         var again = world.Join("Ana", "Town");
         Assert(world.Pump(() => world.Inbox[again].Disconnects.Contains(DisconnectReason.Kicked), 5),
             "el expulsado volvió a entrar");
+        // Sin distinguir mayúsculas
+        var lower = world.Join("ANA", "Town");
+        Assert(world.Pump(() => world.Inbox[lower].Disconnects.Contains(DisconnectReason.Kicked), 5),
+            "el expulsado volvió a entrar con el nombre en mayúsculas");
+        var other = world.JoinOrFail("Bea", "Town");
+        Assert(other.IsActive, "se bloqueó a otro jugador");
+    }
+
+    private static void KickListScopes() {
+        var list = new KickList();
+        var home = System.Net.IPAddress.Parse("203.0.113.7");
+        var elsewhere = System.Net.IPAddress.Parse("198.51.100.2");
+        list.Add(home, "Hornet");
+        Assert(list.IsKicked(home, "Hornet") && list.IsKicked(home, "hornet"), "el expulsado por IP vuelve");
+        Assert(list.IsKicked(System.Net.IPAddress.Parse("203.0.113.7").MapToIPv6(), "Hornet"),
+            "la misma IP escrita como IPv6 no cuenta");
+        Assert(!list.IsKicked(elsewhere, "Hornet"), "se bloqueó a todos los «Hornet»");
+        Assert(!list.IsKicked(home, "Lace"), "se bloqueó a toda la casa (mismo router)");
+        Assert(!list.IsKicked(System.Net.IPAddress.Loopback, "Hornet"), "un nombre expulsado por IP bloquea en local");
+
+        // Por Steam la dirección inventada es una persona: no vuelve ni con otro nombre
+        var steam = System.Net.IPAddress.Parse("fd48:4b4d:5053:544d::1");
+        var otherSteam = System.Net.IPAddress.Parse("fd48:4b4d:5053:544d::2");
+        list.Add(steam, "Hornet");
+        Assert(list.IsKicked(steam, "Otro"), "el expulsado por Steam vuelve con otro nombre");
+        Assert(!list.IsKicked(otherSteam, "Hornet"), "se bloqueó a otro jugador de Steam");
+
+        // En local (127.0.0.1 compartida) solo el nombre, y solo para las de bucle local
+        list.Add(System.Net.IPAddress.Loopback, "Ana");
+        Assert(list.IsKicked(System.Net.IPAddress.Loopback, "ANA"), "el expulsado en local vuelve");
+        Assert(!list.IsKicked(System.Net.IPAddress.Loopback, "Bea"), "se bloqueó a otra copia local");
+        Assert(!list.IsKicked(elsewhere, "Ana"), "un nombre expulsado en local bloquea por IP");
+        Assert(!list.IsKicked(otherSteam, "Ana"), "un nombre expulsado en local bloquea por Steam");
     }
 
     private static void SessionDuplicateNames() {
