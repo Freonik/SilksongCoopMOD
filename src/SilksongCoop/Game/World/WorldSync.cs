@@ -261,8 +261,10 @@ internal sealed class WorldSync {
             return;
         }
 
+        // Con el mundo aún cargando (o en el título, donde Hornet puede seguir existiendo) la partida no es la del mundo
+        // del host: se mandaba un personaje a medio cargar que pisaba el guardado en el anfitrión
         if (_session == null || _session.IsHost || CoopSaves.ActiveWorld == null || CoopSaves.IsHostWorld ||
-            gm == null || gm.playerData == null || HeroController.instance == null) {
+            !CoopSaves.WorldEntered || gm == null || gm.playerData == null || HeroController.instance == null) {
             return;
         }
 
