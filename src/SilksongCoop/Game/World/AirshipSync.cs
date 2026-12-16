@@ -122,6 +122,9 @@ internal static class AirshipSync {
         public Vector2 Relative;
 
         public bool HasRelative;
+
+        /// <summary>Última vez que se dibujó (hora sin escala): el que salió de la partida o de la sala deja de llegar aquí.</summary>
+        public float LastSeen;
     }
 
     private static readonly System.Collections.Generic.Dictionary<ushort, Rider> Riders = new();
@@ -133,6 +136,39 @@ internal static class AirshipSync {
     private const float RelativeSnap = 1f;
 
     private static int _rideFrames;
+
+    /// <summary>Un compañero que no se dibuja en este tiempo (salió, cambió de sala) se olvida: al volver empieza de cero.</summary>
+    private const float RiderForgetSeconds = 2f;
+
+    private static float _nextRiderPrune;
+
+    /// <summary>
+    /// Quita los barcos muertos: destruidos, o apagados (su corrutina murió con el objeto sin llegar a quitarlo; si se
+    /// vuelve a encender, MoveRoutine lo apunta de nuevo).
+    /// </summary>
+    private static void PruneShips() =>
+        Ships.RemoveAll(ship => ship.Control == null || !ship.Control.gameObject.activeInHierarchy);
+
+    private static void PruneRiders() {
+        var now = Time.unscaledTime;
+        if (now < _nextRiderPrune || Riders.Count == 0) {
+            return;
+        }
+
+        _nextRiderPrune = now + RiderForgetSeconds;
+        System.Collections.Generic.List<ushort> stale = null;
+        foreach (var pair in Riders) {
+            if (now - pair.Value.LastSeen > RiderForgetSeconds) {
+                (stale ??= new System.Collections.Generic.List<ushort>()).Add(pair.Key);
+            }
+        }
+
+        if (stale != null) {
+            foreach (var id in stale) {
+                Riders.Remove(id);
+            }
+        }
+    }
 
     /// <summary>Lo que se pasa por segundo de no ir en el barco a ir en él, o al revés.</summary>
     private const float RideBlendRate = 6f;
@@ -149,6 +185,7 @@ internal static class AirshipSync {
     public static bool TryRide(ushort playerId, Vector2 world, double lagSeconds, float deltaTime, out Vector2 result) {
         result = world;
         var clockMs = Coop.SessionMs;
+        PruneRiders();
         if (!Riders.TryGetValue(playerId, out var rider)) {
             if (Ships.Count == 0) {
                 return false;
@@ -156,9 +193,11 @@ internal static class AirshipSync {
 
             Riders[playerId] = rider = new Rider();
         }
+
+        rider.LastSeen = Time.unscaledTime;
         Ship riding = null;
         if (clockMs.HasValue && Ships.Count > 0) {
-            Ships.RemoveAll(ship => ship.Control == null);
+            PruneShips();
             foreach (var ship in Ships) {
                 if (OnDeck(ship, world)) {
                     riding = ship;
@@ -222,6 +261,9 @@ internal static class AirshipSync {
             Decks = Array.ConvertAll(control.GetComponentsInChildren<HeroPlatformStick>(true), stick => stick.GetComponent<Collider2D>())
         };
         ship.Target = ship.Start + _movementTarget(control);
+        // Si el barco se apagó y vuelve a empezar, el de antes sigue en la lista: uno por barco
+        Ships.RemoveAll(other => other.Control == control);
+        PruneShips();
         Ships.Add(ship);
         var wait = new WaitForFixedUpdate();
         var elapsed = 0.0;
