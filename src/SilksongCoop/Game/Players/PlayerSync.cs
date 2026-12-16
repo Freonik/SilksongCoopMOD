@@ -206,6 +206,9 @@ internal sealed partial class PlayerSync {
         _hasLastSent = false;
         HeroOwnership.Clear();
         Sounds.Reset();
+        // Los nombres viajan solo a la misma sala: los que se anunciaron estando separados nunca llegaron a quien esté en
+        // la sala nueva (y antes solo se repetían cuando era el otro quien entraba en la de esta Hornet)
+        Visuals.ResetAnnouncements();
         foreach (var remote in _remotes.Values) {
             remote.Buffer.Clear();
             DestroyAvatar(remote);
