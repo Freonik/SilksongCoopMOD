@@ -200,7 +200,7 @@ internal sealed partial class Revive {
             return false;
         }
 
-        if (_vitals?.Get(id) is { Dead: true }) {
+        if (SeenDown(id)) {
             return false;
         }
 
