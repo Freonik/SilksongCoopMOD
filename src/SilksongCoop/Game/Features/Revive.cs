@@ -219,6 +219,14 @@ internal sealed partial class Revive {
     private int _pendingSilk;
     private float _pendingAt;
 
+    /// <summary>
+    /// La última petición que caducó sin respuesta (ya devueltas la curación y la seda): si el «Revived» llega tarde, la
+    /// seda se vuelve a cobrar para no levantar gratis.
+    /// </summary>
+    private ushort _lapsedTarget;
+
+    private int _lapsedSilk;
+
     private float _nextReviving;
 
     /// <summary>Desde cuándo Hornet local mantiene Enlazar nadando junto a un caído (-1 si no).</summary>
@@ -414,6 +422,8 @@ internal sealed partial class Revive {
         _aliveSince.Clear();
         _pendingTarget = 0;
         _pendingAmount = 0;
+        _lapsedTarget = 0;
+        _lapsedSilk = 0;
         _reviveWasOn = true;
         _wasAtBench = false;
         session.On(Downed, OnDowned);
@@ -469,6 +479,8 @@ internal sealed partial class Revive {
         _aliveSince.Clear();
         _pendingTarget = 0;
         _pendingAmount = 0;
+        _lapsedTarget = 0;
+        _lapsedSilk = 0;
     }
 
     // =====================================================================================================
@@ -738,8 +750,10 @@ internal sealed partial class Revive {
         }
 
         if (_pendingTarget != 0 && now - _pendingAt > RequestTimeout) {
-            Log.Warn($"El anfitrión no respondió a levantar a {_pendingTarget}: la curación vuelve a quien hizo bind");
-            GiveBackHeal();
+            Log.Warn($"El anfitrión no respondió a levantar a {_pendingTarget}: la curación y la seda vuelven a quien hizo bind");
+            _lapsedTarget = _pendingTarget;
+            _lapsedSilk = _pendingSilk;
+            GiveBackPending();
         }
 
         UpdateReviveSound(hero, gm, now);
@@ -959,6 +973,11 @@ internal sealed partial class Revive {
         }
 
         Log.Info($"El anfitrión no deja levantar a {target}: la curación y la seda vuelven a quien hizo bind");
+        GiveBackPending();
+    }
+
+    /// <summary>La petición pendiente no prosperó: vuelven la curación y la seda del bind.</summary>
+    private void GiveBackPending() {
         var silk = _pendingSilk;
         GiveBackHeal();
         var hero = HeroController.instance;
@@ -967,6 +986,31 @@ internal sealed partial class Revive {
                 hero.AddSilk(silk, false);
             } catch (Exception e) {
                 Log.Warn($"Al devolver la seda del bind: {e.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Llegó tarde el «Revived» de una petición que ya había caducado: el caído se levantó y la seda ya se había devuelto,
+    /// así que se vuelve a cobrar (la que haya). La curación no se quita: podría dejar a Hornet sin vida.
+    /// </summary>
+    private void ChargeLapsed() {
+        var silk = _lapsedSilk;
+        _lapsedTarget = 0;
+        _lapsedSilk = 0;
+        var hero = HeroController.instance;
+        var pd = PlayerData.instance;
+        if (silk <= 0 || hero == null || pd == null) {
+            return;
+        }
+
+        var take = Math.Min(silk, pd.silk);
+        Log.Info($"Llegó tarde el levantar de una petición caducada: se vuelven a cobrar {take} de seda");
+        if (take > 0) {
+            try {
+                hero.TakeSilk(take);
+            } catch (Exception e) {
+                Log.Warn($"Al volver a cobrar la seda del bind: {e.Message}");
             }
         }
     }
@@ -1229,7 +1273,12 @@ internal sealed partial class Revive {
         _revivers.Remove(player.Id);
         _revivedAt.Remove(player.Id);
         if (_pendingTarget == player.Id) {
-            GiveBackHeal();
+            GiveBackPending();
+        }
+
+        if (_lapsedTarget == player.Id) {
+            _lapsedTarget = 0;
+            _lapsedSilk = 0;
         }
 
         if (_session == null || !_session.IsHost) {
@@ -1303,6 +1352,14 @@ internal sealed partial class Revive {
             // vuelven. Antes se borraba aquí con cualquiera y el rechazo posterior se ignoraba: se perdían las dos
             _pendingTarget = 0;
             _pendingAmount = 0;
+            if (_lapsedTarget == target) {
+                // Este «Revived» es el de la petición de ahora: la caducada ya no cobra nada
+                _lapsedTarget = 0;
+                _lapsedSilk = 0;
+            }
+        } else if (_lapsedTarget == target && _session != null && by == _session.LocalId && !full) {
+            // Con «full» es el banco o la captura (no cuestan seda), no el bind de la petición caducada
+            ChargeLapsed();
         }
 
         if (_session == null || target != _session.LocalId || !LocalDowned) {
@@ -1328,6 +1385,8 @@ internal sealed partial class Revive {
     private void HandleWipe(ReviveFrame.HostRespawn hostRespawn) {
         _pendingTarget = 0;
         _pendingAmount = 0;
+        _lapsedTarget = 0;
+        _lapsedSilk = 0;
         _revivers.Clear();
         if (LocalDowned) {
             UseHostRespawn(hostRespawn);
