@@ -323,6 +323,22 @@ internal sealed class Skins {
     /// <summary>Host: quién espera cada parte que aún no tiene.</summary>
     private readonly Dictionary<string, List<ushort>> _waiting = new();
 
+    /// <summary>Cuándo se pidió cada parte de <see cref="_requested"/> (para volver a pedir la que nunca llegó).</summary>
+    private readonly Dictionary<string, float> _requestedAt = new();
+
+    /// <summary>
+    /// Segundos sin que llegue ninguna parte tras los que una pedida se da por perdida y se pide otra vez (se ignoró por
+    /// <see cref="MaxNetChecks"/> o no era válida). Las partes van en orden y en segundo plano: mientras siguen llegando
+    /// otras no se cuenta.
+    /// </summary>
+    private const float RequestRetry = 180f;
+
+    /// <summary>Cuándo llegó por la red la última parte (o se pidió la última).</summary>
+    private float _lastPartAt;
+
+    private float _nextRequestCheck;
+    private readonly List<string> _requestExpired = new();
+
     /// <summary>
     /// Segundos que se guarda la skin de quien se fue por si vuelve (tras un corte de red el invitado reconecta en unos
     /// segundos: así no se vuelve a leer ni a crear sus texturas).
@@ -562,6 +578,7 @@ internal sealed class Skins {
         _worn.Clear();
         _recent.Clear();
         _requested.Clear();
+        _requestedAt.Clear();
         _waiting.Clear();
         _announced = null;
         _nextRegistry = 0f;
@@ -589,6 +606,7 @@ internal sealed class Skins {
         _worn.Clear();
         _recent.Clear();
         _requested.Clear();
+        _requestedAt.Clear();
         _waiting.Clear();
         ClearTransfers();
         _forgetAt.Clear();
@@ -1424,6 +1442,7 @@ internal sealed class Skins {
         FinishLoads();
         DrainSaved();
         ForgetDue();
+        RetryLostRequests();
         ScheduleLoads();
         UpdateDrawing();
         if (Time.unscaledTime >= _nextTrim) {
@@ -1752,6 +1771,7 @@ internal sealed class Skins {
             return;
         }
 
+        _lastPartAt = Time.unscaledTime;
         var checks = 0;
         foreach (var load in _loads) {
             checks += load.FromDisk ? 0 : 1;
@@ -2153,6 +2173,9 @@ internal sealed class Skins {
             return;
         }
 
+        _requestedAt[hash] = Time.unscaledTime;
+        _lastPartAt = Math.Max(_lastPartAt, Time.unscaledTime);
+
         if (!_session.IsHost) {
             var request = _session.Begin(SkinRequest);
             request.WriteString(hash);
@@ -2161,6 +2184,57 @@ internal sealed class Skins {
         }
 
         RequestFromWearer(hash);
+    }
+
+    /// <summary>
+    /// Vuelve a pedir las partes pedidas que nunca llegaron: una recibida que se ignoró (demasiadas por comprobar) o que no
+    /// era válida no se sabe cuál era, y antes se quedaba en <see cref="_requested"/> para siempre (el invitado no la veía
+    /// nunca y el host no se la daba a quien la esperaba). Solo cuando no llega nada desde hace <see cref="RequestRetry"/>
+    /// y no hay nada recibido por comprobar ni guardándose.
+    /// </summary>
+    private void RetryLostRequests() {
+        var now = Time.unscaledTime;
+        if (_session == null || _requestedAt.Count == 0 || now < _nextRequestCheck) {
+            return;
+        }
+
+        _nextRequestCheck = now + 5f;
+        foreach (var load in _loads) {
+            if (!load.FromDisk) {
+                return;
+            }
+        }
+
+        if (_saving.Count > 0 || now - _lastPartAt < RequestRetry) {
+            return;
+        }
+
+        _requestExpired.Clear();
+        foreach (var pair in _requestedAt) {
+            if (!_requested.Contains(pair.Key) || now - pair.Value >= RequestRetry) {
+                _requestExpired.Add(pair.Key);
+            }
+        }
+
+        foreach (var hash in _requestExpired) {
+            _requestedAt.Remove(hash);
+            if (!_requested.Contains(hash)) {
+                // Ya llegó o se olvidó: solo se quita la marca de tiempo
+                continue;
+            }
+
+            _requested.Remove(hash);
+            if (_skins.ContainsKey(hash) || OnDisk(hash) || _rejected.Contains(hash)) {
+                continue;
+            }
+
+            // Invitado: si un compañero la lleva y se ven las skins. Host: si alguien la espera
+            var wanted = _session.IsHost ? _waiting.ContainsKey(hash) : ShowOthers && WornByOther(hash);
+            if (wanted) {
+                Log.Warn($"La parte de skin {hash} no llegó en {RequestRetry:0} s: se pide otra vez");
+                Request(hash);
+            }
+        }
     }
 
     /// <summary>Host: pide una parte a quien la lleva (también una que ya tuvo y ya no está en su caché).</summary>
