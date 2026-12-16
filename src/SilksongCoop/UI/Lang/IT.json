@@ -580,5 +580,7 @@
  "Could not create the world (see the mod's log).": "Impossibile creare il mondo (vedi il registro del mod).",
  "Could not create the world from that save (see the mod's log).": "Impossibile creare il mondo da quel salvataggio (vedi il registro del mod).",
  "\"{0}\" was not deleted: the world is open. Close the game and try again.": "«{0}» non è stato eliminato: il mondo è aperto. Chiudi la partita e riprova.",
- "Could not delete \"{0}\" (see the mod's log).": "Impossibile eliminare «{0}» (vedi il registro del mod)."
+ "Could not delete \"{0}\" (see the mod's log).": "Impossibile eliminare «{0}» (vedi il registro del mod).",
+ "A newer mod version is out, {0} (you have {1}): it may work with this game version. Download it from GitHub.": "È uscita una versione più recente della mod, la {0} (hai la {1}): potrebbe funzionare con questa versione del gioco. Scaricala da GitHub.",
+ "{0} couldn't join: their character key is yours or another player's (did they copy the mod settings?)": "{0} non è potuto entrare: la sua chiave personaggio è la tua o quella di un altro giocatore (ha copiato le impostazioni della mod?)"
 }
