@@ -485,21 +485,32 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         ShowPage(host ? HostPage : JoinPage);
     }
 
+    /// <summary>Si quien ve la sala es el anfitrión (se recuerda: al cerrarse la partida ya no hay sesión que lo diga).</summary>
+    private bool _lobbyAsHost;
+
     /// <summary>Pone al día la sala cada frame mientras se ve (jugadores, listos, botones y estado).</summary>
     private void RefreshLobby() {
         var runner = CoopRunner.Instance;
         var session = runner?.Session;
         if (session == null) {
-            // Se cerró la partida (el anfitrión la cerró, se cortó la conexión o el mundo no pudo cargarse): se vuelve con el motivo
+            // Se cerró la partida (el anfitrión la cerró, se cortó la conexión o el mundo no pudo cargarse): se vuelve con el
+            // motivo a la página de cada uno (el anfitrión a la de sus mundos, el invitado a la de unirse)
             var reason = runner != null ? runner.Status : string.Empty;
-            ShowPage(JoinPage);
-            _joinStatus.text = reason;
+            if (_lobbyAsHost) {
+                ShowPage(HostPage);
+                _hostStatus.text = reason;
+            } else {
+                ShowPage(JoinPage);
+                _joinStatus.text = reason;
+            }
+
             return;
         }
 
         var room = runner.Room;
         var view = room.View;
         var host = session.IsHost;
+        _lobbyAsHost = host;
         SetText(_lobbyTitle, string.IsNullOrEmpty(view.World) || view.World == "?"
             ? Lang.T("Sala de espera", "Waiting room")
             : Lang.F("Sala de espera: {0}", "Waiting room: {0}", view.World));
@@ -713,6 +724,7 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         } else if (page == LobbyPage) {
             _lobbyStatus.text = string.Empty;
             _startWarnedFor = -1;
+            _lobbyAsHost = CoopRunner.Instance?.Session?.IsHost ?? false;
         } else if (page >= LobbyGroupPageBase) {
             RefreshLobbyOptions();
         }
