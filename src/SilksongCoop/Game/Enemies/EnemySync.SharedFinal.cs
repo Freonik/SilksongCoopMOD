@@ -80,7 +80,8 @@ internal sealed partial class EnemySync {
     private static void FreeLocalHero() {
         try {
             var hero = HeroController.instance;
-            if (hero != null && hero.controlReqlinquished && !World.BenchSeat.LocalSitting()) {
+            // Una Hornet caída (revivir) sigue sin mando: devolvérselo la dejaba moverse tendida (como en Claims y Grabs)
+            if (hero != null && hero.controlReqlinquished && !World.BenchSeat.LocalSitting() && !Features.Revive.LocalDowned) {
                 hero.RegainControl();
                 hero.StartAnimationControl();
                 Log.Info("Tras el parry fallado, Hornet recupera el mando");
