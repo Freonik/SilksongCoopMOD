@@ -37,6 +37,7 @@ public static partial class Program {
         Run("Sesión: grupo de presencia al azar repartido en la bienvenida", SessionPresenceGroup);
         Run("Sesión: tipo de mensaje sin manejador se avisa una sola vez", SessionUnhandledTypeLoggedOnce);
         Run("Sesión: el expulsado no vuelve con el mismo nombre", SessionKickedByName);
+        Run("Sesión: la conexión cerrada entre Begin y End no tumba el End del invitado", SessionEndAfterConnectionClosed);
         Run("Sesión: nombres repetidos llevan número y caben en el largo máximo", SessionDuplicateNames);
     }
 
@@ -483,5 +484,19 @@ public static partial class Program {
         var again = world.Join("Ana", "Town");
         Assert(world.Pump(() => world.Inbox[again].Disconnects.Contains(DisconnectReason.Kicked), 5),
             "el expulsado volvió a entrar con el nombre que pidió");
+    }
+
+    private static void SessionEndAfterConnectionClosed() {
+        var world = new World();
+        var a = world.JoinOrFail("Ana", "Town");
+        // El invitado empieza un mensaje y, antes de terminarlo, el hilo de red cierra la conexión (aquí, al procesar
+        // la expulsión en su Update): antes End leía otra vez la conexión, ya null, y fallaba
+        var writer = a.Begin(EveryoneType);
+        writer.WriteUInt(7);
+        Assert(world.Host.Kick(a.LocalId), "no se pudo expulsar");
+        Assert(world.Pump(() => world.Inbox[a].Disconnects.Count > 0, 5), "no se cerró la conexión");
+        a.End();
+        a.SetLocalScene("Otra");
+        a.Update();
     }
 }
