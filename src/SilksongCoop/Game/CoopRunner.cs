@@ -1342,6 +1342,14 @@ internal sealed class CoopRunner : MonoBehaviour {
             Log.Error("El menú Multijugador", e);
         }
 
+        // Quien entra por una invitación de Steam estando en el título ve la sala (con la pantalla del mod cerrada, su
+        // Update no corre)
+        try {
+            UI.MultiplayerMenu.TickClosed();
+        } catch (Exception e) {
+            Log.Error("La sala de espera desde el título", e);
+        }
+
         // Plantillas del espejo para lo que lanza cada herramienta: en el menú o con la pantalla a negro
         try {
             SilksongCoop.Game.Players.Visuals.VisualMirror.WarmToolTemplatesTick();
