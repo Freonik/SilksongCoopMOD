@@ -57,3 +57,8 @@ Compatibility: bump `NetConstants.ProtocolVersion` (38 → 39). All new fields a
   - the new owner hits during the swap, and the damage is not lost;
   - the old owner kills exactly at the swap; the enemy stays dead everywhere, with no "sin traspaso";
   - N's HP right after the takeover equals O's last HP.
+
+## Implementation notes (branch feat/enemy-exactly-once-hits)
+
+- When control is taken without a handover HP (timeout, previous owner left), the new owner marks its own earlier hits as already counted (`MarkThrough`). This is correct only because a puppet's local HP already includes local hits; if an owner status update had overwritten that HP after such a hit, that damage is lost (same as before this change). Step 6 (rebasing on a late handover) would close this gap.
+- A dead handover is neither sent nor accepted while the shared parry final is running (`InSharedFinal`): every PC runs the boss's own final scene there.
