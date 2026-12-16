@@ -58,6 +58,20 @@ internal static class GuestPrologue {
         Log.Info(_queued ? "Personaje nuevo en el mundo: verá el prólogo antes de entrar" : "Personaje nuevo, pero sin prólogo");
     }
 
+    /// <summary>
+    /// Se olvida el prólogo pendiente (lo llama <see cref="CoopSaves"/> al dejar el mundo coop: vuelta al menú, carga que no
+    /// llegó a hacerse o partida normal empezada con el mundo aún activo). Si una entrada al mundo del host se cortaba
+    /// antes de reaparecer, <c>_queued</c> seguía encendido y la siguiente partida normal o nueva acababa en el prólogo.
+    /// </summary>
+    public static void Reset() {
+        if (Pending) {
+            Log.Info("Prólogo de los invitados: se olvida el pendiente al dejar el mundo coop");
+        }
+
+        _queued = false;
+        _redirect = false;
+    }
+
     private static bool RespawnPrefix(GameManager __instance) {
         if (!_queued) {
             return true;
