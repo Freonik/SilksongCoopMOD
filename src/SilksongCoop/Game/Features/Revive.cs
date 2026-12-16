@@ -402,6 +402,10 @@ internal sealed partial class Revive {
 
         FinishWake(false);
         ReviveAudio.Stop(true);
+        if (_waterPaused) {
+            ResumeWater(HeroController.instance);
+        }
+
         if (_session != null) {
             _session.On(Downed, null);
             _session.On(ReviveRequest, null);
@@ -567,6 +571,12 @@ internal sealed partial class Revive {
         var hero = HeroController.instance;
         ShowToEnemies(hero);
         ReleaseCamera();
+        // El agua se reactiva aquí y no solo en Update: tras Detach (se cerró la partida estando caída) Update ya no corre y
+        // Hornet seguía sin control del agua jugando sola hasta la siguiente partida en grupo
+        if (_waterPaused) {
+            ResumeWater(hero);
+        }
+
         if (hero == null) {
             return;
         }
