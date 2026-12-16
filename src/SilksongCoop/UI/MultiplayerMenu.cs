@@ -309,7 +309,9 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
         AddSpace(confirm, 20);
         var confirmButtons = AddRow(confirm, "ConfirmButtons", 84, 30);
         AddButton(confirmButtons, Lang.T("Sí, borrar", "Yes, delete"), DeleteConfirmed, 34, 420);
-        AddButton(confirmButtons, Lang.T("Cancelar", "Cancel"), () => ShowPage(HostPage), 34, 420);
+        // Con mando o teclado se empieza en «Cancelar»: borrar el mundo y sus copias no se puede deshacer, y con el primero
+        // seleccionado bastaba confirmar dos veces seguidas (como ya hacen las confirmaciones de restaurar y salir)
+        SetFirst(ConfirmPage, AddButton(confirmButtons, Lang.T("Cancelar", "Cancel"), () => ShowPage(HostPage), 34, 420));
 
         var join = NewPage(JoinPage);
         AddText(join, Lang.T("Pide al host su dirección y el código de la partida.", "Ask the host for their address and the game code."), 38);

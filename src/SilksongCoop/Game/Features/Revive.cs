@@ -402,6 +402,10 @@ internal sealed partial class Revive {
 
         FinishWake(false);
         ReviveAudio.Stop(true);
+        if (_waterPaused) {
+            ResumeWater(HeroController.instance);
+        }
+
         if (_session != null) {
             _session.On(Downed, null);
             _session.On(ReviveRequest, null);
@@ -567,6 +571,12 @@ internal sealed partial class Revive {
         var hero = HeroController.instance;
         ShowToEnemies(hero);
         ReleaseCamera();
+        // El agua se reactiva aquí y no solo en Update: tras Detach (se cerró la partida estando caída) Update ya no corre y
+        // Hornet seguía sin control del agua jugando sola hasta la siguiente partida en grupo
+        if (_waterPaused) {
+            ResumeWater(hero);
+        }
+
         if (hero == null) {
             return;
         }
@@ -1152,8 +1162,10 @@ internal sealed partial class Revive {
             ReviveAudio.Done();
         }
 
-        if (_pendingTarget == target) {
-            // Ya está levantado: la curación del bind era para él y no se devuelve
+        if (_pendingTarget == target && _session != null && by == _session.LocalId) {
+            // Lo levanté yo: la curación del bind era para él y no se devuelve. Si lo levantó otro (dos atando a la vez al
+            // mismo caído), la petición sigue pendiente: el anfitrión la rechaza («no está caído») y la curación y la seda
+            // vuelven. Antes se borraba aquí con cualquiera y el rechazo posterior se ignoraba: se perdían las dos
             _pendingTarget = 0;
             _pendingAmount = 0;
         }
