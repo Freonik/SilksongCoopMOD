@@ -598,11 +598,8 @@ public abstract class NetPeer : IDisposable {
         }
 
         if (notify) {
-            _disconnectPayload[0] = ControlMessage.Disconnect;
-            _disconnectPayload[1] = (byte) reason;
             for (var i = 0; i < 3; i++) {
-                connection.EnqueueControlUnreliable(_disconnectPayload, 2);
-                connection.SendTick(Now, _plain, _datagram, _packetWriter);
+                SendDisconnectNotice(connection, reason);
             }
         }
 
@@ -612,6 +609,14 @@ public abstract class NetPeer : IDisposable {
         connection.Release();
         Connections.Remove(connection.EndPoint);
         OnConnectionClosed(connection, reason, wasConnected);
+    }
+
+    /// <summary>Envía ya una copia del aviso de desconexión con el motivo (no fiable: se repite por si se pierde).</summary>
+    protected void SendDisconnectNotice(NetConnection connection, DisconnectReason reason) {
+        _disconnectPayload[0] = ControlMessage.Disconnect;
+        _disconnectPayload[1] = (byte) reason;
+        connection.EnqueueControlUnreliable(_disconnectPayload, 2);
+        connection.SendTick(Now, _plain, _datagram, _packetWriter);
     }
 
     private void CloseAllConnections() {

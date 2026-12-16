@@ -15,6 +15,12 @@ public sealed class NetClient : NetPeer {
     /// <summary>Sin respuesta al Hello en este tiempo, se abandona.</summary>
     private const double ConnectTimeout = 10;
 
+    /// <summary>
+    /// Tras un Challenge bueno, lo que se espera al ConnectAccept (o al rechazo). Sin esto, si se perdían los avisos de
+    /// rechazo del host, el invitado se quedaba «conectando» hasta el corte general de <see cref="NetConstants.TimeoutSeconds"/>.
+    /// </summary>
+    private const double AcceptTimeout = 10;
+
     private readonly PacketWriter _writer = new();
     private readonly byte[] _buffer = new byte[NetConstants.MaxDatagramSize];
     private readonly object _connectLock = new();
@@ -26,6 +32,7 @@ public sealed class NetClient : NetPeer {
     private KeyExchange _exchange;
     private double _connectStarted;
     private double _nextHello;
+    private double _challengeAccepted;
     private volatile bool _waitingChallenge;
     private volatile NetConnection _connection;
 
@@ -99,6 +106,14 @@ public sealed class NetClient : NetPeer {
 
     protected override void UpdateHandshakes(double now) {
         if (!_waitingChallenge) {
+            // Con el Challenge ya aceptado, el host tiene que responder a la petición en un tiempo razonable: o acepta o
+            // rechaza. Si no llega nada (o se perdieron todos los avisos del rechazo), el intento acaba por tiempo
+            var pending = _connection;
+            if (pending is { State: ConnectionState.Handshaking } && now - _challengeAccepted > AcceptTimeout) {
+                LogWarning($"El host no respondió a la petición de entrada en {AcceptTimeout:0} s");
+                CloseConnection(pending, DisconnectReason.Timeout, true);
+            }
+
             return;
         }
 
@@ -175,6 +190,7 @@ public sealed class NetClient : NetPeer {
         }
 
         _waitingChallenge = false;
+        _challengeAccepted = now;
         var connection = new NetConnection(this, _server, MessagePool, now) {
             KeyExchange = _exchange,
             RemotePublicKey = serverPublic,

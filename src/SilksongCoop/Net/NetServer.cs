@@ -26,6 +26,15 @@ public sealed class NetServer : NetPeer {
     private readonly byte[] _buffer = new byte[NetConstants.MaxDatagramSize];
     private readonly List<NetConnection> _expired = new();
     private readonly HashSet<ushort> _usedIds = new();
+    private readonly List<Rejection> _rejections = new();
+
+    /// <summary>Copias del aviso de rechazo que salen al momento; el resto se reparte en los ticks siguientes.</summary>
+    private const int RejectionImmediateCopies = 2;
+
+    /// <summary>Copias del aviso de rechazo que se envían después, una cada <see cref="RejectionCopyInterval"/>.</summary>
+    private const int RejectionLaterCopies = 4;
+
+    private const double RejectionCopyInterval = 0.1;
 
     /// <summary>Decide si se acepta a un jugador (nombre y versión). Devuelve null para aceptar o el motivo del rechazo.</summary>
     public Func<NetConnection, DisconnectReason?> Approve { get; set; }
@@ -188,6 +197,26 @@ public sealed class NetServer : NetPeer {
     internal static readonly byte[] ChallengeProof = System.Text.Encoding.ASCII.GetBytes("HKMU-OK!");
 
     protected override void UpdateHandshakes(double now) {
+        for (var i = _rejections.Count - 1; i >= 0; i--) {
+            var rejection = _rejections[i];
+            if (rejection.Connection.State == ConnectionState.Disconnected) {
+                _rejections.RemoveAt(i);
+                continue;
+            }
+
+            if (now < rejection.NextCopy) {
+                continue;
+            }
+
+            SendDisconnectNotice(rejection.Connection, rejection.Reason);
+            rejection.CopiesLeft--;
+            rejection.NextCopy = now + RejectionCopyInterval;
+            if (rejection.CopiesLeft <= 0) {
+                _rejections.RemoveAt(i);
+                CloseConnection(rejection.Connection, rejection.Reason, false);
+            }
+        }
+
         _expired.Clear();
         foreach (var connection in Connections.Values) {
             if (connection.State == ConnectionState.Handshaking && now - connection.LastReceive > HandshakeTimeout) {
@@ -216,8 +245,19 @@ public sealed class NetServer : NetPeer {
         }
 
         if (reject != null) {
-            // Se cierra avisando con el motivo (el aviso se repite por si se pierde algún paquete)
-            CloseConnection(connection, reject.Value, true);
+            // Se avisa con el motivo y se cierra. El aviso no es fiable y antes salían sus tres copias en el mismo instante:
+            // una racha de pérdida se las llevaba todas y el invitado no se enteraba del motivo. Ahora unas salen ya y
+            // otras en los ticks siguientes; la conexión sigue a medias (no se acepta) hasta la última
+            for (var i = 0; i < RejectionImmediateCopies; i++) {
+                SendDisconnectNotice(connection, reject.Value);
+            }
+
+            _rejections.Add(new Rejection {
+                Connection = connection,
+                Reason = reject.Value,
+                CopiesLeft = RejectionLaterCopies,
+                NextCopy = Now + RejectionCopyInterval
+            });
             return true;
         }
 
@@ -266,6 +306,14 @@ public sealed class NetServer : NetPeer {
         if (wasConnected) {
             NotifyDisconnected(connection, reason);
         }
+    }
+
+    /// <summary>Un saludo rechazado que aún envía copias del aviso antes de cerrarse.</summary>
+    private sealed class Rejection {
+        public NetConnection Connection;
+        public DisconnectReason Reason;
+        public int CopiesLeft;
+        public double NextCopy;
     }
 
     private static bool SameBytes(byte[] a, byte[] b) {

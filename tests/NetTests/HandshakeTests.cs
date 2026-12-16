@@ -15,6 +15,9 @@ public static partial class Program {
             UnverifiableOtherVersion);
         Run("Saludo: un Hello retrasado no sustituye un saludo a medias que ya recibió datos auténticos",
             DelayedHelloKeepsAuthenticHandshake);
+        Run("Saludo: sin respuesta del host tras el Challenge, el intento acaba por tiempo (no a los 60 s)",
+            NoAcceptTimesOut);
+        Run("Saludo: el motivo del rechazo llega aunque se pierdan sus primeras copias", RejectionSurvivesBurstLoss);
     }
 
     /// <summary>Datagramas capturados del tipo indicado enviados a ese puerto.</summary>
@@ -147,5 +150,43 @@ public static partial class Program {
         pair.Network.Inject(CaptureHello(), 1000, new IPEndPoint(IPAddress.Loopback, 2000));
         Assert(pair.Pump(() => pair.Client.IsConnected && pair.ServerListener.Connected.Count == 1, 5),
             $"no se conectó (desconexiones: {string.Join(",", pair.ClientListener.Disconnects)})");
+    }
+
+    private static void NoAcceptTimesOut() {
+        var pair = new Pair();
+        pair.Connect();
+        Assert(pair.Pump(() => pair.Client.Connection != null, 10), "no llegó el Challenge");
+        // A partir de aquí no llega nada del host (ni la aceptación ni el rechazo)
+        pair.Network.LossRate = 1;
+        var accepted = NetPeer.Now;
+        Assert(pair.Pump(() => pair.ClientListener.Disconnects.Count > 0, 15), "el intento siguió abierto");
+        Assert(pair.ClientListener.Disconnects.SequenceEqual(new[] { DisconnectReason.Timeout }),
+            $"motivo {string.Join(",", pair.ClientListener.Disconnects)}");
+        Assert(!pair.Client.IsConnecting && pair.Client.Connection == null, "el cliente sigue «conectando»");
+        Assert(NetPeer.Now - accepted < 12, $"tardó {NetPeer.Now - accepted:0.0} s");
+    }
+
+    private static void RejectionSurvivesBurstLoss() {
+        var pair = new Pair();
+        double? rejectedAt = null;
+        pair.Server.Approve = _ => {
+            // Las copias que salen con el rechazo se pierden (racha de pérdida)
+            rejectedAt = NetPeer.Now;
+            pair.Network.LossRate = 1;
+            return DisconnectReason.Full;
+        };
+        pair.Connect();
+        Assert(pair.Pump(() => {
+            if (rejectedAt != null && NetPeer.Now - rejectedAt > 0.05) {
+                pair.Network.LossRate = 0;
+            }
+
+            return pair.ClientListener.Disconnects.Count > 0;
+        }, 15), "el cliente no se enteró");
+        Assert(pair.ClientListener.Disconnects.SequenceEqual(new[] { DisconnectReason.Full }),
+            $"motivo {string.Join(",", pair.ClientListener.Disconnects)}");
+        Assert(NetPeer.Now - rejectedAt < 2, "el motivo tardó demasiado");
+        pair.Pump(() => false, 1);
+        Assert(pair.ServerListener.Connected.Count == 0, "el servidor lo aceptó");
     }
 }
