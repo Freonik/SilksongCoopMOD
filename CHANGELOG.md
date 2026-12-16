@@ -31,8 +31,8 @@
 - **Fixed: rosary gifts** could create rosaries if you spent them while the gift was on its way.
 - **Fixed: saving.** The world is no longer saved while it is still loading, and the guest's character is only confirmed
   once it is really on disk. Changing hosts saves in order.
-- **Fixed: the fishing contest at sea** now shows the live fish to whoever arrives late, and the fish keep coming if the
-  player who started it leaves.
+- **Fixed: the fishing contest at sea** now shows the live fish to whoever arrives late. If the player who started it
+  leaves, the round ends for the others and the next one works again (before, no more fish came out).
 - **Fixed: sounds and spawns of some boss rooms** could play twice on your partner's screen.
 - **Fixed: hitting a breakable object or a loot pile sometimes did nothing.**
 - **Fixed: the first bind scene was marked as seen for everyone** when a guest saw it.
@@ -53,7 +53,9 @@
 - **Menus:**
   - **Creating a world twice with a double click** no longer happens, and errors when creating or deleting are shown.
     "Yes, delete" is no longer selected by default.
-  - **Controller:** the menu no longer loses its selection when the selected button hides, and B leaves a text field.
+  - **Controller:** the menu no longer loses its selection when the selected button hides. Reaching a text field no
+    longer starts typing (press A), and B stops typing without leaving the menu. Before, a controller could not get out
+    of a text field.
   - **Kick asks again if the player list changes**, so it never kicks someone else.
   - **Skins that never arrived are asked for again.**
 - **Stability:**

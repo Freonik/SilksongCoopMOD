@@ -34,8 +34,8 @@
 - **Arreglado: los regalos de rosarios** podían crear rosarios si los gastabas mientras el regalo iba de camino.
 - **Arreglado: el guardado.** El mundo ya no se guarda mientras aún está cargando, y el personaje del invitado se confirma
   solo cuando ya está en el disco. Al cambiar de anfitrión se guarda en orden.
-- **Arreglado: la pesca en el mar** ahora muestra los peces vivos a quien llega tarde, y siguen saliendo peces si se va
-  quien la empezó.
+- **Arreglado: la pesca en el mar** ahora muestra los peces vivos a quien llega tarde. Si se va quien la empezó, la
+  ronda acaba para los demás y la siguiente vuelve a funcionar (antes ya no salían peces).
 - **Arreglado: sonidos y apariciones de algunas salas de jefe** podían salir dos veces en la pantalla de tu compañero.
 - **Arreglado: golpear un objeto que se rompe o un montón de botín a veces no hacía nada.**
 - **Arreglado: la primera escena del bind quedaba como vista para todos** cuando la veía un invitado.
@@ -57,7 +57,9 @@
 - **Menús:**
   - **Ya no se crea un mundo dos veces con doble clic**, y se muestran los errores al crear o borrar. «Sí, borrar» ya no
     sale elegido de entrada.
-  - **Mando:** el menú ya no pierde la selección cuando se oculta el botón elegido, y B sale de un campo de texto.
+  - **Mando:** el menú ya no pierde la selección cuando se oculta el botón elegido. Llegar a un campo de texto ya no
+    empieza a escribir (se pulsa A), y B deja de escribir sin salir del menú. Antes, con el mando no se podía salir de un
+    campo de texto.
   - **Expulsar vuelve a preguntar si cambia la lista de jugadores**, para no expulsar nunca a otro.
   - **Las skins que nunca llegaron se vuelven a pedir.**
 - **Estabilidad:**

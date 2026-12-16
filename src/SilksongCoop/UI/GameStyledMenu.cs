@@ -231,11 +231,50 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         SelectFirst();
     }
 
+    /// <summary>
+    /// B del mando con un campo escribiendo: el módulo de entrada del juego le da antes el cuadro al campo, que lo consume, y
+    /// ya no manda Cancelar ni las direcciones. Sin esto, con el mando no se podía salir del campo (con el teclado sí: el
+    /// campo atiende Escape él mismo). Se lee la acción de Cancelar del propio módulo: son dos lecturas por cuadro.
+    /// </summary>
+    private void StopTypingOnPadCancel() {
+        var system = EventSystem.current;
+        var selected = system != null ? system.currentSelectedGameObject : null;
+        if (selected == null) {
+            return;
+        }
+
+        var input = selected.GetComponent<InputField>();
+        if (input == null || !input.isFocused || !selected.transform.IsChildOf(Screen.transform) ||
+            system.currentInputModule is not InControl.HollowKnightInputModule module || module.CancelAction == null ||
+            !module.CancelAction.WasPressed) {
+            return;
+        }
+
+        StopTyping(input);
+        // InControl pone la pulsación después del módulo de la interfaz: el cuadro siguiente el módulo aún la ve y la mandaría
+        // como Cancelar al campo, que ya no escribe, y el menú volvería atrás. Ese B solo deja de escribir
+        _padCancelUsedFrame = Time.frameCount;
+    }
+
+    /// <summary>Cuadro en que un B del mando dejó de escribir en un campo (su Cancelar del cuadro siguiente se ignora).</summary>
+    private static int _padCancelUsedFrame = -10;
+
+    /// <summary>Deja de escribir en el campo y la selección se queda en él, sin que vuelva a activarse.</summary>
+    private static void StopTyping(InputField input) {
+        input.DeactivateInputField();
+        var system = EventSystem.current;
+        if (system != null) {
+            system.SetSelectedGameObject(null);
+            system.SetSelectedGameObject(input.gameObject);
+        }
+    }
+
     private void LateUpdate() {
         if (Screen == null || !Screen.gameObject.activeInHierarchy) {
             return;
         }
 
+        StopTypingOnPadCancel();
         RecoverLostSelection();
         if (Time.unscaledTime < _nextNavigationCheck) {
             return;
@@ -888,15 +927,12 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         public void OnCancel(BaseEventData eventData) {
             var input = GetComponent<InputField>();
             if (input != null && input.isFocused) {
-                // Con el campo escribiendo, Cancelar (B del mando o Escape) solo deja de escribir y la selección se queda
-                // en el campo, sin que vuelva a activarse
-                input.DeactivateInputField();
-                var system = EventSystem.current;
-                if (system != null) {
-                    system.SetSelectedGameObject(null);
-                    system.SetSelectedGameObject(gameObject);
-                }
+                // Con el campo escribiendo, Cancelar solo deja de escribir (el B del mando llega por StopTypingOnPadCancel)
+                StopTyping(input);
+                return;
+            }
 
+            if (Time.frameCount - _padCancelUsedFrame <= 2) {
                 return;
             }
 
