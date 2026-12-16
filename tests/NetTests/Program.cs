@@ -47,6 +47,7 @@ public static partial class Program {
         Run("Datos grandes falsos: como mucho 2 a medio recibir (no agotan la memoria)", LargeFloodBounded);
         Run("Datos grandes: un trozo con otro tamaño abandona la transferencia sin cortar", LargeInconsistentChunk);
         Run("Datos grandes: trozos repetidos no completan la cuenta", LargeDuplicateChunks);
+        Run("Datos grandes: una en pausa más de 30 s no se tira al empezar otra", LargePausedSurvivesNewTransfer);
         Run("Datos grandes: forma de los trozos y tope por tipo", LargeChunkShapeAndCap);
         Run("Saludo falso desde la dirección de un jugador conectado: no lo echa", SpoofedHelloIgnored);
         Run("Avalancha de saludos: pocos se atienden y el jugador sigue conectado", HelloFloodBounded);
@@ -512,6 +513,25 @@ public static partial class Program {
         Assert(pair.ServerListener.Logs.Any(l => l.Contains("Demasiadas transferencias grandes")), "no se avisó");
         Assert(pair.Client.IsConnected, "se cayó la conexión");
         Console.Write($"[+{grown / 1048576} MB] ");
+    }
+
+    /// <summary>
+    /// Una transferencia en pausa más de 30 s (la skin espera mientras sale otra) no se tira al empezar una nueva si hay
+    /// sitio: antes se tiraba, sus trozos ya confirmados no volvían y no se completaba nunca. Tarda unos 31 s.
+    /// </summary>
+    private static void LargePausedSurvivesNewTransfer() {
+        var pair = new Pair();
+        pair.ConnectOrFail();
+        var total = (uint) (FullChunk + 100);
+        // Primer trozo de la «skin» (id 40) y pausa de más de LargeIncomingTimeout
+        SendFakeChunk(pair.Client.Connection, 40, total, 0, FullChunk);
+        pair.Pump(() => false, 31);
+        // Empieza otra transferencia (id 41) y después llega el resto de la pausada
+        SendFakeChunk(pair.Client.Connection, 41, total, 0, FullChunk);
+        SendFakeChunk(pair.Client.Connection, 40, total, (uint) FullChunk, 100);
+        Assert(pair.Pump(() => pair.ServerListener.Large.Count == 1, 3), "la transferencia en pausa se perdió");
+        Assert(pair.ServerListener.Large[0].Length == total, "tamaño distinto");
+        Assert(pair.Client.IsConnected, "se cayó la conexión");
     }
 
     private static void LargeInconsistentChunk() {
