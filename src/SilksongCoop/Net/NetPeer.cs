@@ -58,6 +58,24 @@ public abstract class NetPeer : IDisposable {
     private readonly List<NetConnection> _iteration = new();
     private readonly byte[] _disconnectPayload = new byte[2];
 
+    /// <summary>Copias del aviso de cierre que aún faltan por repetir, espaciadas para no salir todas a la vez.</summary>
+    private readonly List<PendingFarewell> _farewells = new();
+
+    /// <summary>Cuántas copias del aviso de cierre salen de golpe; el resto se reparte.</summary>
+    private const int FarewellImmediateCopies = 2;
+
+    /// <summary>Copias que se reparten después, y la separación entre ellas.</summary>
+    private const int FarewellDelayedCopies = 2;
+
+    private const double FarewellSpacing = 0.1;
+
+    private sealed class PendingFarewell {
+        public IPEndPoint To;
+        public byte[] Datagram;
+        public int Remaining;
+        public double Due;
+    }
+
     // Lector exclusivo del hilo principal para entregar mensajes a INetListener
     private readonly PacketReader _appReader = new();
 
@@ -258,6 +276,7 @@ public abstract class NetPeer : IDisposable {
         }
 
         UpdateHandshakes(now);
+        SendFarewells(now);
 
         if (now < _nextTick) {
             return;
@@ -600,9 +619,24 @@ public abstract class NetPeer : IDisposable {
         if (notify) {
             _disconnectPayload[0] = ControlMessage.Disconnect;
             _disconnectPayload[1] = (byte) reason;
-            for (var i = 0; i < 3; i++) {
+            connection.LastDatagramLength = 0;
+            for (var i = 0; i < FarewellImmediateCopies; i++) {
                 connection.EnqueueControlUnreliable(_disconnectPayload, 2);
                 connection.SendTick(Now, _plain, _datagram, _packetWriter);
+            }
+
+            // El resto de copias se reparte en el tiempo (reenvío del último datagrama cifrado): si una ráfaga de
+            // pérdida se traga las primeras, las siguientes todavía pueden llegar
+            var length = connection.LastDatagramLength;
+            if (length > 0 && length <= _datagram.Length) {
+                var copy = new byte[length];
+                System.Buffer.BlockCopy(_datagram, 0, copy, 0, length);
+                _farewells.Add(new PendingFarewell {
+                    To = connection.EndPoint,
+                    Datagram = copy,
+                    Remaining = FarewellDelayedCopies,
+                    Due = Now + FarewellSpacing
+                });
             }
         }
 
@@ -612,6 +646,29 @@ public abstract class NetPeer : IDisposable {
         connection.Release();
         Connections.Remove(connection.EndPoint);
         OnConnectionClosed(connection, reason, wasConnected);
+    }
+
+    /// <summary>Saca las copias retrasadas de los avisos de cierre cuyo momento ya llegó.</summary>
+    private void SendFarewells(double now) {
+        for (var i = _farewells.Count - 1; i >= 0; i--) {
+            var farewell = _farewells[i];
+            if (now < farewell.Due) {
+                continue;
+            }
+
+            try {
+                Transport.Send(farewell.Datagram, 0, farewell.Datagram.Length, farewell.To);
+            } catch (Exception e) {
+                LogWarning($"Fallo al repetir el aviso de cierre: {e.Message}");
+                farewell.Remaining = 0;
+            }
+
+            if (--farewell.Remaining <= 0) {
+                _farewells.RemoveAt(i);
+            } else {
+                farewell.Due = now + FarewellSpacing;
+            }
+        }
     }
 
     private void CloseAllConnections() {

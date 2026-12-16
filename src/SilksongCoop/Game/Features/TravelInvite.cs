@@ -320,7 +320,8 @@ internal sealed class TravelInvite {
         var origin = reader.ReadUShort();
         var kind = reader.ReadByte();
         var scene = reader.ReadString(64);
-        var label = reader.ReadString(128);
+        // El nombre de destino viene de otro jugador: sin texto enriquecido ni caracteres de control, como los demás nombres
+        var label = GameSession.CleanName(reader.ReadString(128), 32);
         var fromScene = reader.ReadString(128);
         var gate = reader.ReadString(48);
         if (_session.IsHost) {

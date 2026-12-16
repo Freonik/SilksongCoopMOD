@@ -1271,6 +1271,15 @@ internal static class WorldStore {
     public static (int Restores, long Write) CharacterStamp(string worldId, string playerKey) =>
         (_restores, LastWrite.TryGetValue(worldId + "/" + playerKey, out var write) ? write : 0L);
 
+    /// <summary>
+    /// Si lo que se mandó a escribir del personaje ya no está esperando en la cola del hilo de escritura (no bloquea: se
+    /// pregunta cada cuadro). Falso si el id o la clave no valen.
+    /// </summary>
+    public static bool IsCharacterWritten(string worldId, string playerKey) {
+        var path = CharacterPath(worldId, playerKey);
+        return path != null && SafeFile.WaitFor(path, 0);
+    }
+
     /// <summary>La clave debe ser hexadecimal (<see cref="CharacterKey"/>): no puede salirse de la carpeta del mundo.</summary>
     private static string CharacterPath(string worldId, string playerKey) {
         var dir = WorldDir(worldId);
@@ -1324,6 +1333,9 @@ internal static class WorldStore {
 
     /// <summary>Guarda los datos de la lista del mundo (p. ej. su código nuevo) sin tocar la partida.</summary>
     public static void UpdateInfo(CoopWorldInfo info) => WriteInfo(info);
+
+    /// <summary>Como <see cref="UpdateInfo"/>, pero por el hilo de escritura: queda en orden con lo que ya se mandó escribir.</summary>
+    public static void UpdateInfoLater(CoopWorldInfo info) => WriteInfo(info, later: true);
 
     /// <summary>Con copia: un apagón no debe dejar la ficha vacía.</summary>
     private static void WriteInfo(CoopWorldInfo info, bool later = false) {

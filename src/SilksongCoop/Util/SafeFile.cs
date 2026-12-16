@@ -36,12 +36,15 @@ internal static class SafeFile {
     }
 
     /// <summary>
-    /// Dónde buscar lo guardado, en orden: el último, su copia anterior y el <c>.tmp</c> que pudo quedar si el juego se
-    /// cerró entre mover uno y otro. Espera antes a que se escriba lo pendiente de ese archivo (<see cref="WriteLater"/>).
+    /// Dónde buscar lo guardado, en orden: el último, el <c>.tmp</c> y la copia anterior (<c>.bak</c>). El <c>.tmp</c> es
+    /// completo y más nuevo que el <c>.bak</c> cuando falta el principal (el juego se cerró entre los dos Move de
+    /// <see cref="Write"/>, que solo ocurren con el <c>.tmp</c> ya forzado al disco); si el <c>.tmp</c> quedó a medias de una
+    /// escritura fallida, el principal sigue existiendo y gana, y quien lee descarta un archivo que no se puede leer y
+    /// pasa al siguiente. Espera antes a que se escriba lo pendiente de ese archivo (<see cref="WriteLater"/>).
     /// </summary>
     public static string[] Candidates(string path) {
         WaitFor(path, WaitMilliseconds);
-        return new[] { path, path + ".bak", path + ".tmp" };
+        return new[] { path, path + ".tmp", path + ".bak" };
     }
 
     // =====================================================================================================

@@ -339,7 +339,75 @@ internal sealed class Installer {
         }
 
         Note(L($"{targets.Count} archivos copiados y comprobados", $"{targets.Count} files copied and verified"));
+
+        // 5. Lo que una versión anterior dejó y la nueva ya no trae, y lo que apartó el actualizador del juego
+        RemoveStaleModFiles(game, entries);
+        CleanUpdaterLeftovers(game);
         Changing = false;
+    }
+
+    /// <summary>
+    /// Ensamblados (.dll, .pdb, .xml) sueltos de la carpeta del mod que el paquete nuevo ya no trae: BepInEx carga todos los
+    /// .dll de plugins, así que uno viejo que sobra puede chocar con los nuevos. Solo esa carpeta y solo esas extensiones.
+    /// </summary>
+    private void RemoveStaleModFiles(string game, List<Entry> entries) {
+        var modDir = Join(game, ModRelative);
+        if (!Directory.Exists(modDir)) {
+            return;
+        }
+
+        var keep = new HashSet<string>(entries.Where(entry => entry.IsMod).Select(entry => entry.Path.Substring(ModPrefix.Length)),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.GetFiles(modDir)) {
+            var name = Path.GetFileName(file);
+            var extension = Path.GetExtension(name).ToLowerInvariant();
+            if (extension is ".dll" or ".pdb" or ".xml" && !keep.Contains(name) && !UpdaterLeftover(name)) {
+                DeleteFile(file);
+                Note(L($"Se quitó {name}: la versión nueva ya no lo trae.", $"Removed {name}: the new version no longer ships it."));
+            }
+        }
+    }
+
+    /// <summary>Si el nombre es de un archivo temporal del actualizador del juego (<c>.sscoop-new</c>, <c>.sscoop-old-</c>, <c>.sscoop-gone-</c>).</summary>
+    private static bool UpdaterLeftover(string name) =>
+        name.EndsWith(".sscoop-new", StringComparison.OrdinalIgnoreCase) ||
+        name.IndexOf(".sscoop-old-", StringComparison.OrdinalIgnoreCase) > 0 ||
+        name.IndexOf(".sscoop-gone-", StringComparison.OrdinalIgnoreCase) > 0;
+
+    /// <summary>
+    /// Borra lo que deja el actualizador del juego (Updater.cs) en la carpeta del mod, en BepInEx\core y en la del juego:
+    /// lo que esperaba (<c>.sscoop-new</c>), lo que ya no se usa (<c>.sscoop-gone-</c>) y las copias apartadas
+    /// (<c>.sscoop-old-</c>), estas solo si el archivo con su nombre original está en su sitio (si no, es la única copia).
+    /// Solo archivos sueltos de esas tres carpetas.
+    /// </summary>
+    private void CleanUpdaterLeftovers(string game) {
+        var removed = 0;
+        foreach (var folder in new[] { Join(game, ModRelative), Join(game, "BepInEx/core"), game }) {
+            if (!Directory.Exists(folder)) {
+                continue;
+            }
+
+            foreach (var file in Directory.GetFiles(folder)) {
+                var name = Path.GetFileName(file);
+                if (!UpdaterLeftover(name)) {
+                    continue;
+                }
+
+                var oldAt = name.LastIndexOf(".sscoop-old-", StringComparison.OrdinalIgnoreCase);
+                if (oldAt > 0 && !name.EndsWith(".sscoop-new", StringComparison.OrdinalIgnoreCase) &&
+                    !File.Exists(Path.Combine(folder, name.Substring(0, oldAt)))) {
+                    continue;
+                }
+
+                DeleteFile(file);
+                removed++;
+            }
+        }
+
+        if (removed > 0) {
+            Note(L($"Se borraron {removed} archivos temporales del actualizador del juego.",
+                $"Deleted {removed} temporary files left by the in-game updater."));
+        }
     }
 
     /// <summary>La versión de BepInEx del paquete (la de su BepInEx.dll), para compararla con la que ya hay.</summary>
@@ -428,6 +496,7 @@ internal sealed class Installer {
                 return false;
             }
 
+            CleanUpdaterLeftovers(game);
             RemoveModFolder(modDir, true);
             Warn(L("Mod quitado. No había lista del instalador, así que BepInEx se deja donde está.",
                 "Mod removed. There was no installer list, so BepInEx is left where it is."));
@@ -435,6 +504,7 @@ internal sealed class Installer {
         }
 
         Step(L("Quitando lo que puso la instalación...", "Removing what the install put there..."));
+        CleanUpdaterLeftovers(game);
         var lines = File.ReadAllLines(manifest).Where(line => line.Length > 0 && !line.StartsWith("#", StringComparison.Ordinal))
             .Reverse().ToList();
         var problems = new List<string>();

@@ -119,6 +119,12 @@ public sealed class NetServer : NetPeer {
                 return;
             }
 
+            // Un Hello retrasado (o falsificado) con otras claves tampoco sustituye a una conexión en saludo que ya recibió
+            // datos auténticos: ese cliente está a medio conectar con las claves de esta conexión
+            if (existing.State == ConnectionState.Handshaking && existing.ReceivedAny) {
+                return;
+            }
+
             CloseConnection(existing, DisconnectReason.Closed, false);
         }
 

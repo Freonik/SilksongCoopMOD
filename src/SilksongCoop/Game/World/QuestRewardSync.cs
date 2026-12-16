@@ -108,6 +108,29 @@ internal sealed class QuestRewardSync {
     /// <summary>Recompensas que quedaron en espera al salir de la sesión: siguen sin darse, así que su misión no debe anotarse como terminada.</summary>
     private static readonly List<string> _orphaned = new();
 
+    /// <summary>
+    /// Misiones cuya recompensa el personaje que se carga ya cobró (lo recuperado de su copia local, más reciente que lo que el
+    /// anfitrión tenía guardado): el aviso de «terminada sin ti» que mande el anfitrión se ignora una vez.
+    /// </summary>
+    private static readonly HashSet<string> _alreadyHad = new(StringComparer.Ordinal);
+
+    /// <summary>Marca las misiones que el personaje recuperado ya tenía cobradas (ver <see cref="_alreadyHad"/>).</summary>
+    public static void SetAlreadyHad(IEnumerable<string> names) {
+        _alreadyHad.Clear();
+        if (names == null) {
+            return;
+        }
+
+        foreach (var name in names) {
+            if (_alreadyHad.Count < MaxPending * 10 && !string.IsNullOrEmpty(name)) {
+                _alreadyHad.Add(name);
+            }
+        }
+
+        // Los avisos pueden haber llegado ya (el mundo se lee en otro hilo y tarda unos cuadros en entrar)
+        _active?._pending.RemoveAll(p => !p.Name.StartsWith(TradePrefix, StringComparison.Ordinal) && _alreadyHad.Contains(p.Name));
+    }
+
     private GameSession _session;
     private readonly List<PendingReward> _pending = new();
     /// <summary>
@@ -205,6 +228,7 @@ internal sealed class QuestRewardSync {
 
         _pending.Clear();
         _givenAt.Clear();
+        _alreadyHad.Clear();
     }
 
     /// <summary>
@@ -296,6 +320,11 @@ internal sealed class QuestRewardSync {
     private void OnMessage(SessionPlayer from, PacketReader reader) {
         var name = reader.ReadString(MaxNameBytes);
         if (from == null || from.IsLocal || string.IsNullOrEmpty(name) || _pending.Count >= MaxPending) {
+            return;
+        }
+
+        if (!name.StartsWith(TradePrefix, StringComparison.Ordinal) && _alreadyHad.Remove(name)) {
+            Log.Info($"Recompensa de la misión «{name}» ignorada: el personaje recuperado de la copia local ya la había cobrado");
             return;
         }
 

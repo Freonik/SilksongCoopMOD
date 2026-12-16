@@ -147,6 +147,9 @@ internal sealed partial class PlayerSync {
         }
 
         foreach (var remote in _remotes.Values) {
+            // Con la marioneta aún viva: una plataforma que se inclina guardaba una marioneta destruida y se quedaba hundida
+            _grass.Forget(remote.Player.Id);
+            _platforms.Forget(remote.Player.Id, AvatarTransform(remote.Player.Id));
             DestroyAvatar(remote);
             remote.Sounds?.Destroy();
         }
@@ -156,6 +159,10 @@ internal sealed partial class PlayerSync {
         HeroOwnership.SetHero(null);
         _grass.Destroy();
         _darkness.Destroy();
+        // Al volver a entrar en la misma sala hay que buscar otra vez pasto y demás (si no, no reaccionaban al compañero
+        // hasta cambiar de sala), y un Needolin que sonaba no se queda sonando en su última posición
+        _localScene = string.Empty;
+        PartnerNeedolin.BeginFrame();
     }
 
     /// <summary>Posición de la marioneta de un jugador remoto dibujada en la sala.</summary>

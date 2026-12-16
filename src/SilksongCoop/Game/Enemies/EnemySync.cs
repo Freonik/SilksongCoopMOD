@@ -591,6 +591,7 @@ internal sealed partial class EnemySync {
         _fsmOwners.Clear();
         _rigs.Clear();
         _shared = null;
+        _pendingSharedStart = null;
         _directors.Clear();
         _directorChoices.Clear();
         _directorChoiceNames.Clear();
@@ -1074,6 +1075,11 @@ internal sealed partial class EnemySync {
             if (source.Key != null) {
                 _sourceOwners.Remove(source.Key);
             }
+        }
+
+        // El armazón: si el objeto lo reutiliza el pool para otro enemigo, no debe seguir atribuido a este
+        if (enemy.Rig != null && _rigs.TryGetValue(enemy.Rig, out var rigOwner) && rigOwner == enemy) {
+            _rigs.Remove(enemy.Rig);
         }
 
         _fsmOwners.Clear();
@@ -2779,7 +2785,11 @@ internal sealed partial class EnemySync {
             }
 
             ushort target;
-            if (nobodyUp) {
+            if (InSharedFinal(enemy)) {
+                // Durante el final compartido no cambia de dueño: cada PC sigue la escena con su Hornet y un traspaso a
+                // medias deja el parry de alguien sin jefe que lo reciba
+                target = enemy.Controller;
+            } else if (nobodyUp) {
                 target = InRoom(enemy.Controller) ? enemy.Controller : _session.LocalId;
             } else {
                 // Escondido aquí porque su dueño no lo tiene en su sala: también se reparte, para que lo mueva quien sí

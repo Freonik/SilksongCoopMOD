@@ -320,6 +320,18 @@ internal sealed class Skins {
     /// <summary>Huellas de partes ya pedidas (para no pedirlas otra vez).</summary>
     private readonly HashSet<string> _requested = new();
 
+    /// <summary>Cuándo se pidió cada parte y cuántas veces, para repetir la petición si no llega (se limpia sola en el barrido).</summary>
+    private readonly Dictionary<string, (float At, int Tries)> _requestedAt = new();
+
+    /// <summary>Una parte pedida que no llega en este tiempo se vuelve a pedir.</summary>
+    private const float RequestRetrySeconds = 45f;
+
+    /// <summary>Veces que se pide una parte (la primera incluida); pasadas, se deja y se puede pedir de nuevo al anunciarse otra vez.</summary>
+    private const int MaxRequestTries = 4;
+
+    private float _nextRetrySweep;
+    private readonly List<string> _retryScratch = new();
+
     /// <summary>Host: quién espera cada parte que aún no tiene.</summary>
     private readonly Dictionary<string, List<ushort>> _waiting = new();
 
@@ -562,6 +574,7 @@ internal sealed class Skins {
         _worn.Clear();
         _recent.Clear();
         _requested.Clear();
+        _requestedAt.Clear();
         _waiting.Clear();
         _announced = null;
         _nextRegistry = 0f;
@@ -589,6 +602,7 @@ internal sealed class Skins {
         _worn.Clear();
         _recent.Clear();
         _requested.Clear();
+        _requestedAt.Clear();
         _waiting.Clear();
         ClearTransfers();
         _forgetAt.Clear();
@@ -1436,6 +1450,7 @@ internal sealed class Skins {
         }
 
         PumpOutboxes();
+        RetryStaleRequests();
 
         // Una skin solo de HUD no se anuncia: para los demás es la Hornet normal
         var parts = _local != null && _local.Parts.Count > 0 ? _local.Parts : null;
@@ -2145,6 +2160,11 @@ internal sealed class Skins {
             return;
         }
 
+        _requestedAt[hash] = (Time.unscaledTime, 1);
+        SendRequest(hash);
+    }
+
+    private void SendRequest(string hash) {
         if (!_session.IsHost) {
             var request = _session.Begin(SkinRequest);
             request.WriteString(hash);
@@ -2153,6 +2173,49 @@ internal sealed class Skins {
         }
 
         RequestFromWearer(hash);
+    }
+
+    /// <summary>
+    /// Cada pocos segundos: una parte pedida que no llegó en <see cref="RequestRetrySeconds"/> se vuelve a pedir, hasta
+    /// <see cref="MaxRequestTries"/> veces (el dueño pudo no tenerla aún, o la petición o el envío se perdió). Sin trabajo
+    /// ni basura cuando no hay nada pedido.
+    /// </summary>
+    private void RetryStaleRequests() {
+        if (_requestedAt.Count == 0 || Time.unscaledTime < _nextRetrySweep) {
+            return;
+        }
+
+        _nextRetrySweep = Time.unscaledTime + 5f;
+        _retryScratch.Clear();
+        foreach (var pair in _requestedAt) {
+            _retryScratch.Add(pair.Key);
+        }
+
+        foreach (var hash in _retryScratch) {
+            var info = _requestedAt[hash];
+            if (!_requested.Contains(hash) || _skins.ContainsKey(hash) || _saving.ContainsKey(hash)) {
+                // Ya llegó (o se olvidó): nada que repetir
+                _requestedAt.Remove(hash);
+                continue;
+            }
+
+            if (Time.unscaledTime - info.At < RequestRetrySeconds) {
+                continue;
+            }
+
+            if (info.Tries >= MaxRequestTries) {
+                Log.Warn($"La parte de skin {hash} no llegó tras {info.Tries} peticiones: se deja de pedir");
+                _requested.Remove(hash);
+                _requestedAt.Remove(hash);
+                continue;
+            }
+
+            Log.Info($"La parte de skin {hash} sigue sin llegar: se vuelve a pedir ({info.Tries + 1}/{MaxRequestTries})");
+            _requestedAt[hash] = (Time.unscaledTime, info.Tries + 1);
+            SendRequest(hash);
+        }
+
+        _retryScratch.Clear();
     }
 
     /// <summary>Host: pide una parte a quien la lleva (también una que ya tuvo y ya no está en su caché).</summary>
@@ -2734,12 +2797,9 @@ internal sealed class Skins {
                     }
 
                     if (item.Skin.Dead || item.Sheet.Failed) {
-                        // Se olvidó mientras se preparaba: no llegará a textura
-                        var raw = item.Sheet.Raw;
-                        item.Sheet.Raw = null;
-                        LargeBuffers.Return(raw);
-                    } else {
-                        System.Threading.Interlocked.Increment(ref _preparedAhead);
+                        // Se olvidó mientras se preparaba: no llegará a textura. El búfer lo toma uno solo, el hilo principal
+                        // (DropRaw) o este, y solo quien lo toma lo devuelve a la reserva y baja la cuenta
+                        TakeRaw(item.Sheet);
                     }
                 }
             } finally {
@@ -2756,7 +2816,7 @@ internal sealed class Skins {
     /// En el hilo de fondo: decodifica el PNG y, si la GPU admite BC7, lo comprime (1 byte por píxel en vez de 4). Nada de
     /// Unity aquí. Si el PNG no se puede decodificar o algo falla, la hoja pasa al camino viejo en el hilo principal.
     /// </summary>
-    private static bool PrepareSheet(Skin skin, Sheet sheet, bool bc7) {
+    private bool PrepareSheet(Skin skin, Sheet sheet, bool bc7) {
         var png = sheet.Png;
         if (skin.Dead || sheet.Failed || sheet.Prep != PrepPending || png == null) {
             return false;
@@ -2774,6 +2834,8 @@ internal sealed class Skins {
                 return false;
             }
 
+            // La cuenta sube antes de publicar el búfer: quien lo tome después (el hilo principal) ya lo encuentra contado
+            System.Threading.Interlocked.Increment(ref _preparedAhead);
             sheet.Raw = raw;
             sheet.RawLength = isBc7 ? (width + 3) / 4 * ((height + 3) / 4) * 16 : width * height * 4;
             sheet.RawWidth = width;
@@ -2785,7 +2847,7 @@ internal sealed class Skins {
         } catch (Exception e) {
             Log.Warn($"No se pudo preparar {sheet.Collection}/atlas{sheet.Atlas}.png de la skin {skin.Name} en segundo plano " +
                      $"(se usa el camino normal): {e.GetType().Name}: {e.Message}");
-            sheet.Raw = null;
+            TakeRaw(sheet);
             sheet.PrepMs = watch.Elapsed.TotalMilliseconds;
             sheet.Prep = PrepLegacy;
             return false;
@@ -2799,14 +2861,27 @@ internal sealed class Skins {
             sheet.Staged = null;
         }
 
-        var raw = sheet.Raw;
+        TakeRaw(sheet);
+    }
+
+    /// <summary>
+    /// Toma lo decodificado de una hoja y lo devuelve a la reserva. Atómico: si el hilo de fondo y el principal llegan a la
+    /// vez, solo uno obtiene el búfer (el otro ve null), así que nunca se devuelve dos veces y la cuenta de hojas
+    /// preparadas baja una sola vez (y no pasa de cero).
+    /// </summary>
+    private void TakeRaw(Sheet sheet) {
+        var raw = System.Threading.Interlocked.Exchange(ref sheet.Raw, null);
         if (raw == null) {
             return;
         }
 
-        sheet.Raw = null;
         LargeBuffers.Return(raw);
-        System.Threading.Interlocked.Decrement(ref _preparedAhead);
+        while (true) {
+            var current = System.Threading.Volatile.Read(ref _preparedAhead);
+            if (current <= 0 || System.Threading.Interlocked.CompareExchange(ref _preparedAhead, current - 1, current) == current) {
+                break;
+            }
+        }
     }
 
     /// <summary>

@@ -70,6 +70,26 @@ internal sealed partial class EnemySync {
 
     private SharedFinalRun _shared;
 
+    /// <summary>
+    /// Inicio del final que llegó antes de que este PC registrara al jefe (la sala aún se estaba armando). Se aplica en
+    /// cuanto aparece, si sigue en la misma sala y no pasó <see cref="PendingSharedStartSeconds"/>.
+    /// </summary>
+    private sealed class PendingSharedStart {
+        public uint FsmId;
+        public string FromState;
+        public string FsmName;
+        public ushort From;
+        public string Scene;
+        public float At;
+    }
+
+    private PendingSharedStart _pendingSharedStart;
+
+    private const float PendingSharedStartSeconds = 8f;
+
+    /// <summary>Si ese enemigo está en un final compartido sin resolver (no cambia de dueño mientras tanto).</summary>
+    private bool InSharedFinal(Enemy enemy) => _shared is { Failed: false, Succeeded: false } run && run.Enemy == enemy;
+
     /// <summary>Tras fallar, lo que se deja correr al estado de fallo antes de devolver la marioneta al dueño.</summary>
     private const float FailSettleSeconds = 0.3f;
 
@@ -80,7 +100,9 @@ internal sealed partial class EnemySync {
     private static void FreeLocalHero() {
         try {
             var hero = HeroController.instance;
-            if (hero != null && hero.controlReqlinquished && !World.BenchSeat.LocalSitting()) {
+            // Caída, el mando lo lleva la caída: devolverlo aquí la dejaría moverse en el suelo
+            if (hero != null && hero.controlReqlinquished && !World.BenchSeat.LocalSitting() &&
+                !Features.Revive.LocalDowned) {
                 hero.RegainControl();
                 hero.StartAnimationControl();
                 Log.Info("Tras el parry fallado, Hornet recupera el mando");
@@ -117,7 +139,8 @@ internal sealed partial class EnemySync {
 
     private void FillSharedPlayers(SharedFinalRun run) {
         foreach (var player in _session.Players) {
-            if (player.Scene == _scene) {
+            // Los caídos y los que tienen la pausa no pueden hacer el parry: esperarlos hacía fallar el final a todos
+            if (player.Scene == _scene && (player.Id == _session.LocalId || Eligible(player.Id))) {
                 run.Players.Add(player.Id);
             }
         }
@@ -130,6 +153,10 @@ internal sealed partial class EnemySync {
         }
 
         var now = Time.unscaledTime;
+        if (_pendingSharedStart != null) {
+            RetryPendingSharedStart(now);
+        }
+
         if (_shared == null) {
             foreach (var enemy in _enemies.Values) {
                 if (enemy.Puppet || enemy.Dead || enemy.Controller != _session.LocalId || enemy.MainFsm == null ||
@@ -156,7 +183,10 @@ internal sealed partial class EnemySync {
         var current = _shared;
         var boss = current.Enemy;
         if (boss.Root == null || boss.MainFsm == null) {
+            // El jefe desapareció a mitad de la escena, que había tomado a la Hornet de este PC
+            Log.Info("Final compartido: el jefe ya no está; se cierra y Hornet recupera el mando");
             _shared = null;
+            FreeLocalHero();
             return;
         }
 
@@ -169,9 +199,11 @@ internal sealed partial class EnemySync {
             } else if (current.SawFail || now - current.ResolvedAt > FailSettleSeconds) {
                 if (boss.Controller != _session.LocalId && !boss.Puppet && !boss.Dead) {
                     MakePuppet(boss);
-                    FreeLocalHero();
                     Log.Info($"{boss.Root.name}: tras fallar el parry vuelve a moverlo el PC de {boss.Controller}");
                 }
+
+                // También en el PC que lo mueve: si la FSM no devolvió el mando, Hornet se quedaba quieta
+                FreeLocalHero();
 
                 _shared = null;
             }
@@ -202,13 +234,26 @@ internal sealed partial class EnemySync {
 
     /// <summary>Un aviso del final compartido de otro PC.</summary>
     private void ApplySharedFinal(SessionPlayer from, EnemyFrame.RoomEvent received) {
-        if (!_enemies.TryGetValue(received.FsmId, out var enemy) || enemy.Root == null || enemy.Dead || enemy.MainFsm == null ||
-            enemy.MainFsm.FsmName != received.Event) {
+        if (!_enemies.TryGetValue(received.FsmId, out var enemy) || enemy.Root == null || enemy.MainFsm == null) {
+            if (received.ActionIndex == SharedStart && SharedSpecFor(received.FromState) != null) {
+                // Aún sin registrar aquí: se guarda y se aplica en cuanto aparezca
+                _pendingSharedStart = new PendingSharedStart {
+                    FsmId = received.FsmId, FromState = received.FromState, FsmName = received.Event, From = from.Id,
+                    Scene = _scene, At = Time.unscaledTime
+                };
+                Log.Info($"Final compartido de {from.Id} antes de tener al jefe aquí: se aplica en cuanto aparezca");
+            }
+
+            return;
+        }
+
+        if (enemy.Dead || enemy.MainFsm.FsmName != received.Event) {
             return;
         }
 
         switch (received.ActionIndex) {
             case SharedStart: {
+                _pendingSharedStart = null;
                 var spec = SharedSpecFor(received.FromState);
                 if (spec == null || _shared != null && _shared.Enemy == enemy && !_shared.Failed) {
                     return;
@@ -263,6 +308,32 @@ internal sealed partial class EnemySync {
             }
         }
     }
+
+    /// <summary>Aplica el inicio guardado cuando el jefe ya está registrado; lo olvida al cambiar de sala o pasado el plazo.</summary>
+    private void RetryPendingSharedStart(float now) {
+        var pending = _pendingSharedStart;
+        if (pending.Scene != _scene || now - pending.At > PendingSharedStartSeconds ||
+            !_session.TryGetPlayer(pending.From, out var from) || from.Scene != _scene) {
+            Log.Info("Final compartido guardado: el jefe no apareció a tiempo; se olvida");
+            _pendingSharedStart = null;
+            return;
+        }
+
+        if (!_enemies.TryGetValue(pending.FsmId, out var enemy) || enemy.Root == null || enemy.MainFsm == null) {
+            return;
+        }
+
+        _pendingSharedStart = null;
+        _pendingRoomEvent.SceneHash = _sceneHash;
+        _pendingRoomEvent.Kind = EnemyFrame.RoomEventKind.SharedFinal;
+        _pendingRoomEvent.FsmId = pending.FsmId;
+        _pendingRoomEvent.FromState = pending.FromState;
+        _pendingRoomEvent.Event = pending.FsmName;
+        _pendingRoomEvent.ActionIndex = SharedStart;
+        ApplySharedFinal(from, _pendingRoomEvent);
+    }
+
+    private readonly EnemyFrame.RoomEvent _pendingRoomEvent = new();
 
     private void SendShared(SharedFinalRun run, byte phase) {
         if (_session == null || !_session.CanSend) {

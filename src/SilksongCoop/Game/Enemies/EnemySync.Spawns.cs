@@ -86,8 +86,9 @@ internal sealed partial class EnemySync {
     }
 
     private static void SpawnPostfix(GameObject prefab, GameObject __result) {
-        if (_spawningDirector != null) {
-            NoteDirectorSpawn(__result);
+        if (_spawningDirector != null && NoteDirectorSpawn(__result) && InDirectorOwnState()) {
+            // Ya es del director: apuntarlo también al enemigo en cuyo contexto corre lo duplicaba en quien sigue
+            return;
         }
 
         NoteCreated(prefab, __result, true);

@@ -9,6 +9,7 @@ namespace SilksongCoop.Tests;
 public static partial class Program {
     private static void RunSafeFileTests() {
         Run("Guardado seguro: el nuevo en su sitio, el anterior como .bak y sin .tmp", SafeFileKeepsBackup);
+        Run("Guardado seguro: tras un corte entre los dos Move gana el .tmp completo sobre el .bak viejo", SafeFileCutBetweenMoves);
         Run("Guardado seguro: sustituye un archivo dañado y lo deja como .bak", SafeFileReplacesDamaged);
     }
 
@@ -34,8 +35,28 @@ public static partial class Program {
 
             var bytes = File.ReadAllBytes(path);
             Assert(bytes[0] == (byte) '{', "el archivo empieza con una marca de UTF-8 u otra cosa");
-            Assert(SafeFile.Candidates(path).SequenceEqual(new[] { path, path + ".bak", path + ".tmp" }),
-                "el orden de lectura no es último, copia y .tmp");
+            Assert(SafeFile.Candidates(path).SequenceEqual(new[] { path, path + ".tmp", path + ".bak" }),
+                "el orden de lectura no es último, .tmp y copia");
+        } finally {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    private static void SafeFileCutBetweenMoves() {
+        var dir = TempDir();
+        try {
+            var path = Path.Combine(dir, "world.json");
+            // Estado tras cortar entre path→.bak y .tmp→path: falta el principal, el .bak es el viejo y el .tmp el nuevo
+            File.WriteAllText(path + ".bak", "{\"v\":1}");
+            File.WriteAllText(path + ".tmp", "{\"v\":2}");
+            var first = SafeFile.Candidates(path).First(File.Exists);
+            Assert(first == path + ".tmp", "con el principal ausente no se probó antes el .tmp (más nuevo)");
+            Assert(File.ReadAllText(first) == "{\"v\":2}", "se leyó el guardado viejo");
+
+            // Con el principal presente, un .tmp a medias de una escritura fallida no le gana
+            File.WriteAllText(path, "{\"v\":3}");
+            File.WriteAllText(path + ".tmp", "{\"v\":");
+            Assert(SafeFile.Candidates(path).First(File.Exists) == path, "un .tmp a medias ganó al principal");
         } finally {
             Directory.Delete(dir, true);
         }

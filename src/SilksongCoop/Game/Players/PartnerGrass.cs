@@ -245,6 +245,9 @@ internal sealed class PartnerGrass {
 
         _grass.Clear();
         _walkers.Clear();
+        // Al volver a la misma sala, su pasto se busca de nuevo
+        _scene = string.Empty;
+        _scanAt = -1f;
     }
 
     private void Push(Plant plant, MethodInfo entry, Vector3 position) {

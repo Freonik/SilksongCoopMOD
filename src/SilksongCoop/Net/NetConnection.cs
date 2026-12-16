@@ -954,9 +954,13 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         _intervalSent += NetConstants.DataHeaderSize + cipherLength;
         _intervalPackets++;
         _peer.Transport.Send(datagram, 0, NetConstants.DataHeaderSize + cipherLength, EndPoint);
+        LastDatagramLength = NetConstants.DataHeaderSize + cipherLength;
         _bytesSent += NetConstants.DataHeaderSize + cipherLength;
         _peer.CountSent(NetConstants.DataHeaderSize + cipherLength);
     }
+
+    /// <summary>Largo del último datagrama de datos enviado (0 si aún no salió ninguno); sirve para repetir el aviso de cierre.</summary>
+    internal int LastDatagramLength;
 
     // Bytes de datos enviados y recibidos en total (para el registro)
     private long _bytesSent;
@@ -1238,8 +1242,21 @@ public sealed class NetConnection : ReliableReceiver.ISink {
             }
 
             if (_peer.IsThreaded) {
+                // Un registro más largo que el búfer de la reserva se descarta antes de alquilar nada
+                if (length > NetConstants.MaxMessageSize) {
+                    ReportDeliverError(new InvalidOperationException(
+                        $"Mensaje de {length} bytes mayor que el máximo ({NetConstants.MaxMessageSize}); se descarta"));
+                    return;
+                }
+
                 var copy = _messagePool.Rent();
-                System.Buffer.BlockCopy(buffer, offset, copy, 0, length);
+                try {
+                    System.Buffer.BlockCopy(buffer, offset, copy, 0, length);
+                } catch {
+                    _messagePool.Return(copy);
+                    throw;
+                }
+
                 _peer.EnqueueUserMessage(this, copy, length);
                 return;
             }

@@ -130,12 +130,23 @@ internal sealed partial class EnemySync {
     private float _nextDirectorSpawns;
     private int _directorSpawnsShown;
 
-    /// <summary>Lo creado por el director que está entrando en un estado, en cualquier PC.</summary>
-    private static void NoteDirectorSpawn(GameObject created) {
+    /// <summary>
+    /// Si lo que pasa ahora lo hace el estado propio de un director de la sala (no una FSM de un enemigo que corre dentro de
+    /// él): ahí el director ya lo replica y cada PC que lo sigue corre el mismo estado, así que no se atribuye al enemigo en
+    /// cuyo contexto se disparó (el seguidor lo creaba dos veces).
+    /// </summary>
+    private static bool InDirectorOwnState() =>
+        _spawningDirector != null && _context == _spawningDirector.EntryContext;
+
+    /// <summary>
+    /// Lo creado por el director que está entrando en un estado, en cualquier PC. Devuelve si quedó apuntado como suyo (si no,
+    /// por ejemplo un sonido suelto o algo de una réplica, sigue su camino de siempre).
+    /// </summary>
+    private static bool NoteDirectorSpawn(GameObject created) {
         var director = _spawningDirector;
         if (director == null || created == null || _spawningRemote ||
             created.name.StartsWith(AudioSpawnPrefix, StringComparison.Ordinal)) {
-            return;
+            return false;
         }
 
         try {
@@ -189,8 +200,10 @@ internal sealed partial class EnemySync {
                 Children = children.ToArray(),
                 CreatedAt = Time.unscaledTime
             });
+            return true;
         } catch (Exception e) {
             Log.Warn($"Lo creado por {director.Go?.name}: {e.Message}");
+            return false;
         }
     }
 

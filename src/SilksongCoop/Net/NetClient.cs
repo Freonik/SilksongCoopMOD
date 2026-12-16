@@ -15,6 +15,9 @@ public sealed class NetClient : NetPeer {
     /// <summary>Sin respuesta al Hello en este tiempo, se abandona.</summary>
     private const double ConnectTimeout = 10;
 
+    /// <summary>Tras aceptar el Challenge, plazo para que llegue el ConnectAccept o un rechazo.</summary>
+    private const double AcceptTimeout = 10;
+
     private readonly PacketWriter _writer = new();
     private readonly byte[] _buffer = new byte[NetConstants.MaxDatagramSize];
     private readonly object _connectLock = new();
@@ -27,6 +30,12 @@ public sealed class NetClient : NetPeer {
     private double _connectStarted;
     private double _nextHello;
     private volatile bool _waitingChallenge;
+
+    // Se vio algún Challenge que no pasó la verificación (código distinto, retrasado de otro intento o falsificado)
+    private bool _sawInvalidChallenge;
+
+    // Instante límite para el ConnectAccept tras aceptar el Challenge (0 = sin plazo)
+    private double _acceptDeadline;
     private volatile NetConnection _connection;
 
     // Petición de conexión encolada desde el hilo principal cuando el hilo de red ya está en marcha
@@ -88,20 +97,28 @@ public sealed class NetClient : NetPeer {
         _exchange = new KeyExchange();
         _connectStarted = now;
         _nextHello = 0;
+        _sawInvalidChallenge = false;
+        _acceptDeadline = 0;
         _waitingChallenge = true;
     }
 
     protected override void UpdateHandshakes(double now) {
+        if (_acceptDeadline > 0 && now > _acceptDeadline) {
+            _acceptDeadline = 0;
+            var pending = _connection;
+            if (pending is { State: ConnectionState.Handshaking }) {
+                LogWarning("El host no respondió a la solicitud de conexión a tiempo");
+                CloseConnection(pending, DisconnectReason.Timeout, true);
+            }
+        }
+
         if (!_waitingChallenge) {
             return;
         }
 
         if (now - _connectStarted > ConnectTimeout) {
-            _waitingChallenge = false;
-            var failed = new NetConnection(this, _server, MessagePool, now) {
-                State = ConnectionState.Handshaking
-            };
-            NotifyDisconnected(failed, DisconnectReason.Timeout);
+            // Si solo llegaron Challenges que no verifican, lo más probable es un código equivocado
+            Fail(_sawInvalidChallenge ? DisconnectReason.WrongCode : DisconnectReason.Timeout, now);
             return;
         }
 
@@ -140,7 +157,8 @@ public sealed class NetClient : NetPeer {
         var keys = _exchange.Derive(serverPublic, _roomCode, _exchange.PublicKey, serverPublic, _exchange.RandomBytes,
             serverRandom);
         if (keys == null) {
-            Fail(DisconnectReason.Rejected, now);
+            // Clave pública inválida: se ignora como cualquier Challenge que no verifica
+            _sawInvalidChallenge = true;
             return;
         }
 
@@ -149,14 +167,16 @@ public sealed class NetClient : NetPeer {
         var proof = new byte[NetConstants.MaxDatagramSize];
         var proofLength = receiveCipher.Decrypt(0, buffer, 0, headerLength, buffer, headerLength,
             length - headerLength, proof, 0);
+        // Un Challenge que no verifica se ignora (puede ser de un intento anterior o falsificado) y se sigue esperando
+        // hasta el plazo; solo entonces, si no llegó ninguno válido, se informa de código equivocado
         if (proofLength != NetServer.ChallengeProof.Length) {
-            Fail(DisconnectReason.WrongCode, now);
+            _sawInvalidChallenge = true;
             return;
         }
 
         for (var i = 0; i < proofLength; i++) {
             if (proof[i] != NetServer.ChallengeProof[i]) {
-                Fail(DisconnectReason.WrongCode, now);
+                _sawInvalidChallenge = true;
                 return;
             }
         }
@@ -170,6 +190,7 @@ public sealed class NetClient : NetPeer {
         connection.SetCiphers(new PacketCipher(keys.ClientToServer), receiveCipher);
         Connections[_server] = connection;
         _connection = connection;
+        _acceptDeadline = now + AcceptTimeout;
 
         _writer.Reset(_buffer, 0, _buffer.Length);
         _writer.WriteByte(ControlMessage.ConnectRequest);
@@ -188,6 +209,7 @@ public sealed class NetClient : NetPeer {
 
     protected override bool HandleControl(NetConnection connection, byte type, PacketReader reader) {
         if (type == ControlMessage.ConnectAccept && connection.State == ConnectionState.Handshaking) {
+            _acceptDeadline = 0;
             connection.Id = reader.ReadUShort();
             connection.State = ConnectionState.Connected;
             NotifyConnected(connection);
@@ -200,6 +222,7 @@ public sealed class NetClient : NetPeer {
     protected override void OnConnectionClosed(NetConnection connection, DisconnectReason reason, bool wasConnected) {
         if (connection == _connection) {
             _connection = null;
+            _acceptDeadline = 0;
         }
 
         // El cliente avisa siempre: también si se cerró durante el saludo (rechazo, partida llena...)

@@ -213,10 +213,11 @@ internal sealed class LoopPhaseSync {
     }
 
     /// <summary>Un aviso a los registros de la sala: los «TICK» del controlador se cuentan (y alguno se salta).</summary>
-    private static bool SendEventPrefix(object[] __args) {
+    /// <remarks>El nombre llega por su puesto (<c>__0</c>): <c>__args</c> creaba un array por cada aviso de la sala.</remarks>
+    private static bool SendEventPrefix(string __0) {
         var sync = _active;
-        if (sync == null || !sync.HasController || _applying || __args == null || __args.Length == 0 ||
-            __args[0] is not string name || name is not (TickEvent or HalfEvent)) {
+        var name = __0;
+        if (sync == null || !sync.HasController || _applying || name is not (TickEvent or HalfEvent)) {
             return true;
         }
 

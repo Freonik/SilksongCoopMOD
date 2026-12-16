@@ -67,7 +67,17 @@ internal static class HostCharacters {
             Log.Info($"Cambio de anfitrión en {world.Name}: el personaje de quien lo hospedaba se guardó aparte y se carga " +
                      $"el tuyo ({(mine != null ? "guardado" : "nuevo")})");
             world.OwnerKey = myKey;
-            WorldStore.UpdateInfo(world);
+            // La ficha por el mismo hilo de escritura que el personaje apartado: así no queda en el disco antes que él
+            WorldStore.UpdateInfoLater(world);
+            // Y la partida con tu personaje, en ese orden (el anterior apartado, la ficha, la partida) por el hilo de escritura,
+            // que respeta el orden. Si no, un cierre antes del primer guardado dejaba en el disco la partida con el personaje
+            // del anfitrión anterior y una ficha que dice que el dueño eres tú. No se espera: el hilo del juego sigue
+            try {
+                WorldStore.Save(world, result);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) {
+                Log.Warn($"Cambio de anfitrión en {world.Name}: no se pudo encolar la partida con tu personaje: {e.Message}");
+            }
+
             return result;
         } catch (Exception e) {
             Log.Error($"Cambio de anfitrión fallido en {world.Name}; se abre como estaba: {e.Message}");

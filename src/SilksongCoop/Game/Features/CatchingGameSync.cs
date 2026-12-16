@@ -187,6 +187,18 @@ internal sealed class CatchingGameSync {
     private float _ownerTimerAt = -1f;
     private bool _ownerEnded;
 
+    /// <summary>Si este PC llevaba los peces desde que empezó la ronda (si no, los recibe y sus peces son copias).</summary>
+    private bool _startedAsOwner;
+
+    /// <summary>Cuándo se puede volver a mandar los peces vivos a quien llega con la partida empezada.</summary>
+    private float _nextCatchUp;
+
+    /// <summary>Segundos entre dos envíos de los peces vivos a quien llega tarde.</summary>
+    private const float CatchUpSeconds = 5f;
+
+    /// <summary>De qué pez y con qué evento de entrada salió cada pez vivo de aquí (para volver a mandarlo a quien llega tarde).</summary>
+    private readonly Dictionary<CatchingGameFish, (string Prefab, string Entry)> _spawnInfo = new();
+
     private readonly Dictionary<ushort, Score> _scores = new();
     private float _resultAt = -1f;
 
@@ -245,6 +257,8 @@ internal sealed class CatchingGameSync {
             _active = null;
         }
 
+        // Sin sesión ya no hay quien lleve los peces: los de este PC vuelven a soltarse solos
+        ReactivateSpawner();
         Reset();
         _pendingResult = null;
         _session = null;
@@ -272,6 +286,9 @@ internal sealed class CatchingGameSync {
         _ownerTimer = GameSeconds;
         _ownerTimerAt = -1f;
         _ownerEnded = false;
+        _startedAsOwner = false;
+        _nextCatchUp = 0f;
+        _spawnInfo.Clear();
         _scores.Clear();
         _resultAt = -1f;
     }
@@ -425,6 +442,7 @@ internal sealed class CatchingGameSync {
     /// <summary>Quien manda suelta los peces: empieza para todos.</summary>
     private void Start(float now) {
         _started = true;
+        _startedAsOwner = true;
         _round = (uint) UnityEngine.Random.Range(1, int.MaxValue);
         _scores.Clear();
         _ownerTimer = GameSeconds;
@@ -443,6 +461,47 @@ internal sealed class CatchingGameSync {
         }
 
         SendGo();
+    }
+
+    /// <summary>
+    /// Vuelve a mandar los peces vivos: quien llega con la partida empezada solo recibía los peces nuevos y veía el mar vacío
+    /// hasta que salían más. Como mucho una vez cada <see cref="CatchUpSeconds"/> (a los que ya los tienen no les cambia nada).
+    /// </summary>
+    private void SendLiveFish() {
+        var now = Time.unscaledTime;
+        if (now < _nextCatchUp) {
+            return;
+        }
+
+        _nextCatchUp = now + CatchUpSeconds;
+        var sent = 0;
+        foreach (var entry in _ids) {
+            var fish = entry.Key;
+            if (fish == null || !fish.gameObject.activeInHierarchy || !_spawnInfo.TryGetValue(fish, out var info) || sent >= MaxFishPerState) {
+                continue;
+            }
+
+            var id = entry.Value;
+            var position = fish.transform.position;
+            var scale = fish.transform.localScale.x;
+            var angle = fish.transform.eulerAngles.z;
+            SendEvent(KindSpawn, writer => {
+                writer.WriteUInt(_round);
+                writer.WriteUShort(id);
+                writer.WriteString(info.Prefab);
+                writer.WriteString(info.Entry);
+                writer.WriteFloat(position.x);
+                writer.WriteFloat(position.y);
+                writer.WriteFloat(position.z);
+                writer.WriteFloat(scale);
+                writer.WriteFloat(angle);
+            });
+            sent++;
+        }
+
+        if (sent > 0) {
+            Log.Info($"Pesca en coop: se mandan los {sent} peces vivos a quien llega con la partida empezada");
+        }
     }
 
     private void SendGo() {
@@ -465,6 +524,14 @@ internal sealed class CatchingGameSync {
                 ReleasePuppets();
                 EndLocalGame();
                 return;
+            }
+
+            if (!_startedAsOwner) {
+                // Pasó a llevar los peces con la ronda en marcha y ya no queda ninguna copia: la FSM de peces de este PC se
+                // había dejado quieta mientras era copia, así que se vuelve a poner en marcha o no saldría ninguno más
+                _startedAsOwner = true;
+                Log.Info("Pesca en coop: este jugador pasa a llevar los peces; se reactiva su generador");
+                ReactivateSpawner();
             }
 
             if (playing) {
@@ -524,6 +591,13 @@ internal sealed class CatchingGameSync {
     }
 
     /// <summary>Que la FSM de los peces de este PC no suelte ninguno (antes de empezar, o en los PC que no mandan).</summary>
+    /// <summary>Si la FSM de peces está quieta con la partida en marcha (la dejó así <see cref="KeepSpawnerQuiet"/>), la arranca.</summary>
+    private void ReactivateSpawner() {
+        if (_spawnFsm != null && _gameFsm != null && _gameFsm.ActiveStateName == PlayingState && _spawnFsm.ActiveStateName == InertState) {
+            _spawnFsm.SendEvent("BEGIN GAME");
+        }
+    }
+
     private void KeepSpawnerQuiet() {
         if (_spawnFsm != null && _spawnFsm.ActiveStateName != InertState) {
             _spawnFsm.Fsm.SetState(InertState);
@@ -568,6 +642,7 @@ internal sealed class CatchingGameSync {
         _ids[fish] = id;
         _fishById[id] = fish;
         var entry = fsm.Variables.GetFsmString("Entry Event")?.Value ?? string.Empty;
+        _spawnInfo[fish] = (Cut(prefab.name, 64), Cut(entry, 32));
         var position = spawned.transform.position;
         var scale = spawned.transform.localScale.x;
         var angle = spawned.transform.eulerAngles.z;
@@ -1005,9 +1080,10 @@ internal sealed class CatchingGameSync {
                         Log.Info($"Pesca en coop: {from.Name} está listo para pescar");
                     }
 
-                    // Llega con la partida empezada: entra con el tiempo que queda
+                    // Llega con la partida empezada: entra con el tiempo que queda y con los peces que ya están en el agua
                     if (_started) {
                         SendGo();
+                        SendLiveFish();
                     }
                 }
 
@@ -1036,6 +1112,11 @@ internal sealed class CatchingGameSync {
                 if (!Valid(position) || float.IsNaN(scale) || Mathf.Abs(scale) > 10f || float.IsNaN(angle) ||
                     !entry.StartsWith("ENTER ", StringComparison.Ordinal)) {
                     Log.Warn($"Pesca en coop: pez no válido del jugador {from.Id} ({prefab}, {entry})");
+                    return;
+                }
+
+                // Un pez que ya se tiene (el reenvío para quien llega tarde llega a todos) no se vuelve a crear
+                if (_puppets.TryGetValue(id, out var existing) && existing.Fish != null && existing.Fish.gameObject.activeInHierarchy) {
                     return;
                 }
 
@@ -1124,6 +1205,7 @@ internal sealed class CatchingGameSync {
         }
 
         _started = true;
+        _startedAsOwner = false;
         _round = round;
         _ownerEnded = false;
         _scores.Clear();

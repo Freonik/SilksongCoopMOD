@@ -18,7 +18,7 @@ public sealed class CoopPlugin : BaseUnityPlugin {
     public const string ModName = "SilksongCoop";
 
     /// <summary>Versión del mod; va a la par con <c>Version</c> del .csproj.</summary>
-    public const string ModVersion = "0.69.0";
+    public const string ModVersion = "0.70.0";
 
     /// <summary>Si el mod está activo (versión del juego comprobada y sin errores al arrancar).</summary>
     public static bool Active { get; private set; }
@@ -41,7 +41,31 @@ public sealed class CoopPlugin : BaseUnityPlugin {
         } catch (Exception e) {
             Active = false;
             Log.Error("Arranque del mod; queda apagado y el juego sigue normal", e);
+            ShutDownAfterFailedBoot();
         }
+    }
+
+    /// <summary>
+    /// Si el arranque falló después de instalar parches y el ejecutor, quedarían activos aunque el registro diga «queda
+    /// apagado»: se quitan los parches propios (por el id de Harmony) y se destruye el ejecutor.
+    /// </summary>
+    private void ShutDownAfterFailedBoot() {
+        try {
+            harmony?.UnpatchSelf();
+        } catch (Exception e) {
+            Log.Error("Arranque fallido: no se pudieron quitar los parches", e);
+        }
+
+        try {
+            var runner = Game.CoopRunner.Instance;
+            if (runner != null) {
+                Destroy(runner.gameObject);
+            }
+        } catch (Exception e) {
+            Log.Error("Arranque fallido: no se pudo destruir el ejecutor", e);
+        }
+
+        GameLabel = null;
     }
 
     private void Boot() {
@@ -68,6 +92,8 @@ public sealed class CoopPlugin : BaseUnityPlugin {
                      "Busca una versión del mod para ella.");
             // Con el mod apagado «Multijugador» no aparece: un texto en el menú principal dice por qué
             UI.DisabledNotice.Create(gameObject);
+            // Y si hay una versión nueva del mod, que quizá sí admita este juego, el aviso lo dice
+            Game.UpdateCheck.BeginWhenDisabled(this);
             return;
         }
 

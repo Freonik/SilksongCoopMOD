@@ -46,6 +46,12 @@ internal static class GuestPrologue {
     /// <summary>Si el prólogo está por verse o en marcha (hasta entonces no se va al punto del anfitrión).</summary>
     public static bool Pending => _queued || _redirect;
 
+    /// <summary>Se sale del mundo: un prólogo que no llegó a verse no debe quedar encolado para el siguiente mundo.</summary>
+    public static void Reset() {
+        _queued = false;
+        _redirect = false;
+    }
+
     /// <summary>Lo llama quien entra en el mundo de otro, justo antes de cargarlo.</summary>
     public static void QueueIfNew(SaveGameData world) {
         _queued = false;

@@ -105,14 +105,79 @@ internal static class IndividualQuests {
                 cleanData[key] = data[key]?.Type == JTokenType.Boolean && (bool) data[key];
             }
 
-            cleanData["CompletedCount"] = data["CompletedCount"]?.Type == JTokenType.Integer
-                ? Math.Max(0, Math.Min(1000, (int) data["CompletedCount"]))
-                : 0;
+            cleanData["CompletedCount"] = ReadCount(data["CompletedCount"]);
             clean.Add(new JObject { ["Name"] = name, ["Data"] = cleanData });
         }
 
         return clean;
     }
+
+    /// <summary>
+    /// Lee un contador de un JSON de otro PC acotado a 0..<see cref="QuestMerge.MaxCount"/>. Un entero enorme (que no cabe ni en
+    /// un <c>long</c>) lanzaba <see cref="OverflowException"/> al convertirlo a <c>int</c> y se perdía todo el dato.
+    /// </summary>
+    public static int ReadCount(JToken token) {
+        if (token?.Type != JTokenType.Integer) {
+            return 0;
+        }
+
+        try {
+            return (int) Math.Max(0L, Math.Min(QuestMerge.MaxCount, token.Value<long>()));
+        } catch (OverflowException) {
+            // No cabe en un long: es enorme (positivo) o muy negativo
+            return token.ToString().StartsWith("-", StringComparison.Ordinal) ? 0 : QuestMerge.MaxCount;
+        }
+    }
+
+    /// <summary>
+    /// Une dos JSON de misiones (<c>savedData</c>: lista de <c>Name</c> + <c>Data</c>) misión por misión con
+    /// <see cref="QuestMerge"/>. El resultado parte de <paramref name="incoming"/> (conserva su orden y lo que no es de
+    /// misiones) y suma las misiones que solo tiene <paramref name="current"/>. No modifica ninguno de los dos.
+    /// </summary>
+    public static JToken MergeGroup(JToken current, JToken incoming) {
+        if (incoming is not JObject incomingObj || incomingObj["savedData"] is not JArray incomingList ||
+            current?["savedData"] is not JArray currentList) {
+            return incoming;
+        }
+
+        var result = (JObject) incomingObj.DeepClone();
+        var list = (JArray) result["savedData"];
+        var byName = new Dictionary<string, JObject>(StringComparer.Ordinal);
+        foreach (var entry in list) {
+            if (NameOf(entry) is { } name && entry["Data"] is JObject && entry is JObject obj) {
+                byName[name] = obj;
+            }
+        }
+
+        foreach (var entry in currentList) {
+            if (NameOf(entry) is not { } name || entry["Data"] is not JObject mine) {
+                continue;
+            }
+
+            if (!byName.TryGetValue(name, out var theirs)) {
+                var added = (JObject) entry.DeepClone();
+                list.Add(added);
+                byName[name] = added;
+                continue;
+            }
+
+            var data = (JObject) theirs["Data"];
+            var merged = QuestMerge.Merge(ToState(mine), ToState(data));
+            data["HasBeenSeen"] = merged.HasBeenSeen;
+            data["IsAccepted"] = merged.IsAccepted;
+            data["IsCompleted"] = merged.IsCompleted;
+            data["WasEverCompleted"] = merged.WasEverCompleted;
+            data["CompletedCount"] = merged.CompletedCount;
+        }
+
+        return result;
+    }
+
+    private static QuestState ToState(JObject data) => new(
+        Flag(data, "HasBeenSeen"), Flag(data, "IsAccepted"), Flag(data, "IsCompleted"), Flag(data, "WasEverCompleted"),
+        ReadCount(data["CompletedCount"]));
+
+    private static bool Flag(JObject data, string key) => data[key]?.Type == JTokenType.Boolean && (bool) data[key];
 
     /// <summary>Para un personaje guardado sin <c>_quests</c>: terminadas las que ya le dieron su habilidad, las demás sin empezar.</summary>
     public static JArray FromAbilities(JObject playerJson) {

@@ -205,8 +205,39 @@ internal abstract class GameStyledMenu : MonoBehaviour {
 
     private float _nextNavigationCheck;
 
+    private float _nextSelectionCheck;
+
+    /// <summary>
+    /// Con el mando, si la pieza seleccionada se oculta o se desactiva (cambia una lista, se agota un aviso) el menú se
+    /// queda sin selección y el mando no mueve nada. Solo se recupera cuando se pierde; la comprobación son dos lecturas
+    /// de propiedades, cuatro veces por segundo como mucho, sin buscar nada en la jerarquía.
+    /// </summary>
+    private void RecoverLostSelection() {
+        if (Busy || Time.unscaledTime < _nextSelectionCheck) {
+            return;
+        }
+
+        _nextSelectionCheck = Time.unscaledTime + 0.25f;
+        var system = EventSystem.current;
+        if (system == null) {
+            return;
+        }
+
+        var selected = system.currentSelectedGameObject;
+        if (selected != null && selected.activeInHierarchy) {
+            return;
+        }
+
+        SelectFirst();
+    }
+
     private void LateUpdate() {
-        if (Time.unscaledTime < _nextNavigationCheck || Screen == null || !Screen.gameObject.activeInHierarchy) {
+        if (Screen == null || !Screen.gameObject.activeInHierarchy) {
+            return;
+        }
+
+        RecoverLostSelection();
+        if (Time.unscaledTime < _nextNavigationCheck) {
             return;
         }
 
@@ -835,6 +866,8 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         colors.highlightedColor = new Color(1.3f, 1.3f, 1.3f);
         colors.selectedColor = new Color(1.5f, 1.5f, 1.5f);
         input.colors = colors;
+        // Con el mando, llegar al campo no lo activa solo (se abre el teclado sin querer): se activa con Aceptar
+        input.shouldActivateOnSelect = false;
         CancelGoesBack(input);
         return input;
     }
@@ -855,8 +888,15 @@ internal abstract class GameStyledMenu : MonoBehaviour {
         public void OnCancel(BaseEventData eventData) {
             var input = GetComponent<InputField>();
             if (input != null && input.isFocused) {
-                // Con el campo escribiendo, Cancelar solo deja de escribir
+                // Con el campo escribiendo, Cancelar (B del mando o Escape) solo deja de escribir y la selección se queda
+                // en el campo, sin que vuelva a activarse
                 input.DeactivateInputField();
+                var system = EventSystem.current;
+                if (system != null) {
+                    system.SetSelectedGameObject(null);
+                    system.SetSelectedGameObject(gameObject);
+                }
+
                 return;
             }
 

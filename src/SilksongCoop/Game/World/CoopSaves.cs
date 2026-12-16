@@ -483,6 +483,7 @@ internal static class CoopSaves {
         _enteredGame = false;
         GuestSendPending = false;
         GuestPending.Forget();
+        GuestPrologue.Reset();
         ExitedWorld?.Invoke();
     }
 }

@@ -98,7 +98,10 @@ internal sealed partial class SharedProgress {
         // Sea of Sorrow: solo en memoria ([NonSerialized]). El último punto de reaparición es un componente de la sala de
         // cada uno, los líquidos de herramientas «prestados» los pone el juego un momento y la puntuación del juego de
         // pesca del bote es la de quien está jugando
-        "lastMarker", "ToolLiquidsOverride", "BoatbugGameScore"
+        "lastMarker", "ToolLiquidsOverride", "BoatbugGameScore",
+        // Lo pone en verdad HudGuard a quien entra de invitado sin haber visto la intro (para no dejar el HUD escondido): si
+        // se compartiera, ese «verdad» de relleno se iría a todos y a la partida del mundo
+        "bindCutscenePlayed"
     };
 
     /// <summary>
@@ -1065,11 +1068,24 @@ internal sealed partial class SharedProgress {
         try {
             var token = JToken.Parse(json);
             var current = field.GetValue(playerData);
+            var resendMerged = false;
             if (fieldName == IndividualQuests.Field) {
                 // Las de cada jugador vienen quitadas: se conservan las de este PC
-                IndividualQuests.Put(token, current != null
-                    ? IndividualQuests.Extract(JToken.FromObject(current, CharacterData.Serializer))
-                    : new JArray());
+                var own = new JArray();
+                if (current != null) {
+                    var currentToken = JToken.FromObject(current, CharacterData.Serializer);
+                    own = IndividualQuests.Extract(currentToken);
+                    IndividualQuests.Strip(currentToken);
+                    // Las del grupo se unen misión por misión: si dos avanzan misiones distintas a la vez, no gana el último
+                    // en llegar. Si el resultado trae algo que el otro no sabía, se le devuelve para que converjan (solo
+                    // cuando cambió: la unión no cambia al repetirse, así que no hay bucle)
+                    IndividualQuests.Strip(token);
+                    var merged = IndividualQuests.MergeGroup(currentToken, token);
+                    resendMerged = !JToken.DeepEquals(merged, token);
+                    token = merged;
+                }
+
+                IndividualQuests.Put(token, own);
             }
 
             if (current != null && token is JObject) {
@@ -1081,6 +1097,10 @@ internal sealed partial class SharedProgress {
 
             _jsons[index] = ToJson(field.GetValue(playerData));
             Log.Info($"Mundo: {fieldName} recibido ({json.Length} caracteres)");
+            if (resendMerged && _jsons[index] != null) {
+                Log.Info($"Mundo: {fieldName} unido con lo de este PC, se devuelve para que todos coincidan");
+                SendJson(fieldName, _jsons[index], null);
+            }
         } catch (Exception e) {
             Log.Warn($"Mundo: no se pudo poner {fieldName} recibido ({e.GetType().Name}: {e.Message})");
         }

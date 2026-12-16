@@ -125,6 +125,13 @@ internal sealed partial class EnemySync {
         public GameObject Go;
         public PlayMakerFSM[] Fsms;
 
+        /// <summary>
+        /// El enemigo en cuyo contexto se entró en el último estado del director (puede ser alguno, si un evento de su FSM
+        /// lo disparó). Lo que se crea o suena con ese mismo contexto es del director, no del enemigo: ver
+        /// <see cref="InDirectorOwnState"/>.
+        /// </summary>
+        public Enemy EntryContext;
+
         /// <summary>El jefe que guía: lo mueve el mismo PC que corre el director. Nulo en uno de la sala.</summary>
         public Enemy Lead;
 
@@ -306,6 +313,7 @@ internal sealed partial class EnemySync {
 
             // Lo que se cree al entrar es suyo (en todos los PC: quien lo sigue también lo crea)
             _spawningDirector = director;
+            director.EntryContext = _context;
             _spawningState = state.Name;
             if (_applyingDirector || !sync.Leads(director)) {
                 return;

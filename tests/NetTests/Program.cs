@@ -55,6 +55,7 @@ public static partial class Program {
         RunInterpolationTests();
         RunCongestionTests();
         RunSafeFileTests();
+        RunNetHardeningTests();
         RunBackupRetentionTests();
         RunWorldTests();
         RunVisualTests();
@@ -227,7 +228,9 @@ public static partial class Program {
     private static void RejectsWrongCode() {
         var pair = new Pair();
         pair.Connect("WXYZ-2345");
-        pair.Pump(() => pair.ClientListener.Disconnects.Count > 0, 5);
+        // Los Challenges que no verifican se ignoran hasta el plazo: no hay corte antes
+        Assert(!pair.Pump(() => pair.ClientListener.Disconnects.Count > 0, 3), "cortó antes del plazo");
+        pair.Pump(() => pair.ClientListener.Disconnects.Count > 0, 12);
         Assert(pair.ClientListener.Disconnects.Contains(DisconnectReason.WrongCode),
             $"se esperaba WrongCode, llegó: {string.Join(",", pair.ClientListener.Disconnects)}");
         Assert(pair.ServerListener.Connected.Count == 0, "el servidor aceptó un código incorrecto");

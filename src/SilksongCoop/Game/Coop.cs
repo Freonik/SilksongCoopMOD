@@ -102,7 +102,17 @@ public static class Coop {
                 return;
             }
 
-            done?.Invoke(WorldStore.CreateFromSave(name, data));
+            // Si la creación lanza, el menú no se puede quedar en «Creando el mundo…»: se registra, se avisa y se llama a done
+            CoopWorldInfo created = null;
+            try {
+                created = WorldStore.CreateFromSave(name, data);
+            } catch (Exception e) {
+                Log.Error($"No se pudo crear el mundo desde la ranura {slot}", e);
+                SilksongCoop.UI.Notice.Show(SilksongCoop.UI.Lang.T("No se pudo crear el mundo desde esa partida",
+                    "The world could not be created from that save"));
+            }
+
+            done?.Invoke(created);
         });
     }
 

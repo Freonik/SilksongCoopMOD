@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using BepInEx;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -99,6 +100,16 @@ internal static class Updater {
     /// <summary>Lista de cambios del instalador (relativa a la carpeta del juego): lo que añade una actualización de BepInEx
     /// se apunta ahí para que desinstalar lo quite.</summary>
     private const string InstallerManifest = "SilksongCoop-install/manifest.txt";
+
+    /// <summary>El script de arranque de macOS y Linux: el instalador le pone en <c>executable_name</c> el juego de este PC.</summary>
+    private const string LaunchScript = "run_bepinex.sh";
+
+    /// <summary>La línea <c>executable_name="..."</c> del script de arranque (solo esa, de una línea).</summary>
+    private static readonly Regex ExecutableNameLine = new("^executable_name=\"([^\"\r\n]*)\"[ \t]*(?=\r?$)",
+        RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+    /// <summary>El nombre del ejecutable del juego tal como lo ponen los instaladores: nada que un shell pueda interpretar.</summary>
+    private static readonly Regex SafeExecutableName = new(@"^[A-Za-z0-9 ._()+\-]{1,120}$", RegexOptions.CultureInvariant);
 
     public static Stage Current { get; private set; } = Stage.Idle;
 
@@ -310,11 +321,16 @@ internal static class Updater {
             yield break;
         }
 
-        if (manifest.BepInEx != BepInExVersion) {
+        var root = Paths.GameRootPath;
+        // BepInEx (core y cargador) solo se toca si lo puso nuestro instalador (consta en su lista); si ya estaba, es del jugador
+        var ownsLoader = InstallerOwnsLoader(root);
+        if (!ownsLoader) {
+            Log.Info("Actualizar: BepInEx no lo puso el instalador de SilksongCoop (o no hay lista del instalador): no se cambian " +
+                     "BepInEx/core ni el cargador, solo el mod");
+        } else if (manifest.BepInEx != BepInExVersion) {
             Log.Info($"Actualizar: la {version} trae BepInEx {manifest.BepInEx} (aquí {BepInExVersion}): también se cambia");
         }
 
-        var root = Paths.GameRootPath;
         if (ModFolder == null || string.IsNullOrEmpty(root)) {
             Fail(Lang.T("el mod no está en la carpeta donde lo pone el instalador", "the mod isn't in the folder the installer uses"),
                 "carpeta del mod inesperada");
@@ -322,7 +338,8 @@ internal static class Updater {
         }
 
         // 3. Solo lo que cambió, y cada archivo publicado una vez aunque lleve varios
-        var changed = manifest.Files.Where(f => !SameFile(Target(root, f), f.Sha256)).ToList();
+        var candidates = manifest.Files.Where(f => ownsLoader || f.Path.StartsWith(ModPrefix, StringComparison.Ordinal)).ToList();
+        var changed = candidates.Where(f => !SameInstalled(Target(root, f), f)).ToList();
         var retired = Leftovers(manifest);
         if (changed.Count == 0 && retired.Count == 0) {
             Log.Info($"Actualizar: los archivos de la {version} ya estaban; se usará al volver a abrir el juego");
@@ -333,7 +350,7 @@ internal static class Updater {
         var needed = changed.Select(f => f.Asset).Distinct().Select(name => manifest.Assets[name]).ToList();
         var total = Math.Max(1L, needed.Sum(a => a.Size));
         var done = 0L;
-        var files = new List<(UpdateFile file, string target, byte[] data)>();
+        var files = new List<(UpdateFile file, string target, byte[] data, string sha256)>();
         foreach (var asset in needed) {
             if (!urls.TryGetValue(asset.Name, out var url)) {
                 Fail(Lang.T("falta un archivo en la versión publicada", "a file is missing from the release"), $"sin el archivo publicado {asset.Name}");
@@ -361,7 +378,15 @@ internal static class Updater {
                     yield break;
                 }
 
-                files.Add((file, Target(root, file), data));
+                var target = Target(root, file);
+                var expected = file.Sha256;
+                if (file.Path == LaunchScript) {
+                    // El publicado ya verificó su SHA-256; ahora se le deja el juego que el instalador puso en este PC
+                    data = KeepLocalExecutableName(target, data);
+                    expected = Sha256(data, 0, data.Length);
+                }
+
+                files.Add((file, target, data, expected));
             }
 
             done += asset.Size;
@@ -373,7 +398,7 @@ internal static class Updater {
         // 5. Se dejan al lado, se espera un momento (un antivirus puede llevárselos) y se comprueban antes de cambiarlos
         string error = null;
         try {
-            foreach (var (_, target, data) in files) {
+            foreach (var (_, target, data, _) in files) {
                 // Si ya existe, se copia primero para que el nuevo herede sus permisos (en macOS y Linux, run_bepinex.sh
                 // tiene que seguir siendo ejecutable) y luego se escribe encima
                 if (File.Exists(target)) {
@@ -393,8 +418,8 @@ internal static class Updater {
         }
 
         yield return new WaitForSecondsRealtime(1.5f);
-        foreach (var (file, target, _) in files) {
-            if (!SameFile(target + NewSuffix, file.Sha256)) {
+        foreach (var (file, target, _, expected) in files) {
+            if (!SameFile(target + NewSuffix, expected)) {
                 DeleteStaged(files.Select(f => f.target));
                 Fail(Lang.T("el antivirus bloqueó la actualización", "your antivirus blocked the update"),
                     $"{file.Path}: el archivo descargado desapareció o cambió en el disco");
@@ -502,6 +527,79 @@ internal static class Updater {
             }
 
             return e.Message;
+        }
+    }
+
+    /// <summary>
+    /// Si el instalador de SilksongCoop puso BepInEx en esta carpeta: su lista (<see cref="InstallerManifest"/>) tiene líneas
+    /// <c>loader|</c> o <c>loader-dir|</c>, el mismo formato en Windows, macOS y Linux. Sin lista (mod puesto a mano) o con
+    /// un BepInEx que ya estaba, no es nuestro y el actualizador no lo toca.
+    /// </summary>
+    private static bool InstallerOwnsLoader(string root) {
+        try {
+            var list = Path.Combine(root, InstallerManifest.Replace('/', Path.DirectorySeparatorChar));
+            return File.Exists(list) && File.ReadLines(list).Any(line => line.StartsWith("loader", StringComparison.Ordinal));
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) {
+            Log.Warn($"Actualizar: no se pudo leer la lista del instalador: {e.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// El archivo instalado ya es el publicado. En <c>run_bepinex.sh</c> no cuenta la línea <c>executable_name</c>: el
+    /// instalador la cambia en este PC (el publicado la trae vacía), así que se compara con esa línea vacía.
+    /// </summary>
+    private static bool SameInstalled(string path, UpdateFile file) {
+        if (file.Path != LaunchScript) {
+            return SameFile(path, file.Sha256);
+        }
+
+        try {
+            if (!File.Exists(path)) {
+                return false;
+            }
+
+            var blank = ExecutableNameLine.Replace(File.ReadAllText(path, Encoding.UTF8), "executable_name=\"\"", 1);
+            var bytes = new UTF8Encoding(false).GetBytes(blank);
+            return string.Equals(Sha256(bytes, 0, bytes.Length), file.Sha256, StringComparison.OrdinalIgnoreCase);
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// <c>run_bepinex.sh</c> publicado, con la línea <c>executable_name="..."</c> del que hay en este PC: sin ella el script no
+    /// sabe qué juego abrir. Solo se cambia esa línea. Si la local no existe, está vacía o tiene algo raro, se deja el publicado.
+    /// </summary>
+    private static byte[] KeepLocalExecutableName(string target, byte[] published) {
+        try {
+            if (!File.Exists(target)) {
+                return published;
+            }
+
+            var local = ExecutableNameLine.Match(File.ReadAllText(target, Encoding.UTF8));
+            var name = local.Success ? local.Groups[1].Value : string.Empty;
+            if (name.Length == 0) {
+                return published;
+            }
+
+            if (!SafeExecutableName.IsMatch(name)) {
+                Log.Warn($"Actualizar: el juego de {LaunchScript} tiene caracteres raros y no se conserva; si el juego no arranca, usa el instalador");
+                return published;
+            }
+
+            var text = Encoding.UTF8.GetString(published);
+            if (!ExecutableNameLine.IsMatch(text)) {
+                Log.Warn($"Actualizar: el {LaunchScript} publicado no tiene la línea executable_name; se deja como viene");
+                return published;
+            }
+
+            var merged = ExecutableNameLine.Replace(text, _ => $"executable_name=\"{name}\"", 1);
+            Log.Info($"Actualizar: {LaunchScript} conserva el juego que puso el instalador");
+            return new UTF8Encoding(false).GetBytes(merged);
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            Log.Warn($"Actualizar: no se pudo leer el {LaunchScript} actual: {e.Message}");
+            return published;
         }
     }
 

@@ -260,7 +260,9 @@ internal sealed class LootSync {
         }
 
         if (name == RockFsm && (state.Name == RockHitState || state.Name == RockHeavyState)) {
-            if (_applying || ConsumeExpected(fsm)) {
+            // La marca de eco se consume también mientras se aplica: si no, quedaba puesta y se tragaba el siguiente golpe real
+            var echo = ConsumeExpected(fsm);
+            if (_applying || echo) {
                 return;
             }
 

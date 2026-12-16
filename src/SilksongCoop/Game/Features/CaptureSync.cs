@@ -143,6 +143,11 @@ internal sealed class CaptureSync {
         var writer = _session.Begin(Captured);
         ReviveFrame.WriteScene(writer, scene);
         _session.End();
+        // El anfitrión no recibe su propio aviso: si lo atrapan a él, los caídos de la sala también se levantan para ir con
+        // el grupo (antes solo pasaba cuando atrapaban a otro)
+        if (_session.IsHost) {
+            CoopRunner.Instance?.Revive.RaiseForCapture(scene, _session.LocalId);
+        }
     }
 
     private void OnCaptured(SessionPlayer from, PacketReader reader) {

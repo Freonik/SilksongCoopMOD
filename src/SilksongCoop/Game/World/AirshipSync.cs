@@ -122,9 +122,40 @@ internal static class AirshipSync {
         public Vector2 Relative;
 
         public bool HasRelative;
+
+        /// <summary>Último cuadro en que se preguntó por este compañero (para podar a quien ya no está).</summary>
+        public int LastFrame;
     }
 
     private static readonly System.Collections.Generic.Dictionary<ushort, Rider> Riders = new();
+
+    /// <summary>Cuadros sin preguntar por un compañero tras los que se olvida (se fue de la sala o de la partida).</summary>
+    private const int RiderStaleFrames = 600;
+
+    private static int _nextRiderPrune;
+    private static readonly System.Collections.Generic.List<ushort> StaleRiders = new();
+
+    /// <summary>Quita de <see cref="Riders"/> a quien lleva mucho sin preguntarse por él: antes solo salía al bajar con peso 0.</summary>
+    private static void PruneRiders() {
+        if (Time.frameCount < _nextRiderPrune) {
+            return;
+        }
+
+        _nextRiderPrune = Time.frameCount + RiderStaleFrames / 2;
+        StaleRiders.Clear();
+        foreach (var pair in Riders) {
+            if (Time.frameCount - pair.Value.LastFrame > RiderStaleFrames) {
+                StaleRiders.Add(pair.Key);
+            }
+        }
+
+        foreach (var id in StaleRiders) {
+            Riders.Remove(id);
+        }
+    }
+
+    /// <summary>Un barco que ya no se mueve: destruido, o apagado (sus corrutinas se paran sin llegar a quitarlo de la lista).</summary>
+    private static bool IsGone(Ship ship) => ship.Control == null || !ship.Control.gameObject.activeInHierarchy;
 
     /// <summary>Tiempo con el que se suaviza la posición sobre el barco, en segundos.</summary>
     private const float RelativeSmoothing = 0.05f;
@@ -149,6 +180,7 @@ internal static class AirshipSync {
     public static bool TryRide(ushort playerId, Vector2 world, double lagSeconds, float deltaTime, out Vector2 result) {
         result = world;
         var clockMs = Coop.SessionMs;
+        PruneRiders();
         if (!Riders.TryGetValue(playerId, out var rider)) {
             if (Ships.Count == 0) {
                 return false;
@@ -156,9 +188,11 @@ internal static class AirshipSync {
 
             Riders[playerId] = rider = new Rider();
         }
+
+        rider.LastFrame = Time.frameCount;
         Ship riding = null;
         if (clockMs.HasValue && Ships.Count > 0) {
-            Ships.RemoveAll(ship => ship.Control == null);
+            Ships.RemoveAll(IsGone);
             foreach (var ship in Ships) {
                 if (OnDeck(ship, world)) {
                     riding = ship;
@@ -222,6 +256,8 @@ internal static class AirshipSync {
             Decks = Array.ConvertAll(control.GetComponentsInChildren<HeroPlatformStick>(true), stick => stick.GetComponent<Collider2D>())
         };
         ship.Target = ship.Start + _movementTarget(control);
+        // Un barco apagado que vuelve a empezar deja su corrutina vieja sin terminar: no se duplica en la lista
+        Ships.RemoveAll(old => old.Control == control || IsGone(old));
         Ships.Add(ship);
         var wait = new WaitForFixedUpdate();
         var elapsed = 0.0;

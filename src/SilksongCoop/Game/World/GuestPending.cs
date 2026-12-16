@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -21,6 +22,12 @@ internal static class GuestPending {
 
     /// <summary>Margen al comparar el tiempo jugado de la copia con el confirmado (segundos).</summary>
     private const float PlayTimeMargin = 0.5f;
+
+    /// <summary>
+    /// Misiones del grupo que el personaje recuperado de la copia local ya tenía terminadas (con su recompensa cobrada). El
+    /// anfitrión cuenta las perdidas con el personaje que él tenía guardado, que es más viejo: se las vuelve a mandar.
+    /// </summary>
+    public static List<string> RecoveredQuestsDone { get; private set; } = new();
 
     private static string _label;
     private static float _storedPlayTime = -1f;
@@ -51,6 +58,7 @@ internal static class GuestPending {
 
     /// <summary>Se salió del mundo: la etiqueta ya no vale hasta que llegue la de otro mundo.</summary>
     public static void Forget() {
+        RecoveredQuestsDone = new List<string>();
         _label = null;
         _storedPlayTime = -1f;
     }
@@ -132,6 +140,7 @@ internal static class GuestPending {
                 return null;
             }
 
+            RecoveredQuestsDone = CharacterData.QuestsDoneOf(saved);
             Log.Info($"Se recuperó el personaje de la copia local ({WorldStore.Short(label)}): {mine:0} s jugados frente a {host:0} s del anfitrión");
             return result;
         } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or InvalidDataException) {

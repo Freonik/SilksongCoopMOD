@@ -14,6 +14,9 @@ public static partial class Program {
         Run("Texto comprimido: ida y vuelta con tildes", GzipRoundTrip);
         Run("Texto comprimido: una bomba de descompresión pasa del tope y se rechaza", GzipRejectsBomb);
         Run("Texto comprimido: datos que no son gzip se rechazan sin colgarse", GzipRejectsGarbage);
+        Run("Misiones: la mezcla une lo visto, aceptado y terminado de los dos lados", QuestMergeUnitesBothSides);
+        Run("Misiones: la mezcla es conmutativa e idempotente (todos convergen)", QuestMergeIsCommutativeAndIdempotent);
+        Run("Misiones: los contadores salvajes se acotan", QuestMergeClampsCounters);
     }
 
     private static void CharacterKeyIsValidAndRandom() {
@@ -66,5 +69,31 @@ public static partial class Program {
         }
 
         Assert(rejected, "datos que no son gzip no lanzaron InvalidDataException");
+    }
+
+    private static void QuestMergeUnitesBothSides() {
+        var a = new SilksongCoop.Game.World.QuestState(true, true, false, false, 2);
+        var b = new SilksongCoop.Game.World.QuestState(true, false, true, true, 1);
+        var m = SilksongCoop.Game.World.QuestMerge.Merge(a, b);
+        Assert(m.HasBeenSeen && m.IsAccepted && m.IsCompleted && m.WasEverCompleted, "la unión de banderas falló");
+        Assert(m.CompletedCount == 2, "el contador debía tomar el mayor");
+    }
+
+    private static void QuestMergeIsCommutativeAndIdempotent() {
+        var a = new SilksongCoop.Game.World.QuestState(true, true, false, false, 5);
+        var b = new SilksongCoop.Game.World.QuestState(false, false, true, true, 9);
+        var ab = SilksongCoop.Game.World.QuestMerge.Merge(a, b);
+        var ba = SilksongCoop.Game.World.QuestMerge.Merge(b, a);
+        Assert(ab.Equals(ba), "la mezcla no es conmutativa");
+        Assert(SilksongCoop.Game.World.QuestMerge.Merge(ab, a).Equals(ab), "mezclar otra vez con un lado cambió el resultado");
+        Assert(SilksongCoop.Game.World.QuestMerge.Merge(ab, ab).Equals(ab), "la mezcla no es idempotente");
+    }
+
+    private static void QuestMergeClampsCounters() {
+        var wild = new SilksongCoop.Game.World.QuestState(false, false, false, false, int.MaxValue);
+        var neg = new SilksongCoop.Game.World.QuestState(false, false, false, false, int.MinValue);
+        Assert(SilksongCoop.Game.World.QuestMerge.Merge(wild, neg).CompletedCount == SilksongCoop.Game.World.QuestMerge.MaxCount,
+            "un contador enorme no quedó en el tope");
+        Assert(SilksongCoop.Game.World.QuestMerge.Merge(neg, neg).CompletedCount == 0, "un contador negativo no quedó en 0");
     }
 }

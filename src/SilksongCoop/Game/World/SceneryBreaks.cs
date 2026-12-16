@@ -1783,6 +1783,11 @@ internal sealed class SceneryBreaks {
         }
 
         if (sync == null || fsm == null || state == null || _applying) {
+            // Mientras se aplica también se consume la marca de eco: si no, quedaba puesta y se tragaba el siguiente golpe real
+            if (_applying && fsm != null) {
+                ConsumeExpected(fsm);
+            }
+
             return;
         }
 

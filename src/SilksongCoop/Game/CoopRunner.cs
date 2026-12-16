@@ -517,17 +517,52 @@ internal sealed class CoopRunner : MonoBehaviour {
 
     private IEnumerator CollectGuestsAndQuit() {
         // Se mira antes de recoger: al terminar la recogida la sesión ya se cerró y, sin ella, no se sabe si hay pelea
-        var quietBefore = WorldSync.CanSaveOnQuit();
-        yield return World.CollectGuests(CollectTimeout);
-        var gm = GameManager.instance;
-        if (HostWorldOpen && gm != null && quietBefore && WorldSync.CanSaveOnQuit()) {
-            gm.SaveGame(null);
-        } else if (HostWorldOpen) {
-            // En una pelea, un fundido o una memoria el estado vivo está a medias (en la memoria lleva el de ella y no el
-            // del personaje): no se recoge y se conserva el último guardado bueno, que ya está en el disco
-            Log.Warn(gm != null && gm.IsMemoryScene()
-                ? "Cierre del juego dentro de una memoria: no se recoge el estado vivo, se conserva el último guardado bueno"
-                : "Cierre del juego en un momento no tranquilo (pelea, fundido o escena): no se recoge el estado vivo, se conserva el último guardado bueno");
+        // Cada paso va protegido: si algo lanza, igual se pone _quitReady y el juego se puede cerrar
+        var quietBefore = false;
+        try {
+            quietBefore = WorldSync.CanSaveOnQuit();
+        } catch (Exception e) {
+            Log.Error("Cierre del juego: no se pudo comprobar si el momento es tranquilo", e);
+        }
+
+        // La recogida se avanza a mano: un yield no puede ir dentro de un try con catch. Además lleva su propio plazo
+        var deadline = Time.unscaledTime + CollectTimeout + 5f;
+        IEnumerator collect = null;
+        try {
+            collect = World.CollectGuests(CollectTimeout);
+        } catch (Exception e) {
+            Log.Error("Cierre del juego: no se pudo empezar a recoger los personajes de los invitados", e);
+        }
+
+        while (collect != null && Time.unscaledTime < deadline) {
+            object current;
+            try {
+                if (!collect.MoveNext()) {
+                    break;
+                }
+
+                current = collect.Current;
+            } catch (Exception e) {
+                Log.Error("Cierre del juego: falló la recogida de los personajes de los invitados", e);
+                break;
+            }
+
+            yield return current;
+        }
+
+        try {
+            var gm = GameManager.instance;
+            if (HostWorldOpen && gm != null && quietBefore && WorldSync.CanSaveOnQuit()) {
+                gm.SaveGame(null);
+            } else if (HostWorldOpen) {
+                // En una pelea, un fundido o una memoria el estado vivo está a medias (en la memoria lleva el de ella y no el
+                // del personaje): no se recoge y se conserva el último guardado bueno, que ya está en el disco
+                Log.Warn(gm != null && gm.IsMemoryScene()
+                    ? "Cierre del juego dentro de una memoria: no se recoge el estado vivo, se conserva el último guardado bueno"
+                    : "Cierre del juego en un momento no tranquilo (pelea, fundido o escena): no se recoge el estado vivo, se conserva el último guardado bueno");
+            }
+        } catch (Exception e) {
+            Log.Error("Cierre del juego: no se pudo guardar el mundo", e);
         }
 
         _quitReady = true;
@@ -1290,6 +1325,13 @@ internal sealed class CoopRunner : MonoBehaviour {
         RoomIndex.Update();
         FrameCost.Probe("RoomIndex.Update", probeIndex);
         NoticeVersionRejections();
+        try {
+            // Con o sin partida: Hornet apartada por una caída que se canceló sin ella (al salir al menú) vuelve al mundo
+            Features.Revive.RestoreIfLeftHidden();
+        } catch (Exception e) {
+            Log.Error("Devolver a Hornet tras una caída cancelada", e);
+        }
+
         try {
             UpdateReconnect();
         } catch (Exception e) {

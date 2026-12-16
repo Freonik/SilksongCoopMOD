@@ -136,6 +136,7 @@ internal sealed class SessionMenu : GameStyledMenu {
     private readonly MenuButton[] _kickButtons = new MenuButton[MaxPartnerRows];
     private readonly MenuButton[] _duelButtons = new MenuButton[MaxPartnerRows];
     private readonly ushort[] _partnerIds = new ushort[MaxPartnerRows];
+    // Jugador con «Expulsar» armado (por su id, no por su fila: si alguien se va, las filas se corren); -1 si ninguno
     private int _kickArmed = -1;
     private float _kickArmedUntil;
     private Text _partnersMessage;
@@ -971,7 +972,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnersMessage.text = runner.Gifts.LastMessage;
         }
 
-        if (_kickArmed >= 0 && Time.unscaledTime > _kickArmedUntil) {
+        if (_kickArmed >= 0 && (Time.unscaledTime > _kickArmedUntil || !session.TryGetPlayer((ushort) _kickArmed, out _))) {
             _kickArmed = -1;
         }
 
@@ -1021,7 +1022,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             SetEnabled(_goToButtons[row], ending || invited || HostSettings.PartnerTravel);
             SetButtonText(_duelButtons[row], runner.Duel.ButtonText(player.Id));
             _kickButtons[row].gameObject.SetActive(session.IsHost);
-            SetButtonText(_kickButtons[row], _kickArmed == row ? Lang.T("¿Seguro?", "Sure?") : Lang.T("Expulsar", "Kick"));
+            SetButtonText(_kickButtons[row], _kickArmed == player.Id ? Lang.T("¿Seguro?", "Sure?") : Lang.T("Expulsar", "Kick"));
             row++;
         }
 
@@ -1120,8 +1121,8 @@ internal sealed class SessionMenu : GameStyledMenu {
 
         var id = _partnerIds[row];
         var name = session.TryGetPlayer(id, out var player) ? player.Name : "?";
-        if (_kickArmed != row || Time.unscaledTime > _kickArmedUntil) {
-            _kickArmed = row;
+        if (_kickArmed != id || Time.unscaledTime > _kickArmedUntil) {
+            _kickArmed = id;
             _kickArmedUntil = Time.unscaledTime + KickConfirmSeconds;
             _partnersMessage.text = Lang.F("Pulsa «¿Seguro?» para expulsar a {0}", "Press \"Sure?\" to kick {0}", name);
             Refresh();

@@ -114,6 +114,45 @@ internal static class UpdateCheck {
         }
     }
 
+    /// <summary>
+    /// Con el mod apagado por una versión del juego no comprobada: mira si hay una versión nueva del mod (que quizá sí admita
+    /// este juego), para que <see cref="UI.DisabledNotice"/> lo diga. Respeta «buscar actualizaciones» sin cargar los ajustes
+    /// (con el mod apagado no se crea ni se guarda nada), y la consulta es la de siempre: en segundo plano, sin coste en el
+    /// hilo del juego. No actualiza ni avisa por otro lado.
+    /// </summary>
+    public static void BeginWhenDisabled(MonoBehaviour host) {
+        if (_begun) {
+            return;
+        }
+
+        _begun = true;
+        if (!StoredCheckForUpdates()) {
+            Log.Info("Buscar actualizaciones está apagado: no se mira si hay una versión nueva del mod");
+            return;
+        }
+
+        host.StartCoroutine(Fetch());
+    }
+
+    /// <summary>Lee solo «CheckForUpdates» del archivo de ajustes (o su copia); sin archivo o roto, el valor de fábrica (sí).</summary>
+    private static bool StoredCheckForUpdates() {
+        var path = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, Settings.FileName);
+        foreach (var candidate in new[] { path, path + ".bak", path + ".tmp" }) {
+            try {
+                if (!System.IO.File.Exists(candidate)) {
+                    continue;
+                }
+
+                var value = JObject.Parse(System.IO.File.ReadAllText(candidate))["CheckForUpdates"];
+                return value == null || value.Type != JTokenType.Boolean || value.Value<bool>();
+            } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or JsonException) {
+                // Se prueba con la siguiente copia
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Consulta otra vez (al activar la opción en Multijugador).</summary>
     public static void CheckAgain(MonoBehaviour host) {
         if (!_checking && Settings.Current.CheckForUpdates) {
@@ -150,7 +189,13 @@ internal static class UpdateCheck {
                     continue;
                 }
 
+                // «v0.70.0-hotfix» o «v0.70.0+2»: el número es lo que va antes del primer «-» o «+»
                 var tag = release["tag_name"]?.Value<string>()?.TrimStart('v', 'V');
+                var suffix = tag?.IndexOfAny(new[] { '-', '+' }) ?? -1;
+                if (suffix > 0) {
+                    tag = tag.Substring(0, suffix);
+                }
+
                 if (tag != null && Version.TryParse(tag, out _) && (best == null || IsNewer(tag, best))) {
                     best = tag;
                     bestUrl = release["html_url"]?.Value<string>();
