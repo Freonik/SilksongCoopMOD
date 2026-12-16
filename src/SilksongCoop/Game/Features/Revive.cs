@@ -1152,8 +1152,10 @@ internal sealed partial class Revive {
             ReviveAudio.Done();
         }
 
-        if (_pendingTarget == target) {
-            // Ya está levantado: la curación del bind era para él y no se devuelve
+        if (_pendingTarget == target && _session != null && by == _session.LocalId) {
+            // Lo levanté yo: la curación del bind era para él y no se devuelve. Si lo levantó otro (dos atando a la vez al
+            // mismo caído), la petición sigue pendiente: el anfitrión la rechaza («no está caído») y la curación y la seda
+            // vuelven. Antes se borraba aquí con cualquiera y el rechazo posterior se ignoraba: se perdían las dos
             _pendingTarget = 0;
             _pendingAmount = 0;
         }
