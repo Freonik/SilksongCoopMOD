@@ -1076,6 +1076,7 @@ internal sealed partial class EnemySync {
             }
         }
 
+        ForgetRig(enemy);
         _fsmOwners.Clear();
     }
 
