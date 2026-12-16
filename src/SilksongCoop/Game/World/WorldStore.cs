@@ -1216,7 +1216,13 @@ internal static class WorldStore {
     /// Quien llama ya no usa <paramref name="character"/>: el texto se arma en el hilo del disco y el objeto se queda con la
     /// versión y el nombre puestos.
     /// </param>
-    public static void SaveCharacter(string worldId, string playerKey, JObject character, string name = null, bool handOver = false) {
+    /// <param name="written">
+    /// Si se da, se llama al acabar de escribirlo en el hilo del disco (true si quedó en el disco; ver
+    /// <see cref="SafeFile.WriteLater(string, Func{string}, Action{bool})"/>). No se llama si no se guarda (devuelve false).
+    /// </param>
+    /// <returns>false si no se guardó (el que hay es de una versión más nueva del mod).</returns>
+    public static bool SaveCharacter(string worldId, string playerKey, JObject character, string name = null, bool handOver = false,
+        Action<bool> written = null) {
         var path = CharacterPath(worldId, playerKey) ?? throw new InvalidOperationException("Id o clave no válidos");
         var stampKey = worldId + "/" + playerKey;
         var clean = CleanName(name);
@@ -1228,7 +1234,7 @@ internal static class WorldStore {
             var existing = ReadCharacterFile(worldId, playerKey, out var newer);
             if (newer) {
                 ReportOnce(worldId, $"No se guarda el personaje {Short(playerKey)} del mundo {worldId}: el que hay se guardó con una versión más nueva del mod");
-                return;
+                return false;
             }
 
             if (clean.Length == 0) {
@@ -1246,8 +1252,8 @@ internal static class WorldStore {
         WriteRestores[stampKey] = _restores;
         if (handOver) {
             // En segundo plano, también el texto: llega uno por invitado cada 30 s
-            SafeFile.WriteLater(path, () => character.ToString(Formatting.None));
-            return;
+            SafeFile.WriteLater(path, () => character.ToString(Formatting.None), written);
+            return true;
         }
 
         // El texto se arma aquí y la versión se quita después: el objeto sigue siendo del que llama
@@ -1255,7 +1261,8 @@ internal static class WorldStore {
         character.Remove(FormatProperty);
 
         // En segundo plano: llega uno por invitado cada 30 s y escribirlo en el hilo del juego era un tirón
-        SafeFile.WriteLater(path, text);
+        SafeFile.WriteLater(path, () => text, written);
+        return true;
     }
 
     // Escrituras de personajes desde este proceso: con ellas se sabe si un archivo sigue siendo el último que se guardó aquí

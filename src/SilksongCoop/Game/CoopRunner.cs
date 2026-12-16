@@ -1259,6 +1259,9 @@ internal sealed class CoopRunner : MonoBehaviour {
         DisconnectReason.Full => spanish ? "La partida está llena" : "The game is full",
         DisconnectReason.Kicked => spanish ? "El host te sacó de la partida" : "The host kicked you from the game",
         DisconnectReason.Rejected => spanish ? "El host rechazó la conexión" : "The host rejected the connection",
+        DisconnectReason.DuplicateKey => spanish
+            ? $"Tu clave de personaje es la del host o la de otro jugador conectado (¿copiaste los ajustes del mod?). Borra \"PlayerKey\" de {Settings.FileName} para tener una nueva"
+            : $"Your character key is the host's or another connected player's (did you copy the mod settings?). Delete \"PlayerKey\" from {Settings.FileName} to get a new one",
         _ => spanish ? "La partida se cerró" : "The game was closed"
     };
 

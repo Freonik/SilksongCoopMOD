@@ -105,9 +105,8 @@ internal static class IndividualQuests {
                 cleanData[key] = data[key]?.Type == JTokenType.Boolean && (bool) data[key];
             }
 
-            cleanData["CompletedCount"] = data["CompletedCount"]?.Type == JTokenType.Integer
-                ? Math.Max(0, Math.Min(1000, (int) data["CompletedCount"]))
-                : 0;
+            // Acotado sin convertir antes a int: un número enorme lanzaba OverflowException y cortaba la carga del personaje
+            cleanData["CompletedCount"] = QuestJson.ReadInt(data["CompletedCount"], 0, 1000);
             clean.Add(new JObject { ["Name"] = name, ["Data"] = cleanData });
         }
 

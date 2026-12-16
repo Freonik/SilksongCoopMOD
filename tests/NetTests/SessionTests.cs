@@ -37,6 +37,7 @@ public static partial class Program {
         Run("Sesión: grupo de presencia al azar repartido en la bienvenida", SessionPresenceGroup);
         Run("Sesión: tipo de mensaje sin manejador se avisa una sola vez", SessionUnhandledTypeLoggedOnce);
         Run("Sesión: el expulsado no vuelve con el mismo nombre", SessionKickedByName);
+        Run("Sesión: rechazar por clave repetida dice el motivo y no veta", SessionRefuseDuplicateKey);
         Run("Sesión: nombres repetidos llevan número y caben en el largo máximo", SessionDuplicateNames);
     }
 
@@ -437,6 +438,21 @@ public static partial class Program {
         var again = world.Join("Ana", "Town");
         Assert(world.Pump(() => world.Inbox[again].Disconnects.Contains(DisconnectReason.Kicked), 5),
             "el expulsado volvió a entrar");
+    }
+
+    private static void SessionRefuseDuplicateKey() {
+        var world = new World();
+        var a = world.JoinOrFail("Ana", "Town");
+        world.Settle();
+        var silent = world.Host.SilentSeconds(a.LocalId);
+        Assert(silent >= 0 && silent < 3, $"una conexión viva lleva {silent:0.00} s sin recibir");
+        Assert(double.IsPositiveInfinity(world.Host.SilentSeconds(world.Host.LocalId)), "el host no cuenta como conexión remota");
+        Assert(double.IsPositiveInfinity(a.SilentSeconds(a.LocalId)), "un invitado no sabe de las conexiones del host");
+
+        Assert(world.Host.Refuse(a.LocalId, DisconnectReason.DuplicateKey), "no se pudo rechazar");
+        Assert(world.Pump(() => world.Inbox[a].Disconnects.Contains(DisconnectReason.DuplicateKey), 5), "no llegó el motivo");
+        Assert(double.IsPositiveInfinity(world.Host.SilentSeconds(a.LocalId)), "la conexión rechazada sigue contando como viva");
+        world.JoinOrFail("Ana", "Town");
     }
 
     private static void SessionDuplicateNames() {

@@ -261,8 +261,10 @@ internal sealed class WorldSync {
             return;
         }
 
+        // Con el mundo aún cargando (o en el título, donde Hornet puede seguir existiendo) la partida no es la del mundo
+        // del host: se mandaba un personaje a medio cargar que pisaba el guardado en el anfitrión
         if (_session == null || _session.IsHost || CoopSaves.ActiveWorld == null || CoopSaves.IsHostWorld ||
-            gm == null || gm.playerData == null || HeroController.instance == null) {
+            !CoopSaves.WorldEntered || gm == null || gm.playerData == null || HeroController.instance == null) {
             return;
         }
 
@@ -467,13 +469,35 @@ internal sealed class WorldSync {
             return;
         }
 
+        // La clave del anfitrión (ajustes del mod copiados de su PC): su personaje es el de la partida y, si el mundo pasa a
+        // otro PC, se aparta con esta clave en players/. Admitido, el invitado guardaba ahí el suyo y se mezclaban
+        if (key == Settings.Current.PlayerKey) {
+            RefuseKey(from, "es la del anfitrión");
+            return;
+        }
+
         // La misma clave en otra conexión es el mismo jugador reconectándose antes de que se corte la vieja: gana la
-        // nueva (lo que guarde la vieja ya no cuenta). Si no, las dos guardaban el mismo personaje y se pisaban
+        // nueva (lo que guarde la vieja ya no cuenta). Si no, las dos guardaban el mismo personaje y se pisaban. Pero si la
+        // vieja sigue viva (le llega el latido de la red, varias veces por segundo) no es él volviendo: es otro jugador con
+        // los ajustes copiados, y se le rechaza a él (antes se echaban el uno al otro cada vez que entraban)
         _staleKeys.Clear();
+        ushort? liveHolder = null;
         foreach (var pair in _keys) {
-            if (pair.Value == key) {
+            if (pair.Value != key) {
+                continue;
+            }
+
+            if (_session.SilentSeconds(pair.Key) < LiveConnectionSilence) {
+                liveHolder = pair.Key;
+            } else {
                 _staleKeys.Add(pair.Key);
             }
+        }
+
+        if (liveHolder.HasValue) {
+            // Fuera del recorrido: cerrar la conexión puede avisar ya de su salida (y tocar _keys)
+            RefuseKey(from, $"ya la usa el jugador {liveHolder.Value}, que sigue conectado");
+            return;
         }
 
         foreach (var stale in _staleKeys) {
@@ -501,6 +525,20 @@ internal sealed class WorldSync {
         _preloaded[from.Id] = (key, WorldStore.LoadCharacter(CoopSaves.ActiveWorld.Id, key));
         _waitingForWorld.Add(from.Id);
         _busyFrame = Time.frameCount;
+    }
+
+    /// <summary>
+    /// Segundos sin recibir nada a partir de los que la conexión que ya tenía una clave se da por la vieja de un jugador que
+    /// vuelve a entrar (como <c>NetServer.SilentBeforeReconnect</c>): una viva recibe el latido de la red cada 0,1 s.
+    /// </summary>
+    private const double LiveConnectionSilence = 3;
+
+    /// <summary>No se admite a quien se identificó con una clave de personaje que no puede usar: se le dice por qué.</summary>
+    private void RefuseKey(SessionPlayer from, string why) {
+        Log.Warn($"El jugador {from.Id} se identificó con una clave de personaje que {why}: no se le admite (¿ajustes del mod copiados de otro PC?)");
+        Notice.Show(Lang.F("{0} no pudo entrar: su clave de personaje es la tuya o la de otro jugador (¿copió los ajustes del mod?)",
+            "{0} couldn't join: their character key is yours or another player's (did they copy the mod settings?)", from.Name), 8f);
+        _session.Refuse(from.Id, DisconnectReason.DuplicateKey);
     }
 
     private void SendWorld(SessionPlayer target, CoopWorldInfo world, string key) {
@@ -636,15 +674,22 @@ internal sealed class WorldSync {
             // El nombre lo pone el anfitrión (el que viniera en el personaje ya lo descartó Sanitize)
             // El tiempo jugado antes de entregarlo: desde ahí el texto se arma en otro hilo y el objeto ya no se toca aquí
             var playTime = CharacterData.PlayTimeOf(character);
-            WorldStore.SaveCharacter(world.Id, key, character, from.Name, handOver: true);
+            var session = _session;
+            // Confirmación al invitado, con el tiempo jugado guardado: así sabe qué copia local ya no hace falta. Solo
+            // cuando el archivo ya está en el disco (antes se confirmaba al ponerlo en la cola, y si el juego se cerraba
+            // o fallaba la escritura el invitado ya había borrado su copia)
+            var saved = WorldStore.SaveCharacter(world.Id, key, character, from.Name, handOver: true,
+                written: ok => MainThread.Post(() => ConfirmSaved(session, from, playTime, ok)));
+            _awaitingSave.Remove(from.Id);
+            if (!saved) {
+                // El del mundo es de una versión más nueva del mod: no se guardó y no se confirma (el invitado conserva su copia)
+                Log.Warn($"Personaje del jugador {from.Id} no guardado en el mundo: sin confirmar, conserva su copia local");
+                return;
+            }
+
             SavedSummaries[world.Id + "/" + key] = (summary, WorldStore.CharacterStamp(world.Id, key));
             FrameCost.Probe("Character.Save", step);
-            _awaitingSave.Remove(from.Id);
             Log.Info($"Personaje del jugador {from.Id} guardado en el mundo ({watch.Elapsed.TotalMilliseconds:0.0} ms: {summary.ToLog()})");
-            // Confirmación al invitado, con el tiempo jugado guardado: así sabe qué copia local ya no hace falta
-            var confirm = _session.BeginTo(from, CharacterSavedMessage);
-            confirm.WriteFloat(playTime);
-            _session.EndTo();
             // El mundo se guarda pronto si hace rato que no: los personajes se guardan cada 30 s y el mundo cada 2 min, y
             // si el host se cerraba de golpe, los invitados conservaban objetos cuyos datos del mundo volvían atrás
             if (Time.unscaledTime - _lastWorldSave > CharacterWorldGap) {
@@ -655,6 +700,26 @@ internal sealed class WorldSync {
         } catch (Exception e) when (e is JsonException or InvalidDataException or IOException) {
             Log.Warn($"No se pudo guardar el personaje del jugador {from.Id}: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// El personaje de un invitado ya está en el disco: se le confirma con su tiempo jugado (si sigue en la misma sesión).
+    /// Si no se pudo escribir, no se confirma y el invitado conserva su copia local.
+    /// </summary>
+    private void ConfirmSaved(GameSession session, SessionPlayer target, float playTime, bool written) {
+        if (!written) {
+            Log.Warn($"El personaje del jugador {target.Id} no llegó al disco: no se confirma (conserva su copia local)");
+            return;
+        }
+
+        if (session == null || session != _session || !session.TryGetPlayer(target.Id, out var current) || current != target ||
+            target.Connection == null) {
+            return;
+        }
+
+        var confirm = session.BeginTo(target, CharacterSavedMessage);
+        confirm.WriteFloat(playTime);
+        session.EndTo();
     }
 
     /// <summary>

@@ -11,6 +11,44 @@ public static partial class Program {
         Run("Guardado seguro: el nuevo en su sitio, el anterior como .bak y sin .tmp", SafeFileKeepsBackup);
         Run("Guardado seguro: sustituye un archivo dañado y lo deja como .bak", SafeFileReplacesDamaged);
         Run("Guardado seguro: cierre entre los dos movimientos, se lee el .tmp (más nuevo) antes que el .bak", SafeFilePrefersTmpWhenMissing);
+        Run("Guardado en segundo plano: avisa cuando ya está en el disco, o de que falló", SafeFileWrittenCallback);
+    }
+
+    private static void SafeFileWrittenCallback() {
+        var dir = TempDir();
+        try {
+            var path = Path.Combine(dir, "player.json");
+            var results = new System.Collections.Concurrent.ConcurrentQueue<(string Seen, bool Ok)>();
+            var gate = new System.Threading.ManualResetEventSlim(false);
+            // El primero espera a que se encolen los demás: los tres van en una sola escritura, la última
+            SafeFile.WriteLater(path, () => {
+                gate.Wait(5000);
+                return "uno";
+            }, ok => results.Enqueue((File.Exists(path) ? File.ReadAllText(path) : null, ok)));
+            System.Threading.Thread.Sleep(100);
+            SafeFile.WriteLater(path, () => "dos", ok => results.Enqueue((File.ReadAllText(path), ok)));
+            SafeFile.WriteLater(path, () => "tres", ok => results.Enqueue((File.ReadAllText(path), ok)));
+            gate.Set();
+            Assert(SafeFile.WaitFor(path, 5000), "no se escribió a tiempo");
+            System.Threading.Thread.Sleep(50);
+            var all = results.ToArray();
+            Assert(all.Length == 3, $"se avisó {all.Length} veces en lugar de 3");
+            Assert(all[0].Ok && all[0].Seen == "uno", "el primero no avisó con su archivo ya en el disco");
+            Assert(all.Skip(1).All(r => r.Ok && r.Seen == "tres"), "los que se juntaron no avisaron con el último en el disco");
+
+            // Si falla (aquí, una carpeta que no existe), avisa con false
+            var bad = Path.Combine(dir, "no-existe", "player.json");
+            var failed = new System.Threading.ManualResetEventSlim(false);
+            var result = true;
+            SafeFile.WriteLater(bad, () => "x", ok => {
+                result = ok;
+                failed.Set();
+            });
+            Assert(failed.Wait(5000), "no avisó tras fallar");
+            Assert(!result, "avisó de guardado sin estar en el disco");
+        } finally {
+            Directory.Delete(dir, true);
+        }
     }
 
     private static string TempDir() {
