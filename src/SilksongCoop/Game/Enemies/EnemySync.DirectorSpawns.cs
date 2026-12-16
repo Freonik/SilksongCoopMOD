@@ -121,6 +121,21 @@ internal sealed partial class EnemySync {
     /// <summary>El director de la sala que está entrando en un estado (lo que se cree ahora es suyo).</summary>
     private static Director _spawningDirector;
 
+    /// <summary>
+    /// Cuántos contextos de enemigo había (<see cref="ContextStack"/>) al entrar <see cref="_spawningDirector"/> en su
+    /// estado. Si sigue igual, lo que pasa lo hace el propio estado del director y no una FSM de enemigo que corre dentro.
+    /// </summary>
+    private static int _spawningDepth = -1;
+
+    /// <summary>Lo de <see cref="_spawningDepth"/> de fuera, junto a <see cref="SpawningStack"/>.</summary>
+    private static readonly Stack<int> SpawningDepthStack = new();
+
+    /// <summary>
+    /// Lo hace ahora el propio estado de un director de la sala. Quien lo sigue entra en el mismo estado y lo hace también,
+    /// así que no es del enemigo de <see cref="_context"/> (el jefe que le mandó el evento): mandarlo como suyo lo duplicaba.
+    /// </summary>
+    private static bool InDirectorOwnState => _spawningDirector != null && ContextStack.Count == _spawningDepth;
+
     /// <summary>Lo creado que se apunta en el log por director (para comparar el orden entre los PC).</summary>
     private const int SpawnLogLimit = 40;
 

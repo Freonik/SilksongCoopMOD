@@ -88,13 +88,17 @@ internal sealed partial class EnemySync {
     private static void SpawnPostfix(GameObject prefab, GameObject __result) {
         if (_spawningDirector != null) {
             NoteDirectorSpawn(__result);
+            if (InDirectorOwnState) {
+                // Lo crea el estado del director: quien lo sigue crea su copia; como creado por el jefe salía dos veces
+                return;
+            }
         }
 
         NoteCreated(prefab, __result, true);
     }
 
     private static void InstantiatePostfix(Object original, Object __result) {
-        if (_context == null || _spawningRemote) {
+        if (_context == null || _spawningRemote || InDirectorOwnState) {
             return;
         }
 
