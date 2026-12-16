@@ -130,6 +130,39 @@ internal sealed class LocalVisuals {
         }
     }
 
+    private readonly List<Renderer> _deadRenderers = new();
+    private readonly List<Material> _deadMaterials = new();
+
+    /// <summary>
+    /// Olvida las fichas de renderers y las palabras clave de materiales ya destruidos (lo creado por Hornet en salas
+    /// anteriores, materiales instanciados): sin esto los dos diccionarios solo crecían durante toda la partida.
+    /// Llamar al cambiar de sala.
+    /// </summary>
+    public void ForgetDestroyed() {
+        foreach (var pair in _infos) {
+            if (pair.Key == null) {
+                _deadRenderers.Add(pair.Key);
+            }
+        }
+
+        foreach (var renderer in _deadRenderers) {
+            _infos.Remove(renderer);
+        }
+
+        foreach (var pair in _keywords) {
+            if (pair.Key == null) {
+                _deadMaterials.Add(pair.Key);
+            }
+        }
+
+        foreach (var material in _deadMaterials) {
+            _keywords.Remove(material);
+        }
+
+        _deadRenderers.Clear();
+        _deadMaterials.Clear();
+    }
+
     public void Reset() {
         _infos.Clear();
         _hasSent = false;
