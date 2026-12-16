@@ -177,8 +177,14 @@ internal sealed class Skins {
         /// <summary>Estado del trabajo de fondo (<see cref="PrepPending"/>, <see cref="PrepRaw"/>, <see cref="PrepLegacy"/>); lo escribe el hilo de fondo al final.</summary>
         public volatile int Prep;
 
-        /// <summary>Píxeles ya decodificados (RGBA8 o BC7) listos para subir a la GPU; se sueltan al crear la textura.</summary>
+        /// <summary>
+        /// Píxeles ya decodificados (RGBA8 o BC7) listos para subir a la GPU; se sueltan al crear la textura. Lo escriben los
+        /// dos hilos: quien lo suelta se queda con él con <c>Interlocked.Exchange</c> (si no, se devolvía dos veces al grupo).
+        /// </summary>
         public byte[] Raw;
+
+        /// <summary>1 si esta hoja cuenta en <c>_preparedAhead</c> (se descuenta una sola vez, al soltar <see cref="Raw"/>).</summary>
+        public int Counted;
 
         public int RawWidth;
         public int RawHeight;
@@ -2822,12 +2828,8 @@ internal sealed class Skins {
                     }
 
                     if (item.Skin.Dead || item.Sheet.Failed) {
-                        // Se olvidó mientras se preparaba: no llegará a textura
-                        var raw = item.Sheet.Raw;
-                        item.Sheet.Raw = null;
-                        LargeBuffers.Return(raw);
-                    } else {
-                        System.Threading.Interlocked.Increment(ref _preparedAhead);
+                        // Se olvidó mientras se preparaba: no llegará a textura (si el hilo principal ya la soltó, no hace nada)
+                        ReleaseRaw(item.Sheet);
                     }
                 }
             } finally {
@@ -2844,7 +2846,7 @@ internal sealed class Skins {
     /// En el hilo de fondo: decodifica el PNG y, si la GPU admite BC7, lo comprime (1 byte por píxel en vez de 4). Nada de
     /// Unity aquí. Si el PNG no se puede decodificar o algo falla, la hoja pasa al camino viejo en el hilo principal.
     /// </summary>
-    private static bool PrepareSheet(Skin skin, Sheet sheet, bool bc7) {
+    private bool PrepareSheet(Skin skin, Sheet sheet, bool bc7) {
         var png = sheet.Png;
         if (skin.Dead || sheet.Failed || sheet.Prep != PrepPending || png == null) {
             return false;
@@ -2862,18 +2864,28 @@ internal sealed class Skins {
                 return false;
             }
 
-            sheet.Raw = raw;
             sheet.RawLength = isBc7 ? (width + 3) / 4 * ((height + 3) / 4) * 16 : width * height * 4;
             sheet.RawWidth = width;
             sheet.RawHeight = height;
             sheet.RawFormat = isBc7 ? TextureFormat.BC7 : TextureFormat.RGBA32;
             sheet.PrepMs = watch.Elapsed.TotalMilliseconds;
+            // Se cuenta antes de dejarla a la vista del hilo principal: así quien la suelte siempre la descuenta (antes se
+            // contaba después de marcarla lista y, si el hilo principal la soltaba en medio, la cuenta se quedaba alta)
+            if (System.Threading.Interlocked.Exchange(ref sheet.Counted, 1) == 0) {
+                System.Threading.Interlocked.Increment(ref _preparedAhead);
+            }
+
+            var stale = System.Threading.Interlocked.Exchange(ref sheet.Raw, raw);
+            if (stale != null) {
+                LargeBuffers.Return(stale);
+            }
+
             sheet.Prep = PrepRaw;
             return true;
         } catch (Exception e) {
             Log.Warn($"No se pudo preparar {sheet.Collection}/atlas{sheet.Atlas}.png de la skin {skin.Name} en segundo plano " +
                      $"(se usa el camino normal): {e.GetType().Name}: {e.Message}");
-            sheet.Raw = null;
+            ReleaseRaw(sheet);
             sheet.PrepMs = watch.Elapsed.TotalMilliseconds;
             sheet.Prep = PrepLegacy;
             return false;
@@ -2887,14 +2899,23 @@ internal sealed class Skins {
             sheet.Staged = null;
         }
 
-        var raw = sheet.Raw;
+        ReleaseRaw(sheet);
+    }
+
+    /// <summary>
+    /// Desde cualquiera de los dos hilos: se queda con <see cref="Sheet.Raw"/> (solo uno lo consigue), lo devuelve al grupo y
+    /// la descuenta de <see cref="_preparedAhead"/> si contaba.
+    /// </summary>
+    private void ReleaseRaw(Sheet sheet) {
+        var raw = System.Threading.Interlocked.Exchange(ref sheet.Raw, null);
         if (raw == null) {
             return;
         }
 
-        sheet.Raw = null;
         LargeBuffers.Return(raw);
-        System.Threading.Interlocked.Decrement(ref _preparedAhead);
+        if (System.Threading.Interlocked.Exchange(ref sheet.Counted, 0) == 1) {
+            System.Threading.Interlocked.Decrement(ref _preparedAhead);
+        }
     }
 
     /// <summary>
