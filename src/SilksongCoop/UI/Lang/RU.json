@@ -580,5 +580,7 @@
  "Could not create the world (see the mod's log).": "Не удалось создать мир (см. журнал мода).",
  "Could not create the world from that save (see the mod's log).": "Не удалось создать мир из этого сохранения (см. журнал мода).",
  "\"{0}\" was not deleted: the world is open. Close the game and try again.": "«{0}» не удалён: мир открыт. Закрой игру и попробуй ещё раз.",
- "Could not delete \"{0}\" (see the mod's log).": "Не удалось удалить «{0}» (см. журнал мода)."
+ "Could not delete \"{0}\" (see the mod's log).": "Не удалось удалить «{0}» (см. журнал мода).",
+ "A newer mod version is out, {0} (you have {1}): it may work with this game version. Download it from GitHub.": "Вышла новая версия мода, {0} (у вас {1}): возможно, она работает с этой версией игры. Скачайте её с GitHub.",
+ "{0} couldn't join: their character key is yours or another player's (did they copy the mod settings?)": "{0} не удалось войти: ключ персонажа совпадает с вашим или другого игрока (не скопированы ли настройки мода?)"
 }

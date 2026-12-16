@@ -580,5 +580,7 @@
   "Could not create the world (see the mod's log).": "無法建立世界（請查看模組日誌）。",
   "Could not create the world from that save (see the mod's log).": "無法從該存檔建立世界（請查看模組日誌）。",
   "\"{0}\" was not deleted: the world is open. Close the game and try again.": "未刪除「{0}」：該世界正在開啟中。請關閉遊戲後重試。",
-  "Could not delete \"{0}\" (see the mod's log).": "無法刪除「{0}」（請查看模組日誌）。"
+  "Could not delete \"{0}\" (see the mod's log).": "無法刪除「{0}」（請查看模組日誌）。",
+  "A newer mod version is out, {0} (you have {1}): it may work with this game version. Download it from GitHub.": "模組有新版本 {0}(你的是 {1}):它可能適用於此遊戲版本。請從 GitHub 下載。",
+  "{0} couldn't join: their character key is yours or another player's (did they copy the mod settings?)": "{0} 無法加入:其角色金鑰與你或其他玩家的相同(是否複製了模組設定?)"
 }

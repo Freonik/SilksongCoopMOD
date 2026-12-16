@@ -176,6 +176,14 @@ internal sealed class CatchingGameSync {
     /// <summary>Quien manda: el último «listo» de cada uno.</summary>
     private readonly Dictionary<ushort, float> _ready = new();
 
+    /// <summary>
+    /// Dueño: cuándo se le reenviaron por última vez los peces vivos a cada jugador que llega tarde. Su «listo» se repite cada
+    /// segundo hasta que le llega el «ya»: sin esto, cada repetición mandaba otra vez todos los peces como mensajes fiables.
+    /// </summary>
+    private readonly Dictionary<ushort, float> _fishResentAt = new();
+
+    private const float FishResendSeconds = 5f;
+
     /// <summary>Quien manda: los peces de la partida y quién mató a cada uno.</summary>
     private readonly Dictionary<CatchingGameFish, ushort> _ids = new();
 
@@ -282,6 +290,7 @@ internal sealed class CatchingGameSync {
         _sentScore = -1;
         _sentDone = false;
         _ready.Clear();
+        _fishResentAt.Clear();
         _ids.Clear();
         _fishById.Clear();
         _killers.Clear();
@@ -1086,7 +1095,11 @@ internal sealed class CatchingGameSync {
                     // Llega con la partida empezada: entra con el tiempo que queda y con los peces que ya hay
                     if (_started) {
                         SendGo();
-                        ResendLiveFish();
+                        var now = Time.unscaledTime;
+                        if (!_fishResentAt.TryGetValue(from.Id, out var resentAt) || now - resentAt >= FishResendSeconds) {
+                            _fishResentAt[from.Id] = now;
+                            ResendLiveFish();
+                        }
                     }
                 }
 

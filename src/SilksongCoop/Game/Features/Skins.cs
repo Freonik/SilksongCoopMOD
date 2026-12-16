@@ -2936,8 +2936,22 @@ internal sealed class Skins {
 
         LargeBuffers.Return(raw);
         if (System.Threading.Interlocked.Exchange(ref sheet.Counted, 0) == 1) {
-            System.Threading.Interlocked.Decrement(ref _preparedAhead);
+            DecrementPrepared();
         }
+    }
+
+    /// <summary>
+    /// Resta una hoja de <see cref="_preparedAhead"/> sin bajar de 0: Detach lo pone a 0 con hojas que aún cuentan, y al
+    /// soltarlas después quedaba negativo (el hilo de fondo decodificaba de más por adelantado).
+    /// </summary>
+    private void DecrementPrepared() {
+        int value;
+        do {
+            value = System.Threading.Volatile.Read(ref _preparedAhead);
+            if (value <= 0) {
+                return;
+            }
+        } while (System.Threading.Interlocked.CompareExchange(ref _preparedAhead, value - 1, value) != value);
     }
 
     /// <summary>
