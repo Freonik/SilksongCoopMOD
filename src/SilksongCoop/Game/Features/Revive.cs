@@ -595,6 +595,9 @@ internal sealed partial class Revive {
     private bool RecentlyRevived(ushort id) =>
         _revivedAt.TryGetValue(id, out var at) && Time.unscaledTime - at < RevivedGrace;
 
+    /// <summary>Si su estado lo da por caído o muerto, salvo que se acabe de levantar (ver <see cref="RevivedGrace"/>).</summary>
+    private bool SeenDown(ushort id) => _vitals?.Get(id) is { Dead: true } && !RecentlyRevived(id);
+
     /// <summary>
     /// Avisa al anfitrión de que la caída acabó sin que lo levantaran: si no, lo seguía teniendo por caído y le negaba
     /// levantar a otros y descansar en los bancos.
@@ -912,7 +915,7 @@ internal sealed partial class Revive {
 
         var mine = (Vector2) hero.transform.position;
         foreach (var player in _session.Players) {
-            if (player.IsLocal || player.Scene != scene || _vitals?.Get(player.Id) is not { Dead: true } ||
+            if (player.IsLocal || player.Scene != scene || !SeenDown(player.Id) ||
                 !_players.TryGetAvatarPosition(player.Id, out var position)) {
                 continue;
             }

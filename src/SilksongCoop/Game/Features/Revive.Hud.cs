@@ -95,7 +95,7 @@ internal sealed partial class Revive {
         // Solo se crea al haber algo que mostrar: estar caído o tener un caído en la sala
         var anyNeeded = LocalDowned;
         foreach (var player in _session.Players) {
-            if (!anyNeeded && !player.IsLocal && player.Scene == scene && _vitals?.Get(player.Id) is { Dead: true }) {
+            if (!anyNeeded && !player.IsLocal && player.Scene == scene && SeenDown(player.Id)) {
                 anyNeeded = true;
             }
         }
@@ -136,7 +136,7 @@ internal sealed partial class Revive {
 
             // Con revivir apagado, quien está en el suelo muere de verdad: nada que hacer junto a su cuerpo
             if (player.IsLocal || player.Scene != scene || !HostSettings.ReviveEnabled ||
-                _vitals?.Get(player.Id) is not { Dead: true }) {
+                !SeenDown(player.Id)) {
                 continue;
             }
 
