@@ -591,6 +591,7 @@ internal sealed partial class EnemySync {
         _fsmOwners.Clear();
         _rigs.Clear();
         _shared = null;
+        _pendingSharedStart = null;
         _directors.Clear();
         _directorChoices.Clear();
         _directorChoiceNames.Clear();
@@ -1076,7 +1077,11 @@ internal sealed partial class EnemySync {
             }
         }
 
-        ForgetRig(enemy);
+        // El armazón: si el objeto lo reutiliza el pool para otro enemigo, no debe seguir atribuido a este
+        if (enemy.Rig != null && _rigs.TryGetValue(enemy.Rig, out var rigOwner) && rigOwner == enemy) {
+            _rigs.Remove(enemy.Rig);
+        }
+
         _fsmOwners.Clear();
     }
 
@@ -2292,8 +2297,9 @@ internal sealed partial class EnemySync {
             return;
         }
 
-        // Final compartido en curso: cada PC lo mueve con su Hornet. Volverlo marioneta congelaba aquí la escena; al
-        // terminar, UpdateSharedFinal lo devuelve a quien toque
+        // Final compartido sin resolver: cada PC lo mueve con su Hornet. El reparto ya no lo cambia (Assign), pero un
+        // dueño de la sala que no está en el final (llegó tarde, o caído) sí puede: volverlo marioneta congelaba aquí la
+        // escena y el parry. Al terminar, UpdateSharedFinal lo devuelve a quien toque
         if (InSharedFinal(enemy)) {
             return;
         }
@@ -2786,7 +2792,11 @@ internal sealed partial class EnemySync {
             }
 
             ushort target;
-            if (nobodyUp) {
+            if (InSharedFinal(enemy)) {
+                // Durante el final compartido no cambia de dueño: cada PC sigue la escena con su Hornet y un traspaso a
+                // medias deja el parry de alguien sin jefe que lo reciba
+                target = enemy.Controller;
+            } else if (nobodyUp) {
                 target = InRoom(enemy.Controller) ? enemy.Controller : _session.LocalId;
             } else {
                 // Escondido aquí porque su dueño no lo tiene en su sala: también se reparte, para que lo mueva quien sí
@@ -2867,12 +2877,6 @@ internal sealed partial class EnemySync {
         if (claimed != 0) {
             enemy.Candidate = 0;
             return claimed;
-        }
-
-        // En pleno final compartido no se le cambia el dueño mientras siga en la sala
-        if (InSharedFinal(enemy) && InRoom(enemy.Controller)) {
-            enemy.Candidate = 0;
-            return enemy.Controller;
         }
 
         var at = (Vector2) enemy.Transform.position;

@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SilksongCoop.Plugin;
@@ -23,10 +22,11 @@ namespace SilksongCoop.Game;
 /// </summary>
 internal static class UpdateCheck {
     /// <summary>Página de las versiones (para descargar a mano).</summary>
-    public const string ReleasesPage = "https://github.com/Yesid-Robayo/SilksongCoopMOD/releases";
+    /// <remarks>Fork de Freonik: se miran las releases del fork, no las del autor.</remarks>
+    public const string ReleasesPage = "https://github.com/Freonik/SilksongCoopMOD/releases";
 
     // Las versiones pueden publicarse como pre-release, así que no sirve "latest": se mira la lista
-    private const string ReleasesApi = "https://api.github.com/repos/Yesid-Robayo/SilksongCoopMOD/releases?per_page=20";
+    private const string ReleasesApi = "https://api.github.com/repos/Freonik/SilksongCoopMOD/releases?per_page=20";
 
     private const int TimeoutSeconds = 10;
 
@@ -53,7 +53,7 @@ internal static class UpdateCheck {
         private set {
             _latest = value;
             // Se compara una vez al saberla, no cada vez que se pregunta
-            _newerAvailable = value != null && IsNewer(value, CoopPlugin.ModVersion);
+            _newerAvailable = value != null && IsNewerRelease(value, CoopPlugin.DisplayVersion);
         }
     }
 
@@ -61,7 +61,7 @@ internal static class UpdateCheck {
     public static string LatestUrl { get; private set; } = ReleasesPage;
 
     /// <summary>Las novedades de la versión instalada (su página en GitHub).</summary>
-    public static string CurrentNotesUrl => $"{ReleasesPage}/tag/v{CoopPlugin.ModVersion}";
+    public static string CurrentNotesUrl => $"{ReleasesPage}/tag/v{CoopPlugin.DisplayVersion}";
 
     /// <summary>Si hay una versión publicada más nueva que la instalada.</summary>
     public static bool NewerAvailable => _newerAvailable;
@@ -97,16 +97,17 @@ internal static class UpdateCheck {
         _begun = true;
         Updater.CleanUp();
         var previous = Settings.Current.LastRunVersion ?? string.Empty;
-        if (previous != CoopPlugin.ModVersion) {
+        if (previous != CoopPlugin.DisplayVersion) {
             // Sin versión apuntada es la primera vez con esto (instalación nueva o de una versión que no la apuntaba): sin aviso.
-            // Volver a una anterior a mano tampoco es «se actualizó»
-            JustUpdated = previous.Length > 0 && IsNewer(CoopPlugin.ModVersion, previous);
-            Settings.Current.LastRunVersion = CoopPlugin.ModVersion;
+            // Volver a una anterior a mano tampoco es «se actualizó». Fork: se apunta la versión con su release
+            // («0.70.0-freonik.1») y se compara como etiqueta, así un cambio solo de release del fork también cuenta
+            JustUpdated = previous.Length > 0 && IsNewerRelease(CoopPlugin.DisplayVersion, previous);
+            Settings.Current.LastRunVersion = CoopPlugin.DisplayVersion;
             Settings.Save();
             if (JustUpdated) {
-                Log.Info($"SilksongCoop actualizado a {CoopPlugin.ModVersion} (antes {previous})");
+                Log.Info($"SilksongCoop actualizado a {CoopPlugin.DisplayVersion} (antes {previous})");
             } else if (previous.Length > 0) {
-                Log.Info($"SilksongCoop {CoopPlugin.ModVersion}: antes estaba la {previous}");
+                Log.Info($"SilksongCoop {CoopPlugin.DisplayVersion}: antes estaba la {previous}");
             }
         }
 
@@ -116,22 +117,45 @@ internal static class UpdateCheck {
     }
 
     /// <summary>
-    /// Con el mod apagado por una versión del juego no comprobada: se limpia lo que dejó una actualización y se mira si hay
-    /// una versión nueva del mod (puede ser la que funciona con este juego), para decirlo en <see cref="UI.DisabledNotice"/>.
-    /// Nada más: no apunta la versión que corre (el aviso de «se actualizó» queda para cuando el mod funcione) ni usa nada
-    /// del juego. Respeta <see cref="Settings.CheckForUpdates"/>.
+    /// Con el mod apagado por una versión del juego no comprobada: mira si hay una versión nueva del mod (que quizá sí admita
+    /// este juego), para que <see cref="UI.DisabledNotice"/> lo diga. Respeta «buscar actualizaciones» sin cargar los ajustes
+    /// (con el mod apagado no se crea ni se guarda nada), y la consulta es la de siempre: en segundo plano, sin coste en el
+    /// hilo del juego. No actualiza ni avisa por otro lado; sí limpia lo que dejó una actualización (<see cref="Updater.CleanUp"/>).
     /// </summary>
-    public static void BeginDisabled(MonoBehaviour host) {
+    public static void BeginWhenDisabled(MonoBehaviour host) {
         if (_begun) {
             return;
         }
 
         _begun = true;
+        // Lo que dejó una actualización (copias apartadas, o un cambio cortado a medias que devolver) se arregla igual: no
+        // depende de buscar actualizaciones ni usa nada del juego, y sin esto esperaría a que el mod vuelva a funcionar
         Updater.CleanUp();
-        Settings.LoadReadOnly();
-        if (Settings.Current.CheckForUpdates) {
-            host.StartCoroutine(Fetch());
+        if (!StoredCheckForUpdates()) {
+            Log.Info("Buscar actualizaciones está apagado: no se mira si hay una versión nueva del mod");
+            return;
         }
+
+        host.StartCoroutine(Fetch());
+    }
+
+    /// <summary>Lee solo «CheckForUpdates» del archivo de ajustes (o su copia); sin archivo o roto, el valor de fábrica (sí).</summary>
+    private static bool StoredCheckForUpdates() {
+        var path = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, Settings.FileName);
+        foreach (var candidate in new[] { path, path + ".bak", path + ".tmp" }) {
+            try {
+                if (!System.IO.File.Exists(candidate)) {
+                    continue;
+                }
+
+                var value = JObject.Parse(System.IO.File.ReadAllText(candidate))["CheckForUpdates"];
+                return value == null || value.Type != JTokenType.Boolean || value.Value<bool>();
+            } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or JsonException) {
+                // Se prueba con la siguiente copia
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Consulta otra vez (al activar la opción en Multijugador).</summary>
@@ -144,7 +168,7 @@ internal static class UpdateCheck {
     private static IEnumerator Fetch() {
         _checking = true;
         using var request = UnityWebRequest.Get(Feed);
-        request.SetRequestHeader("User-Agent", "SilksongCoop/" + CoopPlugin.ModVersion);
+        request.SetRequestHeader("User-Agent", "SilksongCoop/" + CoopPlugin.DisplayVersion);
         request.SetRequestHeader("Accept", "application/vnd.github+json");
         request.timeout = TimeoutSeconds;
         yield return request.SendWebRequest();
@@ -170,10 +194,10 @@ internal static class UpdateCheck {
                     continue;
                 }
 
-                // «v0.70.0-hotfix» cuenta como 0.70.0, como en el instalador; con el mismo número gana la primera de la lista
-                // (la más reciente). Solo se ofrece si el número es mayor que el instalado: nunca se baja de versión
-                var tag = TagVersion(release["tag_name"]?.Value<string>());
-                if (tag != null && (best == null || IsNewer(tag, best))) {
+                // Fork: «v0.70.0-freonik.2» cuenta como 0.70.0, release 2 del fork; otra etiqueta con sufijo
+                // («v0.70.0-hotfix») cuenta como release 0 de ese número
+                var tag = release["tag_name"]?.Value<string>()?.TrimStart('v', 'V');
+                if (tag != null && TryParseRelease(tag, out _, out _) && (best == null || IsNewerRelease(tag, best))) {
                     best = tag;
                     bestUrl = release["html_url"]?.Value<string>();
                     bestRelease = release;
@@ -198,8 +222,8 @@ internal static class UpdateCheck {
                 ? bestUrl
                 : ReleasesPage;
             Log.Info(best == null ? "Sin versiones publicadas en GitHub"
-                : NewerAvailable ? $"Hay una versión nueva de SilksongCoop: {best} (instalada {CoopPlugin.ModVersion})"
-                : $"SilksongCoop {CoopPlugin.ModVersion} es la versión más nueva");
+                : NewerAvailable ? $"Hay una versión nueva de SilksongCoop: {best} (instalada {CoopPlugin.DisplayVersion})"
+                : $"SilksongCoop {CoopPlugin.DisplayVersion} es la versión más nueva");
         } catch (Exception e) when (e is JsonException or InvalidCastException or FormatException or ArgumentException) {
             Log.Info($"No se pudo leer la lista de versiones: {e.Message}");
         }
@@ -233,7 +257,7 @@ internal static class UpdateCheck {
         if (!_announcedUpdate) {
             _announcedUpdate = true;
             if (JustUpdated) {
-                _announcement = UI.Lang.F("SilksongCoop se actualizó a la {0}.", "SilksongCoop was updated to {0}.", CoopPlugin.ModVersion);
+                _announcement = UI.Lang.F("SilksongCoop se actualizó a la {0}.", "SilksongCoop was updated to {0}.", CoopPlugin.DisplayVersion);
                 UI.Notice.ShowLarge(_announcement, 8f);
                 // El de la versión nueva, si lo hay, cuando acabe este
                 _atMenuSince = Time.unscaledTime + 8f;
@@ -245,9 +269,9 @@ internal static class UpdateCheck {
             _announcedNewer = true;
             _announcement = Updater.Available
                 ? UI.Lang.F("Hay una versión nueva de SilksongCoop: la {0} (tienes la {1}). Actualízala desde Multijugador.",
-                    "A new SilksongCoop version is out: {0} (you have {1}). Update it from Multiplayer.", Latest, CoopPlugin.ModVersion)
+                    "A new SilksongCoop version is out: {0} (you have {1}). Update it from Multiplayer.", Latest, CoopPlugin.DisplayVersion)
                 : UI.Lang.F("Hay una versión nueva de SilksongCoop: la {0} (tienes la {1}). Descárgala desde Multijugador.",
-                    "A new SilksongCoop version is out: {0} (you have {1}). Get it from Multiplayer.", Latest, CoopPlugin.ModVersion);
+                    "A new SilksongCoop version is out: {0} (you have {1}). Get it from Multiplayer.", Latest, CoopPlugin.DisplayVersion);
             UI.Notice.ShowLarge(_announcement, 10f);
         }
     }
@@ -265,13 +289,35 @@ internal static class UpdateCheck {
     }
 
     /// <summary>
-    /// Los números del principio de una etiqueta de GitHub, igual que el instalador (<c>Releases.ParseVersion</c>):
-    /// «v0.70.0-hotfix» es «0.70.0». Null si no empieza por una versión.
+    /// Fork: lee «0.70.0-freonik.2» como (0.70.0, 2). Sin el sufijo del fork, la release del fork es 0 (lo que va antes del
+    /// primer «-» o «+» es el número de versión).
     /// </summary>
-    public static string TagVersion(string tag) {
-        var match = Regex.Match(tag ?? string.Empty, @"^[vV]?(\d+(\.\d+){1,3})");
-        return match.Success && Version.TryParse(match.Groups[1].Value, out _) ? match.Groups[1].Value : null;
+    public static bool TryParseRelease(string tag, out Version version, out int forkRelease) {
+        version = null;
+        forkRelease = 0;
+        if (string.IsNullOrEmpty(tag)) {
+            return false;
+        }
+
+        var cut = tag.IndexOfAny(new[] { '-', '+' });
+        var number = cut > 0 ? tag.Substring(0, cut) : tag;
+        if (!Version.TryParse(number, out version)) {
+            return false;
+        }
+
+        var fork = "-" + CoopPlugin.ForkTag + ".";
+        if (cut > 0 && tag.Substring(cut).StartsWith(fork, StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(tag.Substring(cut + fork.Length), out var parsed) && parsed >= 0) {
+            forkRelease = parsed;
+        }
+
+        return true;
     }
+
+    /// <summary>Fork: si la release <paramref name="a"/> es más nueva que <paramref name="b"/> (número y luego release del fork).</summary>
+    public static bool IsNewerRelease(string a, string b) =>
+        TryParseRelease(a, out var left, out var leftFork) && TryParseRelease(b, out var right, out var rightFork) &&
+        (left > right || left == right && leftFork > rightFork);
 
     /// <summary>Si la versión <paramref name="a"/> es más nueva que <paramref name="b"/> ("0.25.0" &gt; "0.24.1").</summary>
     public static bool IsNewer(string a, string b) =>

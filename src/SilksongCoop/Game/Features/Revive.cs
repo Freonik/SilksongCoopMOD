@@ -80,19 +80,6 @@ internal sealed partial class Revive {
 
     private const float DownedNoticeSeconds = 6f;
 
-    /// <summary>
-    /// Tras levantarse, cuánto vale el «Revived» por encima de su estado (que sigue diciendo caído hasta que llega el
-    /// siguiente, unos 0,25 s más la latencia). Sin esto, un golpe letal justo después de levantar a alguien contaba con
-    /// que no quedaba nadie en pie: muerte de verdad o, en el anfitrión, caían todos.
-    /// </summary>
-    private const float RevivedGrace = 1.5f;
-
-    /// <summary>
-    /// Anfitrión: un caído cuyo estado lo muestra en pie (llegado después de la caída) durante este tiempo deja de contar
-    /// como caído. Red de seguridad por si se perdió el aviso de que su caída terminó.
-    /// </summary>
-    private const float StaleDownedSeconds = 2f;
-
     /// <summary>Si Hornet local está caída ahora (para el estado que se envía y para cancelar la muerte).</summary>
     public static bool LocalDowned { get; private set; }
 
@@ -189,13 +176,12 @@ internal sealed partial class Revive {
     /// <summary>Anfitrión: quién está caído.</summary>
     private readonly Dictionary<ushort, DownedPoint> _downed = new();
 
-    /// <summary>
-    /// Dónde cayó un jugador (sala y punto), para comprobar la distancia de quien lo levanta, y cuándo llegó la caída
-    /// (<c>Time.unscaledTime</c>), para no tomar por bueno un estado suyo de antes de caer.
-    /// </summary>
+    /// <summary>Dónde cayó un jugador (sala y punto), para comprobar la distancia de quien lo levanta.</summary>
     private readonly struct DownedPoint {
         public readonly string Scene;
         public readonly Vector2 Position;
+
+        /// <summary>Cuándo cayó (hora sin escala).</summary>
         public readonly float At;
 
         public DownedPoint(string scene, Vector2 position, float at) {
@@ -205,8 +191,55 @@ internal sealed partial class Revive {
         }
     }
 
-    /// <summary>Anfitrión: desde cuándo el estado de cada caído lo muestra en pie (ver <see cref="StaleDownedSeconds"/>).</summary>
-    private readonly Dictionary<ushort, float> _aliveSince = new();
+    /// <summary>
+    /// Anfitrión: desde cuándo el estado de un jugador apuntado como caído lo muestra en pie. Red de seguridad por si el aviso
+    /// de que la caída terminó no llega (o lo manda una versión que no lo tiene): pasado <see cref="StaleDownedSeconds"/>
+    /// deja de contar como caído.
+    /// </summary>
+    private readonly Dictionary<ushort, float> _standingSince = new();
+
+    private const float StaleDownedSeconds = 2f;
+
+    private float _nextStaleCheck;
+    private readonly List<ushort> _staleDowned = new();
+
+    /// <summary>Anfitrión, cada 0,25 s: quita de la lista a quien lleva un rato en pie según su propio estado.</summary>
+    private void PruneStaleDowned(float now) {
+        if (_downed.Count == 0 || now < _nextStaleCheck) {
+            return;
+        }
+
+        _nextStaleCheck = now + 0.25f;
+        _staleDowned.Clear();
+        foreach (var pair in _downed) {
+            var id = pair.Key;
+            bool standing;
+            if (id == _session.LocalId) {
+                standing = !LocalDowned;
+            } else {
+                var vitals = _vitals?.Get(id);
+                standing = vitals != null && !vitals.Dead;
+            }
+
+            // Recién caído, su estado aún puede ser el de antes de caer
+            if (!standing || now - pair.Value.At < StaleDownedSeconds) {
+                _standingSince.Remove(id);
+                continue;
+            }
+
+            if (!_standingSince.TryGetValue(id, out var since)) {
+                _standingSince[id] = now;
+            } else if (now - since >= StaleDownedSeconds) {
+                _staleDowned.Add(id);
+            }
+        }
+
+        foreach (var id in _staleDowned) {
+            _downed.Remove(id);
+            _standingSince.Remove(id);
+            Log.Warn($"{id} seguía apuntado como caído pero lleva {StaleDownedSeconds:0} s en pie: deja de contar como caído");
+        }
+    }
 
     private bool _reviveWasOn = true;
     private bool _wasAtBench;
@@ -220,8 +253,8 @@ internal sealed partial class Revive {
     private float _pendingAt;
 
     /// <summary>
-    /// La última petición que caducó sin respuesta (ya devueltas la curación y la seda): si el «Revived» llega tarde, la
-    /// seda se vuelve a cobrar para no levantar gratis.
+    /// La última petición que caducó sin respuesta (ya devueltas la curación y la seda): si su «Revived» llega tarde, la seda
+    /// se vuelve a cobrar para no levantar gratis.
     /// </summary>
     private ushort _lapsedTarget;
 
@@ -233,9 +266,6 @@ internal sealed partial class Revive {
     private float _swimHoldSince = -1f;
     private readonly Dictionary<ushort, Reviver> _revivers = new();
 
-    /// <summary>Cuándo se levantó cada compañero (por el «Revived»), para no fiarse de su estado aún sin actualizar.</summary>
-    private readonly Dictionary<ushort, float> _revivedAt = new();
-
     /// <summary>Cuándo termina la animación de levantarse (0: no hay).</summary>
     private float _wakeUntil;
 
@@ -243,19 +273,7 @@ internal sealed partial class Revive {
     public bool Waking => _wakeUntil > 0f;
 
     /// <summary>Si un compañero está caído o sin vida (lo que se sepa en este PC: la lista del anfitrión o su vida).</summary>
-    public bool IsDowned(ushort id) => _downed.ContainsKey(id) || SeenDown(id);
-
-    /// <summary>
-    /// Si el estado de ese jugador lo da por caído o muerto, salvo que se acabe de levantar: su estado tarda en enterarse
-    /// (ver <see cref="RevivedGrace"/>).
-    /// </summary>
-    private bool SeenDown(ushort id) {
-        if (_vitals?.Get(id) is not { Dead: true }) {
-            return false;
-        }
-
-        return !(_revivedAt.TryGetValue(id, out var at) && Time.unscaledTime - at < RevivedGrace);
-    }
+    public bool IsDowned(ushort id) => _downed.ContainsKey(id) || (_vitals?.Get(id) is { Dead: true } && !RecentlyRevived(id));
 
     static Revive() {
         RoomIndex.Track<DarknessRegion>();
@@ -417,9 +435,9 @@ internal sealed partial class Revive {
         _players = players;
         _instance = this;
         _downed.Clear();
-        _revivers.Clear();
         _revivedAt.Clear();
-        _aliveSince.Clear();
+        _standingSince.Clear();
+        _revivers.Clear();
         _pendingTarget = 0;
         _pendingAmount = 0;
         _lapsedTarget = 0;
@@ -448,12 +466,15 @@ internal sealed partial class Revive {
             }
         }
 
-        FinishWake(false);
-        ReviveAudio.Stop(true);
+        // El agua se reanuda en Update, que sin partida ya no corre: sin esto Hornet seguía sin agua hasta la siguiente
         if (_waterPaused) {
             ResumeWater(HeroController.instance);
         }
 
+        _revivedAt.Clear();
+        _standingSince.Clear();
+        FinishWake(false);
+        ReviveAudio.Stop(true);
         if (_session != null) {
             _session.On(Downed, null);
             _session.On(ReviveRequest, null);
@@ -475,8 +496,6 @@ internal sealed partial class Revive {
 
         _downed.Clear();
         _revivers.Clear();
-        _revivedAt.Clear();
-        _aliveSince.Clear();
         _pendingTarget = 0;
         _pendingAmount = 0;
         _lapsedTarget = 0;
@@ -528,8 +547,7 @@ internal sealed partial class Revive {
 
         if (!OthersStanding()) {
             // Se avisa igual al host: al no quedar nadie en pie, manda morir también a los caídos (si no, se quedaban
-            // tendidos mientras este reaparecía en su banco). Va marcada como muerte de verdad: el host no la apunta como
-            // caída (si no, seguía «caída» después de reaparecer: no podía levantar a nadie y el banco no le valía)
+            // tendidos mientras este reaparecía en su banco)
             Log.Info("Sin vida y sin nadie en pie: muerte normal");
             var position = hero.transform.position;
             var writer = _session.Begin(Downed);
@@ -545,7 +563,8 @@ internal sealed partial class Revive {
 
     /// <summary>
     /// Si queda algún compañero en pie (conectado y sin estar caído ni muerto). El que Hornet local acaba de pedir levantar
-    /// cuenta como en pie: si el anfitrión al final no lo levanta, al llegarle esta caída ve que no queda nadie y caen todos.
+    /// cuenta como en pie: su «Revived» aún no ha llegado, y si el anfitrión al final no lo levanta, al llegarle esta caída
+    /// ve que no queda nadie y caen todos.
     /// </summary>
     private bool OthersStanding() {
         foreach (var player in _session.Players) {
@@ -553,12 +572,47 @@ internal sealed partial class Revive {
                 continue;
             }
 
-            if (player.Id == _pendingTarget || !SeenDown(player.Id)) {
+            var vitals = _vitals?.Get(player.Id);
+            if (vitals == null || !vitals.Dead || RecentlyRevived(player.Id) ||
+                (_pendingTarget != 0 && player.Id == _pendingTarget)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Cuánto tiempo, tras levantarse, cuenta alguien como en pie aunque su estado aún lo diga caído: el estado del compañero
+    /// tarda unos 0,25 s más la latencia en llegar. Sin esto, un golpe letal justo después de levantar a alguien lo daba por
+    /// caído, «no quedaba nadie en pie» y quien levantó moría de verdad.
+    /// </summary>
+    private const float RevivedGrace = 1.5f;
+
+    /// <summary>Cuándo se levantó cada jugador (hora sin escala), para <see cref="RevivedGrace"/>.</summary>
+    private readonly Dictionary<ushort, float> _revivedAt = new();
+
+    private bool RecentlyRevived(ushort id) =>
+        _revivedAt.TryGetValue(id, out var at) && Time.unscaledTime - at < RevivedGrace;
+
+    /// <summary>Si su estado lo da por caído o muerto, salvo que se acabe de levantar (ver <see cref="RevivedGrace"/>).</summary>
+    private bool SeenDown(ushort id) => _vitals?.Get(id) is { Dead: true } && !RecentlyRevived(id);
+
+    /// <summary>
+    /// Avisa al anfitrión de que la caída acabó sin que lo levantaran: si no, lo seguía teniendo por caído y le negaba
+    /// levantar a otros y descansar en los bancos.
+    /// </summary>
+    private void SendFallEnded(HeroController hero, string reason) {
+        if (_session == null || !_session.CanSend) {
+            return;
+        }
+
+        var scene = CoopRunner.CurrentScene();
+        var position = hero != null ? hero.transform.position : Vector3.zero;
+        var writer = _session.Begin(Downed);
+        ReviveFrame.WriteDowned(writer, scene.Length > 0 ? scene : "-", position.x, position.y, ReviveFrame.DownedEnded);
+        _session.End();
+        Log.Info($"Se avisa al anfitrión de que la caída terminó ({reason})");
     }
 
     private void BeginFall(HeroController hero, PlayerData pd, string scene) {
@@ -626,12 +680,6 @@ internal sealed partial class Revive {
         var hero = HeroController.instance;
         ShowToEnemies(hero);
         ReleaseCamera();
-        // El agua se reactiva aquí y no solo en Update: tras Detach (se cerró la partida estando caída) Update ya no corre y
-        // Hornet seguía sin control del agua jugando sola hasta la siguiente partida en grupo
-        if (_waterPaused) {
-            ResumeWater(hero);
-        }
-
         if (hero == null) {
             return;
         }
@@ -643,22 +691,6 @@ internal sealed partial class Revive {
         } catch (Exception e) {
             Log.Warn($"Al cancelar la caída: {e.Message}");
         }
-    }
-
-    /// <summary>
-    /// La caída de Hornet local terminó sin que la levantaran (se canceló o murió de verdad por otro camino): se avisa al
-    /// anfitrión para que deje de contarla como caída.
-    /// </summary>
-    private void SendFallEnded() {
-        if (_session == null || !_session.CanSend) {
-            return;
-        }
-
-        var hero = HeroController.instance;
-        var position = hero != null ? hero.transform.position : Vector3.zero;
-        var writer = _session.Begin(Downed);
-        ReviveFrame.WriteDowned(writer, CoopRunner.CurrentScene(), position.x, position.y, ReviveFrame.DownedEnded);
-        _session.End();
     }
 
     // =====================================================================================================
@@ -687,23 +719,22 @@ internal sealed partial class Revive {
         }
 
         _reviveWasOn = on;
-
-        if (_session.IsHost && _downed.Count > 0) {
+        if (_session.IsHost) {
             PruneStaleDowned(now);
         }
 
         if (LocalDowned) {
             if (hero == null || pd == null || gm == null || gm.GameState == GameState.MAIN_MENU) {
                 CancelFall("sin partida en marcha");
-                SendFallEnded();
+                SendFallEnded(hero, "sin partida en marcha");
             } else if (hero.cState.dead) {
-                // Murió de verdad por otro camino: ya no está caída
-                Log.Info("Caída: murió de verdad por otro camino");
+                // Murió de verdad por otro camino: ya no está caída. La física vuelve a ser la normal (antes solo se olvidaba
+                // que estaba apartada, y Hornet podía quedar sin gravedad), y el anfitrión deja de tenerla por caída
                 LocalDowned = false;
-                _hidden = false;
+                ShowToEnemies(hero);
                 ReleaseCamera(restoreMode: false);
                 hero.RemoveInvulnerabilitySource(InvulnerabilitySource);
-                SendFallEnded();
+                SendFallEnded(hero, "murió por otro camino");
             } else if (pd.health <= 0) {
                 pd.health = 1;
             }
@@ -753,7 +784,7 @@ internal sealed partial class Revive {
             Log.Warn($"El anfitrión no respondió a levantar a {_pendingTarget}: la curación y la seda vuelven a quien hizo bind");
             _lapsedTarget = _pendingTarget;
             _lapsedSilk = _pendingSilk;
-            GiveBackPending();
+            HandleDenied(_pendingTarget);
         }
 
         UpdateReviveSound(hero, gm, now);
@@ -923,27 +954,34 @@ internal sealed partial class Revive {
 
         // Si el bind empezó junto al caído (ver Revive.Bind), algo más de margen: en el aire Hornet sube mientras ata
         var target = FindNearestDowned(hero, _reviveBind ? HelpReach + ReviveBindSlack : HelpReach, out _);
-        if (target == 0) {
-            if (!_reviveBind) {
-                return true;
-            }
-
-            // El bind se cobró al precio de levantar (y sin blasón), pero ya no hay caído al alcance: lo levantó otro a
-            // mitad del bind o se alejó. No cura a quien lo hizo (sería una curación completa por 3 de seda) y la seda vuelve
-            if (!_reviveBindVoided) {
-                _reviveBindVoided = true;
-                var silk = ReviveSilkCost();
-                Log.Info($"Bind de levantar sin caído al alcance al curar: no cura a Hornet y vuelven {silk} de seda");
-                if (silk > 0) {
+        // Si este bind ya devolvió su seda, una curación posterior tampoco levanta: sería levantar gratis
+        if (target == 0 || (_reviveBind && _reviveBindRefunded)) {
+            if (_reviveBind) {
+                // El bind empezó para levantar a alguien que ya no está caído (lo levantó otro o se fue): no cura con el coste
+                // de revivir, que no es el de un bind normal; la seda vuelve entera, una sola vez por bind (con varias
+                // curaciones en el mismo bind volvía en cada una)
+                if (!_reviveBindRefunded) {
+                    _reviveBindRefunded = true;
+                    var silk = ReviveSilkCost();
+                    Log.Info($"El bind de revivir se quedó sin caído: no cura y vuelven {silk} de seda");
                     try {
                         hero.AddSilk(silk, false);
                     } catch (Exception e) {
-                        Log.Warn($"Al devolver la seda del bind de levantar: {e.Message}");
+                        Log.Warn($"Al devolver la seda del bind sin caído: {e.Message}");
                     }
                 }
+
+                return false;
             }
 
-            return false;
+            return true;
+        }
+
+        if (_reviveBind) {
+            // Este bind ya usó su seda de revivir en esta petición: si después cura otra vez (herramienta de varias
+            // curaciones) y el caído ya está en pie, no se le devuelve (sería revivir gratis); si se rechaza, la devuelve
+            // HandleDenied una sola vez
+            _reviveBindRefunded = true;
         }
 
         _pendingAmount = amount;
@@ -992,11 +1030,6 @@ internal sealed partial class Revive {
         }
 
         Log.Info($"El anfitrión no deja levantar a {target}: la curación y la seda vuelven a quien hizo bind");
-        GiveBackPending();
-    }
-
-    /// <summary>La petición pendiente no prosperó: vuelven la curación y la seda del bind.</summary>
-    private void GiveBackPending() {
         var silk = _pendingSilk;
         GiveBackHeal();
         var hero = HeroController.instance;
@@ -1055,38 +1088,40 @@ internal sealed partial class Revive {
                 return;
             }
 
+            // Volvió a caer: ya no cuenta como recién levantado
             _revivedAt.Remove(fallenId);
             AnnounceFall(fallen);
             return;
         }
 
-        var valid = ReviveFrame.TryReadDowned(reader, out var scene, out var px, out var py);
-        var kind = ReviveFrame.ReadDownedKind(reader);
-        if (kind == ReviveFrame.DownedEnded) {
-            // Su caída terminó sin levantarlo (la sala y el punto no hacen falta: puede venir del menú)
-            _aliveSince.Remove(from.Id);
-            if (_downed.Remove(from.Id)) {
-                Log.Info($"La caída de {from.Id} terminó sin que lo levantaran; caídos: {_downed.Count}");
-            }
-
+        if (!ReviveFrame.TryReadDowned(reader, out var scene, out var px, out var py, out var kind)) {
+            Log.Warn($"Cayó {from.Id} con datos imposibles: se ignora");
             return;
         }
 
-        if (kind == ReviveFrame.DownedRealDeath) {
-            // Muere de verdad: no queda caído. Si con él ya no queda nadie en pie, caen todos
-            _downed.Remove(from.Id);
-            _aliveSince.Remove(from.Id);
-            _revivedAt.Remove(from.Id);
-            Log.Info($"{from.Id} muere de verdad sin nadie en pie a su parecer; caídos: {_downed.Count}");
-            if (CountStanding(from.Id) == 0) {
+        if (kind == ReviveFrame.DownedEnded) {
+            _standingSince.Remove(from.Id);
+            if (_downed.Remove(from.Id)) {
+                Log.Info($"La caída de {from.Id} terminó sin levantarlo; caídos: {_downed.Count}");
+            }
+
+            if (_downed.Count > 0 && CountStanding(0) == 0) {
                 HostWipe("no queda nadie en pie");
             }
 
             return;
         }
 
-        if (kind != ReviveFrame.DownedFall || !valid) {
-            Log.Warn($"Cayó {from.Id} con datos imposibles (tipo {kind}): se ignora");
+        if (kind == ReviveFrame.DownedRealDeath) {
+            // Murió de verdad (no veía a nadie en pie): no se apunta como caído. Si de verdad no queda nadie, mueren también
+            // los caídos; si alguien sigue en pie, reaparece en su banco y nada más
+            _standingSince.Remove(from.Id);
+            _downed.Remove(from.Id);
+            Log.Info($"{from.Id} murió de verdad en {scene}; caídos: {_downed.Count}");
+            if (_downed.Count > 0 && CountStanding(from.Id) == 0) {
+                HostWipe("no queda nadie en pie");
+            }
+
             return;
         }
 
@@ -1105,8 +1140,8 @@ internal sealed partial class Revive {
         }
 
         _downed[from.Id] = new DownedPoint(scene, new Vector2(px, py), Time.unscaledTime);
+        _standingSince.Remove(from.Id);
         _revivedAt.Remove(from.Id);
-        _aliveSince.Remove(from.Id);
         Log.Info($"Cayó {from.Id} en {scene} ({px:0.0}, {py:0.0}); caídos: {_downed.Count}");
         foreach (var player in _session.Players) {
             if (player.IsLocal || player.Id == from.Id) {
@@ -1128,46 +1163,12 @@ internal sealed partial class Revive {
         }
     }
 
-    /// <summary>
-    /// Red de seguridad del anfitrión: un caído cuyo estado, llegado después de su caída, lo muestra en pie (ni caído ni
-    /// muerto) durante <see cref="StaleDownedSeconds"/> deja de contar como caído. Si no, se quedaba en la lista: al caer
-    /// los demás caían todos aunque él estuviera jugando, no podía levantar a nadie y su banco no valía.
-    /// </summary>
-    private void PruneStaleDowned(float now) {
-        List<ushort> stale = null;
-        foreach (var pair in _downed) {
-            var id = pair.Key;
-            var vitals = _vitals?.Get(id);
-            // El del anfitrión se lee al momento; el de los demás solo vale si llegó después de la caída
-            var standing = vitals != null && !vitals.Dead && (id == _session.LocalId || vitals.ReceivedAt > pair.Value.At);
-            if (!standing) {
-                _aliveSince.Remove(id);
-            } else if (!_aliveSince.TryGetValue(id, out var since)) {
-                _aliveSince[id] = now;
-            } else if (now - since > StaleDownedSeconds) {
-                (stale ??= new List<ushort>()).Add(id);
-            }
-        }
-
-        if (stale == null) {
-            return;
-        }
-
-        foreach (var id in stale) {
-            _downed.Remove(id);
-            _aliveSince.Remove(id);
-            Log.Warn($"El caído {id} lleva {StaleDownedSeconds:0} s en pie según su estado: deja de contar como caído");
-        }
-    }
-
-    /// <summary>
-    /// Cuántos jugadores siguen en pie (sin contar a <paramref name="except"/>, el que se fue). Manda la lista de caídos del
-    /// anfitrión; el estado de cada uno solo añade a los que mueren de verdad, y no cuenta para quien se acaba de levantar.
-    /// </summary>
+    /// <summary>Cuántos jugadores siguen en pie (sin contar a <paramref name="except"/>, el que se fue).</summary>
     private int CountStanding(ushort except) {
         var count = 0;
         foreach (var player in _session.Players) {
-            if (player.Id == except || _downed.ContainsKey(player.Id) || SeenDown(player.Id)) {
+            if (player.Id == except || _downed.ContainsKey(player.Id) ||
+                (_vitals?.Get(player.Id) is { Dead: true } && !RecentlyRevived(player.Id))) {
                 continue;
             }
 
@@ -1290,9 +1291,9 @@ internal sealed partial class Revive {
 
     private void OnPlayerLeft(SessionPlayer player) {
         _revivers.Remove(player.Id);
-        _revivedAt.Remove(player.Id);
         if (_pendingTarget == player.Id) {
-            GiveBackPending();
+            // Vuelven la curación y la seda, como al caducar: el «no» del anfitrión ya no llegaría a nada pendiente
+            HandleDenied(player.Id);
         }
 
         if (_lapsedTarget == player.Id) {
@@ -1355,30 +1356,38 @@ internal sealed partial class Revive {
 
     private void HandleRevived(ushort target, bool full, ushort by) {
         _revivers.Remove(target);
-        if (_session != null && target != _session.LocalId) {
-            // Ya está en pie aunque su estado aún diga caído
-            _revivedAt[target] = Time.unscaledTime;
-        }
-
+        _revivedAt[target] = Time.unscaledTime;
+        _standingSince.Remove(target);
         // Terminó el revivir: suena la segunda parte a quien levantó y al levantado
         if (_session != null && (by == _session.LocalId || target == _session.LocalId)) {
             ReviveAudio.Done();
         }
 
-        if (_pendingTarget == target && _session != null && by == _session.LocalId) {
-            // Lo levanté yo: la curación del bind era para él y no se devuelve. Si lo levantó otro (dos atando a la vez al
-            // mismo caído), la petición sigue pendiente: el anfitrión la rechaza («no está caído») y la curación y la seda
-            // vuelven. Antes se borraba aquí con cualquiera y el rechazo posterior se ignoraba: se perdían las dos
-            _pendingTarget = 0;
-            _pendingAmount = 0;
+        if (_pendingTarget == target) {
+            if (_session != null && by != _session.LocalId) {
+                // Lo levantó otro a la vez: la curación y la seda de este bind vuelven (antes se perdían, porque la
+                // negativa del anfitrión llegaba después y ya no había nada pendiente)
+                HandleDenied(target);
+            } else {
+                // Ya está levantado: la curación del bind era para él y no se devuelve
+                _pendingTarget = 0;
+                _pendingAmount = 0;
+            }
+
             if (_lapsedTarget == target) {
                 // Este «Revived» es el de la petición de ahora: la caducada ya no cobra nada
                 _lapsedTarget = 0;
                 _lapsedSilk = 0;
             }
-        } else if (_lapsedTarget == target && _session != null && by == _session.LocalId && !full) {
-            // Con «full» es el banco o la captura (no cuestan seda), no el bind de la petición caducada
-            ChargeLapsed();
+        } else if (_lapsedTarget == target) {
+            // Con «full» es el banco o la captura (no cuestan seda), no el bind de la petición caducada; si lo levantó otro,
+            // la caducada ya no puede prosperar
+            if (_session != null && by == _session.LocalId && !full) {
+                ChargeLapsed();
+            } else {
+                _lapsedTarget = 0;
+                _lapsedSilk = 0;
+            }
         }
 
         if (_session == null || target != _session.LocalId || !LocalDowned) {
@@ -1648,27 +1657,56 @@ internal sealed partial class Revive {
 
     /// <summary>Lo contrario de <see cref="HideFromEnemies"/> (como hace el juego al reaparecer, HC:7144).</summary>
     private static void ShowToEnemies(HeroController hero) {
-        if (!_hidden) {
+        // Sin Hornet (saliendo al menú, por ejemplo) se queda pendiente: RestoreIfLeftHidden la devuelve en cuanto exista.
+        // Antes se daba por hecho y Hornet seguía sin gravedad, cinemática y en la capa 2: al volver a entrar volaba
+        if (!_hidden || hero == null) {
             return;
         }
 
         _hidden = false;
-        if (hero == null) {
-            return;
+        // Primero la física, cada parte por separado: si fallaba la caja de golpes, Hornet se quedaba sin gravedad
+        try {
+            hero.Body.isKinematic = false;
+            hero.AffectedByGravity(true);
+        } catch (Exception e) {
+            Log.Warn($"Al devolver la física a la caída: {e.Message}");
         }
 
         try {
             hero.gameObject.layer = _savedLayer;
+            HeroBox.Inactive = false;
             if (hero.heroBox != null) {
                 hero.heroBox.HeroBoxNormal();
             }
-
-            HeroBox.Inactive = false;
-            hero.Body.isKinematic = false;
-            hero.AffectedByGravity(true);
         } catch (Exception e) {
             Log.Warn($"Al devolver a la caída al mundo: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// Llamar cada frame, con o sin partida: si Hornet quedó apartada (capa 2, cinemática, sin gravedad ni caja de golpes)
+    /// sin estar caída, se la devuelve al mundo. Pasa si la caída se cancela sin Hornet, al salir al menú.
+    /// </summary>
+    public static void RestoreIfLeftHidden() {
+        if (!_hidden || LocalDowned) {
+            return;
+        }
+
+        var hero = HeroController.instance;
+        var gm = GameManager.instance;
+        if (hero == null || gm == null || gm.GameState != GameState.PLAYING || gm.IsInSceneTransition) {
+            return;
+        }
+
+        if (hero.gameObject.layer != 2) {
+            // Es otra Hornet (el juego la creó de nuevo) o algo ya la devolvió: no hay nada que deshacer
+            _hidden = false;
+            HeroBox.Inactive = false;
+            return;
+        }
+
+        Log.Info("Hornet seguía apartada sin estar caída: vuelve la física normal");
+        ShowToEnemies(hero);
     }
 
     /// <summary>Muerte de verdad con la lógica del juego: capullo, modo acero y vuelta al banco.</summary>

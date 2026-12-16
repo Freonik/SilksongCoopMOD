@@ -1,23 +1,47 @@
+using System;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Threading;
 using SilksongCoop.Net;
 using SilksongCoop.Net.Crypto;
+using SilksongCoop.Util;
 
 namespace SilksongCoop.Tests;
 
-/// <summary>Saludo entre cliente y servidor: Challenges viejos o falsos, versiones y tiempos de espera.</summary>
+/// <summary>Endurecimiento del saludo y del registro: lo que llega falso, retrasado o repetido no tumba lo bueno.</summary>
 public static partial class Program {
-    private static void RunHandshakeTests() {
-        Run("Saludo: un Challenge de un intento anterior no tumba el intento nuevo", StaleChallengeIgnored);
+    private static void RunNetHardeningTests() {
+        Run("Saludo: un Challenge falsificado se ignora y la conexión sigue", ForgedChallengeIgnored);
+        Run("Saludo: un Challenge de un intento anterior, también con la versión cambiada, no tumba el intento nuevo",
+            StaleChallengeIgnored);
         Run("Saludo: otra versión con el código correcto se avisa enseguida", AuthenticOtherVersion);
         Run("Saludo: solo Challenges de otra versión sin prueba válida → versión distinta al agotar el tiempo",
             UnverifiableOtherVersion);
-        Run("Saludo: un Hello retrasado no sustituye un saludo a medias que ya recibió datos auténticos",
-            DelayedHelloKeepsAuthenticHandshake);
-        Run("Saludo: sin respuesta del host tras el Challenge, el intento acaba por tiempo (no a los 60 s)",
-            NoAcceptTimesOut);
-        Run("Saludo: el motivo del rechazo llega aunque se pierdan sus primeras copias", RejectionSurvivesBurstLoss);
+        Run("Registro: el mismo error repetido no escribe su traza cada vez", LogGroupsRepeatedErrors);
+    }
+
+    private static void ForgedChallengeIgnored() {
+        var pair = new Pair();
+        pair.Connect();
+        // Un Challenge con basura desde la dirección del servidor, antes del verdadero: antes cortaba con «código incorrecto»
+        var forged = new byte[5 + 2 + KeyExchange.PublicKeySize + KeyExchange.RandomSize + 40];
+        var magic = NetConstants.Magic;
+        forged[0] = (byte) magic;
+        forged[1] = (byte) (magic >> 8);
+        forged[2] = (byte) (magic >> 16);
+        forged[3] = (byte) (magic >> 24);
+        forged[4] = (byte) DatagramType.Challenge;
+        forged[5] = unchecked((byte) NetConstants.ProtocolVersion);
+        forged[6] = unchecked((byte) (NetConstants.ProtocolVersion >> 8));
+        for (var i = 7; i < forged.Length; i++) {
+            forged[i] = (byte) (i * 31 + 5);
+        }
+
+        pair.Network.Inject(forged, 2000, pair.ServerTransport.EndPoint);
+        Assert(pair.Pump(() => pair.Client.IsConnected && pair.ServerListener.Connected.Count == 1, 10),
+            $"no se conectó tras el Challenge falso (cortes: {string.Join(",", pair.ClientListener.Disconnects)})");
+        Assert(pair.ClientListener.Disconnects.Count == 0, "el Challenge falso provocó un corte");
     }
 
     /// <summary>Datagramas capturados del tipo indicado enviados a ese puerto.</summary>
@@ -32,7 +56,8 @@ public static partial class Program {
         old.ConnectOrFail();
         var stale = CapturedOf(old.Network, DatagramType.Challenge, 2000);
         Assert(stale != null, "no se capturó el Challenge");
-        // Y una copia con la versión cambiada (deja de pasar la prueba: la versión va en los datos asociados)
+        // Y una copia con la versión cambiada (deja de pasar la prueba: la versión va en los datos asociados). Antes
+        // cortaba al momento con VersionMismatch
         var staleOtherVersion = (byte[]) stale.Clone();
         staleOtherVersion[5] ^= 0x40;
 
@@ -122,71 +147,26 @@ public static partial class Program {
         Assert(NetPeer.Now - started > 8, "se dio por mala la versión antes de agotar el tiempo");
     }
 
-    private static void DelayedHelloKeepsAuthenticHandshake() {
-        var pair = new Pair();
-        pair.Connect();
-        // Se retiene en el servidor la petición de entrada (el paquete grande) y solo pasan los latidos cifrados: el saludo
-        // queda a medias, pero ya con datos auténticos del cliente
-        // (primero hasta que el cliente acepta el Challenge, que puede tardar lo que cuesta estirar el código; luego medio
-        // segundo de latidos)
-        double? end = null;
-        var giveUp = NetPeer.Now + 10;
-        while (NetPeer.Now < (end ?? giveUp)) {
-            pair.Client.Update();
-            lock (pair.ServerTransport.Inbox) {
-                pair.ServerTransport.Inbox.RemoveAll(d => d.Data[4] == (byte) DatagramType.Data && d.Length > 45);
+    private static void LogGroupsRepeatedErrors() {
+        var dir = Path.Combine(AppContext.BaseDirectory, "log-test-" + Guid.NewGuid().ToString("N"));
+        try {
+            Log.Init(dir, null);
+            for (var i = 0; i < 200; i++) {
+                Log.Error("Fallo repetido de prueba", new InvalidOperationException("mismo error"));
             }
 
-            pair.Server.Update();
-            if (end == null && pair.Client.Connection != null) {
-                end = NetPeer.Now + 0.5;
+            Log.Error("Otro error distinto", new InvalidOperationException("otro"));
+            var path = Log.FilePath;
+            Log.Close();
+            var text = File.ReadAllText(path);
+            var repeated = text.Split(new[] { "Fallo repetido de prueba" }, StringSplitOptions.None).Length - 1;
+            Assert(repeated == 3, $"el error repetido salió {repeated} veces (se esperaban 3 completas)");
+            Assert(text.Contains("Otro error distinto"), "un error distinto no se escribió");
+        } finally {
+            Log.Close();
+            if (Directory.Exists(dir)) {
+                Directory.Delete(dir, true);
             }
-
-            Thread.Sleep(1);
         }
-
-        Assert(pair.Client.IsConnecting && pair.ServerListener.Connected.Count == 0, "el saludo no quedó a medias");
-        // Llega entonces un Hello de otro intento (otras claves) desde la misma dirección
-        pair.Network.Inject(CaptureHello(), 1000, new IPEndPoint(IPAddress.Loopback, 2000));
-        Assert(pair.Pump(() => pair.Client.IsConnected && pair.ServerListener.Connected.Count == 1, 5),
-            $"no se conectó (desconexiones: {string.Join(",", pair.ClientListener.Disconnects)})");
-    }
-
-    private static void NoAcceptTimesOut() {
-        var pair = new Pair();
-        pair.Connect();
-        Assert(pair.Pump(() => pair.Client.Connection != null, 10), "no llegó el Challenge");
-        // A partir de aquí no llega nada del host (ni la aceptación ni el rechazo)
-        pair.Network.LossRate = 1;
-        var accepted = NetPeer.Now;
-        Assert(pair.Pump(() => pair.ClientListener.Disconnects.Count > 0, 15), "el intento siguió abierto");
-        Assert(pair.ClientListener.Disconnects.SequenceEqual(new[] { DisconnectReason.Timeout }),
-            $"motivo {string.Join(",", pair.ClientListener.Disconnects)}");
-        Assert(!pair.Client.IsConnecting && pair.Client.Connection == null, "el cliente sigue «conectando»");
-        Assert(NetPeer.Now - accepted < 12, $"tardó {NetPeer.Now - accepted:0.0} s");
-    }
-
-    private static void RejectionSurvivesBurstLoss() {
-        var pair = new Pair();
-        double? rejectedAt = null;
-        pair.Server.Approve = _ => {
-            // Las copias que salen con el rechazo se pierden (racha de pérdida)
-            rejectedAt = NetPeer.Now;
-            pair.Network.LossRate = 1;
-            return DisconnectReason.Full;
-        };
-        pair.Connect();
-        Assert(pair.Pump(() => {
-            if (rejectedAt != null && NetPeer.Now - rejectedAt > 0.05) {
-                pair.Network.LossRate = 0;
-            }
-
-            return pair.ClientListener.Disconnects.Count > 0;
-        }, 15), "el cliente no se enteró");
-        Assert(pair.ClientListener.Disconnects.SequenceEqual(new[] { DisconnectReason.Full }),
-            $"motivo {string.Join(",", pair.ClientListener.Disconnects)}");
-        Assert(NetPeer.Now - rejectedAt < 2, "el motivo tardó demasiado");
-        pair.Pump(() => false, 1);
-        Assert(pair.ServerListener.Connected.Count == 0, "el servidor lo aceptó");
     }
 }

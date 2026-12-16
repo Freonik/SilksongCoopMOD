@@ -121,21 +121,6 @@ internal sealed partial class EnemySync {
     /// <summary>El director de la sala que está entrando en un estado (lo que se cree ahora es suyo).</summary>
     private static Director _spawningDirector;
 
-    /// <summary>
-    /// Cuántos contextos de enemigo había (<see cref="ContextStack"/>) al entrar <see cref="_spawningDirector"/> en su
-    /// estado. Si sigue igual, lo que pasa lo hace el propio estado del director y no una FSM de enemigo que corre dentro.
-    /// </summary>
-    private static int _spawningDepth = -1;
-
-    /// <summary>Lo de <see cref="_spawningDepth"/> de fuera, junto a <see cref="SpawningStack"/>.</summary>
-    private static readonly Stack<int> SpawningDepthStack = new();
-
-    /// <summary>
-    /// Lo hace ahora el propio estado de un director de la sala. Quien lo sigue entra en el mismo estado y lo hace también,
-    /// así que no es del enemigo de <see cref="_context"/> (el jefe que le mandó el evento): mandarlo como suyo lo duplicaba.
-    /// </summary>
-    private static bool InDirectorOwnState => _spawningDirector != null && ContextStack.Count == _spawningDepth;
-
     /// <summary>Lo creado que se apunta en el log por director (para comparar el orden entre los PC).</summary>
     private const int SpawnLogLimit = 40;
 
@@ -145,12 +130,23 @@ internal sealed partial class EnemySync {
     private float _nextDirectorSpawns;
     private int _directorSpawnsShown;
 
-    /// <summary>Lo creado por el director que está entrando en un estado, en cualquier PC.</summary>
-    private static void NoteDirectorSpawn(GameObject created) {
+    /// <summary>
+    /// Si lo que pasa ahora lo hace el estado propio de un director de la sala (no una FSM de un enemigo que corre dentro de
+    /// él): ahí el director ya lo replica y cada PC que lo sigue corre el mismo estado, así que no se atribuye al enemigo en
+    /// cuyo contexto se disparó (el seguidor lo creaba dos veces).
+    /// </summary>
+    private static bool InDirectorOwnState() =>
+        _spawningDirector != null && _context == _spawningDirector.EntryContext;
+
+    /// <summary>
+    /// Lo creado por el director que está entrando en un estado, en cualquier PC. Devuelve si quedó apuntado como suyo (si no,
+    /// por ejemplo un sonido suelto o algo de una réplica, sigue su camino de siempre).
+    /// </summary>
+    private static bool NoteDirectorSpawn(GameObject created) {
         var director = _spawningDirector;
         if (director == null || created == null || _spawningRemote ||
             created.name.StartsWith(AudioSpawnPrefix, StringComparison.Ordinal)) {
-            return;
+            return false;
         }
 
         try {
@@ -204,8 +200,10 @@ internal sealed partial class EnemySync {
                 Children = children.ToArray(),
                 CreatedAt = Time.unscaledTime
             });
+            return true;
         } catch (Exception e) {
             Log.Warn($"Lo creado por {director.Go?.name}: {e.Message}");
+            return false;
         }
     }
 
@@ -314,7 +312,6 @@ internal sealed partial class EnemySync {
         }
     }
 
-    /// <summary>Ya no existe, o lleva <see cref="FinishedSpawnSeconds"/> apagado (lo de quien lo creó también se mandó apagado).</summary>
     /// <summary>Como RemoveAll con <see cref="Finished"/>, sin crear un delegado cada frame (mismo orden y mismas llamadas).</summary>
     private static void RemoveFinished(List<DirectorSpawn> spawns, float now) {
         var kept = 0;
@@ -341,6 +338,7 @@ internal sealed partial class EnemySync {
         return null;
     }
 
+    /// <summary>Ya no existe, o lleva <see cref="FinishedSpawnSeconds"/> apagado (lo de quien lo creó también se mandó apagado).</summary>
     private static bool Finished(DirectorSpawn spawn, float now) {
         if (spawn.Go == null) {
             return true;

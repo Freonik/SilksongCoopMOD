@@ -1216,13 +1216,8 @@ internal static class WorldStore {
     /// Quien llama ya no usa <paramref name="character"/>: el texto se arma en el hilo del disco y el objeto se queda con la
     /// versión y el nombre puestos.
     /// </param>
-    /// <param name="written">
-    /// Si se da, se llama al acabar de escribirlo en el hilo del disco (true si quedó en el disco; ver
-    /// <see cref="SafeFile.WriteLater(string, Func{string}, Action{bool})"/>). No se llama si no se guarda (devuelve false).
-    /// </param>
     /// <returns>false si no se guardó (el que hay es de una versión más nueva del mod).</returns>
-    public static bool SaveCharacter(string worldId, string playerKey, JObject character, string name = null, bool handOver = false,
-        Action<bool> written = null) {
+    public static bool SaveCharacter(string worldId, string playerKey, JObject character, string name = null, bool handOver = false) {
         var path = CharacterPath(worldId, playerKey) ?? throw new InvalidOperationException("Id o clave no válidos");
         var stampKey = worldId + "/" + playerKey;
         var clean = CleanName(name);
@@ -1252,7 +1247,7 @@ internal static class WorldStore {
         WriteRestores[stampKey] = _restores;
         if (handOver) {
             // En segundo plano, también el texto: llega uno por invitado cada 30 s
-            SafeFile.WriteLater(path, () => character.ToString(Formatting.None), written);
+            SafeFile.WriteLater(path, () => character.ToString(Formatting.None));
             return true;
         }
 
@@ -1261,7 +1256,7 @@ internal static class WorldStore {
         character.Remove(FormatProperty);
 
         // En segundo plano: llega uno por invitado cada 30 s y escribirlo en el hilo del juego era un tirón
-        SafeFile.WriteLater(path, () => text, written);
+        SafeFile.WriteLater(path, text);
         return true;
     }
 
@@ -1277,6 +1272,24 @@ internal static class WorldStore {
     /// </summary>
     public static (int Restores, long Write) CharacterStamp(string worldId, string playerKey) =>
         (_restores, LastWrite.TryGetValue(worldId + "/" + playerKey, out var write) ? write : 0L);
+
+    /// <summary>
+    /// Si lo que se mandó a escribir del personaje ya no está esperando en la cola del hilo de escritura (no bloquea: se
+    /// pregunta cada cuadro). Falso si el id o la clave no valen.
+    /// </summary>
+    public static bool IsCharacterWritten(string worldId, string playerKey) {
+        var path = CharacterPath(worldId, playerKey);
+        return path != null && SafeFile.WaitFor(path, 0);
+    }
+
+    /// <summary>
+    /// Si la última escritura del personaje falló (tras <see cref="IsCharacterWritten"/>: lo que quedó en el disco no es lo
+    /// último que se mandó). Falso si el id o la clave no valen.
+    /// </summary>
+    public static bool CharacterWriteFailed(string worldId, string playerKey) {
+        var path = CharacterPath(worldId, playerKey);
+        return path != null && SafeFile.HasFailed(path);
+    }
 
     /// <summary>La clave debe ser hexadecimal (<see cref="CharacterKey"/>): no puede salirse de la carpeta del mundo.</summary>
     private static string CharacterPath(string worldId, string playerKey) {
@@ -1331,6 +1344,9 @@ internal static class WorldStore {
 
     /// <summary>Guarda los datos de la lista del mundo (p. ej. su código nuevo) sin tocar la partida.</summary>
     public static void UpdateInfo(CoopWorldInfo info) => WriteInfo(info);
+
+    /// <summary>Como <see cref="UpdateInfo"/>, pero por el hilo de escritura: queda en orden con lo que ya se mandó escribir.</summary>
+    public static void UpdateInfoLater(CoopWorldInfo info) => WriteInfo(info, later: true);
 
     /// <summary>Con copia: un apagón no debe dejar la ficha vacía.</summary>
     private static void WriteInfo(CoopWorldInfo info, bool later = false) {

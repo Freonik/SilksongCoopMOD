@@ -99,9 +99,8 @@ internal sealed partial class SharedProgress {
         // cada uno, los líquidos de herramientas «prestados» los pone el juego un momento y la puntuación del juego de
         // pesca del bote es la de quien está jugando
         "lastMarker", "ToolLiquidsOverride", "BoatbugGameScore",
-        // Si cada uno ya vio la intro que enciende su HUD: en un invitado lo vuelve a poner en true HudGuard (se quedaba sin
-        // HUD fuera de las intros) y, compartido, llegaba al anfitrión en mitad de su despertar del acto 3 (StartAct3 lo
-        // pone en false hasta que acaba la intro)
+        // Lo pone en verdad HudGuard a quien entra de invitado sin haber visto la intro (para no dejar el HUD escondido): si
+        // se compartiera, ese «verdad» de relleno se iría a todos y a la partida del mundo
         "bindCutscenePlayed"
     };
 
@@ -1069,19 +1068,24 @@ internal sealed partial class SharedProgress {
         try {
             var token = JToken.Parse(json);
             var current = field.GetValue(playerData);
-            var knewMore = false;
+            var resendMerged = false;
             if (fieldName == IndividualQuests.Field) {
-                var mine = current != null ? JToken.FromObject(current, CharacterData.Serializer) : null;
-                if (mine != null) {
-                    // Las del grupo se juntan misión a misión con las de este PC en lugar de reemplazarlas: si dos jugadores
-                    // las cambiaban a la vez, el último borraba lo del otro (ver QuestJson.Merge)
-                    var group = mine.DeepClone();
-                    IndividualQuests.Strip(group);
-                    knewMore = QuestJson.Merge(token, group);
+                // Las de cada jugador vienen quitadas: se conservan las de este PC
+                var own = new JArray();
+                if (current != null) {
+                    var currentToken = JToken.FromObject(current, CharacterData.Serializer);
+                    own = IndividualQuests.Extract(currentToken);
+                    IndividualQuests.Strip(currentToken);
+                    // Las del grupo se unen misión por misión: si dos avanzan misiones distintas a la vez, no gana el último
+                    // en llegar. Si el resultado trae algo que el otro no sabía, se le devuelve para que converjan (solo
+                    // cuando cambió: la unión no cambia al repetirse, así que no hay bucle)
+                    IndividualQuests.Strip(token);
+                    var merged = IndividualQuests.MergeGroup(currentToken, token);
+                    resendMerged = !JToken.DeepEquals(merged, token);
+                    token = merged;
                 }
 
-                // Las de cada jugador vienen quitadas: se conservan las de este PC
-                IndividualQuests.Put(token, mine != null ? IndividualQuests.Extract(mine) : new JArray());
+                IndividualQuests.Put(token, own);
             }
 
             if (current != null && token is JObject) {
@@ -1093,11 +1097,8 @@ internal sealed partial class SharedProgress {
 
             _jsons[index] = ToJson(field.GetValue(playerData));
             Log.Info($"Mundo: {fieldName} recibido ({json.Length} caracteres)");
-            if (knewMore && _jsons[index] != null) {
-                // Este PC tenía algo que la copia recibida no: se manda lo juntado para que el otro (y los demás) también
-                // lo tengan. Sin esto se quedaba apuntado como ya conocido y el otro seguía con su copia sin ello (y el
-                // anfitrión, al corregir una desincronía, le volvía a mandar lo suyo sin juntar)
-                Log.Info($"Mundo: {fieldName} recibido sin cambios que tenía este PC; se juntan y se manda el resultado");
+            if (resendMerged && _jsons[index] != null) {
+                Log.Info($"Mundo: {fieldName} unido con lo de este PC, se devuelve para que todos coincidan");
                 SendJson(fieldName, _jsons[index], null);
             }
         } catch (Exception e) {

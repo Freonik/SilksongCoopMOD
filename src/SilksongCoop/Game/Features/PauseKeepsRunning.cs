@@ -36,6 +36,13 @@ internal static class PauseKeepsRunning {
             Log.Warn("No se encontró HeroController.FixedUpdate: con la pausa abierta Hornet puede seguir deslizándose");
         }
 
+        var toggle = AccessTools.Method(typeof(GameManager), nameof(GameManager.PauseGameToggle), new[] { typeof(bool) });
+        if (toggle != null) {
+            harmony.Patch(toggle, prefix: new HarmonyMethod(typeof(PauseKeepsRunning), nameof(TogglePrefix)));
+        } else {
+            Log.Warn("No se encontró GameManager.PauseGameToggle: la pausa puede no cerrarse tras una charla");
+        }
+
         var die = Revive.FindHeroDie();
         if (die != null) {
             harmony.Patch(die, prefix: new HarmonyMethod(typeof(PauseKeepsRunning), nameof(DiePrefix)));
@@ -65,6 +72,23 @@ internal static class PauseKeepsRunning {
             }
         } catch (Exception e) {
             Log.Error("La pausa en coop", e);
+        }
+    }
+
+    /// <summary>
+    /// Con el juego en marcha durante la pausa, lo que sigue corriendo (el final de una charla, la vuelta del bote de la
+    /// pesca) pone el estado en PLAYING sin quitar la pausa. El juego solo la quita desde PAUSED: el botón de pausa volvía a
+    /// pausar en vez de cerrarla, y durante la charla no había forma de cerrarla (comprobado al volver de la pesca). Si la
+    /// pausa sigue abierta con el estado en PLAYING, se devuelve a PAUSED para que la pulsación la cierre.
+    /// </summary>
+    private static void TogglePrefix(GameManager __instance) {
+        try {
+            if (__instance != null && __instance.isPaused && __instance.GameState == GameState.PLAYING) {
+                Log.Info("Pausa abierta con el juego en PLAYING (lo cambió algo que siguió en marcha): se cierra la pausa");
+                __instance.SetState(GameState.PAUSED);
+            }
+        } catch (Exception e) {
+            Log.Error("Quitar la pausa en coop", e);
         }
     }
 

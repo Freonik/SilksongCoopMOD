@@ -49,10 +49,10 @@ internal sealed partial class Revive {
     private static bool _reviveBind;
 
     /// <summary>
-    /// Este bind de levantar se quedó sin caído al curar (lo levantó otro o se alejó): ya se devolvió su seda y no cura a
-    /// quien lo hizo (ver <c>OnHeal</c>).
+    /// Este bind de levantar se quedó sin caído al curar y ya devolvió su seda (ver <c>OnHeal</c>): si el bind cura más de
+    /// una vez, la seda no vuelve otra vez.
     /// </summary>
-    private static bool _reviveBindVoided;
+    private static bool _reviveBindRefunded;
 
     /// <summary>Costes de seda de la FSM antes de cambiarlos para el bind que levanta (null si no se tocaron).</summary>
     private static int[] _savedSilkCosts;
@@ -102,7 +102,7 @@ internal sealed partial class Revive {
                 case CanBindState:
                     RestoreSilkCosts(__instance);
                     _reviveBind = false;
-                    _reviveBindVoided = false;
+                    _reviveBindRefunded = false;
                     _reviveCandidate = _instance._session != null && !LocalDowned && HostSettings.ReviveEnabled &&
                                        _instance.FindNearestDowned(hero, HelpReach, out _, true) != 0;
                     if (_reviveCandidate) {

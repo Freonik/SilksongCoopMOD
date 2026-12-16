@@ -577,10 +577,12 @@
  "Couldn't join the Steam game": "Steamのゲームに参加できませんでした",
  "The fight starts without {0}": "{0}を待たずに戦闘が始まります",
  "The scene starts without {0}": "{0}を待たずにシーンが始まります",
- "Could not create the world (see the mod's log).": "ワールドを作成できませんでした（Modのログを確認してください）。",
- "Could not create the world from that save (see the mod's log).": "そのセーブからワールドを作成できませんでした（Modのログを確認してください）。",
- "\"{0}\" was not deleted: the world is open. Close the game and try again.": "「{0}」は削除されませんでした：ワールドが開いています。ゲームを閉じてからもう一度お試しください。",
- "Could not delete \"{0}\" (see the mod's log).": "「{0}」を削除できませんでした（Modのログを確認してください）。",
- "A newer mod version is out, {0} (you have {1}): it may work with this game version. Download it from GitHub.": "新しいバージョンのMOD {0} が公開されています(現在は {1}):このゲームバージョンで動作する可能性があります。GitHubからダウンロードしてください。",
- "{0} couldn't join: their character key is yours or another player's (did they copy the mod settings?)": "{0} は参加できませんでした:キャラクターキーがあなたか他のプレイヤーと同じです(MODの設定をコピーしましたか?)"
+ "{0} couldn't join: their character key is yours or another player's (did they copy the mod settings?)": "{0} は参加できませんでした:キャラクターキーがあなたか他のプレイヤーと同じです(MODの設定をコピーしましたか?)",
+ "Not now: the boat takes you back when the fishing ends": "今はできません：釣りが終わるとボートで戻ります",
+ "Silksong Co-op is off: this game version has not been checked yet. There is a new mod version, {0}, that may support it: get it from the mod's page.": "Silksong協力プレイはオフです：このゲームのバージョンはまだ確認されていません。対応しているかもしれないMODの新しいバージョン {0} があります：MODのページから入手してください。",
+ "The world \"{0}\" could not be deleted (see the log)": "ワールド「{0}」を削除できませんでした（ログを確認してください）",
+ "The world \"{0}\" was not deleted (is it open?)": "ワールド「{0}」は削除されませんでした（開いていませんか？）",
+ "The world could not be created (see the log)": "ワールドを作成できませんでした（ログを確認してください）",
+ "The world could not be created from that save": "そのセーブからワールドを作成できませんでした",
+ "Your key was given back: a partner opened that lock first": "鍵が返却されました：パートナーが先にその鍵を開けました"
 }

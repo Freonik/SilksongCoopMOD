@@ -150,13 +150,8 @@ internal sealed class SessionMenu : GameStyledMenu {
     private readonly MenuButton[] _kickButtons = new MenuButton[MaxPartnerRows];
     private readonly MenuButton[] _duelButtons = new MenuButton[MaxPartnerRows];
     private readonly ushort[] _partnerIds = new ushort[MaxPartnerRows];
+    // Jugador con «Expulsar» armado (por su id, no por su fila: si alguien se va, las filas se corren); -1 si ninguno
     private int _kickArmed = -1;
-
-    /// <summary>
-    /// Jugador de la fila armada: las filas se vuelven a repartir en cada Refresh y, si el armado se iba, el siguiente subía a
-    /// esa fila y el segundo toque lo expulsaba a él (con el aviso aún diciendo el nombre del otro).
-    /// </summary>
-    private ushort _kickArmedId;
     private float _kickArmedUntil;
     private Text _partnersMessage;
     private GameObject _levelRow;
@@ -993,10 +988,12 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnersMessage.text = runner.Gifts.LastMessage;
         }
 
-        if (_kickArmed >= 0 && Time.unscaledTime > _kickArmedUntil) {
+        if (_kickArmed >= 0 && (Time.unscaledTime > _kickArmedUntil || !session.TryGetPlayer((ushort) _kickArmed, out _))) {
             _kickArmed = -1;
         }
 
+        // Con más de dos compañeros la lista va apretada (sin el hueco entre compañeros, solo el de arriba del primero)
+        CompactPartners(session.Players.Count(p => !p.IsLocal) > 2);
         var row = 0;
         foreach (var player in session.Players.OrderBy(p => p.Id)) {
             if (player.IsLocal || row >= MaxPartnerRows) {
@@ -1031,7 +1028,7 @@ internal sealed class SessionMenu : GameStyledMenu {
             _partnerTexts[row].text = line.ToString();
             _partnerTexts[row].gameObject.SetActive(true);
             _partnerRows[row].SetActive(true);
-            _partnerGaps[row].SetActive(true);
+            _partnerGaps[row].SetActive(row == 0 || !_partnersCompact);
             SetButtonText(_giveButtons[row], Lang.T("Dar rosarios", "Give rosaries"));
             SetEnabled(_giveButtons[row], HostSettings.RosaryGifts);
             // Si acaba de viajar desde esta sala, el botón lleva al mismo destino; si está viendo un final, a verlo con él
@@ -1043,15 +1040,8 @@ internal sealed class SessionMenu : GameStyledMenu {
             SetEnabled(_goToButtons[row], ending || invited || HostSettings.PartnerTravel);
             SetButtonText(_duelButtons[row], runner.Duel.ButtonText(player.Id));
             _kickButtons[row].gameObject.SetActive(session.IsHost);
-            SetButtonText(_kickButtons[row], _kickArmed == row && _kickArmedId == player.Id
-                ? Lang.T("¿Seguro?", "Sure?") : Lang.T("Expulsar", "Kick"));
+            SetButtonText(_kickButtons[row], _kickArmed == player.Id ? Lang.T("¿Seguro?", "Sure?") : Lang.T("Expulsar", "Kick"));
             row++;
-        }
-
-        // Con la lista apretada solo queda el hueco de arriba del primero
-        CompactPartners(row > 2);
-        for (var i = 1; i < row; i++) {
-            _partnerGaps[i].SetActive(!_partnersCompact);
         }
 
         for (var i = row; i < MaxPartnerRows; i++) {
@@ -1170,9 +1160,8 @@ internal sealed class SessionMenu : GameStyledMenu {
 
         var id = _partnerIds[row];
         var name = session.TryGetPlayer(id, out var player) ? player.Name : "?";
-        if (_kickArmed != row || _kickArmedId != id || Time.unscaledTime > _kickArmedUntil) {
-            _kickArmed = row;
-            _kickArmedId = id;
+        if (_kickArmed != id || Time.unscaledTime > _kickArmedUntil) {
+            _kickArmed = id;
             _kickArmedUntil = Time.unscaledTime + KickConfirmSeconds;
             _partnersMessage.text = Lang.F("Pulsa «¿Seguro?» para expulsar a {0}", "Press \"Sure?\" to kick {0}", name);
             Refresh();

@@ -260,14 +260,9 @@ internal sealed class LootSync {
         }
 
         if (name == RockFsm && (state.Name == RockHitState || state.Name == RockHeavyState)) {
-            if (_applying) {
-                // El golpe repetido entró ya durante el evento: la marca de eco ya no hace falta, y si se quedaba se tragaba
-                // el siguiente golpe de verdad de este PC
-                Expected.Remove(fsm);
-                return;
-            }
-
-            if (ConsumeExpected(fsm)) {
+            // La marca de eco se consume también mientras se aplica: si no, quedaba puesta y se tragaba el siguiente golpe real
+            var echo = ConsumeExpected(fsm);
+            if (_applying || echo) {
                 return;
             }
 

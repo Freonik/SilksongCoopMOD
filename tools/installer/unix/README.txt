@@ -169,8 +169,7 @@ run the installer with --uninstall:
   - macOS: in Terminal, type "bash " (with a space), drag "Install SilksongCoop.command", type
     " --uninstall" and press Return.
   - Linux: bash install.sh --uninstall
-It removes the mod; BepInEx is removed only if this installer put it there and no other plugins or
-patchers are left. Then clear the launch
+It removes the mod; BepInEx is removed only if no other plugins are left. Then clear the launch
 options in Steam (Properties > General). Your settings, your co-op worlds and your saves are not
 deleted.
 

@@ -108,6 +108,38 @@ internal sealed class QuestRewardSync {
     /// <summary>Recompensas que quedaron en espera al salir de la sesión: siguen sin darse, así que su misión no debe anotarse como terminada.</summary>
     private static readonly List<string> _orphaned = new();
 
+    /// <summary>
+    /// Misiones cuya recompensa el personaje que se carga ya cobró (lo recuperado de su copia local, más reciente que lo que el
+    /// anfitrión tenía guardado): el aviso de «terminada sin ti» que mande el anfitrión se ignora una vez.
+    /// </summary>
+    private static readonly HashSet<string> _alreadyHad = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Hasta cuándo vale <see cref="_alreadyHad"/>: solo para el lote de «terminadas sin ti», que el anfitrión manda junto al
+    /// mundo. Después, una misión repetible que el grupo termina en vivo (los encargos) vuelve a dar su premio.
+    /// </summary>
+    private static float _alreadyHadUntil;
+
+    private const float AlreadyHadSeconds = 30f;
+
+    /// <summary>Marca las misiones que el personaje recuperado ya tenía cobradas (ver <see cref="_alreadyHad"/>).</summary>
+    public static void SetAlreadyHad(IEnumerable<string> names) {
+        _alreadyHad.Clear();
+        _alreadyHadUntil = Time.unscaledTime + AlreadyHadSeconds;
+        if (names == null) {
+            return;
+        }
+
+        foreach (var name in names) {
+            if (_alreadyHad.Count < MaxPending * 10 && !string.IsNullOrEmpty(name)) {
+                _alreadyHad.Add(name);
+            }
+        }
+
+        // Los avisos pueden haber llegado ya (el mundo se lee en otro hilo y tarda unos cuadros en entrar)
+        _active?._pending.RemoveAll(p => !p.Name.StartsWith(TradePrefix, StringComparison.Ordinal) && _alreadyHad.Contains(p.Name));
+    }
+
     private GameSession _session;
     private readonly List<PendingReward> _pending = new();
     /// <summary>
@@ -118,14 +150,6 @@ internal sealed class QuestRewardSync {
 
     /// <summary>Segundos en los que el mismo premio no se da dos veces (repetir una misión lleva mucho más).</summary>
     private const float RepeatWindow = 60f;
-
-    /// <summary>
-    /// Invitado que entró con su copia local recuperada (<see cref="GuestPending.TakeRecoveredQuests"/>): misiones que ese
-    /// personaje ya tenía terminadas con su recompensa. Las perdidas que manda el anfitrión salen de su copia, más vieja, y
-    /// pueden traer alguna de estas: se descarta una vez cada una. Vale solo para las que esperan al entrar (se borra en
-    /// cuanto no queda ninguna), para no tapar después a una misión repetible que entregue un compañero.
-    /// </summary>
-    private HashSet<string> _alreadyRewarded;
     private readonly Dictionary<string, FullQuestBase> _quests = new();
     private int _given;
     private float _nextAbilityCheck;
@@ -192,7 +216,6 @@ internal sealed class QuestRewardSync {
         _pending.Clear();
         _givenAt.Clear();
         _orphaned.Clear();
-        _alreadyRewarded = null;
         _nextAbilityCheck = 0f;
         session.On(Message, OnMessage);
     }
@@ -214,7 +237,7 @@ internal sealed class QuestRewardSync {
 
         _pending.Clear();
         _givenAt.Clear();
-        _alreadyRewarded = null;
+        _alreadyHad.Clear();
     }
 
     /// <summary>
@@ -309,6 +332,12 @@ internal sealed class QuestRewardSync {
             return;
         }
 
+        if (!name.StartsWith(TradePrefix, StringComparison.Ordinal) && Time.unscaledTime < _alreadyHadUntil &&
+            _alreadyHad.Remove(name)) {
+            Log.Info($"Recompensa de la misión «{name}» ignorada: el personaje recuperado de la copia local ya la había cobrado");
+            return;
+        }
+
         _pending.Add(new PendingReward { Name = name });
     }
 
@@ -331,16 +360,6 @@ internal sealed class QuestRewardSync {
         if (Time.unscaledTime >= _nextAbilityCheck) {
             _nextAbilityCheck = Time.unscaledTime + AbilityCheckInterval;
             CheckAbilities();
-        }
-
-        // Ya en el mundo, después de recuperar la copia local (si la hubo): lo que ese personaje tenía cobrado
-        if (GuestPending.TakeRecoveredQuests() is { } recovered) {
-            _alreadyRewarded = recovered;
-        }
-
-        if (_pending.Count == 0 && hero.acceptingInput) {
-            // Las perdidas que llegaron al entrar ya se repartieron: lo que llegue ahora es de una entrega nueva
-            _alreadyRewarded = null;
         }
 
         if (_pending.Count == 0 || !hero.acceptingInput) {
@@ -369,11 +388,6 @@ internal sealed class QuestRewardSync {
             }
 
             _pending.RemoveAt(i);
-            if (_alreadyRewarded != null && _alreadyRewarded.Remove(name)) {
-                Log.Info($"Recompensa de la misión «{name}» descartada: el personaje recuperado de la copia local ya la tenía");
-                return;
-            }
-
             if (_givenAt.TryGetValue(name, out var givenAt) && Time.unscaledTime - givenAt < RepeatWindow) {
                 Log.Info($"Recompensa de la misión «{name}» ya dada hace menos de {RepeatWindow:0} s: se ignora");
                 return;

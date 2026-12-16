@@ -3,7 +3,7 @@
 Lo llama tools/package.sh con el mod ya compilado y limpio (sin rutas de este PC). Cada zip lleva una carpeta
 SilksongCoop-<versión>-<sistema> con:
   Install SilksongCoop.command (macOS) o install.sh (Linux)   el instalador (tools/installer/unix/install.sh)
-  LEEME.txt, README.txt                                       instrucciones (tools/installer/unix)
+  LEEME.txt, README.txt, CTIMNE.txt                           instrucciones (tools/installer/unix)
   LICENSE.txt, THIRD_PARTY_NOTICES.txt, licenses/             licencias, como en el paquete de Windows
   files/                                                      la release oficial de BepInEx 5 para ese sistema, sin
                                                               cambios, y BepInEx/plugins/SilksongCoop

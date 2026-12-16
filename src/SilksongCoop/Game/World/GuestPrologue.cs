@@ -46,6 +46,12 @@ internal static class GuestPrologue {
     /// <summary>Si el prólogo está por verse o en marcha (hasta entonces no se va al punto del anfitrión).</summary>
     public static bool Pending => _queued || _redirect;
 
+    /// <summary>Se sale del mundo: un prólogo que no llegó a verse no debe quedar encolado para el siguiente mundo.</summary>
+    public static void Reset() {
+        _queued = false;
+        _redirect = false;
+    }
+
     /// <summary>Lo llama quien entra en el mundo de otro, justo antes de cargarlo.</summary>
     public static void QueueIfNew(SaveGameData world) {
         _queued = false;
@@ -56,20 +62,6 @@ internal static class GuestPrologue {
 
         _queued = _loadSave != null;
         Log.Info(_queued ? "Personaje nuevo en el mundo: verá el prólogo antes de entrar" : "Personaje nuevo, pero sin prólogo");
-    }
-
-    /// <summary>
-    /// Se olvida el prólogo pendiente (lo llama <see cref="CoopSaves"/> al dejar el mundo coop: vuelta al menú, carga que no
-    /// llegó a hacerse o partida normal empezada con el mundo aún activo). Si una entrada al mundo del host se cortaba
-    /// antes de reaparecer, <c>_queued</c> seguía encendido y la siguiente partida normal o nueva acababa en el prólogo.
-    /// </summary>
-    public static void Reset() {
-        if (Pending) {
-            Log.Info("Prólogo de los invitados: se olvida el pendiente al dejar el mundo coop");
-        }
-
-        _queued = false;
-        _redirect = false;
     }
 
     private static bool RespawnPrefix(GameManager __instance) {

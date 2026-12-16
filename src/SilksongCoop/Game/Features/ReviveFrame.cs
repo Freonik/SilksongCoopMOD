@@ -19,16 +19,19 @@ internal static class ReviveFrame {
     public static bool IsValidCoordinate(float value) =>
         !float.IsNaN(value) && !float.IsInfinity(value) && Math.Abs(value) <= MaxCoordinate;
 
-    // ---- Downed: sala, x, y y qué pasó (jugador → anfitrión). El anfitrión reenvía las caídas a los demás con el id del
-    // caído delante. ----
+    // ---- Downed: sala, x, y, tipo (jugador → anfitrión). El anfitrión reenvía las caídas a los demás con el id del caído
+    // delante. ----
 
     /// <summary>Cayó y espera a que lo levanten.</summary>
     public const byte DownedFall = 0;
 
-    /// <summary>Se quedó sin vida sin nadie en pie: muere de verdad (no se apunta como caído).</summary>
+    /// <summary>
+    /// Murió de verdad porque no veía a nadie en pie: el anfitrión no lo apunta como caído (antes lo apuntaba, y si para él
+    /// alguien seguía en pie, se quedaba en la lista para siempre: no podía levantar a nadie ni descansar en un banco).
+    /// </summary>
     public const byte DownedRealDeath = 1;
 
-    /// <summary>Su caída terminó sin que lo levantaran (se canceló o murió de verdad por otro camino).</summary>
+    /// <summary>La caída acabó sin que lo levantaran (se canceló o murió por otro camino): deja de estar caído.</summary>
     public const byte DownedEnded = 2;
 
     public static void WriteDowned(PacketWriter writer, string scene, float x, float y, byte kind = DownedFall) {
@@ -38,18 +41,17 @@ internal static class ReviveFrame {
         writer.WriteByte(kind);
     }
 
-    /// <summary>
-    /// Lee qué pasó, detrás de <see cref="TryReadDowned"/>. Sin el byte es una caída; un valor desconocido se devuelve
-    /// tal cual y quien lo usa lo descarta.
-    /// </summary>
-    public static byte ReadDownedKind(PacketReader reader) => reader.Remaining >= 1 ? reader.ReadByte() : DownedFall;
-
     /// <summary>Lee un «cayó». False si la sala no tiene nombre o el punto es imposible.</summary>
-    public static bool TryReadDowned(PacketReader reader, out string scene, out float x, out float y) {
+    public static bool TryReadDowned(PacketReader reader, out string scene, out float x, out float y) =>
+        TryReadDowned(reader, out scene, out x, out y, out _);
+
+    /// <summary>Lee un «cayó» con su tipo. False si la sala no tiene nombre, el punto es imposible o el tipo no existe.</summary>
+    public static bool TryReadDowned(PacketReader reader, out string scene, out float x, out float y, out byte kind) {
         scene = reader.ReadString(MaxSceneBytes);
         x = reader.ReadFloat();
         y = reader.ReadFloat();
-        return !string.IsNullOrEmpty(scene) && IsValidCoordinate(x) && IsValidCoordinate(y);
+        kind = reader.Remaining > 0 ? reader.ReadByte() : DownedFall;
+        return !string.IsNullOrEmpty(scene) && IsValidCoordinate(x) && IsValidCoordinate(y) && kind <= DownedEnded;
     }
 
     // ---- ReviveRequest: objetivo, x, y de quien levanta (jugador → anfitrión) ----

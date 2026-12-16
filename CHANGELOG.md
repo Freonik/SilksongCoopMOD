@@ -2,6 +2,71 @@
 
 [Español](CHANGELOG.es.md)
 
+## 0.70.0 (2026-12-16)
+
+- **Fixed: reviving got stuck.** If a player died for real while the host still saw someone standing, the host kept them
+  as "down" forever. After that, "X is reviving you" started and stopped over and over and never finished.
+- **Fixed: floating in the air after coming back from the menu while down.** Hornet could come back without gravity and
+  fly around the room. Now her normal physics come back if anything left her that way.
+- **Fixed: a new character started with the host's mask shards and spools already taken.** They could never get them.
+  Now a new character starts with nothing picked up.
+- **Fixed: a bind that revives nobody no longer uses up silk.** If your partner got up before your bind finished, or the
+  host said no, you get the silk back.
+- **Fixed: a parry ending (the Phantom) no longer waits for players who are down or paused**, and Hornet always gets
+  control back if the parry fails. The boss no longer changes hands in the middle of it, and the ending no longer gets
+  lost if it starts while your partner is still loading the room.
+- **Fixed: capturing an enemy as the host** now raises the room for everyone, as it does for guests.
+- **Fixed: grass and platforms after reconnecting.** They could stop reacting to your partner after leaving and joining
+  again.
+- **Fixed: quests.** When two players finished different parts of the same quest, the last one to save overwrote the
+  other. Now both count. A recovered character no longer gets a quest reward twice, and after reconnecting a quest the
+  group finishes again (like a delivery) gives its reward again.
+- **Fixed: key doors.** Two players opening the same door at once used up two keys. Now each one pays a single key.
+- **Fixed: spike pendulums swinging the opposite way** on your partner's screen, about half of the time.
+- **Fixed: "Go to them" from the sea could leave the screen loading forever** when the fishing ended. From the sea you
+  now go back on the boat, as the game does.
+- **Fixed: the pause menu could not be closed** if something kept running behind it, like the boat bringing you back
+  from fishing.
+- **Being kicked shows "The host kicked you from the game"** again. A message about your character hid it.
+- **Fixed: rosary gifts** could create rosaries if you spent them while the gift was on its way.
+- **Fixed: saving.** The world is no longer saved while it is still loading, and the guest's character is only confirmed
+  once it is really on disk. Changing hosts saves in order.
+- **Fixed: the fishing contest at sea** now shows the live fish to whoever arrives late. If the player who started it
+  leaves, the round ends for the others and the next one works again (before, no more fish came out).
+- **Fixed: sounds and spawns of some boss rooms** could play twice on your partner's screen.
+- **Fixed: hitting a breakable object or a loot pile sometimes did nothing.**
+- **Fixed: the first bind scene was marked as seen for everyone** when a guest saw it.
+- **Fixed: a 60 ms hitch** when a partner's stand-in (like at the dice game or in the Phantom ending) appeared.
+- **Updater and installers:**
+  - **The in-game updater no longer replaces BepInEx** if our installer did not put it there.
+  - **macOS and Linux: updating no longer breaks `run_bepinex.sh`.** The game could stop starting from the script.
+  - **If the mod is off because the game version is not checked yet, it still tells you about a new mod version.**
+  - Versions with a suffix (like `v0.70.0-hotfix`) are recognized.
+  - **Installing removes the mod files the new version no longer ships**, and the leftovers from the updater.
+  - **macOS and Linux: uninstalling keeps your settings and skins**, and only removes BepInEx if our installer put it
+    there.
+- **Connection:**
+  - **A wrong or late message during the handshake no longer drops the connection** with "wrong code".
+  - **A late hello no longer closes a connection that was already working.**
+  - Large unreliable messages no longer leak memory.
+  - Leaving a game sends the goodbye in a few short bursts instead of all at once.
+- **Menus:**
+  - **Creating a world twice with a double click** no longer happens, and errors when creating or deleting are shown.
+    "Yes, delete" is no longer selected by default.
+  - **Controller:** the menu no longer loses its selection when the selected button hides. Reaching a text field no
+    longer starts typing (press A), and B stops typing without leaving the menu. Before, a controller could not get out
+    of a text field.
+  - **Kick asks again if the player list changes**, so it never kicks someone else.
+  - **Skins that never arrived are asked for again.**
+- **Stability:**
+  - A failed start-up no longer leaves half of the mod running, and the game can always be closed.
+  - **The log no longer fills up with the same error:** it keeps the first copies and then a summary, up to 10 MB.
+  - If the main save file is missing, the newest complete copy is used.
+  - Less work every frame on pendulums, the mines lift, the rail rings and the flea scoreboard.
+- Network protocol 39: everyone needs 0.70.0.
+- **macOS and Linux:** if you installed with an older `install.sh`, the in-game updater no longer updates BepInEx. Run
+  the new `install.sh` once to fix that.
+
 ## 0.69.0 (2026-12-15)
 
 - **Fourth Chorus (the lava boss), the same on both screens:**

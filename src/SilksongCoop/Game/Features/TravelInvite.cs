@@ -320,9 +320,8 @@ internal sealed class TravelInvite {
         var origin = reader.ReadUShort();
         var kind = reader.ReadByte();
         var scene = reader.ReadString(64);
-        // El nombre del destino viene de otro PC y se muestra en un aviso con texto enriquecido: sin limpiarlo, uno como
-        // «<size=400>…» tapaba la pantalla (los nombres de jugador ya se limpian igual)
-        var label = GameSession.CleanName(reader.ReadString(128), 64);
+        // El nombre de destino viene de otro jugador: sin texto enriquecido ni caracteres de control, como los demás nombres
+        var label = GameSession.CleanName(reader.ReadString(128), 32);
         var fromScene = reader.ReadString(128);
         var gate = reader.ReadString(48);
         if (_session.IsHost) {

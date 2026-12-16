@@ -406,7 +406,7 @@ internal sealed class SetupForm : Form, IOutput {
     private void SetReleases(string json) {
         _releases = Releases.Parse(json);
         _newest = _releases.OrderByDescending(release => release.Version).FirstOrDefault();
-        if (_newest != null && Version.TryParse(_version, out var current) && _newest.Version > current) {
+        if (_newest != null && Releases.ParseVersion(_version) is { } current && _newest.Version > current) {
             var newestText = _newest.Tag.TrimStart('v', 'V');
             _bannerVersion.Text = L($"La {newestText} (este paquete es la {_version})", $"{newestText} (this package is {_version})");
             _bannerLink.Text = L("Descargarla", "Download it");
@@ -444,7 +444,7 @@ internal sealed class SetupForm : Form, IOutput {
             Cursor = Cursors.Default;
         }
 
-        Version.TryParse(_version, out var current);
+        var current = Releases.ParseVersion(_version);
         var release = _newest != null && current != null && _newest.Version > current
             ? _newest
             : _releases?.FirstOrDefault(item => current != null && item.Version == current);

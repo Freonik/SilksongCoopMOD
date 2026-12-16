@@ -577,10 +577,12 @@
  "Couldn't join the Steam game": "Не удалось зайти в игру Steam",
  "The fight starts without {0}": "Бой начинается без {0}",
  "The scene starts without {0}": "Сцена начинается без {0}",
- "Could not create the world (see the mod's log).": "Не удалось создать мир (см. журнал мода).",
- "Could not create the world from that save (see the mod's log).": "Не удалось создать мир из этого сохранения (см. журнал мода).",
- "\"{0}\" was not deleted: the world is open. Close the game and try again.": "«{0}» не удалён: мир открыт. Закрой игру и попробуй ещё раз.",
- "Could not delete \"{0}\" (see the mod's log).": "Не удалось удалить «{0}» (см. журнал мода).",
- "A newer mod version is out, {0} (you have {1}): it may work with this game version. Download it from GitHub.": "Вышла новая версия мода, {0} (у вас {1}): возможно, она работает с этой версией игры. Скачайте её с GitHub.",
- "{0} couldn't join: their character key is yours or another player's (did they copy the mod settings?)": "{0} не удалось войти: ключ персонажа совпадает с вашим или другого игрока (не скопированы ли настройки мода?)"
+ "{0} couldn't join: their character key is yours or another player's (did they copy the mod settings?)": "{0} не удалось войти: ключ персонажа совпадает с вашим или другого игрока (не скопированы ли настройки мода?)",
+ "Not now: the boat takes you back when the fishing ends": "Сейчас нельзя: лодка отвезёт тебя обратно, когда рыбалка закончится",
+ "Silksong Co-op is off: this game version has not been checked yet. There is a new mod version, {0}, that may support it: get it from the mod's page.": "Кооператив Silksong выключен: эта версия игры ещё не проверена. Есть новая версия мода, {0}, которая, возможно, её поддерживает: скачай её на странице мода.",
+ "The world \"{0}\" could not be deleted (see the log)": "Не удалось удалить мир «{0}» (см. журнал)",
+ "The world \"{0}\" was not deleted (is it open?)": "Мир «{0}» не удалён (он открыт?)",
+ "The world could not be created (see the log)": "Не удалось создать мир (см. журнал)",
+ "The world could not be created from that save": "Не удалось создать мир из этого сохранения",
+ "Your key was given back: a partner opened that lock first": "Твой ключ возвращён: напарник открыл этот замок первым"
 }

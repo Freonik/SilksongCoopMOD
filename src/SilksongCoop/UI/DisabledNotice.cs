@@ -1,5 +1,6 @@
 using System;
 using GlobalEnums;
+using SilksongCoop.Game;
 using SilksongCoop.Util;
 using UnityEngine;
 
@@ -9,13 +10,11 @@ namespace SilksongCoop.UI;
 /// Texto discreto abajo en el menú principal cuando el mod se apagó por una versión del juego no comprobada: sin él, el
 /// jugador no ve «Multijugador» y no sabe por qué. Va con IMGUI (<c>OnGUI</c>) a propósito: con el mod apagado no hay
 /// parches ni lienzos, y esto es lo mínimo que funciona solo. Todo va en try/catch: si algo no existe, no se dibuja nada.
-/// Si hay una versión nueva del mod publicada (<see cref="Game.UpdateCheck.BeginDisabled"/>), también lo dice.
 /// </summary>
 internal sealed class DisabledNotice : MonoBehaviour {
     private string _text;
-
-    /// <summary>El texto con el aviso de versión nueva, cuando se sepa (<see cref="Game.UpdateCheck.BeginDisabled"/>).</summary>
-    private string _withNewer;
+    private string _newerText;
+    private string _newerFor;
     private GUIStyle _style;
     private GUIStyle _shadow;
     private bool _failed;
@@ -29,6 +28,23 @@ internal sealed class DisabledNotice : MonoBehaviour {
         } catch (Exception e) {
             Log.Error("No se pudo crear el aviso de mod apagado", e);
         }
+    }
+
+    /// <summary>El aviso de siempre, o el de versión nueva si <see cref="UpdateCheck"/> ya supo que hay una (el texto se arma una vez por versión).</summary>
+    private string TextToShow() {
+        if (!UpdateCheck.NewerAvailable || UpdateCheck.Latest == null) {
+            return _text;
+        }
+
+        if (_newerFor != UpdateCheck.Latest) {
+            _newerFor = UpdateCheck.Latest;
+            _newerText = Lang.F(
+                "Coop de Silksong apagado: esta versión del juego aún no está comprobada. Hay una versión nueva del mod, la {0}, que quizá sí la admita: búscala en la página del mod.",
+                "Silksong Co-op is off: this game version has not been checked yet. There is a new mod version, {0}, that may support it: get it from the mod's page.",
+                UpdateCheck.Latest);
+        }
+
+        return _newerText;
     }
 
     private void OnGUI() {
@@ -57,20 +73,10 @@ internal sealed class DisabledNotice : MonoBehaviour {
                 _shadow.normal.textColor = new Color(0f, 0f, 0f, 0.8f);
             }
 
-            var text = _text;
-            if (Game.UpdateCheck.NewerAvailable) {
-                _withNewer ??= _text + "\n" + Lang.F(
-                    "Hay una versión nueva del mod, la {0} (tienes la {1}): puede que funcione con esta versión del juego. Descárgala de GitHub.",
-                    "A newer mod version is out, {0} (you have {1}): it may work with this game version. Download it from GitHub.",
-                    Game.UpdateCheck.Latest, Plugin.CoopPlugin.ModVersion);
-                text = _withNewer;
-            }
-
             var size = Mathf.Max(14, Mathf.RoundToInt(Screen.height / 45f));
             _style.fontSize = _shadow.fontSize = size;
-            // Con la versión nueva son dos párrafos: más alto, para que no se corte
-            var lines = ReferenceEquals(text, _text) ? 4f : 7f;
-            var rect = new Rect(Screen.width * 0.1f, Screen.height - size * lines - Screen.height * 0.03f, Screen.width * 0.8f, size * lines);
+            var rect = new Rect(Screen.width * 0.1f, Screen.height - size * 4f - Screen.height * 0.03f, Screen.width * 0.8f, size * 4f);
+            var text = TextToShow();
             GUI.Label(new Rect(rect.x + 2f, rect.y + 2f, rect.width, rect.height), text, _shadow);
             GUI.Label(rect, text, _style);
         } catch (Exception e) {
