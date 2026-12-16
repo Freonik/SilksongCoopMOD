@@ -1193,8 +1193,13 @@ internal sealed partial class EnemySync {
     }
 
     private void OnRoomEvent(SessionPlayer from, PacketReader reader) {
-        if (from == null || !_readRoomEvent.Read(reader) || !InMyScene(from, _readRoomEvent.SceneHash) ||
-            IsLocalOnly(_readRoomEvent.Event)) {
+        if (from == null || !_readRoomEvent.Read(reader)) {
+            return;
+        }
+
+        if (!InMyScene(from, _readRoomEvent.SceneHash) || IsLocalOnly(_readRoomEvent.Event)) {
+            // El inicio de un final compartido que llega con la sala aún sin buscar se guarda para cuando esté
+            KeepEarlySharedStart(from, _readRoomEvent);
             return;
         }
 

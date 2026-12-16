@@ -81,6 +81,15 @@ internal sealed partial class EnemySync {
         public ushort From;
         public string Scene;
         public float At;
+
+        /// <summary>Cuándo llegó: pasado <see cref="SharedFinalTimeout"/>, quien lo empezó ya lo dio por fallado.</summary>
+        public float Received;
+
+        /// <summary>
+        /// Llegó con la sala aún sin buscar (<see cref="KeepEarlySharedStart"/>): el plazo de
+        /// <see cref="PendingSharedStartSeconds"/> empieza al terminar la búsqueda, no al llegar.
+        /// </summary>
+        public bool BeforeScan;
     }
 
     private PendingSharedStart _pendingSharedStart;
@@ -241,14 +250,11 @@ internal sealed partial class EnemySync {
 
     /// <summary>Un aviso del final compartido de otro PC.</summary>
     private void ApplySharedFinal(SessionPlayer from, EnemyFrame.RoomEvent received) {
+        ForgetFailedSharedStart(received);
         if (!_enemies.TryGetValue(received.FsmId, out var enemy) || enemy.Root == null || enemy.MainFsm == null) {
-            if (received.ActionIndex == SharedStart && SharedSpecFor(received.FromState) != null) {
+            if (received.ActionIndex == SharedStart) {
                 // Aún sin registrar aquí: se guarda y se aplica en cuanto aparezca
-                _pendingSharedStart = new PendingSharedStart {
-                    FsmId = received.FsmId, FromState = received.FromState, FsmName = received.Event, From = from.Id,
-                    Scene = _scene, At = Time.unscaledTime
-                };
-                Log.Info($"Final compartido de {from.Id} antes de tener al jefe aquí: se aplica en cuanto aparezca");
+                KeepPendingSharedStart(from, received, false);
             }
 
             return;
@@ -323,10 +329,56 @@ internal sealed partial class EnemySync {
         }
     }
 
+    private void KeepPendingSharedStart(SessionPlayer from, EnemyFrame.RoomEvent received, bool beforeScan) {
+        if (SharedSpecFor(received.FromState) == null) {
+            return;
+        }
+
+        var now = Time.unscaledTime;
+        _pendingSharedStart = new PendingSharedStart {
+            FsmId = received.FsmId, FromState = received.FromState, FsmName = received.Event, From = from.Id,
+            Scene = _scene, At = now, Received = now, BeforeScan = beforeScan
+        };
+        Log.Info(beforeScan
+            ? $"Final compartido de {from.Id} con la sala aún sin buscar: se aplica en cuanto aparezca el jefe"
+            : $"Final compartido de {from.Id} antes de tener al jefe aquí: se aplica en cuanto aparezca");
+    }
+
+    /// <summary>Si ese final ya falló donde empezó, el inicio guardado de ese jefe ya no vale (empezaría aquí solo).</summary>
+    private void ForgetFailedSharedStart(EnemyFrame.RoomEvent received) {
+        if (received.ActionIndex == SharedFailed && _pendingSharedStart != null && _pendingSharedStart.FsmId == received.FsmId) {
+            Log.Info("Final compartido guardado: ya falló donde empezó; se olvida");
+            _pendingSharedStart = null;
+        }
+    }
+
+    /// <summary>
+    /// Un aviso del final que <see cref="OnRoomEvent"/> no aplicó porque llegó con la sala de este PC aún sin buscar (el
+    /// compañero lo empezó mientras esta sala cargaba): el inicio se guarda igual que el de un jefe aún sin registrar.
+    /// </summary>
+    private void KeepEarlySharedStart(SessionPlayer from, EnemyFrame.RoomEvent received) {
+        if (from == null || _scanned || received.Kind != EnemyFrame.RoomEventKind.SharedFinal || _scene.Length == 0 ||
+            received.SceneHash != _sceneHash || from.Scene != _scene || IsLocalOnly(received.Event)) {
+            return;
+        }
+
+        ForgetFailedSharedStart(received);
+        if (received.ActionIndex == SharedStart) {
+            KeepPendingSharedStart(from, received, true);
+        }
+    }
+
     /// <summary>Aplica el inicio guardado cuando el jefe ya está registrado; lo olvida al cambiar de sala o pasado el plazo.</summary>
     private void RetryPendingSharedStart(float now) {
         var pending = _pendingSharedStart;
+        if (pending.BeforeScan) {
+            // Esto solo corre con la sala ya buscada: el plazo cuenta desde ahora
+            pending.BeforeScan = false;
+            pending.At = now;
+        }
+
         if (pending.Scene != _scene || now - pending.At > PendingSharedStartSeconds ||
+            now - pending.Received > SharedFinalTimeout ||
             !_session.TryGetPlayer(pending.From, out var from) || from.Scene != _scene) {
             Log.Info("Final compartido guardado: el jefe no apareció a tiempo; se olvida");
             _pendingSharedStart = null;
@@ -344,7 +396,14 @@ internal sealed partial class EnemySync {
         _pendingRoomEvent.FromState = pending.FromState;
         _pendingRoomEvent.Event = pending.FsmName;
         _pendingRoomEvent.ActionIndex = SharedStart;
-        ApplySharedFinal(from, _pendingRoomEvent);
+        // Como al llegar el aviso (OnRoomEvent): lo que haga la escena al entrar no se vuelve a mandar como propio
+        var applying = _applyingRoomEvent;
+        _applyingRoomEvent = true;
+        try {
+            ApplySharedFinal(from, _pendingRoomEvent);
+        } finally {
+            _applyingRoomEvent = applying;
+        }
     }
 
     private readonly EnemyFrame.RoomEvent _pendingRoomEvent = new();
