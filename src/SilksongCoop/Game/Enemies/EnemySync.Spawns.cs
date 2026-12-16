@@ -95,7 +95,9 @@ internal sealed partial class EnemySync {
     }
 
     private static void InstantiatePostfix(Object original, Object __result) {
-        if (_context == null || _spawningRemote) {
+        // Lo que instancia el estado propio de un director no es del jefe: quien lo sigue corre el mismo estado y crea su
+        // copia (como en SpawnPostfix y los sonidos); mandarlo como del jefe lo duplicaba
+        if (_context == null || _spawningRemote || InDirectorOwnState()) {
             return;
         }
 
