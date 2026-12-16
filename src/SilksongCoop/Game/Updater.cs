@@ -139,9 +139,16 @@ internal static class Updater {
     private const string ManifestName = ModName + "-update-all.json";
 
     /// <summary>Si la versión nueva publicada se puede instalar desde el juego (trae manifiesto y firma para este sistema).</summary>
+    /// <remarks>
+    /// Fork de Freonik: siempre false. Las actualizaciones desde el juego van firmadas con la clave del autor y bajaban su
+    /// versión, sin los arreglos del fork; aquí solo se avisa de la nueva y se instala con el instalador de su release.
+    /// </remarks>
     public static bool Available =>
-        PublicKey.Length == 44 && UpdateCheck.NewerAvailable && Platform != null && ModFolder != null &&
+        ForkUpdatesFromGame && PublicKey.Length == 44 && UpdateCheck.NewerAvailable && Platform != null && ModFolder != null &&
         UpdateCheck.LatestAssets.ContainsKey(ManifestName) && UpdateCheck.LatestAssets.ContainsKey(ManifestName + ".sig");
+
+    /// <summary>Fork de Freonik: actualizar desde el juego está apagado (ver <see cref="Available"/>).</summary>
+    private const bool ForkUpdatesFromGame = false;
 
     /// <summary>La versión de BepInEx que carga el mod (la release oficial que pone el instalador).</summary>
     private static string BepInExVersion {

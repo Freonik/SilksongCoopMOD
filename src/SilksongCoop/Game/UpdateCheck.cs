@@ -22,10 +22,11 @@ namespace SilksongCoop.Game;
 /// </summary>
 internal static class UpdateCheck {
     /// <summary>Página de las versiones (para descargar a mano).</summary>
-    public const string ReleasesPage = "https://github.com/Yesid-Robayo/SilksongCoopMOD/releases";
+    /// <remarks>Fork de Freonik: se miran las releases del fork, no las del autor.</remarks>
+    public const string ReleasesPage = "https://github.com/Freonik/SilksongCoopMOD/releases";
 
     // Las versiones pueden publicarse como pre-release, así que no sirve "latest": se mira la lista
-    private const string ReleasesApi = "https://api.github.com/repos/Yesid-Robayo/SilksongCoopMOD/releases?per_page=20";
+    private const string ReleasesApi = "https://api.github.com/repos/Freonik/SilksongCoopMOD/releases?per_page=20";
 
     private const int TimeoutSeconds = 10;
 
@@ -52,7 +53,7 @@ internal static class UpdateCheck {
         private set {
             _latest = value;
             // Se compara una vez al saberla, no cada vez que se pregunta
-            _newerAvailable = value != null && IsNewer(value, CoopPlugin.ModVersion);
+            _newerAvailable = value != null && IsNewerRelease(value, CoopPlugin.DisplayVersion);
         }
     }
 
@@ -192,14 +193,10 @@ internal static class UpdateCheck {
                     continue;
                 }
 
-                // «v0.70.0-hotfix» o «v0.70.0+2»: el número es lo que va antes del primer «-» o «+»
+                // Fork: «v0.70.0-freonik.2» cuenta como 0.70.0, release 2 del fork; otra etiqueta con sufijo
+                // («v0.70.0-hotfix») cuenta como release 0 de ese número
                 var tag = release["tag_name"]?.Value<string>()?.TrimStart('v', 'V');
-                var suffix = tag?.IndexOfAny(new[] { '-', '+' }) ?? -1;
-                if (suffix > 0) {
-                    tag = tag.Substring(0, suffix);
-                }
-
-                if (tag != null && Version.TryParse(tag, out _) && (best == null || IsNewer(tag, best))) {
+                if (tag != null && TryParseRelease(tag, out _, out _) && (best == null || IsNewerRelease(tag, best))) {
                     best = tag;
                     bestUrl = release["html_url"]?.Value<string>();
                     bestRelease = release;
@@ -289,6 +286,37 @@ internal static class UpdateCheck {
             UI.Notice.Hide(_announcement);
         }
     }
+
+    /// <summary>
+    /// Fork: lee «0.70.0-freonik.2» como (0.70.0, 2). Sin el sufijo del fork, la release del fork es 0 (lo que va antes del
+    /// primer «-» o «+» es el número de versión).
+    /// </summary>
+    public static bool TryParseRelease(string tag, out Version version, out int forkRelease) {
+        version = null;
+        forkRelease = 0;
+        if (string.IsNullOrEmpty(tag)) {
+            return false;
+        }
+
+        var cut = tag.IndexOfAny(new[] { '-', '+' });
+        var number = cut > 0 ? tag.Substring(0, cut) : tag;
+        if (!Version.TryParse(number, out version)) {
+            return false;
+        }
+
+        var fork = "-" + CoopPlugin.ForkTag + ".";
+        if (cut > 0 && tag.Substring(cut).StartsWith(fork, StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(tag.Substring(cut + fork.Length), out var parsed) && parsed >= 0) {
+            forkRelease = parsed;
+        }
+
+        return true;
+    }
+
+    /// <summary>Fork: si la release <paramref name="a"/> es más nueva que <paramref name="b"/> (número y luego release del fork).</summary>
+    public static bool IsNewerRelease(string a, string b) =>
+        TryParseRelease(a, out var left, out var leftFork) && TryParseRelease(b, out var right, out var rightFork) &&
+        (left > right || left == right && leftFork > rightFork);
 
     /// <summary>Si la versión <paramref name="a"/> es más nueva que <paramref name="b"/> ("0.25.0" &gt; "0.24.1").</summary>
     public static bool IsNewer(string a, string b) =>

@@ -900,7 +900,7 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
             return;
         }
 
-        var current = Plugin.CoopPlugin.ModVersion;
+        var current = Plugin.CoopPlugin.DisplayVersion;
         string button = null;
         _updateUrl = null;
         _updateAction = UpdateAction.OpenPage;

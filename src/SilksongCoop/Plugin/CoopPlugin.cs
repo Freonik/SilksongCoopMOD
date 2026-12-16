@@ -20,6 +20,18 @@ public sealed class CoopPlugin : BaseUnityPlugin {
     /// <summary>Versión del mod; va a la par con <c>Version</c> del .csproj.</summary>
     public const string ModVersion = "0.70.0";
 
+    /// <summary>
+    /// Versión del fork de Freonik sobre la <see cref="ModVersion"/> del autor: sus releases se etiquetan
+    /// «v0.70.0-freonik.N». BepInEx exige una versión numérica en <c>BepInPlugin</c>, por eso va aparte.
+    /// </summary>
+    public const int ForkRelease = 1;
+
+    /// <summary>Nombre del fork en las etiquetas de sus releases.</summary>
+    public const string ForkTag = "freonik";
+
+    /// <summary>La versión que se muestra y se compara: «0.70.0-freonik.1».</summary>
+    public static string DisplayVersion => $"{ModVersion}-{ForkTag}.{ForkRelease}";
+
     /// <summary>Si el mod está activo (versión del juego comprobada y sin errores al arrancar).</summary>
     public static bool Active { get; private set; }
 
@@ -30,7 +42,7 @@ public sealed class CoopPlugin : BaseUnityPlugin {
     /// Lo que el saludo compara entre host e invitado: versión del mod y del juego. Con dos versiones del juego
     /// comprobadas (p. ej. antes y después de una actualización), quien tenga otra no puede entrar.
     /// </summary>
-    public static string SessionVersion => $"{ModVersion} {GameLabel}";
+    public static string SessionVersion => $"{DisplayVersion} {GameLabel}";
 
     private Harmony harmony;
 
@@ -69,7 +81,7 @@ public sealed class CoopPlugin : BaseUnityPlugin {
     }
 
     private void Boot() {
-        Log.Info($"{ModName} {ModVersion}, protocolo {Net.NetConstants.ProtocolVersion}");
+        Log.Info($"{ModName} {DisplayVersion}, protocolo {Net.NetConstants.ProtocolVersion}");
         Log.Info($"Juego {GameBuild.Running}, Unity {Application.unityVersion}, {Application.platform}");
         // Con «v» delante: cuatro números con puntos la limpieza del registro los toma por una IP
         Log.Info($"BepInEx v{typeof(Chainloader).Assembly.GetName().Version}, HarmonyX v{typeof(Harmony).Assembly.GetName().Version}");
