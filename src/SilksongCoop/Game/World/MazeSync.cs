@@ -24,6 +24,13 @@ internal static class MazeSync {
     private static int _depth;
 
     private static Random.State _saved;
+
+    /// <summary>
+    /// Si <see cref="_saved"/> es de esta llamada. El prefijo puede salir antes de guardarlo (sin coop, sin PlayerData o
+    /// con un fallo antes de llegar): entonces el finalizador no debe devolver el azar a un estado viejo de otra llamada.
+    /// </summary>
+    private static bool _stateSaved;
+
     private static bool _restoreNeedolin;
     private static string _loggedScene;
 
@@ -59,6 +66,7 @@ internal static class MazeSync {
             var scene = __instance.gameObject.scene.name;
             var seed = Seed(scene, pd);
             _saved = Random.state;
+            _stateSaved = true;
             Random.InitState(seed);
             _restoreNeedolin = !pd.hasNeedolin;
             pd.hasNeedolin = true;
@@ -73,21 +81,29 @@ internal static class MazeSync {
     }
 
     private static Exception LinkDoorsFinalizer(Exception __exception) {
-        if (--_depth > 0 || !InCoop) {
-            if (_depth < 0) {
-                _depth = 0;
-            }
-
+        if (--_depth > 0) {
             return __exception;
         }
 
-        var pd = PlayerData.instance;
-        if (_restoreNeedolin && pd != null) {
-            pd.hasNeedolin = false;
+        if (_depth < 0) {
+            _depth = 0;
         }
 
-        _restoreNeedolin = false;
-        Random.state = _saved;
+        // Se deshace solo lo que el prefijo llegó a hacer (las marcas), sin volver a mirar si hay coop: si la sesión se
+        // cerró durante la llamada, el azar y el Needolin igualmente tienen que volver a como estaban
+        if (_restoreNeedolin) {
+            _restoreNeedolin = false;
+            var pd = PlayerData.instance;
+            if (pd != null) {
+                pd.hasNeedolin = false;
+            }
+        }
+
+        if (_stateSaved) {
+            _stateSaved = false;
+            Random.state = _saved;
+        }
+
         return __exception;
     }
 
