@@ -436,22 +436,21 @@ internal sealed class Installer {
 
     /// <summary>
     /// Carpeta del mod. Los archivos del paquete ya los borraron sus líneas "added" del manifiesto; aquí se borra la caché de
-    /// skins de los compañeros (SkinCache, la crea el mod) y, con <paramref name="all"/> (instalado a mano: no hay lista de
-    /// lo que se puso), también los .dll, .pdb y .xml. Lo demás se queda: las skins del jugador y cualquier archivo que haya
-    /// puesto ahí. Devuelve true si la carpeta se queda.
+    /// skins de los compañeros (SkinCache, la crea el mod) y los .dll, .pdb y .xml sueltos que no están en la lista: los que
+    /// trajo el botón «Actualizar» del juego (no los apunta, solo apunta los de BepInEx) o todos si se instaló a mano. Sin
+    /// esto, un .dll así dejaba la carpeta del mod entre los plugins y BepInEx no se quitaba. Lo demás se queda: las skins
+    /// del jugador y cualquier archivo que haya puesto ahí. Devuelve true si la carpeta se queda.
     /// </summary>
-    private bool RemoveModFolder(string modDir, bool all = false) {
+    private bool RemoveModFolder(string modDir) {
         if (!Directory.Exists(modDir)) {
             return false;
         }
 
         DeleteTree(Path.Combine(modDir, "SkinCache"));
-        if (all) {
-            foreach (var file in Directory.GetFiles(modDir)) {
-                var extension = Path.GetExtension(file).ToLowerInvariant();
-                if (extension is ".dll" or ".pdb" or ".xml") {
-                    DeleteFile(file);
-                }
+        foreach (var file in Directory.GetFiles(modDir)) {
+            var extension = Path.GetExtension(file).ToLowerInvariant();
+            if (extension is ".dll" or ".pdb" or ".xml") {
+                DeleteFile(file);
             }
         }
 
@@ -497,7 +496,7 @@ internal sealed class Installer {
             }
 
             CleanUpdaterLeftovers(game);
-            RemoveModFolder(modDir, true);
+            RemoveModFolder(modDir);
             Warn(L("Mod quitado. No había lista del instalador, así que BepInEx se deja donde está.",
                 "Mod removed. There was no installer list, so BepInEx is left where it is."));
             return true;

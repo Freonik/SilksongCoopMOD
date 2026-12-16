@@ -1,0 +1,218 @@
+(Komunitní překlad. Pokud se od anglického README.txt v něčem liší, platí README.txt.)
+
+SilksongCoop @VERSION@ - co-op mod pro Hollow Knight: Silksong (macOS a Linux)
+==============================================================================
+
+Jeden hráč hostuje co-op svět a ostatní se připojí přes Steam (pozvánkou, bez otevírání portů)
+nebo pomocí adresy hostitele a kódu relace: sdílejí jeden svět, vidí se navzájem v reálném čase
+a společně bojují se stejnými nepřáteli a bossy. Až 4 hráči. Jde o plugin pro BepInEx 5.
+Hráči na Windows, macOS a Linuxu můžou hrát spolu.
+
+Co potřebuješ:
+  - Hollow Knight: Silksong 1.1.33339 (Sea of Sorrow, otestovaná verze), nativní verzi
+    pro macOS nebo Linux. S jinou verzí hry se mod sám vypne a hra běží normálně,
+    bez chyb.
+    Mod se vyvíjí a testuje na Windows; na macOS ani na Linuxu ho zatím nikdo nezkoušel: pokud
+    něco nefunguje, dej prosím vědět (kapitola 9).
+  - Všichni hráči musí mít nainstalovanou STEJNOU verzi SilksongCoop.
+  - Pokud hraješ na Linuxu přes Proton (Steam Play), tenhle balíček není pro tebe: použij ten pro
+    Windows (kapitola 2).
+
+Mod používá jazyk hry (stejných 11 jazyků jako hra). Čeština mezi nimi není, takže v menu
+uvidíš angličtinu (nebo jiný jazyk, který máš ve hře nastavený).
+
+(Instrucciones en español: LEEME.txt; English instructions: README.txt)
+
+
+1. INSTALACE NA macOS
+---------------------
+
+  1. Zavři Hollow Knight: Silksong.
+  2. Rozbal .zip (dvojklikem) a otevři složku.
+  3. Dvakrát klikni na "Install SilksongCoop.command". Otevře se okno Terminálu a nainstaluje mod.
+  4. Až skončí, okno ukáže POSLEDNÍ KROK, který se dělá jen jednou: ve Steamu klikni pravým
+     tlačítkem na Hollow Knight: Silksong > Properties (Vlastnosti) > General (Obecné) >
+     Launch options (Spouštěcí parametry) a napiš:
+         ./run_bepinex.sh %command%
+     (instalátor ho už zkopíroval do schránky: stačí ho vložit pomocí Cmd+V).
+  5. Spusť hru ze Steamu: v hlavním menu se objeví "Multiplayer".
+
+Při prvním spuštění může macOS odmítnout instalátor otevřít ("Apple could not verify...").
+Klikni na "OK", otevři System Settings > Privacy & Security, sjeď úplně dolů a klikni na
+"Open Anyway" vedle "Install SilksongCoop.command". Instalátor je krátký skript: můžeš si ho otevřít
+v TextEditu a podívat se, co dělá.
+Nebo ho spusť z Terminálu: napiš "bash " (s mezerou), přetáhni "Install SilksongCoop.command" do
+okna Terminálu a stiskni Return.
+
+Pokud hra není v obvyklé složce Steamu, instalátor tě požádá, abys do okna Terminálu přetáhl složku
+hry (ve Steamu: pravým tlačítkem na Hollow Knight: Silksong > Manage (Spravovat) >
+Browse local files (Procházet místní soubory)).
+
+
+2. INSTALACE NA LINUXU (a Steam Decku)
+--------------------------------------
+
+  1. Zavři Hollow Knight: Silksong. Na Steam Decku se přepni do režimu plochy.
+  2. Rozbal .zip a otevři terminál ve složce, která se vytvoří (v mnoha správcích souborů:
+     pravým tlačítkem > Otevřít v terminálu).
+  3. Napiš:
+         bash install.sh
+     a stiskni Enter.
+  4. Až skončí, udělej POSLEDNÍ KROK, jen jednou: ve Steamu klikni pravým tlačítkem na
+     Hollow Knight: Silksong > Properties (Vlastnosti) > General (Obecné) >
+     Launch options (Spouštěcí parametry) a napiš:
+         ./run_bepinex.sh %command%
+  5. Spusť hru ze Steamu (na Steam Decku funguje i herní režim): v hlavním menu se objeví
+     "Multiplayer".
+
+Instalátor hledá hru ve složkách Steamu (i ve Flatpak verzi) a v jejich knihovnách. Pokud ji
+nenajde, zeptá se na složku: přetáhni ji do terminálu nebo napiš její cestu. Můžeš ji zadat
+rovnou na začátku: bash install.sh "<složka hry>".
+
+S PROTONEM (pokud je v Properties > Compatibility vynucený nástroj Steam Play): spouští se verze
+pro Windows, takže použij balíček pro Windows (SilksongCoop-@VERSION@.zip): zkopíruj obsah jeho
+složky "files" do složky hry, vedle "Hollow Knight Silksong.exe", a spouštěcí parametry nastav
+na:
+    WINEDLLOVERRIDES="winhttp=n,b" %command%
+Bez tohoto řádku Proton nenačte BepInEx a "Multiplayer" se v menu neobjeví.
+
+
+RUČNÍ INSTALACE (macOS a Linux)
+-------------------------------
+
+  1. Zkopíruj obsah složky "files" z balíčku (složku BepInEx, run_bepinex.sh, knihovnu
+     libdoorstop, .doorstop_version a changelog.txt; soubory začínající tečkou jsou skryté)
+     do složky hry: na macOS vedle "Hollow Knight Silksong.app"; na Linuxu vedle spustitelného
+     souboru s koncovkou .x86_64.
+  2. Otevři run_bepinex.sh v textovém editoru a na řádku executable_name="" napiš mezi uvozovky
+     název .app (macOS) nebo spustitelného souboru .x86_64 (Linux).
+  3. Nastav spouštěcí parametry ve Steamu podle kapitoly 1 nebo 2.
+  4. Pokud se na macOS hra s modem nespustí, odstraň v Terminálu značku staženého souboru:
+         xattr -dr com.apple.quarantine "<složka hry>"
+
+
+3. HOSTOVÁNÍ SVĚTA (ten, kdo zve)
+---------------------------------
+
+  1. Hlavní menu > Multiplayer. Napiš své jméno.
+  2. "Host a game" (hostovat hru) > "New world" (nový svět) (nebo vyber některý, který už máš) >
+     "Create" (vytvořit).
+  3. Přes Steam se můžou tví přátelé ze Steamu připojit hned. Pozvání pošleš takhle:
+     Pause > Multiplayer > "Invite via Steam".
+  4. Přes IP dej kamarádům:
+       - svou adresu (IP),
+       - port (26960),
+       - kód relace zobrazený na obrazovce.
+     Kód i IP najdeš také v Pause > Multiplayer.
+
+Jakou adresu dát:
+  - Ve stejné domácnosti (stejná síť nebo wifi): IP zobrazenou v Pause > Multiplayer (obvykle
+    192.168.x.x).
+  - Přes internet: nejjednodušší je Steam. Přes IP použij program pro virtuální LAN (kapitola 5)
+    a dej IP, kterou ti ten program přidělí.
+
+Na macOS se při prvním hostování může objevit "Do you want the application to accept incoming
+network connections?": klikni na "Allow".
+
+
+4. PŘIPOJENÍ KE SVĚTU (spoluhráč)
+---------------------------------
+
+Přes Steam (bez otevírání portů):
+  - Přijmi pozvánku od hostitele nebo klikni na "Join game" v seznamu přátel ve Steamu. Případně
+    také Multiplayer > "Join a game" > "Steam friends".
+
+Přes IP:
+  - Hlavní menu > Multiplayer > "Join a game": zadej adresu hostitele, port a kód relace.
+    Příště použij "Recent games" (nedávné hry).
+
+Ve stejné hře se někteří hráči můžou připojit přes Steam a jiní přes IP.
+
+Tvoje postava se ukládá v hostitelově světě, na jeho počítači. Když se do toho světa připojíš
+znovu, dostaneš ji zpátky.
+
+
+5. HRANÍ PŘES INTERNET PŘES IP (bez Steamu)
+-------------------------------------------
+
+Přes Steam nic dalšího nepotřebuješ: tahle kapitola je jen pro hráče, kteří se připojují přes IP.
+
+Neotvírej porty na routeru: tím vystavíš svůj počítač internetu. Místo toho si oba nainstalujte
+stejný program pro virtuální LAN, třeba ZeroTier nebo Tailscale (oba mají verze pro Windows, macOS
+i Linux), a připojte se v něm do stejné sítě. Připojený hráč se pak připojí přes IP, kterou
+program přidělil hostiteli.
+
+Ve stejné síti (ve stejné domácnosti) nic z toho není potřeba.
+
+
+6. KDE SE UKLÁDAJÍ SVĚTY A NASTAVENÍ
+------------------------------------
+
+Co-op světy (až 4) se ukládají jen na počítači hostitele, odděleně od tvých běžných uložených her,
+ve složce SilksongCoop/Worlds uvnitř datové složky hry:
+  - Linux: v domovské složce, .config/unity3d/Team Cherry/Hollow Knight Silksong
+  - macOS: v domovské složce, Library/Application Support (složka hry od Team Cherry)
+
+Pokud chceš svět zálohovat nebo přenést na jiný počítač, zkopíruj jeho složku. Nastavení modu
+najdeš v <složka hry>/BepInEx/SilksongCoop.settings.json.
+
+
+7. BARVA PLÁŠTĚ A SKINY
+-----------------------
+
+V Pause > Multiplayer > "Your Hornet": "Cape color" (barva pláště) pro výběr barvy a "Shade"
+(odstín) pro zesvětlení nebo ztmavení. Uvidí ji všichni.
+
+Skiny: každý skin (složku s jeho spritesheety) dej do
+  <složka hry>/BepInEx/plugins/SilksongCoop/Skins
+(otevře ji tlačítko "Open the skins folder" ve stejném menu) a vyber ho pomocí "Skin". Ostatní ho
+uvidí, i když ho nemají: dostanou ho, když se připojí.
+
+
+8. ODINSTALACE
+--------------
+
+Pokud máš vlastní skiny, nejdřív si je zazálohuj: jsou uvnitř složky modu. Pak zavři hru a spusť
+instalátor s --uninstall:
+  - macOS: v Terminálu napiš "bash " (s mezerou), přetáhni "Install SilksongCoop.command", napiš
+    " --uninstall" a stiskni Return.
+  - Linux: bash install.sh --uninstall
+Odstraní mod; BepInEx odstraní jen v případě, že ho nainstaloval tenhle instalátor a nezůstaly
+žádné další pluginy ani patchery. Pak ve Steamu smaž spouštěcí parametry (Properties > General).
+Tvoje nastavení, co-op světy ani uložené hry se nesmažou.
+
+Pokud něco zůstane rozbité, Steam to opraví: pravým tlačítkem na Hollow Knight: Silksong >
+Properties > Installed Files > Verify integrity of game files (Ověřit integritu herních souborů).
+
+
+9. KDYŽ NĚCO NEFUNGUJE
+----------------------
+
+  - "Multiplayer" se v menu neobjeví: zkontroluj spouštěcí parametry ve Steamu
+    (./run_bepinex.sh %command%), že máš hru ve verzi 1.1.33339, a nainstaluj mod znovu. Pokud
+    existuje <složka hry>/BepInEx/LogOutput.log, BepInEx se spustil; pokud ne, nespustil.
+  - Spoluhráč se nemůže připojit: zkontroluj adresu, port a kód; že oba máte stejnou verzi modu;
+    a při hraní přes internet, že jste oba ve stejné virtuální síti (kapitola 5), nebo použijte
+    Steam.
+  - Pokud Steam aktualizuje hru na jinou verzi, mod se sám vypne, dokud nevyjde verze modu pro
+    novou verzi hry (hra mezitím normálně funguje).
+
+Log modu najdeš tady:
+  <složka hry>/BepInEx/SilksongCoop.log
+(a předchozí, SilksongCoop.prev.log, ve stejné složce). Neobsahuje tvoje uživatelské jméno,
+název počítače, IP adresy ani kódy relací.
+
+Nahlášení problému: ve hře Multiplayer > "Report a problem" (v hlavním menu nebo v menu pauzy)
+otevře Discord server a složku s vyčištěnou kopií logu, připravenou k přiložení. Nic se neodešle,
+dokud to sám nepošleš:
+  https://discord.gg/xAa9xr9P8h
+Uveď, že hraješ na macOS nebo Linuxu: tyhle systémy jsou otestované nejméně.
+
+
+10. LICENCE A ZÁRUKA
+--------------------
+
+SilksongCoop je pod licencí MIT (LICENSE.txt). Poskytuje se tak, jak je, BEZ JAKÉKOLI ZÁRUKY:
+používáš ho na vlastní riziko a před hraním si zazálohuj uložené hry. Jde o neoficiální fanouškovský
+projekt, který nemá nic společného s Team Cherry. Komponenty třetích stran (BepInEx, HarmonyX,
+BouncyCastle) a jejich licence jsou uvedené v THIRD_PARTY_NOTICES.txt.
