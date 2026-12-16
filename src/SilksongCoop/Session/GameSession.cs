@@ -290,31 +290,11 @@ public sealed class GameSession : INetListener, IDisposable {
     /// <summary>Versión del mod: el host solo acepta la misma.</summary>
     private readonly string _version;
 
-    /// <summary>Nombres de los jugadores que el host expulsó: no vuelven a entrar mientras dure esta partida.</summary>
-    private readonly object _kickedLock = new();
-
-    private readonly HashSet<string> _kicked = new();
-
-    /// <summary>
-    /// Direcciones de los expulsados (para que no vuelvan con otro nombre). Nunca van al registro. Por Steam es la dirección
-    /// inventada del transporte (una por SteamID mientras dure la sesión). Las de bucle local no se guardan: varias copias
-    /// del juego en un mismo PC comparten 127.0.0.1 y expulsar a una bloquearía a todas.
-    /// </summary>
-    private readonly HashSet<string> _kickedAddresses = new();
+    /// <summary>Los que el host expulsó: no vuelven a entrar mientras dure esta partida (qué se bloquea, en <see cref="KickList"/>).</summary>
+    private readonly KickList _kicked = new();
 
     /// <summary>Dirección remota de la conexión como texto, o null si es de bucle local o no se conoce.</summary>
-    private static string RemoteAddressKey(NetConnection connection) {
-        var address = connection?.EndPoint?.Address;
-        if (address == null) {
-            return null;
-        }
-
-        if (address.IsIPv4MappedToIPv6) {
-            address = address.MapToIPv4();
-        }
-
-        return IPAddress.IsLoopback(address) ? null : address.ToString();
-    }
+    private static string RemoteAddressKey(NetConnection connection) => KickList.AddressKey(connection?.EndPoint?.Address);
 
     private DisconnectReason? ApproveConnection(NetConnection connection) {
         if (connection.RemoteVersion != _version) {
@@ -325,13 +305,7 @@ public sealed class GameSession : INetListener, IDisposable {
             return DisconnectReason.VersionMismatch;
         }
 
-        var clean = CleanName(connection.Name);
-        var address = RemoteAddressKey(connection);
-        lock (_kickedLock) {
-            return _kicked.Contains(clean) || address != null && _kickedAddresses.Contains(address)
-                ? DisconnectReason.Kicked
-                : null;
-        }
+        return _kicked.IsKicked(connection.EndPoint?.Address, CleanName(connection.Name)) ? DisconnectReason.Kicked : null;
     }
 
     /// <summary>
@@ -344,14 +318,8 @@ public sealed class GameSession : INetListener, IDisposable {
             return false;
         }
 
-        lock (_kickedLock) {
-            _kicked.Add(string.IsNullOrEmpty(player.RequestedName) ? player.Name : player.RequestedName);
-            var address = RemoteAddressKey(player.Connection);
-            if (address != null) {
-                _kickedAddresses.Add(address);
-            }
-        }
-
+        _kicked.Add(player.Connection.EndPoint?.Address,
+            string.IsNullOrEmpty(player.RequestedName) ? player.Name : player.RequestedName);
         _log($"{player} expulsado por el host");
         player.Connection.Disconnect(DisconnectReason.Kicked);
         return true;
