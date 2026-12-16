@@ -1558,6 +1558,9 @@ internal sealed class Skins {
             foreach (var old in previous.Parts) {
                 if (Array.IndexOf(parts, old) < 0 && !InUse(old)) {
                     Forget(old);
+                } else if (Array.IndexOf(parts, old) < 0 && !WornNow(old) && _skins.ContainsKey(old) && !_forgetAt.ContainsKey(old)) {
+                    // Solo la retiene la skin propia que se está cargando: se olvida en ForgetDue cuando termine (si no es suya)
+                    _forgetAt[old] = Time.unscaledTime;
                 }
             }
         }
@@ -1641,8 +1644,10 @@ internal sealed class Skins {
                     _waiting.Remove(hash);
                 }
 
-                // Se guarda un rato por si vuelve (reconectar tras un corte); si no, se olvida en ForgetDue
-                if (!InUse(hash) && _skins.ContainsKey(hash)) {
+                // Se guarda un rato por si vuelve (reconectar tras un corte); si no, se olvida en ForgetDue. Con la skin
+                // propia cargándose también se apunta: ForgetDue espera a que termine (antes no se apuntaba y se quedaba en
+                // memoria de vídeo para siempre)
+                if (!WornNow(hash) && _skins.ContainsKey(hash)) {
                     _forgetAt[hash] = Time.unscaledTime + ForgetDelay;
                 }
             }
@@ -1656,9 +1661,12 @@ internal sealed class Skins {
         }
 
         var now = Time.unscaledTime;
+        var loading = _loading != null;
         _forgetDue.Clear();
         foreach (var pair in _forgetAt) {
-            if (InUse(pair.Key) || now >= pair.Value) {
+            // Solo se cancela si de verdad se lleva otra vez. Mientras se carga la skin propia no se sabe si será suya:
+            // se espera (el plazo sigue apuntado) en vez de cancelarlo
+            if (WornNow(pair.Key) || (!loading && now >= pair.Value)) {
                 _forgetDue.Add(pair.Key);
             }
         }
@@ -2529,6 +2537,12 @@ internal sealed class Skins {
 
         return false;
     }
+
+    /// <summary>
+    /// Si la lleva de verdad alguien ahora (la skin propia o un compañero), sin contar la skin propia que se está cargando
+    /// (eso lo mira <see cref="InUse"/>).
+    /// </summary>
+    private bool WornNow(string hash) => IsOwnPart(hash) || WornByOther(hash);
 
     /// <summary>La parte de la skin propia con esa huella (null si no es suya).</summary>
     private Skin OwnPart(string hash) {
