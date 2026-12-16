@@ -1297,8 +1297,15 @@ public sealed class NetConnection : ReliableReceiver.ISink {
         var now = NetPeer.Now;
         if (!_largeIn.TryGetValue(id, out var transfer)) {
             // Cada transferencia reserva su tamaño entero con el primer trozo: sin límite, unos pocos paquetes de 1 KB con
-            // ids distintos agotaban la memoria (hasta 128 MB cada uno). Las abandonadas caducan
-            PruneLargeIncoming(now);
+            // ids distintos agotaban la memoria (hasta 128 MB cada uno). Las abandonadas caducan, pero solo cuando hace falta
+            // el sitio: una skin (baja prioridad) se queda en pausa mientras sale una transferencia normal, y si esta tardaba
+            // más de LargeIncomingTimeout (un mundo o un personaje por una conexión lenta), la siguiente transferencia nueva
+            // tiraba la skin a medias; sus trozos ya confirmados no se reenvían y la skin no llegaba nunca. El emisor tiene
+            // como mucho una de cada cola a medias, así que con sitio para 2 una pausada nunca estorba
+            if (_largeIn.Count >= MaxLargeIncoming) {
+                PruneLargeIncoming(now);
+            }
+
             if (_largeIn.Count >= MaxLargeIncoming) {
                 _peer.LogWarning($"Demasiadas transferencias grandes a la vez de {PeerLabel.Of(EndPoint)}: se ignora una más");
                 return;
