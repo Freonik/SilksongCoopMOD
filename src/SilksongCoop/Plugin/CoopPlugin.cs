@@ -41,6 +41,27 @@ public sealed class CoopPlugin : BaseUnityPlugin {
         } catch (Exception e) {
             Active = false;
             Log.Error("Arranque del mod; queda apagado y el juego sigue normal", e);
+            StopAfterFailedBoot();
+        }
+    }
+
+    /// <summary>
+    /// Un arranque que falló a medias no deja nada del mod en marcha: se quitan los parches ya puestos y el objeto que corre
+    /// cada frame (<see cref="Game.CoopRunner"/>). Sin esto «queda apagado» no era verdad: los parches seguían cambiando el
+    /// juego.
+    /// </summary>
+    private void StopAfterFailedBoot() {
+        try {
+            harmony?.UnpatchSelf();
+        } catch (Exception e) {
+            Log.Error("Quitar los parches tras el arranque fallido", e);
+        }
+
+        harmony = null;
+        try {
+            Game.CoopRunner.Shutdown();
+        } catch (Exception e) {
+            Log.Error("Parar el coop tras el arranque fallido", e);
         }
     }
 

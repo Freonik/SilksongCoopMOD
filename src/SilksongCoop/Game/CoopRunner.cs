@@ -195,6 +195,20 @@ internal sealed class CoopRunner : MonoBehaviour {
         Instance.Install(harmony);
     }
 
+    /// <summary>
+    /// Quita el objeto del mod (arranque fallido): sin él, nada del coop corre cada frame. <see cref="Instance"/> queda en
+    /// null ya, no al final del frame cuando Unity lo destruye.
+    /// </summary>
+    public static void Shutdown() {
+        var runner = Instance;
+        if (runner == null) {
+            return;
+        }
+
+        Instance = null;
+        Destroy(runner.gameObject);
+    }
+
     private void Install(Harmony harmony) {
         // Tipos del índice de sala que piden sistemas estáticos (sin constructor que corra al arrancar)
         RoomIndex.Track<RestBenchHelper>();
