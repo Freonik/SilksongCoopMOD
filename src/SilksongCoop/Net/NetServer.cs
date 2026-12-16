@@ -114,8 +114,11 @@ public sealed class NetServer : NetPeer {
 
             // Mismo puerto con claves nuevas. Un Hello no va autenticado y la dirección se puede suplantar: a un jugador
             // conectado que sigue enviando no se le echa (antes cualquiera podía cerrar su conexión así). Si lleva un rato
-            // callado, es él reconectándose (su juego se cerró) y la conexión vieja ya no sirve
-            if (existing.State == ConnectionState.Connected && now - existing.LastReceive < SilentBeforeReconnect) {
+            // callado, es él reconectándose (su juego se cerró) y la conexión vieja ya no sirve. Lo mismo con un saludo a
+            // medias que ya recibió datos auténticos (el cliente aceptó su Challenge y envía cifrado): un Hello retrasado de
+            // un intento anterior del mismo cliente lo sustituía y el intento bueno se perdía
+            if ((existing.State == ConnectionState.Connected || existing.ReceivedAny) &&
+                now - existing.LastReceive < SilentBeforeReconnect) {
                 return;
             }
 

@@ -13,6 +13,8 @@ public static partial class Program {
         Run("Saludo: otra versión con el código correcto se avisa enseguida", AuthenticOtherVersion);
         Run("Saludo: solo Challenges de otra versión sin prueba válida → versión distinta al agotar el tiempo",
             UnverifiableOtherVersion);
+        Run("Saludo: un Hello retrasado no sustituye un saludo a medias que ya recibió datos auténticos",
+            DelayedHelloKeepsAuthenticHandshake);
     }
 
     /// <summary>Datagramas capturados del tipo indicado enviados a ese puerto.</summary>
@@ -115,5 +117,35 @@ public static partial class Program {
         Assert(listener.Disconnects.SequenceEqual(new[] { DisconnectReason.VersionMismatch }),
             $"se esperaba VersionMismatch, llegó: {string.Join(",", listener.Disconnects)}");
         Assert(NetPeer.Now - started > 8, "se dio por mala la versión antes de agotar el tiempo");
+    }
+
+    private static void DelayedHelloKeepsAuthenticHandshake() {
+        var pair = new Pair();
+        pair.Connect();
+        // Se retiene en el servidor la petición de entrada (el paquete grande) y solo pasan los latidos cifrados: el saludo
+        // queda a medias, pero ya con datos auténticos del cliente
+        // (primero hasta que el cliente acepta el Challenge, que puede tardar lo que cuesta estirar el código; luego medio
+        // segundo de latidos)
+        double? end = null;
+        var giveUp = NetPeer.Now + 10;
+        while (NetPeer.Now < (end ?? giveUp)) {
+            pair.Client.Update();
+            lock (pair.ServerTransport.Inbox) {
+                pair.ServerTransport.Inbox.RemoveAll(d => d.Data[4] == (byte) DatagramType.Data && d.Length > 45);
+            }
+
+            pair.Server.Update();
+            if (end == null && pair.Client.Connection != null) {
+                end = NetPeer.Now + 0.5;
+            }
+
+            Thread.Sleep(1);
+        }
+
+        Assert(pair.Client.IsConnecting && pair.ServerListener.Connected.Count == 0, "el saludo no quedó a medias");
+        // Llega entonces un Hello de otro intento (otras claves) desde la misma dirección
+        pair.Network.Inject(CaptureHello(), 1000, new IPEndPoint(IPAddress.Loopback, 2000));
+        Assert(pair.Pump(() => pair.Client.IsConnected && pair.ServerListener.Connected.Count == 1, 5),
+            $"no se conectó (desconexiones: {string.Join(",", pair.ClientListener.Disconnects)})");
     }
 }
