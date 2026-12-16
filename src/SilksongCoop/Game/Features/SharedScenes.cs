@@ -33,7 +33,9 @@ namespace SilksongCoop.Game.Features;
 /// Igual con los jefes y las arenas (<c>BattleScene.StartBattle</c>): si quien entra está solo en la sala, la pelea no
 /// empieza hasta que lleguen todos; al empezar, la arena arranca en todos los de la sala (eso ya lo hace
 /// <c>EnemySync</c>).
-/// El anfitrión lo puede apagar («Escenas y jefes: esperar a todos»). Sin compañeros, el juego sigue como siempre.
+/// Va siempre activo (ya no es un ajuste del anfitrión), pero la espera tiene un límite (<see cref="MaxWaitSeconds"/>):
+/// pasado ese tiempo empieza sin quien falta, para que uno ausente o cargando no deje a todos sin jefes ni escenas. Sin
+/// compañeros, el juego sigue como siempre.
 /// </summary>
 internal sealed class SharedScenes {
     /// <summary>Una escena de la sala: empieza, se espera a alguien o se deja de esperar (jugador → todos).</summary>
@@ -50,6 +52,13 @@ internal sealed class SharedScenes {
 
     /// <summary>Cuando ya están todos, un momento para que quien acaba de llegar tenga la sala lista.</summary>
     private const float AllPresentDelay = 1.5f;
+
+    /// <summary>
+    /// Lo más que se retiene un arranque esperando a quien falta; pasado esto empieza igual (y lo siguen los que estén en
+    /// la sala). Sin límite, un compañero ausente, lejos o cargando dejaba a todos sin jefes ni escenas de historia, y en
+    /// las que se retienen en cualquier sitio (<see cref="KnownStart.HoldAnywhere"/>) solo se salía dejando la sala.
+    /// </summary>
+    private const float MaxWaitSeconds = 45f;
 
     /// <summary>Lo que se guarda un «empieza» que llegó antes de tener la sala lista.</summary>
     private const float LateStartSeconds = 10f;
@@ -1300,8 +1309,26 @@ internal sealed class SharedScenes {
         }
 
         var now = Time.unscaledTime;
-        if (Missing(_pending.Start, _pending.Origin).Count > 0) {
+        var missing = Missing(_pending.Start, _pending.Origin);
+        if (missing.Count > 0) {
             _pending.AllPresentSince = -1f;
+            if (now - _pending.Since >= MaxWaitSeconds) {
+                // Se esperó bastante: empieza sin quien falta, igual que cuando ya están todos (con aviso a la sala, así
+                // la siguen los que estén y a quien faltaba se le quita el «te espera»). Si otro PC esperaba lo mismo,
+                // su espera acaba al llegarle el arranque, como en el caso de todos presentes
+                var names = string.Join(", ", missing.Select(NameOf));
+                _pending = null;
+                _started++;
+                Log.Info($"Escenas juntos: {start.Label} empieza en {_scene} sin esperar más a {names} " +
+                         $"(pasaron {MaxWaitSeconds:0} s)");
+                ShowNotice(null);
+                Notice.Show(start.IsBattle || start.IsBossStart
+                    ? Lang.F("La pelea empieza sin {0}", "The fight starts without {0}", names)
+                    : Lang.F("La escena empieza sin {0}", "The scene starts without {0}", names));
+                Fire(start, broadcast: true);
+                return;
+            }
+
             if (now >= _pending.NextAnnounce) {
                 _pending.NextAnnounce = now + WaitingRepeatSeconds;
                 SendSimple(KindWaiting);
