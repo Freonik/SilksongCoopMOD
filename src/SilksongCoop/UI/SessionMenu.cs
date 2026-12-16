@@ -137,6 +137,12 @@ internal sealed class SessionMenu : GameStyledMenu {
     private readonly MenuButton[] _duelButtons = new MenuButton[MaxPartnerRows];
     private readonly ushort[] _partnerIds = new ushort[MaxPartnerRows];
     private int _kickArmed = -1;
+
+    /// <summary>
+    /// Jugador de la fila armada: las filas se vuelven a repartir en cada Refresh y, si el armado se iba, el siguiente subía a
+    /// esa fila y el segundo toque lo expulsaba a él (con el aviso aún diciendo el nombre del otro).
+    /// </summary>
+    private ushort _kickArmedId;
     private float _kickArmedUntil;
     private Text _partnersMessage;
     private GameObject _levelRow;
@@ -1021,7 +1027,8 @@ internal sealed class SessionMenu : GameStyledMenu {
             SetEnabled(_goToButtons[row], ending || invited || HostSettings.PartnerTravel);
             SetButtonText(_duelButtons[row], runner.Duel.ButtonText(player.Id));
             _kickButtons[row].gameObject.SetActive(session.IsHost);
-            SetButtonText(_kickButtons[row], _kickArmed == row ? Lang.T("¿Seguro?", "Sure?") : Lang.T("Expulsar", "Kick"));
+            SetButtonText(_kickButtons[row], _kickArmed == row && _kickArmedId == player.Id
+                ? Lang.T("¿Seguro?", "Sure?") : Lang.T("Expulsar", "Kick"));
             row++;
         }
 
@@ -1120,8 +1127,9 @@ internal sealed class SessionMenu : GameStyledMenu {
 
         var id = _partnerIds[row];
         var name = session.TryGetPlayer(id, out var player) ? player.Name : "?";
-        if (_kickArmed != row || Time.unscaledTime > _kickArmedUntil) {
+        if (_kickArmed != row || _kickArmedId != id || Time.unscaledTime > _kickArmedUntil) {
             _kickArmed = row;
+            _kickArmedId = id;
             _kickArmedUntil = Time.unscaledTime + KickConfirmSeconds;
             _partnersMessage.text = Lang.F("Pulsa «¿Seguro?» para expulsar a {0}", "Press \"Sure?\" to kick {0}", name);
             Refresh();
