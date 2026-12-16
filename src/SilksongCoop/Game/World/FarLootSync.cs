@@ -165,7 +165,10 @@ internal sealed class FarLootSync {
             var origin = spawnPoint != null ? spawnPoint : health.transform;
             var offset = _effectOrigin?.GetValue(health) is Vector3 local ? local : Vector3.zero;
             var position = origin.TransformPoint(offset);
-            drop = new Drop { Scene = health.gameObject.scene.name ?? string.Empty, X = position.x, Y = position.y };
+            // La sala de juego, no la escena de Unity del enemigo: puede estar en una subescena aditiva y el anfitrión la
+            // compara con la sala de cada jugador
+            var room = LootSeeds.SceneName();
+            drop = new Drop { Scene = room.Length > 0 ? room : health.gameObject.scene.name ?? string.Empty, X = position.x, Y = position.y };
             sync._outgoing[health] = drop;
         }
 
