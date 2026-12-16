@@ -62,6 +62,28 @@ public static partial class Program {
         var reader = NewReviveReader(buffer, writer.Length);
         Assert(ReviveFrame.TryReadDowned(reader, out var scene, out var x, out var y), "no leyó «cayó»");
         Assert(scene == "Bone_01" && x == 12.5f && y == -3.25f, $"llegó {scene} {x} {y}");
+        Assert(ReviveFrame.ReadDownedKind(reader) == ReviveFrame.DownedFall, "una caída no llegó como caída");
+
+        // Qué pasó: muerte de verdad y caída terminada (esta puede venir sin sala, desde el menú)
+        writer = NewReviveWriter(buffer);
+        ReviveFrame.WriteDowned(writer, "Bone_01", 1f, 2f, ReviveFrame.DownedRealDeath);
+        reader = NewReviveReader(buffer, writer.Length);
+        Assert(ReviveFrame.TryReadDowned(reader, out _, out _, out _) &&
+               ReviveFrame.ReadDownedKind(reader) == ReviveFrame.DownedRealDeath, "no llegó la muerte de verdad");
+        writer = NewReviveWriter(buffer);
+        ReviveFrame.WriteDowned(writer, string.Empty, 0f, 0f, ReviveFrame.DownedEnded);
+        reader = NewReviveReader(buffer, writer.Length);
+        Assert(!ReviveFrame.TryReadDowned(reader, out _, out _, out _) &&
+               ReviveFrame.ReadDownedKind(reader) == ReviveFrame.DownedEnded, "no llegó la caída terminada sin sala");
+
+        // Sin el byte final (formato viejo) es una caída
+        writer = NewReviveWriter(buffer);
+        writer.WriteString("Bone_01");
+        writer.WriteFloat(1f);
+        writer.WriteFloat(2f);
+        reader = NewReviveReader(buffer, writer.Length);
+        Assert(ReviveFrame.TryReadDowned(reader, out _, out _, out _) &&
+               ReviveFrame.ReadDownedKind(reader) == ReviveFrame.DownedFall, "sin el byte final no fue una caída");
 
         writer = NewReviveWriter(buffer);
         ReviveFrame.WriteRequest(writer, 5, -7.5f, 20.25f);

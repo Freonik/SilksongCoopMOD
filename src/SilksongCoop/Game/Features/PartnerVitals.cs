@@ -33,6 +33,9 @@ internal sealed class PartnerVitals {
         public ushort Zone;
         public byte Flags;
 
+        /// <summary>Cuándo llegó (<c>Time.unscaledTime</c>; 0 para el local, que se lee al momento). No viaja ni se compara.</summary>
+        public float ReceivedAt;
+
         public bool Paused => (Flags & FlagPaused) != 0;
         public bool Dead => (Flags & FlagDead) != 0;
         public bool Busy => (Flags & FlagBusy) != 0;
@@ -188,6 +191,7 @@ internal sealed class PartnerVitals {
         entry.Rosaries = Mathf.Clamp(reader.ReadInt(), 0, 1_000_000);
         entry.Zone = reader.ReadUShort();
         entry.Flags = reader.ReadByte();
+        entry.ReceivedAt = Time.unscaledTime;
     }
 
     private void OnPlayerJoined(SessionPlayer player) {
