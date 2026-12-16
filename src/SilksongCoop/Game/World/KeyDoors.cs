@@ -201,6 +201,13 @@ internal sealed class KeyDoors {
         Log.Info($"Cerradura abierta aquí: {_scene}/{path} con {(item != null ? $"{count} × {itemName}" : "nada")}");
 
         if (_session.IsHost) {
+            if (EnsureLedger() && IsOpened(_scene, path)) {
+                // Otro la abrió a la vez y su aviso llegó antes: la llave de aquí ya se gastó, pero la cerradura ya contaba.
+                // Antes se apuntaba otra vez y todos pagaban dos llaves; ahora lo gastado de más queda a favor del host
+                CreditDuplicate(_session.LocalId, itemName, count);
+                return;
+            }
+
             if (EnsureLedger()) {
                 MarkOpened(_scene, path);
             }
@@ -284,8 +291,13 @@ internal sealed class KeyDoors {
             reason = "el objeto no existe";
         } else if (!EnsureLedger()) {
             return true;
-        } else if (!MarkOpened(scene, path)) {
+        } else if (IsOpened(scene, path)) {
+            // La abrieron dos a la vez: este ya gastó su llave en su PC. Antes no se le apuntaba y después se le cobraba otra
+            // (la deuda de la apertura del primero); ahora lo gastado de más queda a su favor
+            CreditDuplicate(from.Id, item, count);
             reason = "esa cerradura ya estaba abierta";
+        } else if (!MarkOpened(scene, path)) {
+            reason = "el libro de cerraduras está lleno";
         }
 
         if (reason == null) {
@@ -310,6 +322,25 @@ internal sealed class KeyDoors {
         opened[id] = true;
         SaveLedger();
         return true;
+    }
+
+    /// <summary>Si la cerradura ya está apuntada como abierta en el libro del mundo.</summary>
+    private bool IsOpened(string scene, string path) =>
+        _ledger["opened"] is JObject opened && opened.ContainsKey(scene + "|" + path);
+
+    /// <summary>
+    /// Host: quien abrió una cerradura ya abierta gastó su llave en su PC sin que cuente para el mundo. Se le apunta como
+    /// pagado sin sumar al gasto de todos: le queda a favor y no se le cobra en la próxima cerradura de ese objeto.
+    /// </summary>
+    private void CreditDuplicate(ushort openerId, string item, int count) {
+        if (item.Length == 0 || count <= 0 || KeyOf(openerId) is not { } key) {
+            return;
+        }
+
+        var paid = PaidBy(key);
+        paid[item] = (paid.Value<int?>(item) ?? 0) + count;
+        SaveLedger();
+        Log.Info($"Cerradura abierta a la vez por {openerId}: sus {count} × {item} quedan a su favor");
     }
 
     /// <summary>La misma cerradura en esta sala se abre como en el otro PC, sin diálogo ni gasto.</summary>
