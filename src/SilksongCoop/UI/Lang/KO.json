@@ -563,5 +563,22 @@
   "What's new in {0}": "{0}의 새로운 내용",
   "What was left open was closed and you have control again. If you're still stuck, press \"Unstuck\" again.": "열려 있던 것을 닫고 조작이 돌아왔습니다. 아직 갇혀 있다면 \"탈출\"을 다시 누르세요.",
   "Nothing was stuck": "막힌 것이 없었습니다",
-  "Keep holding pause to get unstuck...": "탈출하려면 일시정지를 계속 누르세요..."
+  "Keep holding pause to get unstuck...": "탈출하려면 일시정지를 계속 누르세요...",
+  "Free": "무료",
+  "Couldn't open port {0}: {1}": "포트 {0}을(를) 열 수 없습니다: {1}",
+  "Game open on port {0}": "포트 {0}에서 게임 열림",
+  "Game open on Steam only": "Steam으로만 게임 열림",
+  "Couldn't open the network: {0}": "네트워크를 열 수 없습니다: {0}",
+  "The host has version {0} and you have {1}: everyone needs the same one": "호스트는 {0} 버전, 당신은 {1} 버전입니다. 모두 같은 버전이어야 합니다",
+  "Connected as player {0}": "플레이어 {0}(으)로 연결됨",
+  "That game is invite-only: ask the host to invite you from the game (Pause > Multiplayer)": "그 게임은 초대 전용입니다. 호스트에게 게임 안에서 초대해 달라고 하세요 (일시정지 > 멀티플레이)",
+  "The Steam game is full": "Steam 게임이 가득 찼습니다",
+  "That Steam game isn't open anymore": "그 Steam 게임은 더 이상 열려 있지 않습니다",
+  "Couldn't join the Steam game": "Steam 게임에 참가할 수 없습니다",
+  "The fight starts without {0}": "{0}님 없이 전투가 시작됩니다",
+  "The scene starts without {0}": "{0}님 없이 장면이 시작됩니다",
+  "Could not create the world (see the mod's log).": "월드를 만들 수 없습니다 (모드 로그를 확인하세요).",
+  "Could not create the world from that save (see the mod's log).": "그 저장 파일로 월드를 만들 수 없습니다 (모드 로그를 확인하세요).",
+  "\"{0}\" was not deleted: the world is open. Close the game and try again.": "“{0}”을(를) 삭제하지 않았습니다: 월드가 열려 있습니다. 게임을 닫고 다시 시도하세요.",
+  "Could not delete \"{0}\" (see the mod's log).": "“{0}”을(를) 삭제할 수 없습니다 (모드 로그를 확인하세요)."
 }

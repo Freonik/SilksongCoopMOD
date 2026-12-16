@@ -563,5 +563,22 @@
   "What's new in {0}": "{0} 的新内容",
   "What was left open was closed and you have control again. If you're still stuck, press \"Unstuck\" again.": "已关闭仍然打开的内容，你重新获得了控制。如果仍然卡住，请再按一次“脱困”。",
   "Nothing was stuck": "没有卡住的东西",
-  "Keep holding pause to get unstuck...": "按住暂停键以脱困..."
+  "Keep holding pause to get unstuck...": "按住暂停键以脱困...",
+  "Free": "免费",
+  "Couldn't open port {0}: {1}": "无法打开端口 {0}：{1}",
+  "Game open on port {0}": "游戏已在端口 {0} 开放",
+  "Game open on Steam only": "游戏仅通过 Steam 开放",
+  "Couldn't open the network: {0}": "无法打开网络：{0}",
+  "The host has version {0} and you have {1}: everyone needs the same one": "房主的版本是 {0}，你的是 {1}：所有人需使用相同版本",
+  "Connected as player {0}": "已作为玩家 {0} 连接",
+  "That game is invite-only: ask the host to invite you from the game (Pause > Multiplayer)": "该游戏仅限受邀者：请让房主在游戏内邀请你（暂停 > 多人游戏）",
+  "The Steam game is full": "该 Steam 游戏已满",
+  "That Steam game isn't open anymore": "该 Steam 游戏已不再开放",
+  "Couldn't join the Steam game": "无法加入该 Steam 游戏",
+  "The fight starts without {0}": "战斗在没有 {0} 的情况下开始",
+  "The scene starts without {0}": "场景在没有 {0} 的情况下开始",
+  "Could not create the world (see the mod's log).": "无法创建世界（请查看模组日志）。",
+  "Could not create the world from that save (see the mod's log).": "无法从该存档创建世界（请查看模组日志）。",
+  "\"{0}\" was not deleted: the world is open. Close the game and try again.": "未删除“{0}”：该世界正在打开。请关闭游戏后重试。",
+  "Could not delete \"{0}\" (see the mod's log).": "无法删除“{0}”（请查看模组日志）。"
 }
