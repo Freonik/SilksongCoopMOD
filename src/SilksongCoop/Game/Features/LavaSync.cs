@@ -88,6 +88,12 @@ internal sealed class LavaSync {
 
         /// <summary>Los estados en los que el peligro ya bajó y espera para volver a subir.</summary>
         public string[] ResetStates;
+
+        /// <summary>
+        /// Lo que la superficie que mata queda por encima del objeto del peligro (el mar: 4,6 u, ver
+        /// <see cref="ResetBelowRespawn"/>; la lava: su propia altura).
+        /// </summary>
+        public float SurfaceOffset;
     }
 
     private static readonly string[] LavaRisingStates = {
@@ -121,7 +127,7 @@ internal sealed class LavaSync {
             GroupTargetEverywhere = true, SendOnlyActive = true,
             RestartStates = new[] { "End" }, RestartVia = "Hazard Stop",
             HoldChild = "Cam Controller", HoldFsm = "Camera Control", HoldState = "End Free Mode",
-            ResetBelowRespawn = 11f, ResetStates = new[] { "Reset Pos", "Restart Pause" }
+            ResetBelowRespawn = 11f, ResetStates = new[] { "Reset Pos", "Restart Pause" }, SurfaceOffset = 4.6f
         }
     };
 
@@ -433,7 +439,8 @@ internal sealed class LavaSync {
             return;
         }
 
-        var lavaY = _fsm.transform.position.y;
+        // La superficie que mata, no el objeto: en el mar va 4,6 u por encima y el cuerpo se ahogaba antes de subir
+        var lavaY = _fsm.transform.position.y + _hazard.SurfaceOffset;
         if (lavaY < hero.transform.position.y - BodyMargin) {
             return;
         }
@@ -665,6 +672,13 @@ internal sealed class LavaSync {
         var velocity = reader.ReadFloat();
         if (from == null || from.IsLocal || float.IsNaN(y) || float.IsNaN(velocity) || Mathf.Abs(y) > 100000f ||
             Mathf.Abs(velocity) > 1000f) {
+            return;
+        }
+
+        // Solo la del dueño de esta sala y desde esta sala: si no, otro jugador (o uno que aún no sabe que cambió de sala)
+        // movía la lava de este PC a la altura de la suya
+        if (_session == null || _hazard == null || _scene == null || from.Scene != _scene || IsOwner ||
+            from.Id != _session.OwnerOf(_scene)) {
             return;
         }
 

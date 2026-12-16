@@ -177,8 +177,14 @@ internal sealed class Skins {
         /// <summary>Estado del trabajo de fondo (<see cref="PrepPending"/>, <see cref="PrepRaw"/>, <see cref="PrepLegacy"/>); lo escribe el hilo de fondo al final.</summary>
         public volatile int Prep;
 
-        /// <summary>Píxeles ya decodificados (RGBA8 o BC7) listos para subir a la GPU; se sueltan al crear la textura.</summary>
+        /// <summary>
+        /// Píxeles ya decodificados (RGBA8 o BC7) listos para subir a la GPU; se sueltan al crear la textura. Lo escriben los
+        /// dos hilos: quien lo suelta se queda con él con <c>Interlocked.Exchange</c> (si no, se devolvía dos veces al grupo).
+        /// </summary>
         public byte[] Raw;
+
+        /// <summary>1 si esta hoja cuenta en <c>_preparedAhead</c> (se descuenta una sola vez, al soltar <see cref="Raw"/>).</summary>
+        public int Counted;
 
         public int RawWidth;
         public int RawHeight;
@@ -322,6 +328,22 @@ internal sealed class Skins {
 
     /// <summary>Host: quién espera cada parte que aún no tiene.</summary>
     private readonly Dictionary<string, List<ushort>> _waiting = new();
+
+    /// <summary>Cuándo se pidió cada parte de <see cref="_requested"/> (para volver a pedir la que nunca llegó).</summary>
+    private readonly Dictionary<string, float> _requestedAt = new();
+
+    /// <summary>
+    /// Segundos sin que llegue ninguna parte tras los que una pedida se da por perdida y se pide otra vez (se ignoró por
+    /// <see cref="MaxNetChecks"/> o no era válida). Las partes van en orden y en segundo plano: mientras siguen llegando
+    /// otras no se cuenta.
+    /// </summary>
+    private const float RequestRetry = 180f;
+
+    /// <summary>Cuándo llegó por la red la última parte (o se pidió la última).</summary>
+    private float _lastPartAt;
+
+    private float _nextRequestCheck;
+    private readonly List<string> _requestExpired = new();
 
     /// <summary>
     /// Segundos que se guarda la skin de quien se fue por si vuelve (tras un corte de red el invitado reconecta en unos
@@ -562,6 +584,7 @@ internal sealed class Skins {
         _worn.Clear();
         _recent.Clear();
         _requested.Clear();
+        _requestedAt.Clear();
         _waiting.Clear();
         _announced = null;
         _nextRegistry = 0f;
@@ -589,6 +612,7 @@ internal sealed class Skins {
         _worn.Clear();
         _recent.Clear();
         _requested.Clear();
+        _requestedAt.Clear();
         _waiting.Clear();
         ClearTransfers();
         _forgetAt.Clear();
@@ -603,6 +627,28 @@ internal sealed class Skins {
                 Forget(hash);
             } else if (_skins[hash].Sheets.Values.Any(sheet => sheet.Texture == null && !sheet.Failed)) {
                 Unload(_skins[hash]);
+            }
+        }
+
+        // El HUD propio que no llegó a tener sus texturas (la cola se acaba de vaciar) se vuelve a poner en cola en la próxima
+        // partida: antes seguía marcado como en cola y esas hojas no se cargaban nunca más
+        if (_local != null && _local.LocalQueued) {
+            var missing = false;
+            foreach (var sheet in _local.LocalSheets.Values) {
+                if (sheet.Texture != null || sheet.Failed) {
+                    continue;
+                }
+
+                missing = true;
+                DropRaw(sheet);
+                if (sheet.Png != null) {
+                    // Se decodifica otra vez en el hilo de fondo (lo decodificado se acaba de soltar)
+                    sheet.Prep = PrepPending;
+                }
+            }
+
+            if (missing) {
+                _local.LocalQueued = false;
             }
         }
 
@@ -1424,6 +1470,7 @@ internal sealed class Skins {
         FinishLoads();
         DrainSaved();
         ForgetDue();
+        RetryLostRequests();
         ScheduleLoads();
         UpdateDrawing();
         if (Time.unscaledTime >= _nextTrim) {
@@ -1543,6 +1590,9 @@ internal sealed class Skins {
             foreach (var old in previous.Parts) {
                 if (Array.IndexOf(parts, old) < 0 && !InUse(old)) {
                     Forget(old);
+                } else if (Array.IndexOf(parts, old) < 0 && !WornNow(old) && _skins.ContainsKey(old) && !_forgetAt.ContainsKey(old)) {
+                    // Solo la retiene la skin propia que se está cargando: se olvida en ForgetDue cuando termine (si no es suya)
+                    _forgetAt[old] = Time.unscaledTime;
                 }
             }
         }
@@ -1626,8 +1676,10 @@ internal sealed class Skins {
                     _waiting.Remove(hash);
                 }
 
-                // Se guarda un rato por si vuelve (reconectar tras un corte); si no, se olvida en ForgetDue
-                if (!InUse(hash) && _skins.ContainsKey(hash)) {
+                // Se guarda un rato por si vuelve (reconectar tras un corte); si no, se olvida en ForgetDue. Con la skin
+                // propia cargándose también se apunta: ForgetDue espera a que termine (antes no se apuntaba y se quedaba en
+                // memoria de vídeo para siempre)
+                if (!WornNow(hash) && _skins.ContainsKey(hash)) {
                     _forgetAt[hash] = Time.unscaledTime + ForgetDelay;
                 }
             }
@@ -1641,9 +1693,12 @@ internal sealed class Skins {
         }
 
         var now = Time.unscaledTime;
+        var loading = _loading != null;
         _forgetDue.Clear();
         foreach (var pair in _forgetAt) {
-            if (InUse(pair.Key) || now >= pair.Value) {
+            // Solo se cancela si de verdad se lleva otra vez. Mientras se carga la skin propia no se sabe si será suya:
+            // se espera (el plazo sigue apuntado) en vez de cancelarlo
+            if (WornNow(pair.Key) || (!loading && now >= pair.Value)) {
                 _forgetDue.Add(pair.Key);
             }
         }
@@ -1744,6 +1799,7 @@ internal sealed class Skins {
             return;
         }
 
+        _lastPartAt = Time.unscaledTime;
         var checks = 0;
         foreach (var load in _loads) {
             checks += load.FromDisk ? 0 : 1;
@@ -2145,6 +2201,9 @@ internal sealed class Skins {
             return;
         }
 
+        _requestedAt[hash] = Time.unscaledTime;
+        _lastPartAt = Math.Max(_lastPartAt, Time.unscaledTime);
+
         if (!_session.IsHost) {
             var request = _session.Begin(SkinRequest);
             request.WriteString(hash);
@@ -2153,6 +2212,57 @@ internal sealed class Skins {
         }
 
         RequestFromWearer(hash);
+    }
+
+    /// <summary>
+    /// Vuelve a pedir las partes pedidas que nunca llegaron: una recibida que se ignoró (demasiadas por comprobar) o que no
+    /// era válida no se sabe cuál era, y antes se quedaba en <see cref="_requested"/> para siempre (el invitado no la veía
+    /// nunca y el host no se la daba a quien la esperaba). Solo cuando no llega nada desde hace <see cref="RequestRetry"/>
+    /// y no hay nada recibido por comprobar ni guardándose.
+    /// </summary>
+    private void RetryLostRequests() {
+        var now = Time.unscaledTime;
+        if (_session == null || _requestedAt.Count == 0 || now < _nextRequestCheck) {
+            return;
+        }
+
+        _nextRequestCheck = now + 5f;
+        foreach (var load in _loads) {
+            if (!load.FromDisk) {
+                return;
+            }
+        }
+
+        if (_saving.Count > 0 || now - _lastPartAt < RequestRetry) {
+            return;
+        }
+
+        _requestExpired.Clear();
+        foreach (var pair in _requestedAt) {
+            if (!_requested.Contains(pair.Key) || now - pair.Value >= RequestRetry) {
+                _requestExpired.Add(pair.Key);
+            }
+        }
+
+        foreach (var hash in _requestExpired) {
+            _requestedAt.Remove(hash);
+            if (!_requested.Contains(hash)) {
+                // Ya llegó o se olvidó: solo se quita la marca de tiempo
+                continue;
+            }
+
+            _requested.Remove(hash);
+            if (_skins.ContainsKey(hash) || OnDisk(hash) || _rejected.Contains(hash)) {
+                continue;
+            }
+
+            // Invitado: si un compañero la lleva y se ven las skins. Host: si alguien la espera
+            var wanted = _session.IsHost ? _waiting.ContainsKey(hash) : ShowOthers && WornByOther(hash);
+            if (wanted) {
+                Log.Warn($"La parte de skin {hash} no llegó en {RequestRetry:0} s: se pide otra vez");
+                Request(hash);
+            }
+        }
     }
 
     /// <summary>Host: pide una parte a quien la lleva (también una que ya tuvo y ya no está en su caché).</summary>
@@ -2467,6 +2577,12 @@ internal sealed class Skins {
         return false;
     }
 
+    /// <summary>
+    /// Si la lleva de verdad alguien ahora (la skin propia o un compañero), sin contar la skin propia que se está cargando
+    /// (eso lo mira <see cref="InUse"/>).
+    /// </summary>
+    private bool WornNow(string hash) => IsOwnPart(hash) || WornByOther(hash);
+
     /// <summary>La parte de la skin propia con esa huella (null si no es suya).</summary>
     private Skin OwnPart(string hash) {
         if (_local == null) {
@@ -2734,12 +2850,8 @@ internal sealed class Skins {
                     }
 
                     if (item.Skin.Dead || item.Sheet.Failed) {
-                        // Se olvidó mientras se preparaba: no llegará a textura
-                        var raw = item.Sheet.Raw;
-                        item.Sheet.Raw = null;
-                        LargeBuffers.Return(raw);
-                    } else {
-                        System.Threading.Interlocked.Increment(ref _preparedAhead);
+                        // Se olvidó mientras se preparaba: no llegará a textura (si el hilo principal ya la soltó, no hace nada)
+                        ReleaseRaw(item.Sheet);
                     }
                 }
             } finally {
@@ -2756,7 +2868,7 @@ internal sealed class Skins {
     /// En el hilo de fondo: decodifica el PNG y, si la GPU admite BC7, lo comprime (1 byte por píxel en vez de 4). Nada de
     /// Unity aquí. Si el PNG no se puede decodificar o algo falla, la hoja pasa al camino viejo en el hilo principal.
     /// </summary>
-    private static bool PrepareSheet(Skin skin, Sheet sheet, bool bc7) {
+    private bool PrepareSheet(Skin skin, Sheet sheet, bool bc7) {
         var png = sheet.Png;
         if (skin.Dead || sheet.Failed || sheet.Prep != PrepPending || png == null) {
             return false;
@@ -2774,18 +2886,28 @@ internal sealed class Skins {
                 return false;
             }
 
-            sheet.Raw = raw;
             sheet.RawLength = isBc7 ? (width + 3) / 4 * ((height + 3) / 4) * 16 : width * height * 4;
             sheet.RawWidth = width;
             sheet.RawHeight = height;
             sheet.RawFormat = isBc7 ? TextureFormat.BC7 : TextureFormat.RGBA32;
             sheet.PrepMs = watch.Elapsed.TotalMilliseconds;
+            // Se cuenta antes de dejarla a la vista del hilo principal: así quien la suelte siempre la descuenta (antes se
+            // contaba después de marcarla lista y, si el hilo principal la soltaba en medio, la cuenta se quedaba alta)
+            if (System.Threading.Interlocked.Exchange(ref sheet.Counted, 1) == 0) {
+                System.Threading.Interlocked.Increment(ref _preparedAhead);
+            }
+
+            var stale = System.Threading.Interlocked.Exchange(ref sheet.Raw, raw);
+            if (stale != null) {
+                LargeBuffers.Return(stale);
+            }
+
             sheet.Prep = PrepRaw;
             return true;
         } catch (Exception e) {
             Log.Warn($"No se pudo preparar {sheet.Collection}/atlas{sheet.Atlas}.png de la skin {skin.Name} en segundo plano " +
                      $"(se usa el camino normal): {e.GetType().Name}: {e.Message}");
-            sheet.Raw = null;
+            ReleaseRaw(sheet);
             sheet.PrepMs = watch.Elapsed.TotalMilliseconds;
             sheet.Prep = PrepLegacy;
             return false;
@@ -2799,14 +2921,23 @@ internal sealed class Skins {
             sheet.Staged = null;
         }
 
-        var raw = sheet.Raw;
+        ReleaseRaw(sheet);
+    }
+
+    /// <summary>
+    /// Desde cualquiera de los dos hilos: se queda con <see cref="Sheet.Raw"/> (solo uno lo consigue), lo devuelve al grupo y
+    /// la descuenta de <see cref="_preparedAhead"/> si contaba.
+    /// </summary>
+    private void ReleaseRaw(Sheet sheet) {
+        var raw = System.Threading.Interlocked.Exchange(ref sheet.Raw, null);
         if (raw == null) {
             return;
         }
 
-        sheet.Raw = null;
         LargeBuffers.Return(raw);
-        System.Threading.Interlocked.Decrement(ref _preparedAhead);
+        if (System.Threading.Interlocked.Exchange(ref sheet.Counted, 0) == 1) {
+            System.Threading.Interlocked.Decrement(ref _preparedAhead);
+        }
     }
 
     /// <summary>

@@ -133,6 +133,10 @@ internal sealed class CatchingGameSync {
         public Rigidbody2D Body;
         public RigidbodyType2D BodyType;
         public PlayMakerFSM Fsm;
+
+        /// <summary>El pez del que es copia (para saber si un aviso repetido es el mismo pez).</summary>
+        public string Prefab;
+
         public Vector2 Position;
         public Vector2 Velocity;
         public float At;
@@ -155,6 +159,10 @@ internal sealed class CatchingGameSync {
     private uint _round;
 
     private bool _started;
+
+    /// <summary>Si en esta partida este PC siguió los peces de otro (su FSM de peces quieta en <see cref="InertState"/>).</summary>
+    private bool _ranAsPuppet;
+
     private bool _wasPlaying;
     private bool _localDone;
     private float _holdSince = -1f;
@@ -173,6 +181,9 @@ internal sealed class CatchingGameSync {
 
     private readonly Dictionary<ushort, CatchingGameFish> _fishById = new();
     private readonly Dictionary<ushort, ushort> _killers = new();
+
+    /// <summary>Quien manda: el pez y la entrada de cada uno (para enseñárselos a quien llega con la partida empezada).</summary>
+    private readonly Dictionary<ushort, (string Prefab, string Entry)> _spawnInfo = new();
     private ushort _nextId;
 
     /// <summary>Los demás: las copias de los peces del que manda.</summary>
@@ -245,6 +256,11 @@ internal sealed class CatchingGameSync {
             _active = null;
         }
 
+        // Sin partida compartida la pesca sigue sola en este PC: con su FSM de peces quieta no saldría ninguno más
+        if (_scene == Room) {
+            ResumeLocalSpawner("se cierra la partida en coop");
+        }
+
         Reset();
         _pendingResult = null;
         _session = null;
@@ -259,6 +275,7 @@ internal sealed class CatchingGameSync {
         _catcher = null;
         _round = 0;
         _started = false;
+        _ranAsPuppet = false;
         _wasPlaying = false;
         _localDone = false;
         _holdSince = -1f;
@@ -268,6 +285,7 @@ internal sealed class CatchingGameSync {
         _ids.Clear();
         _fishById.Clear();
         _killers.Clear();
+        _spawnInfo.Clear();
         _nextId = 0;
         _ownerTimer = GameSeconds;
         _ownerTimerAt = -1f;
@@ -467,6 +485,15 @@ internal sealed class CatchingGameSync {
                 return;
             }
 
+            if (_ranAsPuppet) {
+                // Quien mandaba se fue entre dos tandas (sin peces vivos aquí): este PC pasa a llevar los peces de la
+                // partida. Su FSM de peces estaba quieta en Inert; sin despertarla no salía ningún pez más
+                _ranAsPuppet = false;
+                if (playing && !_ownerEnded) {
+                    ResumeLocalSpawner("este PC pasa a llevar los peces");
+                }
+            }
+
             if (playing) {
                 _ownerTimer = CurrentTimer();
                 _ownerTimerAt = now;
@@ -481,6 +508,7 @@ internal sealed class CatchingGameSync {
             return;
         }
 
+        _ranAsPuppet = true;
         KeepSpawnerQuiet();
         if (playing && _ownerTimerAt >= 0f) {
             SetTimer(Mathf.Max(0f, _ownerTimer - (now - _ownerTimerAt)));
@@ -530,6 +558,17 @@ internal sealed class CatchingGameSync {
         }
     }
 
+    /// <summary>Despierta la FSM de los peces de este PC si la partida propia va y el mod la dejó quieta.</summary>
+    private void ResumeLocalSpawner(string why) {
+        if (_gameFsm == null || _spawnFsm == null || _gameFsm.ActiveStateName != PlayingState ||
+            _spawnFsm.ActiveStateName != InertState) {
+            return;
+        }
+
+        Log.Info($"Pesca en coop: {why}; los peces vuelven a salir en este PC");
+        _spawnFsm.SendEvent("BEGIN GAME");
+    }
+
     // =====================================================================================================
     // Quien manda: los peces de verdad
     // =====================================================================================================
@@ -561,6 +600,7 @@ internal sealed class CatchingGameSync {
         if (_ids.TryGetValue(fish, out var old)) {
             _fishById.Remove(old);
             _killers.Remove(old);
+            _spawnInfo.Remove(old);
         }
 
         _nextId = (ushort) (_nextId == ushort.MaxValue ? 1 : _nextId + 1);
@@ -568,20 +608,44 @@ internal sealed class CatchingGameSync {
         _ids[fish] = id;
         _fishById[id] = fish;
         var entry = fsm.Variables.GetFsmString("Entry Event")?.Value ?? string.Empty;
-        var position = spawned.transform.position;
-        var scale = spawned.transform.localScale.x;
-        var angle = spawned.transform.eulerAngles.z;
+        _spawnInfo[id] = (Cut(prefab.name, 64), Cut(entry, 32));
+        SendSpawn(id, fish);
+    }
+
+    /// <summary>Avisa de un pez (su variante, su entrada y dónde está ahora).</summary>
+    private void SendSpawn(ushort id, CatchingGameFish fish) {
+        if (!_spawnInfo.TryGetValue(id, out var info) || fish == null) {
+            return;
+        }
+
+        var transform = fish.transform;
+        var position = transform.position;
+        var scale = transform.localScale.x;
+        var angle = transform.eulerAngles.z;
         SendEvent(KindSpawn, writer => {
             writer.WriteUInt(_round);
             writer.WriteUShort(id);
-            writer.WriteString(Cut(prefab.name, 64));
-            writer.WriteString(Cut(entry, 32));
+            writer.WriteString(info.Prefab);
+            writer.WriteString(info.Entry);
             writer.WriteFloat(position.x);
             writer.WriteFloat(position.y);
             writer.WriteFloat(position.z);
             writer.WriteFloat(scale);
             writer.WriteFloat(angle);
         });
+    }
+
+    /// <summary>
+    /// Quien llega con la partida empezada solo recibía los peces nuevos: los que ya estaban vivos no los veía. Se le vuelven
+    /// a avisar (los que ya los tienen no crean otra copia: <see cref="SpawnPuppet"/> con el mismo pez solo lo recoloca).
+    /// </summary>
+    private void ResendLiveFish() {
+        foreach (var entry in _ids) {
+            var fish = entry.Key;
+            if (fish != null && fish.gameObject.activeInHierarchy && !fish.IsDead) {
+                SendSpawn(entry.Value, fish);
+            }
+        }
     }
 
     /// <summary>Los peces que volvieron a la reserva (se fueron al agua o cayeron en la red) se avisan como idos.</summary>
@@ -602,6 +666,7 @@ internal sealed class CatchingGameSync {
             _ids.Remove(fish);
             _fishById.Remove(id);
             _killers.Remove(id);
+            _spawnInfo.Remove(id);
             SendEvent(KindGone, writer => {
                 writer.WriteUInt(_round);
                 writer.WriteUShort(id);
@@ -719,6 +784,7 @@ internal sealed class CatchingGameSync {
         _ids.Remove(fish);
         _fishById.Remove(id);
         _killers.Remove(id);
+        _spawnInfo.Remove(id);
         if (net == null) {
             return;
         }
@@ -836,8 +902,19 @@ internal sealed class CatchingGameSync {
         }
 
         if (_puppets.TryGetValue(id, out var old)) {
+            if (old.Prefab == prefabName && old.Fish != null && old.Fish.gameObject.activeInHierarchy && !old.Dead) {
+                // El mismo pez avisado otra vez (para quien llegó tarde): no se crea otra copia
+                old.Position = position;
+                old.At = Time.unscaledTime;
+                return;
+            }
+
             Release(old);
             _puppets.Remove(id);
+            if (old.Fish != null && old.Fish.gameObject.activeInHierarchy) {
+                // Si no, la copia vieja se quedaba suelta como un pez más de este PC
+                old.Fsm?.SendEvent("CAUGHT");
+            }
         }
 
         var spawned = prefab.Spawn(position);
@@ -856,6 +933,7 @@ internal sealed class CatchingGameSync {
             Body = body,
             BodyType = body != null ? body.bodyType : RigidbodyType2D.Dynamic,
             Fsm = EventTargetRef(fish),
+            Prefab = prefabName,
             Position = position,
             Velocity = Vector2.zero,
             At = Time.unscaledTime
@@ -1005,9 +1083,10 @@ internal sealed class CatchingGameSync {
                         Log.Info($"Pesca en coop: {from.Name} está listo para pescar");
                     }
 
-                    // Llega con la partida empezada: entra con el tiempo que queda
+                    // Llega con la partida empezada: entra con el tiempo que queda y con los peces que ya hay
                     if (_started) {
                         SendGo();
+                        ResendLiveFish();
                     }
                 }
 
