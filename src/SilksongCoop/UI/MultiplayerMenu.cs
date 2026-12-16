@@ -114,6 +114,11 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
 
     /// <summary>Añade el botón y la pantalla si el menú principal aún no los tiene. Barato: llamar cada frame.</summary>
     public static void EnsureInstalled() {
+        // Falló al armarse: sin reintentar cada frame (el menú del juego sigue como estaba)
+        if (_buildFailed) {
+            return;
+        }
+
         var ui = UIManager.instance;
         if (_mainMenuButton != null) {
             // Se cambió el idioma en las opciones: se vuelven a armar en el nuevo (no mientras el menú está abierto)
@@ -141,28 +146,66 @@ internal sealed partial class MultiplayerMenu : GameStyledMenu {
             Build(ui);
         } catch (Exception e) {
             Log.Error("No se pudo crear el menú Multijugador", e);
-            // Sin reintentar cada frame: el menú del juego sigue como estaba
-            _mainMenuButton = ui.mainMenuButtons.startButton;
+            // Sin reintentar cada frame: el menú del juego sigue como estaba (Build ya quitó lo que llegó a crear). Antes se
+            // marcaba con _mainMenuButton = «Iniciar partida» y la comprobación de la navegación corría cada frame y dejaba
+            // la flecha abajo de «Iniciar partida» apuntando a sí mismo
+            _buildFailed = true;
         }
     }
+
+    /// <summary>El menú no se pudo armar: no se vuelve a intentar ni se toca la navegación del título.</summary>
+    private static bool _buildFailed;
 
     private static void Build(UIManager ui) {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var startButton = ui.mainMenuButtons.startButton;
-        var buttonObject = Instantiate(startButton.gameObject, startButton.transform.parent);
-        buttonObject.name = "MultiplayerButton";
-        buttonObject.transform.SetSiblingIndex(startButton.transform.GetSiblingIndex() + 1);
-        var button = buttonObject.GetComponent<MenuButton>();
-        MakeCustom(button, Lang.T("Multijugador", "Multiplayer"), () => Instance?.Open());
-        ConnectNavigation(ui, button);
-
-        // El grupo vertical de los botones del juego da el alto justo: se amplía para uno más
+        var optionsButton = ui.mainMenuButtons.optionsButton;
+        // Lo de antes, para dejarlo como estaba si algo falla a mitad
+        var startNavBefore = startButton.navigation;
+        var optionsNavBefore = optionsButton.navigation;
         var listRect = (RectTransform) startButton.transform.parent;
-        listRect.sizeDelta += new Vector2(0f, ((RectTransform) startButton.transform).sizeDelta.y);
+        var listSizeBefore = listRect.sizeDelta;
+        GameObject buttonObject = null;
+        try {
+            buttonObject = Instantiate(startButton.gameObject, startButton.transform.parent);
+            buttonObject.name = "MultiplayerButton";
+            buttonObject.transform.SetSiblingIndex(startButton.transform.GetSiblingIndex() + 1);
+            var button = buttonObject.GetComponent<MenuButton>();
+            MakeCustom(button, Lang.T("Multijugador", "Multiplayer"), () => Instance?.Open());
+            ConnectNavigation(ui, button);
 
-        Instance = CreateScreen<MultiplayerMenu>(ui, "MultiplayerMenuScreen", Lang.T("Multijugador", "Multiplayer"));
-        Instance.BuildPages();
-        _mainMenuButton = button;
+            // El grupo vertical de los botones del juego da el alto justo: se amplía para uno más
+            listRect.sizeDelta += new Vector2(0f, ((RectTransform) startButton.transform).sizeDelta.y);
+
+            Instance = CreateScreen<MultiplayerMenu>(ui, "MultiplayerMenuScreen", Lang.T("Multijugador", "Multiplayer"));
+            Instance.BuildPages();
+            _mainMenuButton = button;
+        } catch {
+            // Se quita lo que llegó a crearse: ni un botón a medias en el título ni una pantalla sin páginas
+            try {
+                if (Instance != null) {
+                    UpdateCheck.Changed -= Instance.RefreshUpdate;
+                    Updater.Changed -= Instance.RefreshUpdate;
+                    Destroy(Instance.gameObject);
+                }
+
+                if (buttonObject != null) {
+                    buttonObject.SetActive(false);
+                    Destroy(buttonObject);
+                }
+
+                startButton.navigation = startNavBefore;
+                optionsButton.navigation = optionsNavBefore;
+                listRect.sizeDelta = listSizeBefore;
+            } catch (Exception cleanup) {
+                Log.Warn($"Al quitar el menú Multijugador a medias: {cleanup.Message}");
+            }
+
+            Instance = null;
+            _mainMenuButton = null;
+            throw;
+        }
+
         _builtLanguage = Lang.Current;
         var built = watch.Elapsed.TotalMilliseconds;
         var letters = WarmNameLetters();
