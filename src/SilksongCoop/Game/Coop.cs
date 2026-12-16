@@ -102,7 +102,16 @@ public static class Coop {
                 return;
             }
 
-            done?.Invoke(WorldStore.CreateFromSave(name, data));
+            // Un fallo al escribir (sin permiso, sin espacio) avisa con null en vez de salir sin respuesta para el menú
+            CoopWorldInfo world;
+            try {
+                world = WorldStore.CreateFromSave(name, data);
+            } catch (Exception e) {
+                Log.Error($"No se pudo crear el mundo desde la ranura {slot}", e);
+                world = null;
+            }
+
+            done?.Invoke(world);
         });
     }
 
