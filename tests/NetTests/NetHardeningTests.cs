@@ -32,8 +32,8 @@ public static partial class Program {
         forged[2] = (byte) (magic >> 16);
         forged[3] = (byte) (magic >> 24);
         forged[4] = (byte) DatagramType.Challenge;
-        forged[5] = (byte) NetConstants.ProtocolVersion;
-        forged[6] = (byte) (NetConstants.ProtocolVersion >> 8);
+        forged[5] = unchecked((byte) NetConstants.ProtocolVersion);
+        forged[6] = unchecked((byte) (NetConstants.ProtocolVersion >> 8));
         for (var i = 7; i < forged.Length; i++) {
             forged[i] = (byte) (i * 31 + 5);
         }
